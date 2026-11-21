@@ -99,6 +99,28 @@ export interface BrandStyleRef {
   fonts?: { heading?: string; body?: string };
 }
 
+// A hook opener played before scene 1 (the narration and captions start after it).
+// Own designs (use these for what the brand posts):
+//  - "fakeout": the reel appears to scroll away to the next post by itself, then snaps back: "Not yet." (pattern break)
+//  - "beads":   the last beads of a tasbih slide across one at a time, each slower, the last one hesitates; the viewer
+//               waits for the final count (33) and the dhikr lands with it (anticipation)
+//  - "loading": a progress bar runs to 99% and stalls; a missing piece drops in and completes it (anticipation + payoff)
+// Studies of other creators' reels (kept as references, not for a brand's own feed):
+//  - "countdown": a projectile creeps towards a target while a "frames to impact" counter runs down
+//  - "spill": paint leaves a mock post, runs over the app chrome and lands on the hook headline
+export interface ReelOpener {
+  kind: "fakeout" | "beads" | "loading" | "countdown" | "spill";
+  durationSec?: number;         // fakeout 3–7 (4.2) · beads 4.5–10 (6.5) · loading 4.5–10 (6) · countdown 4.5–12 (7) · spill 3–8 (4.5)
+  projectile?: "bullet" | "dart";               // countdown
+  target?: "can" | "balloon" | "image";         // countdown ("image" shows media, e.g. the product or logo)
+  media?: MediaRef;             // countdown target image, or the picture inside the spill's post
+  count?: number;               // beads: the count the viewer waits for (default 33)
+  label?: string;               // loading: what is loading ("LOADING YOUR AI CAREER") · beads: line under the count · countdown: counter label
+  reveal?: string;              // fakeout: the stamp ("Not yet.") · loading: the line shown while it is stuck · countdown: line 1
+  payoff?: string;              // the line the opener ends on (fakeout / beads / loading / countdown)
+  text?: string;                // fakeout: the hook on the reel · beads: the dhikr / word that lands · loading: the missing piece · spill: headline
+}
+
 export interface ReelSpec {
   width: number;                // 1080
   height: number;               // 1920
@@ -117,6 +139,8 @@ export interface ReelSpec {
   captions?: { text: string; startMs: number; endMs: number }[];
   // When a voiceover exists, scene durations should already be stretched to fit the narration (server does this).
   language?: string;            // per-post override of brand.brain.language: "en" | "ur" | "ur-roman"
+  opener?: ReelOpener;          // hook opener before scene 1
+  sfxOff?: boolean;             // true = no sound effects (whooshes on scene changes, opener ticks/impact, CTA pop)
 }
 
 // Second render engine: HyperFrames (HTML + GSAP compositions → MP4, Apache-2.0).
@@ -373,6 +397,8 @@ export interface HookVariant {
   scores: HookScores;
   why?: string;
   source: "llm" | "heuristic";
+  formula?: string;             // name of the hook formula it follows (server/src/copy.ts)
+  flags?: string[];             // problems: weak opener, machine-sounding phrases
 }
 
 export interface Post {
@@ -956,8 +982,24 @@ export interface ResearchReport {
   llm: "api" | "subscription" | "none";
 }
 
+// A reel measured against its own account's normal performance (server/src/research/outliers.ts).
+export interface ReelOutlier {
+  account: string;
+  url?: string;
+  hook: string;                 // first line (noted by the reader, else the caption's first sentence)
+  opener?: string;              // what happens in the first 2 seconds, in words
+  formula?: string;             // hook formula it follows
+  metric: "views" | "engagement";
+  value: number;
+  baseline: number;             // the account's median for that metric
+  multiple: number;             // value / baseline: 5 = five times the account's usual reel
+  confidence: "high" | "medium" | "low"; // low = fewer than 3 reels from the account (baseline estimated from followers)
+  commentRate?: number;         // comments / likes: high = a comment-to-DM funnel is doing the work
+  postedAt?: string;
+}
+
 export interface Brand {
-  research?: { lastReportId?: ID; lastRunAt?: string; watch?: boolean; competitorsAdded?: string[] };
+  research?: { lastReportId?: ID; lastRunAt?: string; watch?: boolean; competitorsAdded?: string[]; outliers?: ReelOutlier[]; outliersAt?: string };
 }
 export interface Settings {
   apifyTokenSet?: boolean;      // Apify API token stored (ad libraries, Instagram profiles, Google search)

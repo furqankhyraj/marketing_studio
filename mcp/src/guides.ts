@@ -4,6 +4,7 @@ Workflow:
 1. Brand: list_brands → get_brand (read the brand brain: voice, colors, CTAs, claimsToAvoid, best times). New brand → create_brand → analyze_brand. Fix the brain with update_brand_brain.
 2. Audit: run_audit (or get_latest_audit) to find strengths, weaknesses and the first reels to make.
 3. Plan/create: plan_content for a quick auto-plan, or write content yourself with create_reel / create_story / create_carousel (Remotion styles from list_styles), create_reel_from_html_template or create_html_reel (HyperFrames HTML+GSAP). Media: list_assets, upload_asset (local path), search_stock + add_stock_asset.
+   - Before writing: list_hook_formulas + score_hook (aim 7+), lint_copy on caption/narration, research_top_reels for proven shapes. For reach add opener {kind: "fakeout" | "loading" | "beads"}.
    - Hook in the first 1.5s, 5–7 scenes, ALWAYS fill voiceoverText on every scene (auto Kokoro voiceover + word-timed captions) and set captionStyle; end with a CTA keyword ("Comment GROW") and a matching create_automation.
 4. wait_for_render → show the user the rendered media URL/thumbnail.
 5. The user decides: approve (approve_post, optional scheduledAt), request_change (then wait_for_render again), or skip/delete.
@@ -24,6 +25,20 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 - **Always set captionStyle** (see list_styles) so the captions are burned in.
 - **Final CTA:** cta {text, keyword}, e.g. {text: "Comment GUIDE and I'll DM you the free checklist", keyword: "GUIDE"}. Then create_automation with the same keyword.
 - **Media:** use the brand's own photos/videos (list_assets → mediaAssetId) — product shots beat stock. No media? search_stock + add_stock_asset, or leave media empty (pure motion graphics in brand colors).
+
+## Why reels hold attention (what the Studio builds in)
+- **Anticipation.** Show what is ABOUT to happen and make them wait. opener: {kind: "loading", label, reveal, text, payoff} (a bar stalls at 99% until the missing piece drops in). opener: {kind: "beads", text: "<dhikr>", payoff} (the last tasbih beads cross one by one, the 33rd hesitates) for dhikr and faith content only.
+- **Pattern break.** Something breaks a rule of the feed. opener: {kind: "fakeout", text: "<hook>", payoff} (the reel scrolls itself away, then snaps back: "Not yet.").
+- **Borrow the principle, never the execution.** A winning reel tells you WHICH principle worked (waiting, a broken rule, an open question). Design a new scene for this brand around it. Do not recreate another creator's visual, props or wording; the countdown and spill openers are studies kept for reference and are not for a brand's feed.
+- **Open loops.** hook → promise → value → open loop → value → open loop → value → CTA. Say the count in the hook ("5 tools…") so viewers track progress; tease the last item early.
+- **Proof on screen.** A number, a before/after, a demo. Not adjectives.
+- **Comment keyword CTA.** "Comment GUIDE and I'll DM you…" plus a matching automation: comments drive reach.
+- **Sound.** Whooshes on cuts, matching sounds on the opener, a pop on the end card are added automatically (soundEffects: false turns them off).
+
+## Before you create
+1. list_hook_formulas → write 3 hooks in different shapes → score_hook each → keep the best (7+). Never open with a greeting.
+2. lint_copy the caption and narration; rewrite anything flagged.
+3. research_top_reels: reuse shapes that already beat their account's average in this niche.
 
 ## Pattern library
 - Problem → agitation → solution → proof → CTA

@@ -13,6 +13,50 @@ const hookLine = (v: HookVariant, i: number) =>
 
 export function registerGrowthTools(server: McpServer) {
   server.registerTool(
+    "score_hook",
+    {
+      title: "Score a hook before you use it",
+      description:
+        "Score any hook line 1-10 (curiosity, specificity, first-3-seconds clarity), name the hook formula it follows and flag problems. A greeting or announcement opener ('Hey guys, in this video…') scores 1. Use it BEFORE create_reel and rewrite until the hook scores 7 or more.",
+      inputSchema: { text: z.string().min(2).describe("The hook line."), keyword: z.string().optional().describe("The post's main search keyword (raises specificity when the hook contains it).") },
+    },
+    safe(async ({ text, keyword }) => {
+      const r = await post<HookVariant & { formula?: string; flags?: string[] }>("/hooks/score", { text, keyword });
+      return ok(
+        `"${text}" — ${r.score}/10 (curiosity ${r.scores.curiosity}, specificity ${r.scores.specificity}, clarity ${r.scores.clarity})${r.formula ? ` · formula: ${r.formula}` : ""}\n${r.why}${r.flags?.length ? "\nFix: " + r.flags.join("; ") : ""}`,
+        r,
+      );
+    }),
+  );
+
+  server.registerTool(
+    "list_hook_formulas",
+    { title: "List hook formulas", description: "The 26 hook shapes the Studio knows (pattern + example). Pick two or three different shapes, fill them with the brand's own topic, then score_hook each.", inputSchema: {} },
+    safe(async () => {
+      const f = await get<{ id: string; name: string; pattern: string; example: string }[]>("/hooks/formulas");
+      return ok(f.map((x, i) => `${i + 1}. ${x.name}: ${x.pattern}`).join("\n"), f);
+    }),
+  );
+
+  server.registerTool(
+    "lint_copy",
+    {
+      title: "Check copy for machine-sounding phrases",
+      description:
+        "Find phrases that make a caption or narration read as AI-written ('it's not X, it's Y', em dashes, 'game-changer', 'unlock', 'in today's fast-paced world'…) with what to do instead. Pass text, or postId to check a post's hook, caption and scenes. Rewrite and re-check until clean.",
+      inputSchema: { text: z.string().optional(), postId: z.string().optional() },
+    },
+    safe(async ({ text, postId }) => {
+      if (!text?.trim() && !postId) return fail("Pass text or postId.");
+      const r = postId
+        ? await get<{ clean: boolean; issues: { phrase: string; why: string }[]; hook?: { text: string; score: number } }>(`/posts/${enc(postId)}/lint`)
+        : await post<{ clean: boolean; issues: { phrase: string; why: string }[] }>("/copy/lint", { text });
+      const hook = (r as { hook?: { text: string; score: number } }).hook;
+      return ok(`${hook ? `Hook "${hook.text}" scores ${hook.score}/10.\n` : ""}${r.clean ? "Clean: no machine-sounding phrases." : r.issues.map((x) => `- "${x.phrase}" → ${x.why}`).join("\n")}`, r);
+    }),
+  );
+
+  server.registerTool(
     "suggest_hooks",
     {
       title: "Suggest hook variants (A/B)",

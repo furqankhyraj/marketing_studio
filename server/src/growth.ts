@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import type { Express, Request } from "express";
 import type { Brand, BrandBrain, HookScores, HookVariant, Post, ReelSpec, TrialReelOptions } from "../../shared/types.ts";
+import { COPY_RULES, HOOK_FORMULAS, formulaOf, isWeakOpener, lintCopy } from "./copy.ts";
 import { RENDERS_DIR, fileUrlFor, localPathForUrl, publicUrlFor } from "./config.ts";
 import { getBrand, getPost, getSettings, listPosts, updatePost } from "./db.ts";
 import { askJson, llmAvailable } from "./llm.ts";
@@ -32,10 +33,10 @@ const brainOf = (p: Post): { brand: Brand; brain: BrandBrain } => {
 };
 
 // ================= Hook A/B =================
-const CURIOSITY = /\b(nobody|secret|stop|mistake|mistakes|why|never|truth|actually|wrong|before you|this is why|didn't know|hidden|lied|myth|wish i)\b|\?|…|\.\.\./i;
+const CURIOSITY = /\b(don'?t|until|nobody|secret|stop|mistake|mistakes|why|never|truth|actually|wrong|before you|this is why|didn't know|hidden|lied|myth|wish i)\b|\?|…|\.\.\./i;
 const VAGUE = /\b(things|stuff|something|amazing|awesome|great|best ever)\b/i;
 
-export function scoreHookHeuristic(text: string, keyword = ""): { score: number; scores: HookScores; why: string } {
+export function scoreHookHeuristic(text: string, keyword = ""): { score: number; scores: HookScores; why: string; formula?: string; flags?: string[] } {
   const t = text.trim();
   const words = t.split(/\s+/).filter(Boolean).length;
   const kw = keyword.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
@@ -44,29 +45,38 @@ export function scoreHookHeuristic(text: string, keyword = ""): { score: number;
   let specificity = 3 + (/\d/.test(t) ? 2 : 0) + Math.round(kwHit * 3) + (VAGUE.test(t) ? -2 : 0) + (words >= 5 ? 1 : 0);
   let clarity = words <= 7 ? 9 : words <= 10 ? 7 : words <= 14 ? 5 : 3;
   if (t.length > 60) clarity -= 2;
+  const formula = formulaOf(t);
+  const weak = isWeakOpener(t);
+  const tells = lintCopy(t).issues;
+  const flags: string[] = [];
+  if (formula) curiosity += 1;
+  if (weak) {
+    // "Hey guys, in this video…" spends the first second on the creator: nothing to stay for
+    curiosity = 1;
+    specificity = Math.min(specificity, 2);
+    flags.push("opens with a greeting or an announcement");
+  }
+  if (tells.length) {
+    specificity -= 2;
+    flags.push(...tells.map((x) => `"${x.phrase}": ${x.why}`));
+  }
   const c = (n: number) => Math.max(1, Math.min(10, Math.round(n)));
   curiosity = c(curiosity);
   specificity = c(specificity);
   clarity = c(clarity);
-  const score = Math.round(((curiosity + specificity + clarity) / 3) * 10) / 10;
-  const why = [
+  const mean = Math.round(((curiosity + specificity + clarity) / 3) * 10) / 10;
+  const score = weak ? Math.min(mean, 1) : mean;
+  const why = weak
+    ? "opens with a greeting or an announcement: no reason to keep watching"
+    : [
     curiosity >= 7 ? "opens a curiosity gap" : "low curiosity",
     specificity >= 7 ? "specific (number/keyword)" : "could be more specific",
     clarity >= 7 ? "readable in 3s" : "too long for the first 3s",
-  ].join(", ");
-  return { score, scores: { curiosity, specificity, clarity }, why };
+      ].join(", ");
+  return { score, scores: { curiosity, specificity, clarity }, why, ...(formula ? { formula: formula.name } : {}), ...(flags.length ? { flags } : {}) };
 }
 
-const HOOK_TEMPLATES: ((t: string, brand: string) => string)[] = [
-  (t) => `Nobody tells you this about ${t}`,
-  (t) => `3 ${t} mistakes costing you money`,
-  (t) => `Still struggling with ${t}? Watch this`,
-  (t) => `POV: you finally got ${t} right`,
-  (t) => `Stop scrolling if you want ${t}`,
-  (t) => `The ${t} trick I wish I knew sooner`,
-  (t, b) => `Why everyone's switching to ${b} for ${t}`,
-  (t) => `Before you try ${t}, watch this`,
-];
+const HOOK_TEMPLATES: ((t: string, brand: string) => string)[] = HOOK_FORMULAS.map((f) => f.make);
 
 function hashStr(s: string): number {
   let h = 0;
@@ -84,7 +94,7 @@ export function heuristicHooks(p: Post, brand: Brand, brain: BrandBrain, n = 3):
   const start = hashStr(p.id + (p.hookVariants?.length ?? 0) + p.revision);
   const out: HookVariant[] = [];
   for (let k = 0; out.length < n && k < HOOK_TEMPLATES.length; k++) {
-    const text = HOOK_TEMPLATES[(start + k * 3) % HOOK_TEMPLATES.length](topic, brand.name).replace(/\s+/g, " ").trim();
+    const text = HOOK_TEMPLATES[(start + k * 7) % HOOK_TEMPLATES.length](topic, brand.name).replace(/\s+/g, " ").trim();
     if (text.toLowerCase() === p.hook.toLowerCase() || out.some((o) => o.text === text)) continue;
     out.push({ text, ...scoreHookHeuristic(text, topic), source: "heuristic" });
   }
@@ -97,6 +107,7 @@ Write "count" NEW hook variants (each <= 10 words, different angles: curiosity g
 Include the main search keyword of the post naturally. Respect claimsToAvoid; no fake numbers or promises.
 Score each 1-10 on: curiosity (makes you need the next second), specificity (concrete, keyword, number),
 clarity (instantly readable in the first 3 seconds). Be a strict judge.
+${COPY_RULES}
 Return {"variants":[{"text":string,"scores":{"curiosity":n,"specificity":n,"clarity":n},"why":string (<= 15 words)}]}`;
 
 export async function generateHooks(postId: string, count = 3): Promise<{ variants: HookVariant[]; post: Post }> {
@@ -348,6 +359,21 @@ export function registerGrowthRoutes(app: Express) {
     });
   });
   app.patch("/api/posts/:id/growth", (req, res) => res.json(updateGrowth(id(req), req.body)));
+  // hook craft without a post: score any line, list the formulas, check copy for machine-sounding phrases
+  app.post("/api/hooks/score", (req, res) => {
+    const text = String(req.body?.text ?? "").trim();
+    if (!text) throw httpErr(400, "text is required");
+    res.json({ text, ...scoreHookHeuristic(text, String(req.body?.keyword ?? "")) });
+  });
+  app.get("/api/hooks/formulas", (_req, res) => res.json(HOOK_FORMULAS.map((f) => ({ id: f.id, name: f.name, pattern: f.pattern, example: f.make("your topic", "your brand") }))));
+  app.post("/api/copy/lint", (req, res) => res.json(lintCopy(String(req.body?.text ?? ""))));
+  app.get("/api/posts/:id/lint", (req, res) => {
+    const p = getPost(id(req));
+    if (!p) throw httpErr(404, "Post not found");
+    const scenes = Array.isArray((p.spec as ReelSpec).scenes) ? (p.spec as ReelSpec).scenes : [];
+    const parts = [p.hook, p.caption, ...scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""])];
+    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")) });
+  });
   app.post("/api/posts/:id/hooks", async (req, res) => res.json(await generateHooks(id(req), Number(req.body?.count) || 3)));
   app.post("/api/posts/:id/hooks/apply", async (req, res) => res.json(await applyHook(id(req), { text: req.body?.text, index: req.body?.index })));
   app.post("/api/posts/:id/alt-text", async (req, res) => res.json(await generateAltText(id(req))));

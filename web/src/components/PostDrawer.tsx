@@ -422,6 +422,87 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                     </Field>
                   )}
                 </div>
+                {draft.type === "reel" && Array.isArray((spec as ReelSpec).scenes) && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Hook opener">
+                      <Select
+                        value={(spec as ReelSpec).opener?.kind ?? ""}
+                        onChange={(e) => {
+                          const kind = e.target.value as "" | NonNullable<ReelSpec["opener"]>["kind"];
+                          const cur = spec as ReelSpec;
+                          setSpec({ ...cur, opener: kind ? { ...(cur.opener?.kind === kind ? cur.opener : {}), kind } : undefined });
+                        }}
+                      >
+                        <option value="">None</option>
+                        <option value="fakeout">Scroll fake-out (pattern break, 4s)</option>
+                        <option value="loading">Stuck at 99% (anticipation, 6s)</option>
+                        <option value="beads">33rd bead (dhikr, 6.5s)</option>
+                        <option value="countdown">Study: countdown (7s)</option>
+                        <option value="spill">Study: spill (4.5s)</option>
+                      </Select>
+                    </Field>
+                    <Field label="Sound effects">
+                      <Select value={(spec as ReelSpec).sfxOff ? "off" : "on"} onChange={(e) => setSpec({ ...(spec as ReelSpec), sfxOff: e.target.value === "off" ? true : undefined })}>
+                        <option value="on">On (whooshes, ticks, pop)</option>
+                        <option value="off">Off</option>
+                      </Select>
+                    </Field>
+                    {["fakeout", "beads", "loading"].includes((spec as ReelSpec).opener?.kind ?? "") && (
+                      <>
+                        <Field label={(spec as ReelSpec).opener?.kind === "beads" ? "Dhikr that lands on the last bead" : (spec as ReelSpec).opener?.kind === "loading" ? "The missing piece (1–2 words)" : "Hook on the reel"}>
+                          <Input
+                            value={(spec as ReelSpec).opener?.text ?? ""}
+                            placeholder={(spec as ReelSpec).opener?.kind === "beads" ? "SubhanAllah" : (spec as ReelSpec).opener?.kind === "loading" ? "+1%" : ((spec as ReelSpec).scenes[0]?.headline ?? "")}
+                            onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, text: e.target.value || undefined } })}
+                          />
+                        </Field>
+                        <Field label="Line it ends on">
+                          <Input
+                            value={(spec as ReelSpec).opener?.payoff ?? ""}
+                            placeholder={(spec as ReelSpec).opener?.kind === "fakeout" ? "You almost scrolled past this." : ((spec as ReelSpec).scenes[0]?.headline ?? "")}
+                            onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, payoff: e.target.value || undefined } })}
+                          />
+                        </Field>
+                        {(spec as ReelSpec).opener?.kind === "loading" && (
+                          <>
+                            <Field label="What is loading">
+                              <Input
+                                value={(spec as ReelSpec).opener?.label ?? ""}
+                                placeholder="LOADING"
+                                onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, label: e.target.value || undefined } })}
+                              />
+                            </Field>
+                            <Field label="Line while it is stuck">
+                              <Input
+                                value={(spec as ReelSpec).opener?.reveal ?? ""}
+                                placeholder="Stuck at 99%."
+                                onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, reveal: e.target.value || undefined } })}
+                              />
+                            </Field>
+                          </>
+                        )}
+                      </>
+                    )}
+                    {(spec as ReelSpec).opener?.kind === "countdown" && (
+                      <Field label="Line after the countdown">
+                        <Input
+                          value={(spec as ReelSpec).opener?.payoff ?? ""}
+                          placeholder="A bullet that doesn't exist."
+                          onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, payoff: e.target.value || undefined } })}
+                        />
+                      </Field>
+                    )}
+                    {(spec as ReelSpec).opener?.kind === "spill" && (
+                      <Field label="Headline the paint lands on">
+                        <Input
+                          value={(spec as ReelSpec).opener?.text ?? ""}
+                          placeholder={(spec as ReelSpec).scenes[0]?.headline ?? ""}
+                          onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, text: e.target.value || undefined } })}
+                        />
+                      </Field>
+                    )}
+                  </div>
+                )}
                 {draft.type === "carousel" ? (
                   <SlideEditor spec={spec as CarouselSpec} onChange={setSpec} assets={assets.data ?? []} />
                 ) : (

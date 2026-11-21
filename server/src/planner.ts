@@ -1,5 +1,7 @@
 // Planner: post ideas → full ReelSpec / CarouselSpec / HtmlReelSpec, scheduled into best-time slots.
 import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, MediaRef, StyleMeta, CaptionStyleMeta } from "../../shared/types.ts";
+import { COPY_RULES, REEL_STRUCTURE } from "./copy.ts";
+import { provenHooks } from "./research/outliers.ts";
 import { listAssets, listPosts, getSettings, savePost } from "./db.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
 import { askJson, llmAvailable } from "./llm.ts";
@@ -178,9 +180,12 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)} } ] }
 Reels: 5-7 scenes, first scene is the hook. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
-Match the brand voice, respect claimsToAvoid, vary formats (tips, myths, behind-the-scenes, social proof, offers). Never repeat existing titles.`;
+Match the brand voice, respect claimsToAvoid, vary formats (tips, myths, behind-the-scenes, social proof, offers). Never repeat existing titles.
+${REEL_STRUCTURE}
+${COPY_RULES}`;
 
 async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}): Promise<Idea[]> {
+  const proven = provenHooks(brand.id);
   const existing = [...listPosts({ brandId: brand.id }).slice(-30).map((p) => p.title), ...(ctx.avoidTitles ?? []).slice(-40)];
   const input = {
     brand: { name: brand.name, website: brand.website, instagram: brand.instagramHandle },
@@ -191,6 +196,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     styles: styles.map((s) => ({ id: s.id, description: s.description, supports: s.supports })),
     captionStyles: captionStyles.map((c) => c.id),
     existingTitles: existing,
+    ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
   const guide = languageGuide(brandLanguage(brand)); // Urdu brands: Urdu-script narration (+ Roman Urdu on screen if chosen)
   const out = await askJson<{ posts: Idea[] }>(guide ? `${PLAN_SYSTEM}\n${guide}` : PLAN_SYSTEM, JSON.stringify(input), 12000);

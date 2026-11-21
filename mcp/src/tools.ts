@@ -36,6 +36,7 @@ import {
   buildScenes,
   cleanTags,
   fetchBrand,
+  mediaResolver,
   validateStyle,
   type StylesResponse,
 } from "./specs.ts";
@@ -531,6 +532,7 @@ export function registerTools(server: McpServer) {
         "ALWAYS fill every scene's voiceoverText (the server auto-generates a free Kokoro voiceover + word-timed captions from it and fits scene durations to the narration) and ALWAYS set captionStyle (see list_styles).",
         "End with a cta that has a comment keyword (e.g. \"Comment GROW\") and create a matching automation.",
         "Respect the brand brain's voice and claimsToAvoid. Read the social-mcp://guides/reelspec resource for the full guide.",
+        "Before creating: run score_hook on the hook (aim for 7+) and lint_copy on the caption + narration. For reach, add an opener (fakeout, loading, or beads for dhikr content).",
       ].join(" "),
       inputSchema: {
         brandId,
@@ -544,6 +546,8 @@ export function registerTools(server: McpServer) {
         language: z.enum(["en", "ur", "ur-roman", "ar"]).optional().describe("Language of THIS post (overrides the brand's): en, ur (Urdu script), ur-roman, ar (Modern Standard Arabic — Arabic voice + Naskh captions; write voiceoverText and headlines in Arabic script)."),
         cta: cta.optional(),
         musicUrl: z.string().optional().describe("Optional http(s) URL of background music."),
+        opener: openerSchema.optional(),
+        soundEffects: z.boolean().optional().describe("Whooshes on scene changes, ticks/impact on the opener, a pop on the end card. Default true; false = none."),
         scheduledAt: isoDate.optional().describe("Proposed publish time. Posting still requires the user's approval."),
       },
     },
@@ -965,7 +969,29 @@ type ReelArgs = {
   musicUrl?: string;
   scheduledAt?: string;
   language?: string;
+  opener?: z.infer<typeof openerSchema>;
+  soundEffects?: boolean;
 };
+
+const openerSchema = z
+  .object({
+    kind: z
+      .enum(["fakeout", "beads", "loading", "countdown", "spill"])
+      .describe(
+        "The Studio's own designs (use these): fakeout = pattern break: the reel scrolls itself away to the next post, then snaps back with a stamp ('Not yet.'). Works for any brand. beads = anticipation: the last beads of a tasbih cross one at a time, the final one hesitates, then the count (33) and the dhikr land together. For dhikr / faith content only. loading = anticipation: a bar runs to 99% and stalls until a missing piece (text) drops in and completes it. For 'the one thing you were missing' offers. countdown and spill are studies of other creators' reels: keep them for private tests, not for a brand's feed.",
+      ),
+    durationSec: z.number().min(3).max(12).optional().describe("fakeout default 4.2, beads 6.5, loading 6, countdown 7, spill 4.5."),
+    count: z.number().int().min(3).max(999).optional().describe("beads: the count the viewer waits for (default 33)."),
+    projectile: z.enum(["bullet", "dart"]).optional(),
+    target: z.enum(["can", "balloon", "image"]).optional().describe("countdown target. can shows the brand name; image shows mediaAssetId / mediaUrl (product or logo)."),
+    mediaAssetId: z.string().optional(),
+    mediaUrl: z.string().optional(),
+    label: z.string().optional().describe("loading: what is loading, e.g. LOADING YOUR AI CAREER. beads: small line under the count (default OF 33). countdown: counter label."),
+    reveal: z.string().optional().describe("fakeout: the stamp (default 'Not yet.'). loading: the line shown while the bar is stuck (default 'Stuck at 99%.'). countdown: line 1."),
+    payoff: z.string().optional().describe("The line the opener ends on. Tie it to the offer. fakeout default 'You almost scrolled past this.'; beads / loading default: scene 1 headline."),
+    text: z.string().optional().describe("fakeout: the hook shown on the reel before it scrolls away (default: scene 1 headline). beads: the dhikr or word that lands with the last bead. loading: the missing piece, one or two words (e.g. 'Urdu'). spill: headline."),
+  })
+  .describe("Optional hook opener played BEFORE scene 1 (narration starts after it). Use it on reels whose job is reach; skip it on stories and on reels that already open on strong footage.");
 
 async function createReelLike(type: "reel" | "story", a: ReelArgs) {
   const err = await validateStyle(a.style, type, a.captionStyle).catch(() => undefined);
@@ -974,6 +1000,12 @@ async function createReelLike(type: "reel" | "story", a: ReelArgs) {
   const scenes = await buildScenes(a.brandId, a.scenes);
   const spec = buildReelSpec({ brand, style: a.style, captionStyle: a.captionStyle, scenes, cta: a.cta, musicUrl: a.musicUrl });
   if (a.language) (spec as { language?: string }).language = a.language;
+  if (a.opener) {
+    const { mediaAssetId, mediaUrl, ...o } = a.opener;
+    const media = await mediaResolver(a.brandId)({ mediaAssetId, mediaUrl });
+    spec.opener = { ...o, ...(media ? { media } : {}) };
+  }
+  if (a.soundEffects === false) spec.sfxOff = true;
   const p = await post<Post>("/posts", {
     brandId: a.brandId,
     type,
