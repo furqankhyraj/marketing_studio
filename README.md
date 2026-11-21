@@ -9,7 +9,7 @@ Stop renting five SaaS tools. Run the whole pipeline on your own laptop: researc
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT">
-  <img src="https://img.shields.io/badge/MCP-73%20tools-6E56CF" alt="MCP tools">
+  <img src="https://img.shields.io/badge/MCP-78%20tools-6E56CF" alt="MCP tools">
   <img src="https://img.shields.io/badge/runs-100%25%20local-success" alt="Local">
   <img src="https://img.shields.io/badge/Node-24-339933?logo=node.js&logoColor=white" alt="Node 24">
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
@@ -31,7 +31,7 @@ Social MCP Studio collapses that stack into **one engine you own**, with an **ag
 | A video template tool | 15 Remotion reel styles, 9 caption styles, 6 HTML motion templates, Persian/Islamic art design system |
 | A competitor-intelligence tool | A research engine that reads the Meta, Google and TikTok ad libraries and writes a 30-day strategy |
 | A scheduler + DM automation | Best-time scheduling, keyword comment → reply + DM, Pinterest queue |
-| A "chat with AI about marketing" add-on | 73 typed **MCP tools** so the agent *does* the work, with hard human-approval rails |
+| A "chat with AI about marketing" add-on | 78 typed **MCP tools** so the agent *does* the work, with hard human-approval rails |
 | Your brand data on someone's server | SQLite in a folder you own; your own Claude key or subscription |
 
 > The aim is simple: help people market their work well without paying third parties every month.
@@ -169,12 +169,12 @@ Then just ask: *"Plan next week for my brand, 3 reels and 2 image posts, and sho
 
 ## MCP: drive it from Claude
 
-The `mcp/` package is a **Model Context Protocol** server exposing 73 tools, guided prompts and resources. Claude reads the Brand Brain, plans, creates, waits for renders, inspects results, requests changes and reports back, while hard rules stop it from approving or publishing anything without your explicit say-so in the conversation.
+The `mcp/` package is a **Model Context Protocol** server exposing 78 tools, guided prompts and resources. Claude reads the Brand Brain, plans, creates, waits for renders, inspects results, requests changes and reports back, while hard rules stop it from approving or publishing anything without your explicit say-so in the conversation.
 
 | Domain | Tools |
 |---|---|
-| Brand & strategy | `list_brands` `create_brand` `get_brand` `analyze_brand` `update_brand_brain` `run_audit` `get_latest_audit` `plan_content` `suggest_hooks` `apply_hook` `list_occasions` |
-| Market research | `research_start` `research_status` `research_report` `research_add_findings` `research_apply` |
+| Brand & strategy | `list_brands` `create_brand` `get_brand` `analyze_brand` `update_brand_brain` `run_audit` `get_latest_audit` `plan_content` `suggest_hooks` `apply_hook` `score_hook` `list_hook_formulas` `lint_copy` `list_occasions` |
+| Market research | `research_start` `research_status` `research_report` `research_add_findings` `research_rank_reels` `research_top_reels` `research_apply` |
 | Content creation | `create_reel` `create_html_reel` `create_reel_from_html_template` `create_image_post` `update_image_post` `create_carousel` `create_story` `render_cover` `request_change` `update_post` `wait_for_render` `get_post` `list_posts` `delete_post` |
 | Clips | `clips_start_job` `clips_job_status` `clips_make_custom` |
 | Media & audio | `list_assets` `upload_asset` `search_stock` `add_stock_asset` `list_styles` `list_html_templates` `list_voices` `list_music` `set_post_music` `generate_alt_text` |
@@ -244,7 +244,7 @@ flowchart LR
 | `hyperframes/` | HTML + GSAP, Chromium | Template and free-form HTML reels |
 | `voice/` | Kokoro, Piper, whisper.cpp | TTS in four languages, word timings, stock search |
 | `web/` | Vite, React 19 | Dashboard: Home, Brand Brain, Plan, Approve, Calendar, Autopilot, Research, Clips, Etsy, Pinterest, Instagram, Automations, Library, Styles, Settings |
-| `mcp/` | `@modelcontextprotocol/sdk`, zod | 73 tools, prompts, resources |
+| `mcp/` | `@modelcontextprotocol/sdk`, zod | 78 tools, prompts, resources |
 | `shared/` | TypeScript | Contracts shared by all packages |
 
 ---
@@ -254,6 +254,16 @@ flowchart LR
 **Market research & strategy engine.** Pipeline `intake → keywords → discover → profile → social → ads → analyze → strategy`. Discovery via LLM reasoning plus the Etsy API (weighted by real sales) and Play Store. Ads from the Meta Ad Library, Google Ads Transparency Center and TikTok Ad Library, either through Apify actors or through `research_add_findings`, where the agent browses the libraries itself and feeds back what it saw. Analysis: ad counts per platform, active vs inactive, longest-running creatives, hooks / offers / CTAs, posting cadence. Output: positioning, messaging, 30-day plan, ad concepts, SEO keywords, quick wins, KPIs; JSON or Markdown; one-call apply to the Brand Brain; optional weekly refresh.
 
 **Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. Noto Nastaliq for Urdu, Noto Naskh for Arabic, script auto-detection per text block.
+
+**Attention engine (the first three seconds).** Built from studying reels that hold viewers:
+
+<p align="center"><img src="assets/readme/hook-openers.jpg" alt="Hook openers: scroll fake-out, the 33rd bead, stuck at 99%" width="720"></p>
+
+- **Hook openers.** Short scenes that play before scene 1, each built on one attention principle and designed in-house. *Scroll fake-out* is a pattern break: the reel scrolls itself away to the next post, then snaps back with "Not yet." *Stuck at 99%* is anticipation: a loading bar stalls until the missing piece (one word of yours) drops in and completes it. *The 33rd bead* is anticipation for dhikr content: the last tasbih beads cross one at a time and the final one hesitates. One field on `create_reel` (`opener`), or a dropdown in the post drawer. Two studies of other creators' reels (a countdown and a spill) ship as references only.
+- **Sound design, synthesized locally.** Whooshes on scene changes, a wooden click per bead and a soft chime on the 33rd, blips that fall silent when the bar stalls, a pop on the end card. No sample packs and no licences; mixed under the voice and loudness-normalized with the rest.
+- **Hook scorer and 26 hook formulas.** Every hook is scored for curiosity, specificity and three-second clarity, and named by the formula it follows. "Hey guys, in this video…" scores 1.
+- **Machine-voice filter.** `lint_copy` flags the phrases that make a caption read as AI-written ("it's not X, it's Y", em dashes, "game-changer", "unlock"…) and the planner is told not to write them in the first place.
+- **Outlier ranking.** `research_rank_reels` measures each reel against its own account's median, so a 20x reel on a small account outranks a 1x reel on a huge one, and names the hook shape that did it. The planner reuses the shapes, never the wording.
 
 **Clips (long video → reels).** Chunked local transcription with progress and resumability, SRT/VTT import, hook scoring (questions, numbers, "mistake", "secret", Urdu equivalents), layout detection (screen recording / talking head / split), ±5 s trims via chat, low-priority queue so it never blocks normal renders.
 

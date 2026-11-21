@@ -1,6 +1,7 @@
 // Marketing research: website → competitors → their Instagram + ads → strategy report. Job runner, storage and
 // routes. See CONTRACTS.md "Research". Registered from server/src/index.ts via registerResearchRoutes(app).
 import { nanoid } from "nanoid";
+import { registerOutlierRoutes } from "./outliers.ts";
 import type { Express, Request } from "express";
 import type { AdCreative, AdPlatform, Brand, Competitor, ResearchJob, ResearchOptions, ResearchReport, ResearchStep } from "../../../shared/types.ts";
 import * as db from "../db.ts";
@@ -384,6 +385,7 @@ export function startResearchWorker() {
 
 // ================================================================ routes
 export function registerResearchRoutes(app: Express) {
+  registerOutlierRoutes(app);
   const brandId = (req: Request) => {
     const id = String(req.params.id);
     if (!db.getBrand(id)) throw httpErr(404, "Brand not found");

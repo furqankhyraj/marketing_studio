@@ -14,6 +14,7 @@ import {
   selectComposition,
 } from "@remotion/renderer";
 import type { CarouselSpec, CaptionStyleMeta, MediaRef, ReelSpec, StyleMeta } from "../../shared/types.ts";
+import { openerSeconds } from "../../shared/opener.ts";
 import { CAPTION_STYLES, STYLE_LIST } from "./remotion/styles/meta.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -134,8 +135,10 @@ async function prepareReel(spec: ReelSpec): Promise<ReelSpec> {
     spec.voiceover?.src ? probe(spec.voiceover.src, "audio") : Promise.resolve(false),
     Promise.all(scenes.map((s) => checkMedia(s.media))),
   ]);
+  const openerMedia = spec.opener?.media ? await checkMedia(spec.opener.media) : undefined;
   return {
     ...spec,
+    opener: spec.opener ? { ...spec.opener, media: openerMedia } : undefined,
     width: Math.round(clampNum(spec.width, 1080, 240, 3840)),
     height: Math.round(clampNum(spec.height, 1920, 240, 3840)),
     fps: Math.round(clampNum(spec.fps, 30, 1, 60)),
@@ -203,7 +206,7 @@ export async function renderReel(
       },
     });
     // thumbnail: ~1.4s in (after the first scene's entrance), clamped to the video
-    const frame = Math.min(composition.durationInFrames - 1, Math.round(composition.fps * 1.4));
+    const frame = Math.min(composition.durationInFrames - 1, Math.round(composition.fps * (1.4 + openerSeconds(prepared.opener))));
     await remotionRenderStill({
       composition,
       serveUrl,

@@ -138,6 +138,10 @@ export async function requestChange(postId: string, text: string): Promise<Post>
             12000,
           );
           const spec = normalizeSpec(p.type, raw?.spec ?? p.spec, brand);
+          if (isReelSpec(spec) && isReelSpec(p.spec) && !/\b(opener|countdown|bullet|spill|fake-?out|beads?|tasbih|loading|intro|sound|sfx)\b/i.test(text)) {
+            spec.opener = p.spec.opener;
+            spec.sfxOff = p.spec.sfxOff;
+          }
           patch = {
             title: typeof raw?.title === "string" && raw.title ? raw.title : p.title,
             hook: typeof raw?.hook === "string" && raw.hook ? raw.hook : p.hook,

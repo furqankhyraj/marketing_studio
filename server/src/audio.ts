@@ -15,6 +15,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import type { HtmlReelSpec, MusicRef, Post, ReelSpec, Scene } from "../../shared/types.ts";
+import { openerSeconds } from "../../shared/opener.ts";
 import { DATA_DIR, ROOT_DIR, fileUrlFor, localPathForUrl } from "./config.ts";
 import { getBrand, getPost, getSettings, updatePost, secrets } from "./db.ts";
 import { loadVoice, tryLoad, type HyperframesModule } from "./engines.ts";
@@ -105,8 +106,9 @@ export interface VoiceSegment {
 export interface MasterInput {
   videoPath: string;           // input render (its own audio stream, if any, is kept in the mix)
   outPath: string;
-  voice?: { path: string; segments?: VoiceSegment[] };
+  voice?: { path: string; segments?: VoiceSegment[]; delayMs?: number }; // delayMs: narration starts after a hook opener
   music?: { path: string; volume: number };
+  sfx?: { path: string };      // sound-effects bed, already placed on the video timeline (sfx.ts)
 }
 export const TARGET_LUFS = -14;
 export const TARGET_TP = -1.5;
@@ -139,7 +141,8 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean) {
       const joined = segs.length > 1 ? `${segs.map((_, k) => `[vd${k}]`).join("")}amix=inputs=${segs.length}:normalize=0:duration=longest,` : `[vd0]`;
       g.push(`${joined}apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[voice]`);
     } else {
-      g.push(`${base},apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[voice]`);
+      const delay = Math.max(0, Math.round(inp.voice.delayMs ?? 0));
+      g.push(`${base},${delay ? `adelay=${delay}:all=1,` : ""}apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[voice]`);
     }
     voiceLabel = "voice";
   }
@@ -163,6 +166,14 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean) {
       mix.push("[vmix]", "[mduck]");
     } else mix.push("[mus]");
   } else if (voiceLabel) mix.push("[voice]");
+
+  if (inp.sfx && fs.existsSync(inp.sfx.path)) {
+    const si = idx++;
+    inputs.push("-i", inp.sfx.path);
+    // effects sit under the voice (which is levelled to STEM_LUFS); the bed is synthesized at a fixed level
+    g.push(`[${si}:a]${FMT},volume=-5dB,apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[sfx]`);
+    mix.push("[sfx]");
+  }
 
   if (videoHasAudio) {
     g.push(`[0:a]${FMT}[orig]`);
@@ -341,15 +352,31 @@ async function masterFromPost(post: Post, rawPath: string, videoPath: string) {
     const mp = await musicFileFor(spec.music, path.dirname(videoPath));
     if (mp) music = { path: mp, volume: typeof spec.music.volume === "number" ? spec.music.volume : s.musicVolume };
   }
+  // Remotion reels: sound effects on scene changes / the hook opener, and the narration starts after the opener
+  let sfx: MasterInput["sfx"];
+  let delayMs = 0;
+  const reel = spec as ReelSpec;
+  if (Array.isArray(reel.scenes) && (spec as any).engine === undefined) {
+    delayMs = Math.round(openerSeconds(reel.opener) * 1000);
+    try {
+      const D = (await probeMedia(rawPath)).durationSec;
+      const file = path.join(path.dirname(videoPath), "sfx.wav");
+      const { writeSfxWav } = await import("./sfx.ts");
+      if (D > 0 && writeSfxWav(reel, D, file)) sfx = { path: file };
+    } catch (e: any) {
+      console.warn("[audio] sound effects skipped:", e?.message ?? e);
+    }
+  }
   const t0 = Date.now();
   const r = await masterAudio({
     videoPath: rawPath,
     outPath: videoPath,
-    voice: voicePath && fs.existsSync(voicePath) ? { path: voicePath, segments } : undefined,
+    voice: voicePath && fs.existsSync(voicePath) ? { path: voicePath, segments, delayMs } : undefined,
     music,
+    sfx,
   });
   console.log(
-    `[audio] ${post.id}: mastered in ${((Date.now() - t0) / 1000).toFixed(1)}s — voice:${voicePath ? "yes" : "no"} music:${music ? path.basename(music.path) : "no"} → ${r.lufs?.toFixed(1)} LUFS, ${r.truePeak?.toFixed(1)} dBTP`,
+    `[audio] ${post.id}: mastered in ${((Date.now() - t0) / 1000).toFixed(1)}s — voice:${voicePath ? "yes" : "no"} music:${music ? path.basename(music.path) : "no"} sfx:${sfx ? "yes" : "no"} → ${r.lufs?.toFixed(1)} LUFS, ${r.truePeak?.toFixed(1)} dBTP`,
   );
   return r;
 }

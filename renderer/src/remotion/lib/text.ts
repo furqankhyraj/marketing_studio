@@ -17,6 +17,8 @@ export const isArabicMode = () => arabicMode;
 export function scriptLang(text: string): "ar" | "ur" | undefined {
   if (/[ٹڈڑںےھگچپژکیہ]/.test(text)) return "ur";
   if (/[ةيكى]/.test(text)) return "ar";
+  // fully vocalised text (tanwin, sukun, alif wasla) is Arabic: a dhikr or a verse, never everyday Urdu
+  if (/[ً-ٍْٱ]/.test(text)) return "ar";
   return undefined;
 }
 const scriptLineHeight = (lh: number) => (arabicMode ? Math.min(lh, 1.65) : lh);
