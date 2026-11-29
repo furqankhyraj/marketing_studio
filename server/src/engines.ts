@@ -5,7 +5,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { fork, type ChildProcess } from "node:child_process";
-import { ROOT_DIR } from "./config.ts";
+import { HOSTED, ROOT_DIR } from "./config.ts";
 import type {
   StyleMeta,
   CaptionStyleMeta,
@@ -172,6 +172,11 @@ export async function getStyles(): Promise<{ styles: StyleMeta[]; captionStyles:
   let styles = FALLBACK_STYLES;
   let captionStyles = FALLBACK_CAPTION_STYLES;
   let htmlTemplates: HtmlTemplateMeta[] = [];
+  if (HOSTED) {
+    // no engines on the server: use the lists the render PC sent with its last check-in
+    const caps = (await import("./remote-render.ts")).workerCaps();
+    if (Array.isArray(caps?.styles) && caps.styles.length) return { styles: caps.styles as StyleMeta[], captionStyles: (caps.captionStyles as CaptionStyleMeta[]) ?? captionStyles, htmlTemplates: (caps.htmlTemplates as HtmlTemplateMeta[]) ?? [] };
+  }
   const r = await tryLoad(loadRenderer);
   if (r) {
     try {

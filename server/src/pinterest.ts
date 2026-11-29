@@ -624,6 +624,7 @@ export async function runPinterest(brandId: string, o: { force?: boolean } = {})
 }
 
 export async function pinterestTick() {
+  if ((await import("./cloud-config.ts")).workerMode()) return; // left to the hosted Studio
   if (busy) return;
   busy = true;
   try {

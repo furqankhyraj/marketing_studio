@@ -2,6 +2,8 @@
 // Never writes to stdout (stdout is reserved for the MCP protocol).
 
 export const API_BASE = (process.env.SOCIAL_MCP_API || "http://localhost:4300").replace(/\/+$/, "");
+/** Bearer token for a hosted Studio (STUDIO_API_TOKEN on the server). Not needed for a Studio on this machine. */
+const API_TOKEN = (process.env.SOCIAL_MCP_TOKEN || "").trim();
 
 export const NOT_RUNNING_MESSAGE =
   "Social MCP Studio server is not running — start it with `npm run dev` in server/ (or the root start script).";
@@ -53,7 +55,7 @@ export async function api<T = unknown>(
   try {
     res = await fetch(url, {
       method,
-      headers: { "x-actor": "claude-mcp", ...(opts.body !== undefined ? { "content-type": "application/json" } : {}) },
+      headers: { "x-actor": "claude-mcp", ...(API_TOKEN ? { authorization: `Bearer ${API_TOKEN}` } : {}), ...(opts.body !== undefined ? { "content-type": "application/json" } : {}) },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: controller.signal,
     });

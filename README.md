@@ -208,6 +208,35 @@ All of them use the same tools; leases, revisions and approval states keep them 
 
 ---
 
+## Run it on a server (hosted Studio + render PC)
+
+The Studio runs fine on one PC. Hosting it adds what a PC cannot give: posts publish while the PC is off, comment replies run all day, and Claude can reach the tools from any machine.
+
+Rendering video is heavy, so the hosted Studio does none of it. It keeps posts, the schedule, publishing and the MCP endpoint. A PC with the render engines pulls render jobs from it, renders, and uploads the result. If the PC is off, jobs wait in the queue.
+
+**On the server** (any Docker host; a `Dockerfile` is included, about 1 CPU and 1 GB is enough):
+
+| Variable | Purpose |
+|---|---|
+| `STUDIO_ROLE=cloud` | Hosted mode. Set by the Dockerfile. |
+| `SERVER_URL`, `WEB_URL` | The public https address, for example `https://studio.example.com`. Both the same. |
+| `STUDIO_PASSWORD` | Dashboard login, 10+ characters. |
+| `STUDIO_API_TOKEN` | Bearer token for the MCP endpoint and API clients, 24+ characters. |
+| `STUDIO_WORKER_TOKEN` | Bearer token for the render PC, 24+ characters. It only opens the render queue. |
+| `DATA_DIR=/data` | Mount a persistent volume here. |
+
+The server refuses to start without the password and tokens. Everything except `/files` (the media Instagram downloads) needs a login or a token.
+
+**On the render PC**, start the Studio as usual with two extra variables: `CLOUD_URL` (the server address) and `CLOUD_WORKER_TOKEN`. That PC then renders for the server and stops scheduling, publishing and replying by itself, so the two never post the same thing twice. Windows and macOS both work, and several machines can render for one server: each job goes to whichever asks first. Urdu and Arabic narration needs Piper, which installs itself on Windows only, so those jobs wait for a Windows machine.
+
+**Move an existing Studio to the server** once: set `STUDIO_ALLOW_IMPORT=1` on the server, stop the local Studio, run `node scripts/push-to-cloud.mjs` with the same two variables, then remove `STUDIO_ALLOW_IMPORT`.
+
+**Claude, from anywhere.** The server exposes the same MCP tools over HTTP at `/mcp` with the API token as a bearer header. The local stdio server also works against a hosted Studio: set `SOCIAL_MCP_API` to the server address and `SOCIAL_MCP_TOKEN` to the API token.
+
+**Disk space.** A published post's video is deleted from the server 30 days after it goes live (Settings → Storage changes the number; 0 keeps everything). Instagram keeps its own copy, and the post stays with its thumbnail. Unpublished posts and uploaded assets are never touched.
+
+Not hosted yet, still PC-only: HTML template reels, stock search, cover re-renders, Pinterest pin images and clips cut from long videos.
+
 ## Architecture
 
 ```mermaid

@@ -737,7 +737,13 @@ export function registerTools(server: McpServer) {
     },
     safe(async ({ postId, timeoutSec }, extra: Extra) => {
       const { post: p, timedOut } = await waitForPost(postId, timeoutSec ?? 300, extra);
-      if (timedOut) return ok(`Still ${p.status} after ${timeoutSec}s (${Math.round((p.renderProgress ?? 0) * 100)}%). Call wait_for_render again.\n${postLine(p)}`, slimPost(p));
+      if (timedOut) {
+        // hosted Studio: renders are done by a separate PC, which may be switched off
+        const h = await get<{ render?: { mode?: string; workerOnline?: boolean } }>("/health").catch(() => undefined);
+        if (h?.render?.mode === "remote" && !h.render.workerOnline)
+          return ok(`Queued, not started: the render PC is offline. The post renders by itself when that PC is switched on with the Studio running. Tell the user; do not keep waiting.\n${postLine(p)}`, slimPost(p));
+        return ok(`Still ${p.status} after ${timeoutSec}s (${Math.round((p.renderProgress ?? 0) * 100)}%). Call wait_for_render again.\n${postLine(p)}`, slimPost(p));
+      }
       if (p.status === "failed") return fail(`Render failed for ${p.id}: ${p.error ?? "unknown error"}`);
       if (p.status === "draft") return ok(`Post ${p.id} is a draft and is not rendering. Use update_post with render or ask the server to render it.\n${postLine(p)}`, slimPost(p));
       return ok(

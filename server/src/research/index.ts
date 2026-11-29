@@ -359,6 +359,7 @@ export function reportMarkdown(rep: ResearchReport): string {
 // ================================================================ worker: weekly refresh for brands with research.watch
 export function startResearchWorker() {
   const tick = async () => {
+    if ((await import("../cloud-config.ts")).workerMode()) return; // left to the hosted Studio
     for (const b of db.listBrands()) {
       if (!b.research?.watch) continue;
       const last = b.research.lastRunAt ? Date.parse(b.research.lastRunAt) : 0;
