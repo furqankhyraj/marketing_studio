@@ -46,11 +46,13 @@ export function listPins(f: { brandId?: string; status?: string; limit?: number 
     args.push(...st);
   }
   const sql = `SELECT data FROM pins ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY COALESCE(scheduled_at, created_at) ${f.limit ? `LIMIT ${Math.max(1, Math.min(500, f.limit))}` : ""}`;
-  return (db.db.prepare(sql).all(...args) as { data: string }[]).map((r) => JSON.parse(r.data));
+  const all = (db.db.prepare(sql).all(...args) as { data: string }[]).map((r) => JSON.parse(r.data) as PinterestPin);
+  return db.currentUser() ? all.filter((p) => db.canSeeBrand(p.brandId)) : all; // hosted: only the caller's brands
 }
 export function getPin(id: string): PinterestPin | undefined {
   const r = db.db.prepare("SELECT data FROM pins WHERE id = ?").get(id) as { data: string } | undefined;
-  return r ? JSON.parse(r.data) : undefined;
+  const pin = r ? (JSON.parse(r.data) as PinterestPin) : undefined;
+  return pin && db.canSeeBrand(pin.brandId) ? pin : undefined;
 }
 function savePin(p: PinterestPin): PinterestPin {
   p.updatedAt = nowIso();
@@ -444,7 +446,7 @@ const renderQueue: string[] = [];
 let rendering = false;
 export function enqueuePinRender(id: string) {
   if (!renderQueue.includes(id)) renderQueue.push(id);
-  void drain();
+  db.outsideUser(() => void drain());
 }
 async function drain() {
   if (rendering) return;

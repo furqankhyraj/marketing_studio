@@ -4,7 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import type { Post, ReelSpec, CarouselSpec, HtmlReelSpec } from "../../shared/types.ts";
 import { RENDERS_DIR, DATA_DIR, HOSTED, fileUrlFor } from "./config.ts";
-import { getPost, updatePost, listPosts, getSettings, secrets, getBrand } from "./db.ts";
+import { getPost, updatePost, listPosts, getSettings, secrets, getBrand, outsideUser } from "./db.ts";
 import { narrationFor, brandLanguage } from "./language.ts";
 import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } from "./engines.ts";
 import { isCarouselSpec, isHtmlSpec } from "./posts.ts";
@@ -24,7 +24,7 @@ export function enqueueRender(postId: string): Post | undefined {
   if (!p) return undefined;
   if (running === postId || leases.has(postId)) rerun.add(postId); // edited while rendering: render again with the new spec when this one ends
   else if (!queue.includes(postId)) queue.push(postId);
-  setImmediate(pump);
+  outsideUser(() => setImmediate(pump));
   return p;
 }
 
@@ -132,7 +132,7 @@ async function pump() {
   } finally {
     running = undefined;
     if (rerun.delete(id)) enqueueRender(id);
-    setImmediate(pump);
+    outsideUser(() => setImmediate(pump));
   }
 }
 

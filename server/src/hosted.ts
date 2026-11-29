@@ -1,7 +1,9 @@
 // Hosted mode (STUDIO_ROLE=cloud): the Studio runs on a server that is reachable from the internet.
-//  - every /api and /mcp request needs a login cookie or a bearer token; /files stays public (Instagram fetches media from it)
+//  - every /api and /mcp request needs a signed-in user (cookie) or a bearer token; /files stays public
+//    (Instagram fetches media from it)
+//  - each user only sees their own brands and what belongs to them (accounts.ts)
 //  - the dashboard is served from web/dist by this process (one port, one origin)
-//  - renders are NOT done here: they wait in a queue for the render PC (see remote-render.ts)
+//  - renders are NOT done here: they wait in a queue for a render machine (remote-render.ts)
 // Local mode (the default) is unchanged: no login, renders on this machine.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -9,7 +11,8 @@ import path from "node:path";
 import type { Express, NextFunction, Request, Response } from "express";
 import express from "express";
 import { HOSTED, ROOT_DIR, SERVER_URL } from "./config.ts";
-import { db, getSetting, setSetting } from "./db.ts";
+import { db, getSetting, setSetting, userStore } from "./db.ts";
+import { ensureOwner, getUser, listUsers, scopeOf, userForToken, verifyLogin, type User } from "./accounts.ts";
 
 const env = (k: string) => (process.env[k] ?? "").trim();
 const PASSWORD = env("STUDIO_PASSWORD");
@@ -19,15 +22,15 @@ const SESSION_SECRET = env("STUDIO_SESSION_SECRET") || crypto.createHash("sha256
 const SESSION_DAYS = 30;
 const COOKIE = "sms_session";
 
-export const authEnabled = () => HOSTED || !!PASSWORD;
+export const authEnabled = () => HOSTED;
 
 /** Refuse to start a hosted Studio that anyone could open. */
 export function assertHostedConfig() {
   if (!HOSTED) return;
   const problems: string[] = [];
-  if (PASSWORD.length < 10) problems.push("STUDIO_PASSWORD must be set (10+ characters): the dashboard login");
-  if (API_TOKEN.length < 24) problems.push("STUDIO_API_TOKEN must be set (24+ characters): used by the MCP endpoint and API clients");
-  if (WORKER_TOKEN.length < 24) problems.push("STUDIO_WORKER_TOKEN must be 24+ characters when set: used by the render PC");
+  if (PASSWORD.length < 10) problems.push("STUDIO_PASSWORD must be set (10+ characters): the owner's first password");
+  if (API_TOKEN.length < 24) problems.push("STUDIO_API_TOKEN must be set (24+ characters): the owner's token for the MCP endpoint and API clients");
+  if (WORKER_TOKEN.length < 24) problems.push("STUDIO_WORKER_TOKEN must be 24+ characters when set: used by the render machines");
   if (!/^https:\/\//.test(SERVER_URL) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(SERVER_URL)) problems.push("SERVER_URL must be the public https address of this Studio");
   if (problems.length) {
     console.error("[hosted] refusing to start:\n  - " + problems.join("\n  - "));
@@ -41,15 +44,20 @@ const safeEq = (a: string, b: string) => {
   return crypto.timingSafeEqual(x, y);
 };
 const sign = (payload: string) => crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
-const newSession = () => {
-  const exp = String(Date.now() + SESSION_DAYS * 86400_000);
-  return `${exp}.${sign(exp)}`;
+// a session names its user and that user's session version: a password change or a disabled account ends it
+const newSession = (u: User) => {
+  const payload = `${u.id}.${u.sessionVer}.${Date.now() + SESSION_DAYS * 86400_000}`;
+  return `${payload}.${sign(payload)}`;
 };
-const validSession = (v: string | undefined) => {
-  if (!v) return false;
-  const [exp, sig] = v.split(".");
-  return !!exp && !!sig && Number(exp) > Date.now() && safeEq(sig, sign(exp));
-};
+function sessionUser(v: string | undefined): User | undefined {
+  if (!v) return undefined;
+  const parts = v.split(".");
+  if (parts.length !== 4) return undefined;
+  const [id, ver, exp, sig] = parts;
+  if (!(Number(exp) > Date.now()) || !safeEq(sig, sign(`${id}.${ver}.${exp}`))) return undefined;
+  const u = getUser(id);
+  return u && !u.disabled && String(u.sessionVer) === ver ? u : undefined;
+}
 const cookieOf = (req: Request, name: string) => {
   for (const part of String(req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
@@ -57,54 +65,64 @@ const cookieOf = (req: Request, name: string) => {
   }
   return undefined;
 };
-const bearerOf = (req: Request) => {
+export const bearerOf = (req: Request) => {
   const h = String(req.headers.authorization ?? "");
   return /^Bearer\s+/i.test(h) ? h.replace(/^Bearer\s+/i, "").trim() : undefined;
 };
 
 export type Principal = "session" | "api" | "worker";
-/** Who is calling, or undefined. The worker token only opens the render-queue API. */
-export function principalOf(req: Request): Principal | undefined {
+export interface Caller {
+  kind: Principal;
+  user?: User; // absent for a render machine
+}
+/** Who is calling, or undefined. A render machine's token only opens the render queue and belongs to no user. */
+export function callerOf(req: Request): Caller | undefined {
   const b = bearerOf(req);
   if (b) {
-    if (API_TOKEN && safeEq(b, API_TOKEN)) return "api";
-    if (WORKER_TOKEN && safeEq(b, WORKER_TOKEN)) return "worker";
-    return undefined;
+    if (API_TOKEN && safeEq(b, API_TOKEN)) {
+      const owner = listUsers().find((u) => u.role === "owner" && !u.disabled);
+      return owner ? { kind: "api", user: owner } : undefined;
+    }
+    if (WORKER_TOKEN && safeEq(b, WORKER_TOKEN)) return { kind: "worker" };
+    const u = userForToken(b);
+    return u ? { kind: "api", user: u } : undefined;
   }
-  return validSession(cookieOf(req, COOKIE)) ? "session" : undefined;
+  const u = sessionUser(cookieOf(req, COOKIE));
+  return u ? { kind: "session", user: u } : undefined;
 }
-/** Token the in-process MCP endpoint uses to call this server's own API. */
-export const internalApiToken = () => API_TOKEN;
+export const principalOf = (req: Request): Principal | undefined => callerOf(req)?.kind;
 
-// ---- login throttling (per address): 8 wrong passwords lock the address out for 15 minutes
+// ---- sign-in throttling: 8 wrong tries lock that address (and that sign-in name) out for 15 minutes
 const fails = new Map<string, { n: number; until: number }>();
 const WINDOW = 15 * 60_000;
-function throttled(ip: string) {
-  const f = fails.get(ip);
+function throttled(key: string) {
+  const f = fails.get(key);
   if (!f) return false;
   if (Date.now() > f.until) {
-    fails.delete(ip);
+    fails.delete(key);
     return false;
   }
   return f.n >= 8;
 }
-function recordFail(ip: string) {
-  const f = fails.get(ip);
-  if (!f || Date.now() > f.until) fails.set(ip, { n: 1, until: Date.now() + WINDOW });
+function recordFail(key: string) {
+  const f = fails.get(key);
+  if (!f || Date.now() > f.until) fails.set(key, { n: 1, until: Date.now() + WINDOW });
   else f.n++;
+  if (fails.size > 5000) for (const [k, v] of fails) if (Date.now() > v.until) fails.delete(k);
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const loginPage = (msg = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+const loginPage = (msg = "", login = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Social MCP Studio</title><style>
 :root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#0e1116;color:#f4f6fa}
 form{width:min(360px,calc(100vw - 32px));background:#171b22;border:1px solid #2a303b;border-radius:16px;padding:28px;box-sizing:border-box}
-h1{font-size:20px;margin:0 0 4px}p{margin:0 0 20px;color:#9aa4b2;font-size:14px}label{display:block;font-size:13px;color:#9aa4b2;margin-bottom:6px}
+h1{font-size:20px;margin:0 0 4px}p{margin:0 0 20px;color:#9aa4b2;font-size:14px}label{display:block;font-size:13px;color:#9aa4b2;margin:14px 0 6px}
 input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid #2a303b;background:#0e1116;color:inherit;font:inherit}
-input:focus{outline:2px solid #25d366;outline-offset:1px}button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:10px;background:#25d366;color:#0e1116;font:inherit;font-weight:700;cursor:pointer}
+input:focus{outline:2px solid #25d366;outline-offset:1px}button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:10px;background:#25d366;color:#0e1116;font:inherit;font-weight:700;cursor:pointer}
 .err{margin:14px 0 0;color:#ff8a80;font-size:14px}</style></head><body>
-<form method="post" action="/login"><h1>Social MCP Studio</h1><p>Sign in to continue.</p>
-<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" autofocus required>
+<form method="post" action="/login"><h1>Social MCP Studio</h1><p>Sign in to your workspace.</p>
+<label for="l">Sign-in name</label><input id="l" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(login)}" ${login ? "" : "autofocus "}required>
+<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" ${login ? "autofocus " : ""}required>
 <button type="submit">Sign in</button>${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ""}</form></body></html>`;
 
 /** Paths anyone may reach. Media stays public (Instagram downloads it); the OAuth callback carries its own state check. */
@@ -114,7 +132,8 @@ const isPublic = (req: Request) =>
 /** Mount before every route. */
 export function installAuth(app: Express) {
   if (!authEnabled()) return;
-  if (HOSTED) app.set("trust proxy", 1); // one reverse proxy (Traefik) in front
+  ensureOwner(PASSWORD);
+  app.set("trust proxy", 1); // one reverse proxy (Traefik) in front
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
@@ -123,43 +142,55 @@ export function installAuth(app: Express) {
   });
   app.get("/robots.txt", (_req, res) => void res.type("text/plain").send("User-agent: *\nDisallow: /\n"));
   app.get("/login", (req, res) => {
-    if (principalOf(req) === "session") return res.redirect("/");
+    if (callerOf(req)?.kind === "session") return res.redirect("/");
     res.setHeader("Cache-Control", "no-store");
     res.type("html").send(loginPage());
   });
   app.post("/login", express.urlencoded({ extended: false, limit: "2kb" }), (req, res) => {
-    const ip = req.ip ?? "?";
+    const ip = `ip:${req.ip ?? "?"}`;
+    const login = typeof req.body?.login === "string" ? req.body.login.trim().slice(0, 120) : "";
+    const name = `login:${login.toLowerCase()}`;
     res.setHeader("Cache-Control", "no-store");
-    if (throttled(ip)) return void res.status(429).type("html").send(loginPage("Too many attempts. Try again in 15 minutes."));
-    const given = typeof req.body?.password === "string" ? req.body.password : "";
-    if (!PASSWORD || !safeEq(given, PASSWORD)) {
+    if (throttled(ip) || throttled(name)) return void res.status(429).type("html").send(loginPage("Too many attempts. Try again in 15 minutes.", login));
+    const u = verifyLogin(login, req.body?.password);
+    if (!u) {
       recordFail(ip);
-      console.warn(`[hosted] failed login from ${ip}`);
-      return void res.status(401).type("html").send(loginPage("Wrong password."));
+      recordFail(name);
+      console.warn(`[hosted] failed sign-in from ${req.ip}`);
+      return void res.status(401).type("html").send(loginPage("Wrong sign-in name or password.", login));
     }
     fails.delete(ip);
-    const secure = req.secure || HOSTED ? "; Secure" : "";
-    res.setHeader("Set-Cookie", `${COOKIE}=${newSession()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+    fails.delete(name);
+    res.setHeader("Set-Cookie", `${COOKIE}=${newSession(u)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}; Secure`);
     res.redirect("/");
   });
   app.all("/logout", (_req, res) => {
-    res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure`);
     res.redirect("/login");
   });
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (isPublic(req)) return next();
-    const who = principalOf(req);
+    const who = callerOf(req);
     const wantsJson = req.path.startsWith("/api") || req.path.startsWith("/mcp");
     if (!who) return wantsJson ? void res.status(401).json({ error: "Sign in required" }) : res.redirect("/login");
-    // the render PC's token opens only the render queue
-    if (who === "worker" && !req.path.startsWith("/api/worker/")) return void res.status(403).json({ error: "This token only works for the render queue" });
+    // a render machine's token opens only the render queue
+    if (who.kind === "worker") {
+      if (!req.path.startsWith("/api/worker/")) return void res.status(403).json({ error: "This token only works for the render queue" });
+      (req as any).principal = "worker";
+      return next();
+    }
+    // the render queue and the data import belong to the server, not to a user's workspace
+    if (req.path.startsWith("/api/worker/")) return void res.status(403).json({ error: "Only a render machine's token works here" });
     // a browser session may only change things from this site's own pages
-    if (who === "session" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+    if (who.kind === "session" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
       const origin = req.headers.origin;
       if (origin && origin !== `${req.protocol}://${req.get("host")}`) return void res.status(403).json({ error: "Cross-site request refused" });
     }
-    (req as any).principal = who;
-    next();
+    const scope = scopeOf(who.user!);
+    (req as any).principal = who.kind;
+    (req as any).user = scope;
+    // everything this request does in the data layer is limited to this user's brands
+    userStore.run(scope, () => next());
   });
 }
 
@@ -191,6 +222,7 @@ export function migrateBaseUrl() {
   let changed = 0;
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[];
   for (const { name } of tables) {
+    if (name === "users" || name === "api_tokens") continue;
     const cols = db.prepare(`PRAGMA table_info("${name.replace(/"/g, '""')}")`).all() as { name: string; type: string }[];
     for (const c of cols) {
       if (!/TEXT|CHAR|CLOB|^$/i.test(c.type)) continue;

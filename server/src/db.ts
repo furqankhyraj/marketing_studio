@@ -27,6 +27,34 @@ CREATE INDEX IF NOT EXISTS idx_posts_sched ON posts(scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_comments_brand ON comment_log(brand_id);
 `);
 
+// ---------- who is asking (accounts on a hosted Studio; see accounts.ts) ----------
+// A request runs inside userStore.run(user). Everything below then behaves as if other users' brands, and all
+// that belongs to them, did not exist. Outside a request (schedulers, the render queue, a local Studio) there is
+// no user and nothing is hidden.
+export interface ScopeUser {
+  id: string;
+  role: "owner" | "member";
+}
+export const userStore = new AsyncLocalStorage<ScopeUser>();
+export const currentUser = () => userStore.getStore();
+const brandOwners = new Map<string, string | null>(); // brand id → owner user id (null = no such brand)
+function ownerOfBrand(brandId: string): string | null {
+  if (!brandOwners.has(brandId)) {
+    const r = db.prepare("SELECT data FROM brands WHERE id = ?").get(brandId) as Record<string, any> | undefined;
+    // brands from before accounts existed belong to the Studio's owner
+    brandOwners.set(brandId, r ? (JSON.parse(r.data).ownerId ?? getSetting("ownerUserId") ?? null) : null);
+  }
+  return brandOwners.get(brandId) ?? null;
+}
+/** May this user (default: the one making the current request) see the brand? Always true when there is no user. */
+export function canSeeBrand(brandId: string | undefined | null, u: ScopeUser | undefined = currentUser()): boolean {
+  if (!u) return true;
+  if (!brandId) return false;
+  return ownerOfBrand(brandId) === u.id;
+}
+const denied = () => Object.assign(new Error("Not found"), { status: 404 });
+const mine = <T extends { brandId: string }>(x: T | undefined): T | undefined => (x && canSeeBrand(x.brandId) ? x : undefined);
+
 type Row = Record<string, any>;
 const parse = <T>(r: Row | undefined): T | undefined => (r ? (JSON.parse(r.data) as T) : undefined);
 const parseAll = <T>(rows: Row[]): T[] => rows.map((r) => JSON.parse(r.data) as T);
@@ -92,12 +120,21 @@ export function getSettings(): ServerSettings {
 
 // ---------- brands ----------
 export function listBrands(): Brand[] {
-  return parseAll<Brand>(db.prepare("SELECT data FROM brands ORDER BY created_at").all() as Row[]);
+  const all = parseAll<Brand>(db.prepare("SELECT data FROM brands ORDER BY created_at").all() as Row[]);
+  return currentUser() ? all.filter((b) => canSeeBrand(b.id)) : all;
 }
 export function getBrand(id: string): Brand | undefined {
+  if (!canSeeBrand(id)) return undefined;
   return parse<Brand>(db.prepare("SELECT data FROM brands WHERE id = ?").get(id) as Row | undefined);
 }
 export function saveBrand(b: Brand): Brand {
+  const u = currentUser();
+  if (u) {
+    const exists = !!db.prepare("SELECT 1 FROM brands WHERE id = ?").get(b.id);
+    if (exists && !canSeeBrand(b.id)) throw denied();
+    if (!exists) b.ownerId = u.id; // a new brand belongs to whoever made it
+  }
+  brandOwners.delete(b.id);
   db.prepare("INSERT INTO brands(id, data, created_at) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").run(
     b.id,
     JSON.stringify(b),
@@ -113,6 +150,8 @@ export function updateBrand(id: string, fn: (b: Brand) => void): Brand | undefin
   return saveBrand(b);
 }
 export function deleteBrand(id: string) {
+  if (!canSeeBrand(id)) throw denied();
+  brandOwners.delete(id);
   for (const t of ["assets", "audits", "posts", "automations", "comment_log"]) db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id);
   for (const t of ["pins", "etsy_listings"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }
   db.prepare("DELETE FROM brands WHERE id = ?").run(id);
@@ -123,11 +162,13 @@ export interface IgCreds {
   username?: string;
 }
 export function getIgCreds(brandId: string): IgCreds | undefined {
+  if (!canSeeBrand(brandId)) return undefined;
   const r = db.prepare("SELECT ig_token, ig_token_expires, ig_username FROM brands WHERE id = ?").get(brandId) as Row | undefined;
   if (!r?.ig_token) return undefined;
   return { token: r.ig_token, expires: r.ig_token_expires ?? undefined, username: r.ig_username ?? undefined };
 }
 export function setIgCreds(brandId: string, c: IgCreds | null) {
+  if (!canSeeBrand(brandId)) throw denied();
   db.prepare("UPDATE brands SET ig_token = ?, ig_token_expires = ?, ig_username = ? WHERE id = ?").run(
     c?.token ?? null,
     c?.expires ?? null,
@@ -138,12 +179,14 @@ export function setIgCreds(brandId: string, c: IgCreds | null) {
 
 // ---------- assets ----------
 export function listAssets(brandId: string): Asset[] {
+  if (!canSeeBrand(brandId)) return [];
   return parseAll<Asset>(db.prepare("SELECT data FROM assets WHERE brand_id = ? ORDER BY created_at").all(brandId) as Row[]);
 }
 export function getAsset(id: string): Asset | undefined {
-  return parse<Asset>(db.prepare("SELECT data FROM assets WHERE id = ?").get(id) as Row | undefined);
+  return mine(parse<Asset>(db.prepare("SELECT data FROM assets WHERE id = ?").get(id) as Row | undefined));
 }
 export function saveAsset(a: Asset): Asset {
+  if (!canSeeBrand(a.brandId)) throw denied();
   db.prepare("INSERT OR REPLACE INTO assets(id, brand_id, data, created_at) VALUES(?, ?, ?, ?)").run(a.id, a.brandId, JSON.stringify(a), a.createdAt);
   return a;
 }
@@ -153,9 +196,11 @@ export function deleteAssetRow(id: string) {
 
 // ---------- audits ----------
 export function listAudits(brandId: string): Audit[] {
+  if (!canSeeBrand(brandId)) return [];
   return parseAll<Audit>(db.prepare("SELECT data FROM audits WHERE brand_id = ? ORDER BY created_at DESC").all(brandId) as Row[]);
 }
 export function saveAudit(a: Audit): Audit {
+  if (!canSeeBrand(a.brandId)) throw denied();
   db.prepare("INSERT OR REPLACE INTO audits(id, brand_id, data, created_at) VALUES(?, ?, ?, ?)").run(a.id, a.brandId, JSON.stringify(a), a.createdAt);
   return a;
 }
@@ -176,13 +221,16 @@ export function listPosts(f: { brandId?: string; status?: string; type?: string 
     where.push("type = ?");
     args.push(f.type);
   }
+  if (f.brandId && !canSeeBrand(f.brandId)) return [];
   const sql = `SELECT data FROM posts ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY COALESCE(scheduled_at, created_at)`;
-  return parseAll<Post>(db.prepare(sql).all(...args) as Row[]);
+  const all = parseAll<Post>(db.prepare(sql).all(...args) as Row[]);
+  return currentUser() ? all.filter((p) => canSeeBrand(p.brandId)) : all;
 }
 export function getPost(id: string): Post | undefined {
-  return parse<Post>(db.prepare("SELECT data FROM posts WHERE id = ?").get(id) as Row | undefined);
+  return mine(parse<Post>(db.prepare("SELECT data FROM posts WHERE id = ?").get(id) as Row | undefined));
 }
 export function savePost(p: Post): Post {
+  if (!canSeeBrand(p.brandId)) throw denied();
   if (Array.isArray(p.hashtags)) p.hashtags = capHashtags(p.hashtags); // Instagram: max 5 hashtags
   db.prepare("INSERT OR REPLACE INTO posts(id, brand_id, status, type, scheduled_at, data, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)").run(
     p.id,
@@ -208,6 +256,7 @@ export function updatePost(id: string, fn: (p: any) => void): Post | undefined {
   return saved;
 }
 export function deletePostRow(id: string) {
+  if (currentUser() && !getPost(id)) return; // not theirs: nothing to delete
   db.prepare("DELETE FROM posts WHERE id = ?").run(id);
 }
 
@@ -222,9 +271,11 @@ export function logEvent(e: { postId?: string; brandId: string; action: string; 
 }
 const rowToEvent = (r: Row): PostEvent => ({ id: r.id, postId: r.post_id ?? undefined, brandId: r.brand_id, at: r.at, actor: r.actor, action: r.action, detail: r.detail ? JSON.parse(r.detail) : undefined });
 export function listPostEvents(postId: string): PostEvent[] {
+  if (currentUser() && !getPost(postId)) return [];
   return (db.prepare("SELECT * FROM post_events WHERE post_id = ? ORDER BY at DESC LIMIT 200").all(postId) as Row[]).map(rowToEvent);
 }
 export function listBrandEvents(brandId: string, limit = 100): PostEvent[] {
+  if (!canSeeBrand(brandId)) return [];
   return (db.prepare("SELECT * FROM post_events WHERE brand_id = ? ORDER BY at DESC LIMIT ?").all(brandId, limit) as Row[]).map(rowToEvent);
 }
 
@@ -233,12 +284,14 @@ export function listAutomations(brandId?: string): Automation[] {
   const rows = brandId
     ? db.prepare("SELECT data FROM automations WHERE brand_id = ? ORDER BY created_at").all(brandId)
     : db.prepare("SELECT data FROM automations ORDER BY created_at").all();
-  return parseAll<Automation>(rows as Row[]);
+  const all = parseAll<Automation>(rows as Row[]);
+  return currentUser() ? all.filter((a) => canSeeBrand(a.brandId)) : all;
 }
 export function getAutomation(id: string): Automation | undefined {
-  return parse<Automation>(db.prepare("SELECT data FROM automations WHERE id = ?").get(id) as Row | undefined);
+  return mine(parse<Automation>(db.prepare("SELECT data FROM automations WHERE id = ?").get(id) as Row | undefined));
 }
 export function saveAutomation(a: Automation): Automation {
+  if (!canSeeBrand(a.brandId)) throw denied();
   db.prepare("INSERT OR REPLACE INTO automations(id, brand_id, data, created_at) VALUES(?, ?, ?, ?)").run(a.id, a.brandId, JSON.stringify(a), a.createdAt);
   return a;
 }
@@ -248,6 +301,7 @@ export function deleteAutomationRow(id: string) {
 
 // ---------- comment log ----------
 export function listComments(brandId: string): CommentLog[] {
+  if (!canSeeBrand(brandId)) return [];
   return parseAll<CommentLog>(
     db.prepare("SELECT data FROM comment_log WHERE brand_id = ? ORDER BY created_at DESC LIMIT 500").all(brandId) as Row[],
   );
@@ -265,3 +319,9 @@ export function saveComment(c: CommentLog): CommentLog {
   );
   return c;
 }
+
+/**
+ * Run something outside the current user's scope. Shared background queues (renders, clip jobs, pin images) are
+ * often kicked by a request; without this they would keep that one user's scope and skip everyone else's work.
+ */
+export const outsideUser = <T>(fn: () => T): T => userStore.exit(fn);

@@ -220,12 +220,14 @@ Rendering video is heavy, so the hosted Studio does none of it. It keeps posts, 
 |---|---|
 | `STUDIO_ROLE=cloud` | Hosted mode. Set by the Dockerfile. |
 | `SERVER_URL`, `WEB_URL` | The public https address, for example `https://studio.example.com`. Both the same. |
-| `STUDIO_PASSWORD` | Dashboard login, 10+ characters. |
-| `STUDIO_API_TOKEN` | Bearer token for the MCP endpoint and API clients, 24+ characters. |
+| `STUDIO_PASSWORD` | The owner's first password, 10+ characters. The owner signs in as `owner` (or `STUDIO_OWNER_LOGIN`) and can change it in the app. |
+| `STUDIO_API_TOKEN` | The owner's bearer token for the MCP endpoint and API clients, 24+ characters. |
 | `STUDIO_WORKER_TOKEN` | Bearer token for the render PC, 24+ characters. It only opens the render queue. |
 | `DATA_DIR=/data` | Mount a persistent volume here. |
 
 The server refuses to start without the password and tokens. Everything except `/files` (the media Instagram downloads) needs a login or a token.
+
+**Several people, separate workspaces.** The owner adds people under Settings → People. Each person signs in as themself and only sees their own brands, posts, connected Instagram accounts, research and chats; the owner does not see theirs either. Everyone can create personal tokens for the MCP endpoint, which reach only their own workspace. Server settings, storage and the AI key stay with the owner, and everyone shares that key and the render machines. Media files under `/files` are served by unguessable address without a login, because Instagram has to download them.
 
 **On the render PC**, start the Studio as usual with two extra variables: `CLOUD_URL` (the server address) and `CLOUD_WORKER_TOKEN`. That PC then renders for the server and stops scheduling, publishing and replying by itself, so the two never post the same thing twice. Windows and macOS both work, and several machines can render for one server: each job goes to whichever asks first. Urdu and Arabic narration needs Piper, which installs itself on Windows only, so those jobs wait for a Windows machine.
 
