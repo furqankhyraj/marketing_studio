@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 import { nanoid } from "nanoid";
 import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
 import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, nowIso } from "./config.ts";
-import { assertHostedConfig, installAuth, installDashboard, internalApiToken, migrateBaseUrl, principalOf } from "./hosted.ts";
+import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
+import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -29,6 +30,8 @@ const app = express();
 installAuth(app); // hosted mode: login cookie or bearer token on everything but /files
 if (!HOSTED) app.use(cors());
 app.use(express.json({ limit: "10mb" }));
+app.use(ownershipGuard); // hosted: every brand / post / job id a request names must belong to the caller
+registerAccountRoutes(app, HOSTED); // /api/me, personal tokens, and the owner's team page
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
 app.use((req, _res, next) => {
   const actor = String(req.header("x-actor") ?? "").trim().slice(0, 40) || "api";
@@ -594,11 +597,13 @@ registerWorkerRoutes(app); // hosted mode: the render PC's queue API (remote-ren
 // Hosted mode: the MCP server over HTTP at /mcp (same tools as the stdio server), behind the same bearer token.
 if (HOSTED) {
   process.env.SOCIAL_MCP_API = `http://127.0.0.1:${PORT}`;
-  process.env.SOCIAL_MCP_TOKEN = internalApiToken();
   const mcpEntry = path.join(ROOT_DIR, "mcp", "src", "http.ts");
   app.all("/mcp", async (req, res) => {
     const { handleMcp } = await import(pathToFileURL(mcpEntry).href);
-    await handleMcp(req, res, req.body);
+    // the tools call this server's API as the caller: their own token, so they only reach their own workspace
+    const token = bearerOf(req);
+    if (!token) return void res.status(401).json({ error: "The MCP endpoint needs a bearer token (create one under Settings → Account)" });
+    await handleMcp(req, res, req.body, token);
   });
 }
 installDashboard(app); // hosted mode: the built dashboard + single-page fallback

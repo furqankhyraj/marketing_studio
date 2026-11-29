@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Globe, HardDrive, Mic, Music, Save, Settings as SettingsIcon, Store, Video , Radar } from "lucide-react";
 import { StorageSection } from "../components/StorageSection";
+import { AccountSection, type Me } from "../components/AccountSection";
+import { request } from "../lib/api";
 import { Instagram } from "../components/icons";
 import { api, type SettingsPatch, type SettingsX } from "../lib/api";
 import { useApi } from "../lib/useApi";
@@ -35,6 +37,7 @@ function Section({ icon, title, desc, children }: { icon: React.ReactNode; title
 export default function SettingsPage() {
   const { toast, fail } = useToast();
   const q = useApi(() => api.settings(), []);
+  const me = useApi(() => request<Me>("GET", "/api/me"), []); // hosted Studio: who is signed in
   const voices = useApi(() => api.voices(), []);
   const tracks = useApi(() => api.music(), []);
   const s = q.data;
@@ -88,7 +91,17 @@ export default function SettingsPage() {
     );
 
   const voiceList = voices.data ?? [];
+  const account = me.data?.hosted && me.data.user ? me.data : undefined;
+  // a member of a hosted Studio has an account, not a server to configure
+  if (account && account.user!.role !== "owner")
+    return (
+      <>
+        <PageHeader icon={<SettingsIcon className="size-5" />} title="Settings" subtitle="Your account on this Studio." />
+        <AccountSection me={account} />
+      </>
+    );
   return (
+    <>
     <form onSubmit={save}>
       <PageHeader
         icon={<SettingsIcon className="size-5" />}
@@ -225,5 +238,11 @@ export default function SettingsPage() {
         <Button type="submit" variant="primary" loading={saving} className="w-full" icon={<Save className="size-4" />}>Save settings</Button>
       </div>
     </form>
+    {account && (
+      <div className="mt-6">
+        <AccountSection me={account} />
+      </div>
+    )}
+    </>
   );
 }

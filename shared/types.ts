@@ -35,6 +35,7 @@ export interface BrandBrain {
 
 export interface Brand {
   id: ID;
+  ownerId?: ID;                 // hosted Studio: the user this brand (and everything under it) belongs to
   name: string;
   website?: string;
   instagramHandle?: string;

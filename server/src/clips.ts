@@ -898,7 +898,7 @@ export function startJob(brandId: string, body: any): ClipJob {
   const options = parseOptions(body);
   if (typeof body?.transcript === "string" && body.transcript.trim()) importTranscript(source, body.transcript, body.transcriptLanguage ?? options.language);
   const j = newJob(brandId, source, options);
-  setImmediate(pumpJobs);
+  db.outsideUser(() => setImmediate(pumpJobs));
   return j;
 }
 
@@ -935,7 +935,7 @@ export function makeMore(jobId: string, count = 3): ClipJob {
     Object.assign(r, { status: "pending", progress: 0, finishedAt: undefined });
     x.progress = overall(x);
   })!;
-  setImmediate(pumpJobs);
+  db.outsideUser(() => setImmediate(pumpJobs));
   return out;
 }
 
@@ -962,7 +962,7 @@ export function customClip(jobId: string, body: any): ClipJob {
     }
     x.progress = overall(x);
   })!;
-  setImmediate(pumpJobs);
+  db.outsideUser(() => setImmediate(pumpJobs));
   return out;
 }
 
@@ -1081,7 +1081,7 @@ export function registerClipRoutes(app: Express) {
       for (const s of x.stages) if (s.status === "failed" || s.status === "running") Object.assign(s, { status: "pending", progress: 0 });
       for (const m of x.moments) if (m.status === "failed") m.status = "pending";
     });
-    setImmediate(pumpJobs);
+    db.outsideUser(() => setImmediate(pumpJobs));
     res.json(out);
   });
   app.delete("/api/clips/jobs/:id", (req, res) => {

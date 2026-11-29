@@ -19,21 +19,35 @@ CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, session_id TEXT N
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id);
 `);
 type Row = Record<string, any>;
+// hosted Studio: a chat belongs to the user who started it (accounts.ts)
+try {
+  db.db.exec("ALTER TABLE chat_sessions ADD COLUMN user_id TEXT");
+} catch {
+  /* column already there */
+}
+/** A chat is visible to the user who started it. Chats from before accounts: by their brand, else the owner only. */
+function visible(r: Row | undefined): boolean {
+  const u = db.currentUser();
+  if (!u || !r) return true;
+  if (r.user_id) return r.user_id === u.id;
+  return r.brand_id ? db.canSeeBrand(r.brand_id) : u.role === "owner";
+}
 
 function saveSession(s: ChatSession): ChatSession {
   db.db
     .prepare(
-      "INSERT INTO chat_sessions(id, kind, post_id, brand_id, data, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, brand_id = excluded.brand_id, updated_at = excluded.updated_at",
+      "INSERT INTO chat_sessions(id, kind, post_id, brand_id, data, created_at, updated_at, user_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, brand_id = excluded.brand_id, updated_at = excluded.updated_at",
     )
-    .run(s.id, s.kind, s.postId ?? null, s.brandId ?? null, JSON.stringify(s), s.createdAt, s.updatedAt);
+    .run(s.id, s.kind, s.postId ?? null, s.brandId ?? null, JSON.stringify(s), s.createdAt, s.updatedAt, db.currentUser()?.id ?? null);
   return s;
 }
 export function getSession(id: string): ChatSession | undefined {
-  const r = db.db.prepare("SELECT data FROM chat_sessions WHERE id = ?").get(id) as Row | undefined;
-  return r ? (JSON.parse(r.data) as ChatSession) : undefined;
+  const r = db.db.prepare("SELECT data, user_id, brand_id FROM chat_sessions WHERE id = ?").get(id) as Row | undefined;
+  return r && visible(r) ? (JSON.parse(r.data) as ChatSession) : undefined;
 }
 export function listSessions(kind: "global" | "post" = "global", limit = 50): ChatSession[] {
-  return (db.db.prepare("SELECT data FROM chat_sessions WHERE kind = ? ORDER BY updated_at DESC LIMIT ?").all(kind, limit) as Row[]).map((r) => JSON.parse(r.data));
+  // filter before the limit, so one busy user cannot push another user's chats off the list
+  return (db.db.prepare("SELECT data, user_id, brand_id FROM chat_sessions WHERE kind = ? ORDER BY updated_at DESC").all(kind) as Row[]).filter(visible).slice(0, limit).map((r) => JSON.parse(r.data));
 }
 function postSession(post: Post, create: boolean): ChatSession | undefined {
   const r = db.db.prepare("SELECT data FROM chat_sessions WHERE kind = 'post' AND post_id = ? ORDER BY created_at LIMIT 1").get(post.id) as Row | undefined;
