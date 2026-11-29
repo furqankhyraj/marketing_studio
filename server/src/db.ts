@@ -34,6 +34,8 @@ const parseAll = <T>(rows: Row[]): T[] => rows.map((r) => JSON.parse(r.data) as 
 // ---------- settings ----------
 /** Settings plus server-side extras (voice / stock). Secrets are only exposed as *Set booleans. */
 export interface ServerSettings extends Settings {
+  cloudUrl?: string;            // PC side of the split setup: the hosted Studio this machine renders for
+  cloudWorkerTokenSet?: boolean;
   voice: string;
   autoVoiceover: boolean;
   pexelsApiKeySet: boolean;
@@ -83,6 +85,8 @@ export function getSettings(): ServerSettings {
     pexelsApiKeySet: !!secrets.pexels(),
     pixabayApiKeySet: !!secrets.pixabay(),
     etsyApiKeySet: !!secrets.etsy(),
+    cloudUrl: process.env.CLOUD_URL || getSetting("cloudUrl") || undefined,
+    cloudWorkerTokenSet: !!(process.env.CLOUD_WORKER_TOKEN || getSetting("cloudWorkerToken")),
   };
 }
 

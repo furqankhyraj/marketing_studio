@@ -294,6 +294,7 @@ export async function runAutopilot(
 
 let busy = false;
 export async function autopilotTick(now = new Date()) {
+  if ((await import("./cloud-config.ts")).workerMode()) return; // a render PC plans nothing: the hosted Studio does
   if (busy) return;
   busy = true;
   try {

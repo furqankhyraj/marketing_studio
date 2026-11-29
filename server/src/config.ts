@@ -10,6 +10,9 @@ export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 export const RENDERS_DIR = path.join(DATA_DIR, "renders");
 export const DB_PATH = path.join(DATA_DIR, "db.sqlite");
 export const PORT = Number(process.env.PORT || 4300);
+/** "cloud" = hosted on a server: login required, dashboard served here, renders wait for the render PC (see hosted.ts). */
+export const ROLE: "local" | "cloud" = process.env.STUDIO_ROLE === "cloud" ? "cloud" : "local";
+export const HOSTED = ROLE === "cloud";
 export const SERVER_URL = (process.env.SERVER_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 export const WEB_URL = (process.env.WEB_URL || "http://localhost:5173").replace(/\/$/, "");
 export const IG_API_VERSION = process.env.IG_API_VERSION || "v23.0";
@@ -18,6 +21,17 @@ export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_BEST_TIMES = ["Tue 18:00", "Thu 12:30", "Sat 10:00"];
 
 for (const d of [DATA_DIR, UPLOADS_DIR, RENDERS_DIR]) fs.mkdirSync(d, { recursive: true });
+
+// A database uploaded by "move this Studio to the server" (remote-render.ts) is put in place here, before db.ts opens it.
+{
+  const incoming = path.join(DATA_DIR, "import", "db.sqlite");
+  if (HOSTED && fs.existsSync(incoming)) {
+    if (fs.existsSync(DB_PATH)) fs.renameSync(DB_PATH, path.join(DATA_DIR, `db.before-import-${Date.now()}.sqlite`));
+    for (const ext of ["-wal", "-shm"]) fs.rmSync(DB_PATH + ext, { force: true });
+    fs.renameSync(incoming, DB_PATH);
+    console.log("[hosted] imported database is now in use");
+  }
+}
 
 /** Convert an absolute path under DATA_DIR to a public http URL under /files. */
 export function fileUrlFor(absPath: string): string {

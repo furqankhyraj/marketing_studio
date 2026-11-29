@@ -3,7 +3,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import type { Post, ReelSpec, CarouselSpec, HtmlReelSpec } from "../../shared/types.ts";
-import { RENDERS_DIR, DATA_DIR, fileUrlFor } from "./config.ts";
+import { RENDERS_DIR, DATA_DIR, HOSTED, fileUrlFor } from "./config.ts";
 import { getPost, updatePost, listPosts, getSettings, secrets, getBrand } from "./db.ts";
 import { narrationFor, brandLanguage } from "./language.ts";
 import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } from "./engines.ts";
@@ -22,14 +22,90 @@ export function enqueueRender(postId: string): Post | undefined {
     x.error = undefined;
   });
   if (!p) return undefined;
-  if (running === postId) rerun.add(postId); // edited while rendering: render again with the new spec when this one ends
+  if (running === postId || leases.has(postId)) rerun.add(postId); // edited while rendering: render again with the new spec when this one ends
   else if (!queue.includes(postId)) queue.push(postId);
   setImmediate(pump);
   return p;
 }
 
 export function queueState() {
+  if (HOSTED) return { running: [...leases.keys()][0], queued: [...queue], mode: "remote" as const, workerOnline: workerOnline(), workerSeenAt: workerSeenAt ? new Date(workerSeenAt).toISOString() : undefined };
   return { running, queued: [...queue] };
+}
+
+// ---- hosted mode: this server does not render. Jobs wait here until the render PC claims them (remote-render.ts).
+const leases = new Map<string, { worker: string; at: number }>();
+const LEASE_MS = 120_000; // a claimed job with no progress report for this long goes back to the queue
+let workerSeenAt = 0;
+export const workerOnline = () => Date.now() - workerSeenAt < 45_000;
+function expireLeases() {
+  for (const [id, l] of leases) {
+    if (Date.now() - l.at < LEASE_MS) continue;
+    leases.delete(id);
+    rerun.delete(id);
+    if (getPost(id)?.status === "rendering" && !queue.includes(id)) queue.unshift(id);
+    console.warn(`[render] ${id}: the render PC went quiet, job returned to the queue`);
+  }
+}
+if (HOSTED) setInterval(expireLeases, 20_000).unref?.();
+
+/** The render PC asks for work. Returns the next post that needs rendering, or undefined. */
+export function claimRemote(worker: string, canRender: (p: Post) => boolean = () => true): Post | undefined {
+  workerSeenAt = Date.now();
+  expireLeases();
+  for (let i = 0; i < queue.length; ) {
+    const id = queue[i];
+    const p = getPost(id);
+    if (!p || p.status !== "rendering") {
+      queue.splice(i, 1); // deleted or no longer waiting
+      continue;
+    }
+    if (!canRender(p)) {
+      i++; // stays queued for a machine that can do it
+      continue;
+    }
+    queue.splice(i, 1);
+    leases.set(id, { worker, at: Date.now() });
+    return p;
+  }
+  return undefined;
+}
+const holds = (id: string, worker: string) => leases.get(id)?.worker === worker;
+/** Progress from the render PC. false = the job is no longer its to finish (deleted, taken back). */
+export function remoteProgress(id: string, worker: string, p: number): boolean {
+  workerSeenAt = Date.now();
+  if (!holds(id, worker)) return false;
+  leases.get(id)!.at = Date.now();
+  progress(id, Math.min(0.99, p));
+  return true;
+}
+export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string }): { ok: boolean; requeued?: boolean } {
+  workerSeenAt = Date.now();
+  if (!holds(id, worker)) return { ok: false };
+  leases.delete(id);
+  const cur = getPost(id);
+  if (!cur) return { ok: false };
+  // edited while the PC was rendering: that result is for an older version, render again
+  if (rerun.delete(id) || (r.revision && cur.revision !== r.revision)) {
+    enqueueRender(id);
+    return { ok: true, requeued: true };
+  }
+  if (r.spec) updatePost(id, (x) => void (x.spec = r.spec));
+  finish(id, r.mediaUrls, r.thumbnailUrl);
+  return { ok: true };
+}
+export function remoteFail(id: string, worker: string, error: string): boolean {
+  workerSeenAt = Date.now();
+  if (!holds(id, worker)) return false;
+  leases.delete(id);
+  if (rerun.delete(id)) return void enqueueRender(id), true;
+  updatePost(id, (x) => {
+    x.status = "failed";
+    delete x.approvedPending;
+    x.error = `Render failed: ${error}`;
+    x.renderProgress = undefined;
+  });
+  return true;
 }
 
 /** On boot: re-queue posts left in "rendering" by a previous process. */
@@ -38,6 +114,7 @@ export function resumeRenderQueue() {
 }
 
 async function pump() {
+  if (HOSTED) return; // rendered by the render PC
   if (running) return;
   const id = queue.shift();
   if (!id) return;

@@ -3,11 +3,12 @@ import { nanoid } from "nanoid";
 import type { Automation } from "../../shared/types.ts";
 import { nowIso } from "./config.ts";
 import { listPosts, getSettings, getBrand, listBrands, listAutomations, hasComment, saveComment, getIgCreds, updatePost } from "./db.ts";
+import { workerMode } from "./cloud-config.ts";
 import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername } from "./instagram.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
-  if (schedulerBusy) return;
+  if (schedulerBusy || workerMode()) return; // a render PC never publishes: the hosted Studio does
   schedulerBusy = true;
   try {
     if (!getSettings().autoPublish) return;
@@ -41,7 +42,7 @@ function matches(a: Automation, text: string): boolean {
 
 let pollerBusy = false;
 export async function commentPollTick() {
-  if (pollerBusy) return;
+  if (pollerBusy || workerMode()) return;
   pollerBusy = true;
   try {
     for (const brand of listBrands()) {

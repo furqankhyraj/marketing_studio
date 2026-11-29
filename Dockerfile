@@ -1,0 +1,34 @@
+# Hosted Social MCP Studio (STUDIO_ROLE=cloud): API + dashboard + MCP endpoint on one port.
+# No render engines in this image: renders are pulled and done by the render PC (server/src/remote-render.ts),
+# so it stays small and light on CPU. Data (database, uploads, rendered media) lives in the /data volume.
+FROM node:24-slim AS build
+WORKDIR /app
+COPY shared ./shared
+COPY web/package.json web/package-lock.json ./web/
+RUN cd web && npm ci --no-audit --no-fund
+COPY web ./web
+RUN cd web && npm run build
+
+FROM node:24-slim
+ENV NODE_ENV=production \
+    STUDIO_ROLE=cloud \
+    PORT=4300 \
+    DATA_DIR=/data \
+    AUTOPILOT=on
+WORKDIR /app
+COPY server/package.json server/package-lock.json ./server/
+COPY mcp/package.json mcp/package-lock.json ./mcp/
+# tsx runs the TypeScript sources directly, so dev dependencies are needed at runtime
+RUN cd server && npm ci --no-audit --no-fund --include=dev && cd ../mcp && npm ci --no-audit --no-fund --include=dev && npm cache clean --force
+COPY shared ./shared
+COPY server ./server
+COPY mcp ./mcp
+COPY --from=build /app/web/dist ./web/dist
+RUN mkdir -p /data && chown -R node:node /data /app
+USER node
+VOLUME /data
+EXPOSE 4300
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4300)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+WORKDIR /app/server
+CMD ["node", "--import", "tsx", "src/index.ts"]

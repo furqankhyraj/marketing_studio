@@ -1,0 +1,339 @@
+// Split setup: the hosted Studio (always on, small CPU) keeps posts, schedule and publishing; a PC with the
+// render engines pulls render jobs from it, renders locally and uploads the result.
+//
+//   hosted side  registerWorkerRoutes()  /api/worker/*   (bearer STUDIO_WORKER_TOKEN)
+//   PC side      startRenderWorker()     polls the hosted Studio when CLOUD_URL + CLOUD_WORKER_TOKEN are set
+//
+// A job is a whole post. The PC mirrors the media the post refers to, renders with the unchanged local pipeline,
+// then uploads the files the finished post points at and hands back the spec (voiceover, captions, durations).
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { Express, Request } from "express";
+import type { Brand, Post } from "../../shared/types.ts";
+import { DATA_DIR, HOSTED, SERVER_URL } from "./config.ts";
+import * as db from "./db.ts";
+import { cloudConfig } from "./cloud-config.ts";
+import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, remoteProgress } from "./render.ts";
+import { getStyles, loadVoice, tryLoad } from "./engines.ts";
+
+const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
+const MAX_FILE = 1024 * 1024 * 1024; // 1 GB per file
+
+/** A path sent by a client, resolved inside `root`; throws when it tries to leave it. */
+function safeJoin(root: string, rel: string): string {
+  if (!rel || rel.includes("\0") || path.isAbsolute(rel)) throw httpErr(400, "Bad path");
+  const abs = path.resolve(root, rel);
+  if (abs !== root && !abs.startsWith(root + path.sep)) throw httpErr(400, "Bad path");
+  return abs;
+}
+
+/**
+ * Receive a file sent in parts (?part=0..parts-1, in order). Parts keep every request short: reverse proxies cut
+ * a request whose body takes longer than their read timeout (60 s by default in Traefik), which a 100 MB video
+ * on a home connection would exceed. The file appears under its real name only when the last part has arrived.
+ */
+async function receiveFile(req: Request, abs: string) {
+  const parts = Math.max(1, Math.min(4000, Number(req.query.parts) || 1));
+  const part = Number(req.query.part) || 0;
+  if (!Number.isInteger(part) || part < 0 || part >= parts) throw httpErr(400, "Bad part number");
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  const tmp = `${abs}.uploading`;
+  const have = part === 0 ? 0 : fs.existsSync(tmp) ? fs.statSync(tmp).size : -1;
+  if (have < 0) throw httpErr(409, "Earlier parts are missing: start again from part 0");
+  let size = have;
+  req.on("data", (c: Buffer) => {
+    size += c.length;
+    if (size > MAX_FILE) req.destroy(new Error("File too large"));
+  });
+  try {
+    await pipeline(req, fs.createWriteStream(tmp, { flags: part === 0 ? "w" : "a" }));
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  if (part === parts - 1) fs.renameSync(tmp, abs);
+  return size;
+}
+
+// ------------------------------------------------------------------ hosted side
+/** Narration in Arabic script (Urdu, Arabic) is spoken by Piper, which only some machines have (Windows today). */
+export function needsPiper(post: Post): boolean {
+  const spec = post.spec as any;
+  if (!spec || typeof spec !== "object" || spec.voiceover?.src) return false; // already voiced
+  const lines = [...(Array.isArray(spec.scenes) ? spec.scenes : []), ...(Array.isArray(spec.narration) ? spec.narration : [])].map((s: any) => s?.voiceoverText ?? s?.text ?? "").join(" ");
+  return /[\u0600-\u06FF]/.test(lines);
+}
+
+export interface WorkerCaps {
+  styles?: unknown[];
+  captionStyles?: unknown[];
+  htmlTemplates?: unknown[];
+  voices?: unknown[];
+}
+/** What the render PC last said it can do (styles, caption styles, voices): the hosted Studio has no engines of its own. */
+export function workerCaps(): WorkerCaps | undefined {
+  try {
+    const raw = db.getSetting("workerCaps");
+    return raw ? (JSON.parse(raw) as WorkerCaps) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function registerWorkerRoutes(app: Express) {
+  if (!HOSTED) return;
+  const worker = (req: Request) => String(req.body?.worker ?? req.query.worker ?? "").slice(0, 80) || "worker";
+
+  app.post("/api/worker/claim", (req, res) => {
+    const caps = req.body?.capabilities;
+    if (caps && typeof caps === "object") {
+      const json = JSON.stringify({ styles: caps.styles, captionStyles: caps.captionStyles, htmlTemplates: caps.htmlTemplates, voices: caps.voices });
+      if (json.length < 400_000 && json !== db.getSetting("workerCaps")) db.setSetting("workerCaps", json);
+    }
+    // a machine without the Urdu/Arabic voice is never handed a job that needs it (it would come back silent)
+    const piper = caps?.piper === true;
+    const post = claimRemote(worker(req), (p) => piper || !needsPiper(p));
+    if (!post) return void res.json({ job: null });
+    const s = db.getSettings();
+    res.json({
+      job: {
+        post,
+        brand: db.getBrand(post.brandId),
+        base: SERVER_URL,
+        settings: { voice: s.voice, autoVoiceover: s.autoVoiceover, autoMusic: s.autoMusic, musicVolume: s.musicVolume, defaultMusicMood: s.defaultMusicMood },
+      },
+    });
+  });
+
+  app.post("/api/worker/jobs/:id/progress", (req, res) => {
+    res.json({ keep: remoteProgress(String(req.params.id), worker(req), Number(req.body?.progress) || 0) });
+  });
+
+  // one output file of a claimed job: only inside that post's own render folder
+  app.put("/api/worker/jobs/:id/file", async (req, res) => {
+    const id = String(req.params.id);
+    if (!db.getPost(id)) throw httpErr(404, "Post not found");
+    const rel = String(req.query.path ?? "").replace(/\\/g, "/");
+    if (!rel.startsWith(`renders/${id}/`)) throw httpErr(400, "Files of a job go under its own render folder");
+    const size = await receiveFile(req, safeJoin(DATA_DIR, rel));
+    res.json({ ok: true, size });
+  });
+
+  app.post("/api/worker/jobs/:id/complete", (req, res) => {
+    const b = req.body ?? {};
+    const mediaUrls = Array.isArray(b.mediaUrls) ? b.mediaUrls.filter((u: unknown): u is string => typeof u === "string" && u.startsWith(SERVER_URL + "/files/")) : [];
+    if (!mediaUrls.length) throw httpErr(400, "mediaUrls is required");
+    for (const u of mediaUrls) {
+      const rel = decodeURIComponent(u.slice((SERVER_URL + "/files/").length));
+      if (!fs.existsSync(safeJoin(DATA_DIR, rel))) throw httpErr(400, `Missing uploaded file: ${rel}`);
+    }
+    const out = remoteComplete(String(req.params.id), worker(req), {
+      revision: Number(b.revision) || 0,
+      spec: b.spec && typeof b.spec === "object" ? b.spec : undefined,
+      mediaUrls,
+      thumbnailUrl: typeof b.thumbnailUrl === "string" && b.thumbnailUrl.startsWith(SERVER_URL + "/files/") ? b.thumbnailUrl : undefined,
+    });
+    res.json(out);
+  });
+
+  app.post("/api/worker/jobs/:id/fail", (req, res) => {
+    res.json({ ok: remoteFail(String(req.params.id), worker(req), String(req.body?.error ?? "Render failed").slice(0, 600)) });
+  });
+
+  // ---- one-time move of a local Studio to this server (only while STUDIO_ALLOW_IMPORT=1)
+  const importOpen = () => /^(1|true|yes)$/i.test(process.env.STUDIO_ALLOW_IMPORT ?? "");
+  app.get("/api/worker/import", (_req, res) => void res.json({ open: importOpen() }));
+  app.put("/api/worker/import/file", async (req, res) => {
+    if (!importOpen()) throw httpErr(403, "Import is closed. Set STUDIO_ALLOW_IMPORT=1 on the server to move a Studio here.");
+    const rel = String(req.query.path ?? "").replace(/\\/g, "/");
+    let abs: string;
+    if (rel === "db.sqlite") abs = path.join(DATA_DIR, "import", "db.sqlite");
+    else if (/^(uploads|renders|music\/library)\//.test(rel)) abs = safeJoin(DATA_DIR, rel);
+    else throw httpErr(400, "Only db.sqlite, uploads/, renders/ and music/library/ can be imported");
+    const size = await receiveFile(req, abs);
+    res.json({ ok: true, size });
+  });
+  app.post("/api/worker/import/apply", (_req, res) => {
+    if (!importOpen()) throw httpErr(403, "Import is closed.");
+    if (!fs.existsSync(path.join(DATA_DIR, "import", "db.sqlite"))) throw httpErr(400, "Upload db.sqlite first");
+    res.json({ ok: true, restarting: true });
+    console.log("[hosted] imported database received: restarting to load it");
+    setTimeout(() => process.exit(0), 600); // the process manager starts it again; config.ts swaps the database in
+  });
+}
+
+// ------------------------------------------------------------------ PC side
+const WORKER_ID = `${os.hostname()}-${process.pid}`;
+const UPLOAD_PART = Math.max(1, Number(process.env.UPLOAD_PART_MB) || 4) * 1024 * 1024; // 4 MB per request
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function call<T>(cfg: { url: string; token: string }, method: string, p: string, body?: unknown): Promise<T> {
+  const res = await fetch(cfg.url + p, {
+    method,
+    headers: { authorization: `Bearer ${cfg.token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60_000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`hosted Studio ${method} ${p}: ${res.status} ${text.slice(0, 200)}`);
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+async function capabilities() {
+  const s = await getStyles();
+  const v = await tryLoad(loadVoice);
+  let voices: unknown[] = [];
+  try {
+    voices = v?.listVoices() ?? [];
+  } catch {
+    /* none */
+  }
+  // Piper (Urdu / Arabic narration) installs itself on Windows only; set WORKER_PIPER=1 on a machine where it was set up by hand
+  const piper = /^(1|true|yes)$/i.test(process.env.WORKER_PIPER ?? "") || (process.platform === "win32" && !/^(0|false|no)$/i.test(process.env.WORKER_PIPER ?? ""));
+  return { ...s, voices, piper, platform: process.platform };
+}
+
+/** Every one of the hosted Studio's /files URLs inside a JSON text. */
+function fileRefs(json: string, base: string): string[] {
+  const out = new Set<string>();
+  const prefix = base + "/files/";
+  let i = 0;
+  while ((i = json.indexOf(prefix, i)) >= 0) {
+    let j = i + prefix.length;
+    while (j < json.length && !'"\\ \n)'.includes(json[j])) j++;
+    out.add(json.slice(i + prefix.length, j).split(/[?#]/)[0]);
+    i = j;
+  }
+  return [...out];
+}
+
+async function mirror(cfg: { url: string; token: string }, base: string, rel: string) {
+  const local = decodeURIComponent(rel);
+  if (local.startsWith("music/builtin/")) return; // generated on each machine
+  let abs: string;
+  try {
+    abs = safeJoin(DATA_DIR, local);
+  } catch {
+    return;
+  }
+  if (fs.existsSync(abs) && fs.statSync(abs).size > 0) return;
+  const res = await fetch(`${base}/files/${rel}`, { headers: { authorization: `Bearer ${cfg.token}` }, signal: AbortSignal.timeout(10 * 60_000) });
+  if (!res.ok || !res.body) throw new Error(`could not fetch ${rel} from the hosted Studio (${res.status})`);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  const tmp = abs + ".part";
+  await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(tmp));
+  fs.renameSync(tmp, abs);
+}
+
+async function upload(cfg: { url: string; token: string }, postId: string, rel: string) {
+  const abs = safeJoin(DATA_DIR, decodeURIComponent(rel));
+  if (!fs.existsSync(abs)) return false;
+  // in parts, so no single request outlives a reverse proxy's read timeout
+  const blob = await fs.openAsBlob(abs);
+  const parts = Math.max(1, Math.ceil(blob.size / UPLOAD_PART));
+  const target = `${cfg.url}/api/worker/jobs/${encodeURIComponent(postId)}/file?path=${encodeURIComponent(decodeURIComponent(rel))}&parts=${parts}`;
+  for (let i = 0; i < parts; i++) {
+    const body = blob.slice(i * UPLOAD_PART, (i + 1) * UPLOAD_PART);
+    let lastErr = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch(`${target}&part=${i}`, { method: "PUT", headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/octet-stream" }, body, signal: AbortSignal.timeout(50_000) });
+        if (res.ok) {
+          lastErr = "";
+          break;
+        }
+        lastErr = `${res.status} ${(await res.text()).slice(0, 160)}`;
+        if (res.status === 409 || res.status < 500) break; // not worth repeating this part
+      } catch (e: any) {
+        lastErr = String(e?.message ?? e);
+      }
+      await sleep(1500 * (attempt + 1));
+    }
+    if (lastErr) throw new Error(`upload of ${rel} failed at part ${i + 1}/${parts}: ${lastErr}`);
+  }
+  return true;
+}
+
+async function runJob(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string }) {
+  const id = job.post.id;
+  const base = job.base.replace(/\/$/, "");
+  const jobPath = `/api/worker/jobs/${encodeURIComponent(id)}`;
+  console.log(`[render-worker] job ${id} (${job.post.type}) from ${cfg.url}`);
+  try {
+    // 1. bring the media the post refers to onto this machine, and point the post at the local copies
+    const raw = JSON.stringify({ post: job.post, brand: job.brand });
+    for (const rel of fileRefs(raw, base)) await mirror(cfg, base, rel);
+    const local = JSON.parse(raw.split(base + "/files/").join(SERVER_URL + "/files/")) as { post: Post; brand?: Brand };
+    if (local.brand) db.saveBrand(local.brand);
+    const post = local.post as Post & { approvedPending?: boolean };
+    // the copy on this machine is only a render job: it must never be scheduled or published from here
+    delete post.scheduledAt;
+    delete post.approvedPending;
+    post.status = "draft";
+    post.mediaUrls = [];
+    db.savePost(post);
+    enqueueRender(id);
+
+    // 2. render with the normal local pipeline, reporting progress
+    let last = -1;
+    for (;;) {
+      await sleep(1500);
+      const cur = db.getPost(id);
+      if (!cur) throw new Error("the post disappeared from this machine during the render");
+      if (cur.status !== "rendering") break;
+      const p = cur.renderProgress ?? 0;
+      if (p !== last) {
+        last = p;
+        await call(cfg, "POST", `${jobPath}/progress`, { worker: WORKER_ID, progress: p }).catch(() => undefined);
+      }
+    }
+    const done = db.getPost(id)!;
+    if (done.status === "failed" || !done.mediaUrls?.length) throw new Error(done.error || "render produced no media");
+
+    // 3. upload what the finished post points at, then hand the post back with the server's addresses
+    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl });
+    for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
+    const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
+    const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
+    console.log(`[render-worker] job ${id} ${r.requeued ? "was edited meanwhile: it will render again" : "delivered"}`);
+  } catch (e: any) {
+    console.warn(`[render-worker] job ${id} failed: ${e?.message ?? e}`);
+    await call(cfg, "POST", `${jobPath}/fail`, { worker: WORKER_ID, error: String(e?.message ?? e) }).catch(() => undefined);
+  }
+}
+
+let busy = false;
+let lastError = "";
+let lastOkAt = 0;
+export const renderWorkerState = () => ({ configured: !!cloudConfig(), busy, lastOkAt: lastOkAt ? new Date(lastOkAt).toISOString() : undefined, lastError: lastError || undefined });
+
+async function tick() {
+  const cfg = cloudConfig();
+  if (!cfg || busy) return;
+  const q = queueState();
+  if (q.running || q.queued.length) return; // this machine's own renders first
+  busy = true;
+  try {
+    const r = await call<{ job: { post: Post; brand?: Brand; base: string } | null }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities() });
+    lastOkAt = Date.now();
+    if (lastError) console.log("[render-worker] connected to the hosted Studio again");
+    lastError = "";
+    if (r.job) await runJob(cfg, r.job);
+  } catch (e: any) {
+    const msg = String(e?.message ?? e);
+    if (msg !== lastError) console.warn(`[render-worker] ${msg}`);
+    lastError = msg;
+  } finally {
+    busy = false;
+  }
+}
+
+/** PC side: pull render jobs from the hosted Studio (does nothing until CLOUD_URL + CLOUD_WORKER_TOKEN are set). */
+export function startRenderWorker() {
+  if (HOSTED) return;
+  if (cloudConfig()) console.log(`[render-worker] rendering for ${cloudConfig()!.url}: scheduling and publishing are left to that server`);
+  setInterval(() => void tick(), 5_000).unref?.();
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Globe, Mic, Music, Save, Settings as SettingsIcon, Store, Video , Radar } from "lucide-react";
+import { Bot, Globe, HardDrive, Mic, Music, Save, Settings as SettingsIcon, Store, Video , Radar } from "lucide-react";
+import { StorageSection } from "../components/StorageSection";
 import { Instagram } from "../components/icons";
 import { api, type SettingsPatch, type SettingsX } from "../lib/api";
 import { useApi } from "../lib/useApi";
@@ -187,6 +188,10 @@ export default function SettingsPage() {
               <p className="mt-3 text-xs text-zinc-500">Add your own tracks by uploading audio files to a brand, or by putting files in <code className="font-mono">data/music/library/</code>.</p>
             </details>
           )}
+        </Section>
+
+        <Section icon={<HardDrive className="size-5" />} title="Storage" desc="Rendered videos are only needed until Instagram has them. Old ones can be removed to get disk space back.">
+          <StorageSection />
         </Section>
 
         <Section icon={<Store className="size-5" />} title="Etsy" desc="Reads your shop's listings, photos and reviews to make product reels (Etsy page).">

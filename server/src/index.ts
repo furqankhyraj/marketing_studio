@@ -5,9 +5,12 @@ import multer from "multer";
 import path from "node:path";
 import fs from "node:fs";
 import http from "node:http";
+import { pathToFileURL } from "node:url";
 import { nanoid } from "nanoid";
 import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
-import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, fileUrlFor, nowIso } from "./config.ts";
+import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, nowIso } from "./config.ts";
+import { assertHostedConfig, installAuth, installDashboard, internalApiToken, migrateBaseUrl, principalOf } from "./hosted.ts";
+import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
 import { runAudit } from "./audit.ts";
@@ -21,8 +24,10 @@ import * as ig from "./instagram.ts";
 import { startWorkers } from "./workers.ts";
 import { registerGrowthRoutes } from "./growth.ts";
 
+assertHostedConfig();
 const app = express();
-app.use(cors());
+installAuth(app); // hosted mode: login cookie or bearer token on everything but /files
+if (!HOSTED) app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
 app.use((req, _res, next) => {
@@ -55,7 +60,11 @@ const optStr = (v: unknown) => (typeof v === "string" ? v.trim() || undefined : 
 const p = (req: Request, k: string) => String(req.params[k]);
 
 // ---------- health / settings / styles ----------
-app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION, render: queueState() }));
+app.get("/api/health", (req, res) => {
+  // hosted: strangers only learn that the server is up
+  if (HOSTED && !principalOf(req)) return void res.json({ ok: true });
+  res.json({ ok: true, version: VERSION, role: ROLE, render: queueState(), ...(HOSTED ? {} : { renderWorker: renderWorkerState() }) });
+});
 
 app.get("/api/settings", (_req, res) => res.json(db.getSettings()));
 app.patch("/api/settings", (req, res) => {
@@ -72,7 +81,12 @@ app.patch("/api/settings", (req, res) => {
   if (typeof b.claudeOauthToken === "string") b.claudeOauthToken = b.claudeOauthToken.replace(/\s+/g, ""); // terminals wrap the long token across lines
   if (typeof b.claudeOauthToken === "string" && b.claudeOauthToken && !/^sk-ant-oat\d*-[A-Za-z0-9_-]{20,}$/.test(b.claudeOauthToken)) throw bad("That doesn't look like a Claude Code token (it starts with sk-ant-oat01-). Run `claude setup-token` to get one.");
   if (b.llmProvider !== undefined && !["auto", "api", "subscription"].includes(b.llmProvider)) throw bad("llmProvider must be auto, api or subscription");
-  for (const k of ["anthropicApiKey", "igAppSecret", "pexelsApiKey", "pixabayApiKey", "claudeOauthToken", "apifyToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
+  for (const k of ["anthropicApiKey", "igAppSecret", "pexelsApiKey", "pixabayApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
+  if (typeof b.cloudUrl === "string") {
+    const u = b.cloudUrl.trim().replace(/\/+$/, "");
+    if (u && !/^https?:\/\//.test(u)) throw bad("cloudUrl must start with https://");
+    db.setSetting("cloudUrl", u);
+  }
   if (typeof b.llmProvider === "string") db.setSetting("llmProvider", b.llmProvider === "auto" ? "" : b.llmProvider);
   for (const k of ["anthropicModel", "igAppId", "timezone", "voice"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
   if (typeof b.publicBaseUrl === "string") db.setSetting("publicBaseUrl", b.publicBaseUrl.trim().replace(/\/$/, ""));
@@ -101,7 +115,7 @@ app.get("/api/voices", async (_req, res) => {
     const v = await loadVoice();
     res.json(v.listVoices());
   } catch {
-    res.json([]);
+    res.json(HOSTED ? (workerCaps()?.voices ?? []) : []);
   }
 });
 
@@ -574,6 +588,21 @@ app.get("/api/mcp/config", (_req, res) => {
 (await import("./pinterest.ts")).registerPinterestRoutes(app); // Pinterest pin queue + publisher-agent claim API; see CONTRACTS.md "Pinterest"
 (await import("./clips.ts")).registerClipRoutes(app); // long video → short clips (jobs, transcript, clip posts); see CONTRACTS.md "Clips"
 
+(await import("./cleanup.ts")).registerStorageRoutes(app); // disk usage + cleanup of published videos
+registerWorkerRoutes(app); // hosted mode: the render PC's queue API (remote-render.ts)
+
+// Hosted mode: the MCP server over HTTP at /mcp (same tools as the stdio server), behind the same bearer token.
+if (HOSTED) {
+  process.env.SOCIAL_MCP_API = `http://127.0.0.1:${PORT}`;
+  process.env.SOCIAL_MCP_TOKEN = internalApiToken();
+  const mcpEntry = path.join(ROOT_DIR, "mcp", "src", "http.ts");
+  app.all("/mcp", async (req, res) => {
+    const { handleMcp } = await import(pathToFileURL(mcpEntry).href);
+    await handleMcp(req, res, req.body);
+  });
+}
+installDashboard(app); // hosted mode: the built dashboard + single-page fallback
+
 // ---------- errors ----------
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
@@ -594,14 +623,17 @@ function listen(host: string) {
   srv.listen(PORT, host);
   return srv;
 }
-const host = process.env.HOST;
+const host = process.env.HOST || (HOSTED ? "0.0.0.0" : undefined); // hosted: behind a reverse proxy in a container
 if (host) listen(host);
 else {
   listen("127.0.0.1");
   listen("::1");
 }
 console.log(`Social MCP Studio API v${VERSION} on http://localhost:${PORT}  (data: ${DATA_DIR})`);
+migrateBaseUrl();
 resumeRenderQueue();
 startWorkers();
+void import("./cleanup.ts").then((m) => m.startCleanupWorker()); // daily: delete videos of posts published long ago
+startRenderWorker(); // PC side of the split setup (idle until a hosted Studio is configured)
 
 process.on("unhandledRejection", (e: any) => console.error("[unhandledRejection]", e?.message ?? e));
