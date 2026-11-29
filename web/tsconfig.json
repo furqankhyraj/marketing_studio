@@ -16,5 +16,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "../shared/types.ts", "vite.config.ts"]
+  "include": ["src", "../shared/types.ts"]
 }
