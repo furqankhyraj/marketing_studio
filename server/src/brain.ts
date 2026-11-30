@@ -106,9 +106,15 @@ export function heuristicBrain(brand: Brand, s?: ScrapeResult): BrandBrain {
   const corpus = [desc, s?.title, s?.description, ...(s?.headings ?? []), s?.text].filter(Boolean).join(". ");
   const keywords = topKeywords(corpus, 14);
   const etsy = isEtsy(brand.website);
-  const academy = /academy|course|class|lesson|learn|school|tutor|teach|student|quran|arabic/i.test(corpus + brand.name);
-  const handmade = etsy || /handmade|handcrafted|etsy|crafted|artisan|custom|personali[sz]ed/i.test(corpus);
-  const niche = academy ? "online education" : handmade ? "handmade & gifts" : keywords.slice(0, 2).join(" ") || "small business";
+  // whole words, and more than one of them: "Classic polo" is not a class and "custom tees" are not handmade gifts
+  const hits = (re: RegExp) => new Set((corpus.toLowerCase().match(re) ?? []).map((w) => w.replace(/s$/, ""))).size;
+  const apparel = !etsy && hits(/\b(t-?shirts?|tees?|hoodies?|sweatshirts?|streetwear|apparel|clothing|polos?|jeans|jackets?|sneakers|outfits?|drop[- ]shoulders?|oversized|menswear|womenswear)\b/g) >= 2;
+  const academy =
+    !apparel &&
+    (/\b(academy|school|institute|madrasa|tuition)\b/i.test(brand.name) ||
+      hits(/\b(academy|courses?|classes|lessons?|schools?|tutors?|tutoring|teachers?|students?|curriculum|enrol+ments?|quran|tajweed)\b/g) >= 2);
+  const handmade = !apparel && (etsy || /\b(handmade|handcrafted|hand-crafted|etsy|artisans?|personali[sz]ed)\b/i.test(corpus));
+  const niche = academy ? "online education" : handmade ? "handmade & gifts" : apparel ? "streetwear & apparel" : keywords.slice(0, 2).join(" ") || "small business";
   const summary =
     desc ||
     s?.description ||
@@ -121,27 +127,37 @@ export function heuristicBrain(brand: Brand, s?: ScrapeResult): BrandBrain {
       ? ["Online courses", "Live classes", "1:1 tutoring"]
       : handmade
         ? ["Handmade products", "Custom orders", "Gift sets"]
-        : keywords.slice(0, 3).map(cap);
+        : apparel
+          ? ["T-shirts", "Hoodies", "New drops"]
+          : keywords.slice(0, 3).map(cap);
   const audience = academy
     ? "Students and parents looking for structured, trustworthy online learning"
     : handmade
       ? "Gift shoppers and people who love unique, handmade pieces"
-      : `People interested in ${keywords.slice(0, 3).join(", ") || niche}`;
+      : apparel
+        ? "Young, style-conscious shoppers who follow street culture and buy clothes online"
+        : `People interested in ${keywords.slice(0, 3).join(", ") || niche}`;
   const voice = academy
     ? "Warm, encouraging and clear — like a patient teacher"
     : handmade
       ? "Friendly, personal and crafty — the maker talking to you"
-      : "Friendly, confident and helpful";
+      : apparel
+        ? "Bold, confident and short — talks like the community that wears it"
+        : "Friendly, confident and helpful";
   const pillars = academy
     ? ["Quick lessons", "Student wins", "Behind the scenes", "Myths & mistakes", "How to start"]
     : handmade
       ? ["Making-of process", "Product spotlights", "Gift ideas", "Customer stories", "Behind the scenes"]
-      : ["Tips", "Product spotlights", "Behind the scenes", "Customer stories", "FAQs"];
+      : apparel
+        ? ["New drops", "Fit checks & styling", "Fabric & print quality", "Customer fits", "Behind the drop"]
+        : ["Tips", "Product spotlights", "Behind the scenes", "Customer stories", "FAQs"];
   const ctas = etsy
     ? ["Shop on Etsy — link in bio", "Comment SHOP and I'll DM you the link"]
     : academy
       ? ["Book a free trial class — link in bio", "Comment LEARN for the details"]
-      : ["Link in bio", "Comment INFO and we'll DM you"];
+      : apparel
+        ? ["Shop the drop — link in bio", "Comment DROP and we'll DM you the link"]
+        : ["Link in bio", "Comment INFO and we'll DM you"];
   const colors = paletteFromColors(s?.colors ?? [], brand.name);
   return {
     summary,
@@ -159,7 +175,9 @@ export function heuristicBrain(brand: Brand, s?: ScrapeResult): BrandBrain {
       ? ["Structured curriculum", "Qualified, caring teachers", "Flexible online schedule"]
       : handmade
         ? ["Made by hand in small batches", "Personal touch on every order", "Unique designs you won't find in stores"]
-        : ["Personal service", "Quality you can see"],
+        : apparel
+          ? ["Original designs in limited drops", "Fabric and print quality you can feel"]
+          : ["Personal service", "Quality you can see"],
     ctas,
     keywords: keywords.length ? keywords.slice(0, 12) : [niche.replace(/\s+/g, "")],
     contentPillars: pillars,
