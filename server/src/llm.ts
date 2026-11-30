@@ -46,6 +46,8 @@ function runClaudeCli(system: string, user: string, model: string, timeoutMs = 2
         const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secrets.claudeOauth() };
         delete env.ANTHROPIC_API_KEY; // would take precedence over the subscription token
         delete env.ANTHROPIC_AUTH_TOKEN;
+        // the CLI has no business knowing this server's own logins and tokens
+        for (const k of Object.keys(env)) if (/^(STUDIO_|CLOUD_WORKER_TOKEN$|SOCIAL_MCP_TOKEN$)/.test(k)) delete env[k];
         const args = ["-p", "--output-format", "json", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model];
         const child = spawn(cliPath(), args, { cwd: os.tmpdir(), env, windowsHide: true });
         let out = "";
