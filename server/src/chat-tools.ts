@@ -1092,7 +1092,7 @@ export function buildTools(): ChatTool[] {
       name: "connect_instagram_url",
       description:
         "Get the Instagram connect link for a brand (Instagram Login, or Unified login via Facebook Login for Business with mode facebook_login). The user opens it and logs in themselves; never ask for passwords or tokens. If the method needs a system-user token, this returns steps for the owner to paste it in Studio themselves.",
-      input_schema: obj({ brandId: S.brandId, mode: { type: "string", enum: ["instagram_login", "facebook_login"], description: "Connection method; omit to use the brand's current one / whichever app is set up." } }, ["brandId"]),
+      input_schema: obj({ brandId: S.brandId, mode: { type: "string", enum: ["instagram_login", "facebook_login"], description: "Connection method; omit for the brand's current one (Instagram Login if not connected). facebook_login only when the owner chose Unified login." } }, ["brandId"]),
       run: async ({ brandId, mode }) => {
         const b = brandOrThrow(brandId);
         try {
