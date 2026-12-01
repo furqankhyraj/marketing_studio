@@ -6,6 +6,7 @@ import { listPosts, getSettings, getBrand, listBrands, listAutomations, hasComme
 import { workerMode } from "./cloud-config.ts";
 import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername, publishingQuota } from "./instagram.ts";
 import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
+import { engageActive, engageComment, revealDueQuizzes } from "./engage.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
@@ -63,10 +64,11 @@ export async function commentPollTick() {
   if (pollerBusy || workerMode()) return;
   pollerBusy = true;
   try {
+    await revealDueQuizzes().catch((e) => console.warn(`[quiz] ${e?.message ?? e}`));
     for (const brand of listBrands()) {
       if (!brand.igConnected || !getIgCreds(brand.id)) continue;
       const autos = listAutomations(brand.id).filter((a) => a.enabled);
-      if (!autos.length) continue;
+      if (!autos.length && !engageActive(brand)) continue;
       try {
         await pollBrand(brand.id, autos);
       } catch (e: any) {
@@ -89,6 +91,8 @@ async function pollBrand(brandId: string, autos: Automation[]) {
     const mid = a.postId ? posts.find((p) => p.id === a.postId)?.igMediaId : undefined;
     if (mid) ids.add(mid);
   }
+  for (const p of posts) if (p.quiz?.enabled && p.igMediaId) ids.add(p.igMediaId); // quiz posts, even older ones
+  const brand = getBrand(brandId)!;
   for (const mediaId of ids) {
     let comments: Awaited<ReturnType<typeof listMediaComments>> = [];
     try {
@@ -104,6 +108,11 @@ async function pollBrand(brandId: string, autos: Automation[]) {
       const ts = Date.parse(c.timestamp);
       const postId = mediaToPost.get(mediaId);
       const auto = autos.find((a) => (!a.postId || a.postId === postId) && ts >= Date.parse(a.createdAt) && matches(a, c.text ?? ""));
+      if (!auto) {
+        // no keyword: quiz answer, question for the owner, thank-you reply or nothing (engage.ts)
+        saveComment(await engageComment(brand, mediaId, posts.find((p) => p.id === postId), { id: c.id, text: c.text ?? "", username, timestamp: c.timestamp }));
+        continue;
+      }
       const log = {
         id: nanoid(12),
         brandId,
@@ -112,6 +121,7 @@ async function pollBrand(brandId: string, autos: Automation[]) {
         username,
         text: c.text ?? "",
         matchedKeyword: auto?.keyword,
+        kind: "keyword" as const,
         replied: false,
         dmSent: false,
         error: undefined as string | undefined,

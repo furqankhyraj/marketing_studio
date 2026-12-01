@@ -643,6 +643,7 @@ app.get("/api/brands/:id/instagram/insights", async (req, res) => {
 
 registerGrowthRoutes(app); // growth: hooks, alt text, covers, trial/collab/audio options
 (await import("./dailyjobs.ts")).registerDailyJobRoutes(app); // daily feed drafts + pre-approved recurring series
+(await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./autopost-routes.ts")).registerAutopostRoutes(app); // image posts, autopilot, occasions
 
 // ---------- mcp config ----------

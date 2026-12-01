@@ -520,6 +520,11 @@ export async function replyToComment(brandId: string, commentId: string, message
   const { ctx } = creds(brandId);
   return post(`${commentId}/replies`, ctx, { message });
 }
+/** A top-level comment by the brand on its own media: POST /{ig-media-id}/comments (not supported on live video). */
+export async function commentOnMedia(brandId: string, mediaId: string, message: string): Promise<{ id?: string }> {
+  const { ctx } = creds(brandId);
+  return post(`${mediaId}/comments`, ctx, { message });
+}
 export async function privateReply(brandId: string, commentId: string, text: string) {
   const { ctx, igUserId } = creds(brandId);
   return post(`${igUserId}/messages`, ctx, { recipient: { comment_id: commentId }, message: { text } });

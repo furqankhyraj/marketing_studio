@@ -293,6 +293,64 @@ export interface CommentLog {
   dmSent: boolean;
   error?: string;
   createdAt: string;
+  // comment engagement (engage.ts)
+  kind?: "keyword" | "thanks" | "quiz-correct" | "quiz-other" | "question" | "skipped";
+  replyText?: string;           // what was replied (thank-you / quiz variant, or the owner's answer)
+  postId?: ID;                  // Studio post the media belongs to
+  commentedAt?: string;         // the comment's own time on Instagram
+  needsReply?: boolean;         // a question for the owner: never answered automatically
+  answeredAt?: string;          // owner's reply sent (or dismissed) for a queued question
+  dismissed?: boolean;
+  skipReason?: string;
+}
+
+/** Approval of a set of reply texts by the owner (dashboard only); any edit makes contentHash stale. */
+export interface TextApproval {
+  by: string;
+  at: string;
+  contentHash: string;
+}
+
+/**
+ * Thank-you replies for comments that match no keyword automation: short owner-approved replies, rotated so the same
+ * text isn't used again within the last `avoidLast` replies. Questions are never thanked: they go to the
+ * "needs a reply" queue.
+ */
+export interface ThanksSettings {
+  enabled: boolean;
+  replies: string[];
+  avoidLast?: number;           // default 5
+  maxPerHour?: number;          // Studio's own cap (Meta publishes no per-hour number for comment replies); default 30
+  startedAt?: string;           // comments older than this are never answered (set when switched on)
+  approval?: TextApproval;
+  recent?: number[];            // indexes of the last replies used (rotation)
+}
+
+/**
+ * Quiz / fill-in-the-blank automation on one post: correct answers get an owner-approved reply (variants rotated);
+ * replies before revealAt must not contain the answer. At revealAt Studio comments the reveal text on the post, and
+ * replies switch to the after-reveal variants.
+ */
+export interface QuizSettings {
+  enabled: boolean;
+  answers: string[];            // accepted answers (any script / spelling); matched case- and diacritic-insensitively
+  correctBefore: string[];      // replies to correct answers before the reveal (must not contain an answer)
+  correctAfter?: string[];      // after the reveal (may contain the answer)
+  otherBefore?: string;         // optional gentle reply to other comments before the reveal
+  otherAfter?: string;          // optional reply to other comments after the reveal
+  dmText?: string;              // optional DM to correct answers (none by default)
+  revealAt?: string;            // ISO
+  revealComment?: string;       // top-level comment posted at revealAt (answer + reference)
+  revealedAt?: string;
+  revealCommentId?: string;
+  revealError?: string;
+  startedAt?: string;
+  approval?: TextApproval;
+  recent?: number[];
+}
+
+export interface EngageSettings {
+  thanks?: ThanksSettings;
 }
 
 export interface Settings {
@@ -418,6 +476,7 @@ export interface Post {
   hookVariants?: HookVariant[]; // last generated hook A/B variants
   publishWarnings?: string[];   // optional params Instagram rejected on the last publish (retried without them)
   daily?: DailyRef;             // made by a daily job (dailyjobs.ts)
+  quiz?: QuizSettings;          // quiz / fill-in-the-blank comment automation for this post (engage.ts)
 }
 
 // ---------- Image posts (single 4:5 feed graphic, autopost agent) ----------
@@ -806,6 +865,7 @@ export interface PinterestSettings {
 export interface Brand {
   pinterest?: PinterestSettings; // undefined = off
   dailyJobs?: DailyJobs;        // daily feed + recurring series (dailyjobs.ts)
+  engage?: EngageSettings;      // thank-you replies + questions queue (engage.ts)
 }
 
 /** GET /api/brands/:id/pinterest */

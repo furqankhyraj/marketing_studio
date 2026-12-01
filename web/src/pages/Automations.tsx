@@ -9,6 +9,7 @@ import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
+import { QuizCard, ThanksAndQueue } from "../components/EngageCards";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 
 const BLANK: AutomationInput = { keyword: "", replyText: "Just sent you a DM! 📩", dmText: "", link: "", postId: "", enabled: true };
@@ -84,6 +85,9 @@ function AutomationsInner({ brandId }: { brandId: string }) {
           <Link to="/instagram"><Button size="sm">Connect Instagram</Button></Link>
         </Card>
       )}
+
+      <ThanksAndQueue brandId={brandId} />
+      <QuizCard brandId={brandId} />
 
       {rules.loading ? (
         <div className="grid gap-4 md:grid-cols-2"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
