@@ -631,6 +631,11 @@ app.get("/api/instagram/callback", async (req, res) => {
     back(`ig=error&message=${encodeURIComponent(e.message)}`);
   }
 });
+app.get("/api/brands/:id/facebook-page", async (req, res) => res.json((await import("./fbpage.ts")).facebookPageOf(brandOr404(p(req, "id")))));
+app.patch("/api/brands/:id/facebook-page", async (req, res) => {
+  const fbp = await import("./fbpage.ts");
+  res.json(fbp.facebookPageOf(fbp.setFacebookPage(brandOr404(p(req, "id")).id, req.body ?? {})));
+});
 app.delete("/api/brands/:id/instagram", (req, res) => res.json(ig.disconnect(brandOr404(p(req, "id")).id)));
 app.get("/api/brands/:id/instagram/insights", async (req, res) => {
   const b = brandOr404(p(req, "id"));

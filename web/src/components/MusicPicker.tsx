@@ -25,6 +25,7 @@ export function MusicPicker({ post, onChanged }: { post: Post; onChanged: (p: Po
   }, [post.id, curTrack, curVol]);
 
   if (post.type === "carousel" || post.type === "image") return null;
+  if ((post.spec as { kind?: string })?.kind === "video") return null; // own finished reel: its audio stays as made
   const list: MusicTrackX[] = tracks.data ?? [];
   const selected = list.find((t) => t.id === track);
   const dirty = track !== curTrack || vol !== curVol;

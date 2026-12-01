@@ -1,13 +1,14 @@
 import { nanoid } from "nanoid";
-import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, Brand } from "../../shared/types.ts";
+import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, VideoAsIsSpec, Brand } from "../../shared/types.ts";
 import { isPhotoSpec, normalizePhotoSpec } from "./photopost.ts";
+import { isVideoAsIsSpec, normalizeVideoSpec } from "./videopost.ts";
 import { isImageSpec, normalizeImageSpec } from "./imagepost.ts";
 import { nowIso } from "./config.ts";
 import { savePost , listAssets } from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
 import { capHashtags, composeCaption } from "./hashtags.ts";
 
-export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec;
+export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec;
 export { isImageSpec, isPhotoSpec };
 
 export const isHtmlSpec = (s: any): s is HtmlReelSpec => !!s && s.engine === "hyperframes";
@@ -28,6 +29,11 @@ function framePhones(spec: any, brandId: string) {
 
 export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec {
   if (!spec || typeof spec !== "object") throw new Error("spec is required");
+  if (isVideoAsIsSpec(spec)) {
+    // the owner's own finished video, posted as-is (videopost.ts)
+    if (type !== "reel") throw new Error("an as-is video is a reel post");
+    return normalizeVideoSpec(spec, brand.id);
+  }
   if (isPhotoSpec(spec)) {
     // the owner's own design, posted as-is (photopost.ts): only its images can change, never a template
     if (type !== "image" && type !== "carousel") throw new Error("as-is images can only be image or carousel posts");

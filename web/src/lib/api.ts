@@ -168,6 +168,11 @@ export const api = {
   // image posts + autopilot (autopost)
   imageDesigns: () => request<{ id: ImageDesign; description: string }[]>("GET", "/api/image-designs"),
   createImagePost: (brandId: string, b: Record<string, unknown>) => request<Post>("POST", `/api/brands/${brandId}/image-posts`, b),
+  /** The owner's own finished video as a reel, as-is (no re-encode). Lands in "ready" for approval, or "failed" with the reason. */
+  createVideoPost: (brandId: string, b: { mediaAssetId: string; caption?: string; hashtags?: string[]; coverAssetId?: string; coverOffsetMs?: number; scheduledAt?: string }) =>
+    request<Post>("POST", `/api/brands/${brandId}/video-posts`, b),
+  facebookPage: (brandId: string) => request<{ enabled: boolean; pageId?: string }>("GET", `/api/brands/${brandId}/facebook-page`),
+  setFacebookPage: (brandId: string, b: { enabled?: boolean; pageId?: string }) => request<{ enabled: boolean; pageId?: string }>("PATCH", `/api/brands/${brandId}/facebook-page`, b),
   /** The owner's own finished image(s), posted unchanged (no template). Lands in "ready" for approval. */
   createPhotoPost: (brandId: string, b: { mediaAssetIds: string[]; caption?: string; hashtags?: string[]; altText?: string | string[]; scheduledAt?: string; padColor?: string }) =>
     request<Post>("POST", `/api/brands/${brandId}/photo-posts`, b),

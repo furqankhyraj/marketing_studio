@@ -111,7 +111,7 @@ async function heuristicChange(post: Post, text: string): Promise<{ post: Partia
 }
 
 export async function requestChange(postId: string, text: string): Promise<Post> {
-  if ((getPost(postId)?.spec as { kind?: string } | undefined)?.kind === "photo")
+  if (["photo", "video"].includes((getPost(postId)?.spec as { kind?: string } | undefined)?.kind ?? ""))
     throw Object.assign(
       new Error("This post is your own design, posted exactly as uploaded, so it can't be redesigned. Edit the caption, hashtags or alt text, or replace the image (update the post's spec with new image asset ids)."),
       { status: 400 },

@@ -8,7 +8,7 @@ import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
-import { Badge, Button, Card, Field, Input, PageHeader, Select, Skeleton } from "../components/ui";
+import { Badge, Button, Card, Field, Input, PageHeader, Select, Skeleton, Toggle } from "../components/ui";
 
 function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value?: number }) {
   return (
@@ -32,6 +32,12 @@ function InstagramInner({ brandId }: { brandId: string }) {
   const mode: IgAuthMode = modePick ?? brand?.igAuthMode ?? "instagram_login";
   const unified = mode === "facebook_login";
   const [steps, setSteps] = useState<string | null>(null);
+  const fbPage = useApi(() => api.facebookPage(brandId), [brandId]);
+  const [pageIdInput, setPageIdInput] = useState<string | null>(null);
+  const savePage = async (b: { enabled?: boolean; pageId?: string }) => {
+    setBusy("fb");
+    try { fbPage.setData(await api.setFacebookPage(brandId, b)); setPageIdInput(null); toast("success", "Saved"); } catch (e) { fail(e, "Couldn't save"); } finally { setBusy(null); }
+  };
 
   const oauth = async () => {
     setBusy("oauth");
@@ -67,6 +73,23 @@ function InstagramInner({ brandId }: { brandId: string }) {
             </div>
             <Button variant="secondary" icon={<LogOut className="size-4" />} loading={busy === "disconnect"} onClick={disconnect}>Disconnect</Button>
           </Card>
+          {fbPage.data && (
+            <Card className="space-y-3 p-5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold">Also post to the Facebook Page</div>
+                  <div className="text-xs text-zinc-500">After Instagram confirms a post, the same image, carousel or reel and caption go to the linked Page. Stories aren't copied. A Facebook problem never affects the Instagram post.{brand?.igAuthMode !== "facebook_login" ? " Needs the Unified login connection." : ""}</div>
+                </div>
+                <Toggle checked={fbPage.data.enabled} disabled={busy !== null || !fbPage.data.pageId} label="Also post to the Facebook Page" onChange={(v) => savePage({ enabled: v })} />
+              </div>
+              <Field label="Facebook Page id" hint="The Page's numeric id">
+                <div className="flex gap-2">
+                  <Input inputMode="numeric" value={pageIdInput ?? fbPage.data.pageId ?? ""} onChange={(e) => setPageIdInput(e.target.value.replace(/\D/g, ""))} className="max-w-60" />
+                  <Button size="sm" variant="secondary" disabled={pageIdInput === null || busy !== null} onClick={() => savePage({ pageId: pageIdInput ?? "" })}>Save</Button>
+                </div>
+              </Field>
+            </Card>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             {insights.loading ? <><Skeleton className="h-24" /><Skeleton className="h-24" /></> : (
               <>

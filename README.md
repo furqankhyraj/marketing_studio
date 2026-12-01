@@ -333,6 +333,15 @@ flowchart LR
 
 **Your own designs, posted as-is.** Finished artwork goes out exactly as designed: no template, no added text. In the dashboard, hover over an image in the brand's media library and click **Post as-is**. From Claude, use `create_photo_post` with the asset ids: one image makes a feed post, 2–10 make a carousel. The server only makes the copy Instagram accepts (JPEG, sRGB, at most 1440 px wide, under 8 MB, ratio between 4:5 and 1.91:1). If an image's ratio falls outside that range it gets padding, never a crop, and carousel slides are padded to the first slide's ratio. This runs on the server itself, so it works on a hosted Studio without a render PC. To get files onto a hosted Studio, use the browser upload, `upload_asset` (it sends a local file up, up to 30 MB) or `add_asset_from_url` (any public https link, up to 40 MB). Like every post, as-is posts wait for your approval.
 
+**Your own reels, posted as-is.** An MP4 or MOV you made goes out as a reel exactly as it is: no render, no re-encode, no added music. Use **Post as-is** on a library video, or `create_video_post` from Claude.
+- Studio reads the file and checks it against Instagram's reel specs: H.264 or HEVC, AAC, 23–60 fps, at most 1920 px wide, 3 s to 15 min, under 300 MB and 25 Mbps, with the moov atom at the front.
+- If Instagram wouldn't take the file, Studio refuses it and says exactly why. The cover is either an image from the library or a frame from the video.
+
+**Also post to the Facebook Page.** This is per brand and off by default: Instagram page → *Also post to the Facebook Page*, or `set_facebook_page` from Claude.
+- After Instagram confirms a post, the same media and caption go to the linked Page: images as photos, carousels as one multi-photo post, reels as Page reels (3–90 s, at most 30 a day). Stories aren't copied.
+- It needs the Unified-login connection. The system user needs content access to the Page, and the token needs `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`.
+- A Facebook failure is shown on the post and never touches the Instagram post.
+
 **Daily jobs (no AI, server-side).** Set on the Autopilot page, or from Claude with `set_daily_feed`, `set_series_item`, `set_series_settings`, `run_daily_jobs` and `daily_jobs_status`.
 - *Daily feed:* an https JSON API whose items each have a finished image becomes one as-is post per day.
   - Drafts are kept ready for the next 7 days, with captions built only from the item's fields through a template. `{{speakerEn|speakerUr}}` takes the first field that has a value, so a caption switches to English on its own once the API adds that field.

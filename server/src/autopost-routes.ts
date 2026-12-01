@@ -12,6 +12,7 @@ import { autopilotDigest, autopilotOf, autopilotStatus, planAutopilot, runAutopi
 import { OCCASIONS, upcomingOccasions } from "./occasions.ts";
 import { capHashtags, heuristicHashtags, keywordFirstCaption } from "./hashtags.ts";
 import { cleanPadColor, photoSources, runPhotoJob } from "./photopost.ts";
+import { normalizeVideoSpec, runVideoJob } from "./videopost.ts";
 import { cleanCollaborators, MAX_ALT_TEXT } from "./igparams.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -106,6 +107,41 @@ export async function createPhotoPost(brandId: string, body: any) {
   return (await runPhotoJob(post.id)) ?? post;
 }
 
+/**
+ * Create an as-is reel from the owner's finished video (MP4/MOV in the library): no render, no re-encode. Lands in
+ * "ready" for approval like every post; refused with the reason if Instagram wouldn't take the file.
+ */
+export async function createVideoPost(brandId: string, body: any) {
+  const brand = brandOr404(brandId);
+  let spec;
+  try {
+    spec = normalizeVideoSpec({ assetId: body?.mediaAssetId, coverAssetId: body?.coverAssetId, coverOffsetMs: body?.coverOffsetMs }, brandId);
+  } catch (e: any) {
+    throw httpErr(400, e.message);
+  }
+  const caption = typeof body?.caption === "string" ? body.caption : "";
+  const scheduledAt = iso(body?.scheduledAt) ?? (body?.schedule === false ? undefined : nextSlotForBrand(brand));
+  const a = getAsset(spec.source.assetId);
+  const post = newPost({
+    brandId,
+    type: "reel",
+    title: typeof body?.title === "string" && body.title.trim() ? body.title.trim().slice(0, 120) : `Own reel: ${(caption.split("\n")[0] || a?.originalName || "video").slice(0, 60)}`,
+    hook: caption.split("\n")[0]?.slice(0, 150) ?? "",
+    caption,
+    hashtags: Array.isArray(body?.hashtags) ? capHashtags(body.hashtags) : [],
+    spec,
+    scheduledAt,
+  });
+  updatePost(post.id, (x) => {
+    x.status = "rendering";
+    x.renderProgress = 0;
+    x.audioName = ""; // keep the reel's own audio name: never rename it
+    const collab = cleanCollaborators(body?.collaborators);
+    if (collab.length) x.collaborators = collab;
+  });
+  return (await runVideoJob(post.id)) ?? post;
+}
+
 export function registerAutopostRoutes(app: Express) {
   const id = (req: Request) => String(req.params.id);
 
@@ -119,6 +155,7 @@ export function registerAutopostRoutes(app: Express) {
     res.status(201).json(body.asIs === true ? await createPhotoPost(id(req), body) : await createImagePost(id(req), body));
   });
   app.post("/api/brands/:id/photo-posts", async (req, res) => res.status(201).json(await createPhotoPost(id(req), req.body ?? {})));
+  app.post("/api/brands/:id/video-posts", async (req, res) => res.status(201).json(await createVideoPost(id(req), req.body ?? {})));
 
   // ----- autopilot -----
   app.get("/api/brands/:id/autopilot", (req, res) => {

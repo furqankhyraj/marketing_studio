@@ -191,6 +191,13 @@ export async function mockHandle(method: string, path: string, body: any): Promi
     case "GET /brands/:id/engage":
       return { thanks: { enabled: false, replies: [], avoidLast: 5, maxPerHour: 30, recent: [], approved: false }, queue: [] };
     case "GET /posts/:id/quiz": return null;
+    case "GET /brands/:id/facebook-page": return { enabled: false };
+    case "POST /brands/:id/video-posts": {
+      if (!brand) break;
+      const p = mkPost(brand, { title: "Own reel", status: "ready", type: "reel" });
+      posts.unshift(p);
+      return p;
+    }
     case "POST /brands/:id/photo-posts": {
       if (!brand) break;
       const p = mkPost(brand, { title: "Own design", status: "ready", type: "image" });

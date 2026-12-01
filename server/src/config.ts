@@ -41,7 +41,7 @@ export function fileUrlFor(absPath: string): string {
 
 /** Convert one of our /files URLs back to its absolute local path (or undefined if not ours). */
 export function localPathForUrl(url: string): string | undefined {
-  const m = url.match(/\/files\/(.+)$/);
+  const m = url.split(/[?#]/)[0].match(/\/files\/(.+)$/); // ignore cache-busting ?v=…
   if (!m) return undefined;
   const rel = m[1].split("/").map(decodeURIComponent).join(path.sep);
   const abs = path.resolve(DATA_DIR, rel);

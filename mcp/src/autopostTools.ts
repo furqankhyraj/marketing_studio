@@ -307,6 +307,55 @@ export function registerAutopostTools(server: McpServer) {
   );
 
   server.registerTool(
+    "create_video_post",
+    {
+      title: "Post your own finished video as a reel, as-is",
+      description: [
+        "Create a reel from the user's OWN finished video (MP4/MOV already in the brand library: upload_asset or add_asset_from_url), posted exactly as made: no render, no re-encode, no added text or music.",
+        "Studio checks it against Instagram's reel specs (H.264/HEVC, AAC ≤ 48 kHz mono/stereo, 23–60 fps, ≤ 1920 px wide, 3 s–15 min, ≤ 300 MB, ≤ 25 Mbps, moov atom at the front) and fails the post with the exact reason if Instagram wouldn't take it.",
+        "Cover: coverAssetId (an image in the library) or coverOffsetMs (a frame). The post lands in 'ready' and waits for the user's explicit approval; never approve or publish it on your own.",
+      ].join(" "),
+      inputSchema: {
+        brandId,
+        mediaAssetId: z.string().min(1).describe("Video asset id."),
+        caption: z.string().optional().describe("Instagram caption WITHOUT hashtags, exactly as the user wants it."),
+        hashtags: z.array(z.string()).max(5).optional(),
+        coverAssetId: z.string().optional().describe("Image asset id for the cover (needs publicBaseUrl)."),
+        coverOffsetMs: z.number().int().min(0).optional().describe("Else: the frame at this many milliseconds is the cover."),
+        scheduledAt: z.string().optional().describe("Suggested ISO time (takes effect only once the user approves)."),
+        title: z.string().optional(),
+        collaborators: z.array(z.string()).max(3).optional(),
+      },
+    },
+    safe(async ({ brandId, ...rest }) => {
+      const p = await post<Post>(`/brands/${enc(brandId)}/video-posts`, rest, 180_000);
+      const pr = (p.spec as any)?.probe;
+      return ok(
+        `${p.status === "failed" ? `Not usable as a reel: ${p.error}` : `Created as-is reel${pr ? ` (${pr.width}×${pr.height}, ${pr.durationSec}s, ${pr.fps} fps)` : ""}:\n${postLine(p)}\nShow it to the user; it publishes only after they approve it.`}`,
+        { id: p.id, status: p.status, error: p.error, mediaUrls: p.mediaUrls, spec: p.spec, caption: p.caption, scheduledAt: p.scheduledAt },
+      );
+    }),
+  );
+
+  server.registerTool(
+    "set_facebook_page",
+    {
+      title: "Also post to the brand's Facebook Page",
+      description:
+        "Per brand, off by default: after Instagram confirms a post, Studio posts the same media + caption to the linked Facebook Page (images as photos, carousels as one multi-photo post, reels as Page reels; stories aren't copied). Needs the brand connected with Unified login (system-user token) whose user can create content on the Page (pages_show_list, pages_read_engagement, pages_manage_posts). A Facebook failure is logged on the post (fbError) and never affects the Instagram post. Only switch it on when the user asks.",
+      inputSchema: {
+        brandId,
+        enabled: z.boolean().optional(),
+        pageId: z.string().regex(/^\d{5,25}$/).optional().describe("The Facebook Page's numeric id."),
+      },
+    },
+    safe(async ({ brandId, ...body }) => {
+      const r = await patch<any>(`/brands/${enc(brandId)}/facebook-page`, body);
+      return ok(`Facebook Page copy: ${r.enabled ? "on" : "off"}${r.pageId ? ` (Page ${r.pageId})` : " (no Page id set)"}.`, r);
+    }),
+  );
+
+  server.registerTool(
     "update_image_post",
     {
       title: "Edit an image post",

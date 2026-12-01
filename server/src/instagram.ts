@@ -14,6 +14,7 @@ import {
 } from "./igparams.ts";
 import { heuristicAltText } from "./alttext.ts";
 import { cleanupAfterPublish } from "./cleanup.ts";
+import { crossPostToPage } from "./fbpage.ts";
 import {
   type IgAuthMode, normalizeMode, graphBase, buildState, fbLoginDialogUrl, fbCodeExchangeUrl, appSecretProof,
   accountsFromAssigned, accountsFromPages, pickIgAccount, expiryIso, type IgAccountRef,
@@ -493,9 +494,11 @@ export async function publishPost(postId: string): Promise<Post> {
       x.error = undefined;
       x.publishWarnings = warnings.length ? warnings : undefined;
     })!;
-    // Instagram confirmed it (media id returned): free this server's copy of the media (setting cleanupAfterPublish)
+    // Instagram confirmed it (media id returned): copy it to the linked Facebook Page if that's on (never affects the
+    // Instagram post), then free this server's copy of the media (setting cleanupAfterPublish)
+    const fbDone = pub.id ? await crossPostToPage(postId) : undefined;
     const cleaned = pub.id ? await cleanupAfterPublish(postId) : undefined;
-    return cleaned ? (getPost(postId) ?? done) : done;
+    return cleaned || fbDone ? (getPost(postId) ?? done) : done;
   } catch (e: any) {
     updatePost(postId, (x) => {
       x.status = "failed";

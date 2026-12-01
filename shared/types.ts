@@ -242,7 +242,7 @@ export interface Post {
   hook: string;
   caption: string;              // Instagram caption (without hashtags)
   hashtags: string[];           // without '#'
-  spec: ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec; // PhotoSpec = the owner's own design posted as-is (type image or carousel); ImageSpec for type "image"; ReelSpec (Remotion) or HtmlReelSpec (HyperFrames, has engine:"hyperframes") for reel/story; CarouselSpec for carousel
+  spec: ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec; // PhotoSpec = the owner's own design posted as-is (type image or carousel); ImageSpec for type "image"; ReelSpec (Remotion) or HtmlReelSpec (HyperFrames, has engine:"hyperframes") for reel/story; CarouselSpec for carousel
   scheduledAt?: string;         // ISO
   postedAt?: string;
   igMediaId?: string;
@@ -474,6 +474,9 @@ export interface Post {
   publishWarnings?: string[];   // optional params Instagram rejected on the last publish (retried without them)
   daily?: DailyRef;             // made by a daily job (dailyjobs.ts)
   quiz?: QuizSettings;          // quiz / fill-in-the-blank comment automation for this post (engage.ts)
+  fbPostId?: string;            // the same post on the brand's Facebook Page (fbpage.ts)
+  fbPostedAt?: string;
+  fbError?: string;             // why the Facebook Page copy failed or was skipped (Instagram is unaffected)
 }
 
 // ---------- Image posts (single 4:5 feed graphic, autopost agent) ----------
@@ -537,6 +540,25 @@ export interface PhotoSpec {
   width?: number;               // output size of the first JPEG (filled when normalised)
   height?: number;
   padColor?: string;            // hex fill used only when a source has to be padded (default #ffffff)
+}
+
+/**
+ * As-is video reel (Post.type "reel"): the owner's finished MP4/MOV, posted exactly as made. No render and no
+ * re-encode: Studio only checks it against Instagram's reel specs (mp4probe.ts) and refuses a file Instagram wouldn't
+ * take, saying why. mediaUrls hold the file; cover = a cover image (coverUrl) or a frame offset.
+ */
+export interface VideoAsIsSpec {
+  kind: "video";
+  source: { assetId: ID; url: string };
+  probe?: { durationSec: number; width?: number; height?: number; fps?: number; videoCodec?: string; audioCodec?: string; bytes: number; editLists?: boolean };
+  coverAssetId?: ID;            // optional cover image from the library (sent as cover_url)
+  coverOffsetMs?: number;       // else this frame is the cover (thumb_offset)
+}
+
+/** Also publish to the brand's linked Facebook Page after Instagram confirms a post (off by default). */
+export interface FacebookPageSettings {
+  enabled: boolean;
+  pageId?: string;
 }
 
 // ---------- Autopilot (fully automatic weekly content, autopost agent) ----------
@@ -863,6 +885,7 @@ export interface Brand {
   pinterest?: PinterestSettings; // undefined = off
   dailyJobs?: DailyJobs;        // daily feed + recurring series (dailyjobs.ts)
   engage?: EngageSettings;      // thank-you replies + questions queue (engage.ts)
+  facebookPage?: FacebookPageSettings; // also post to the linked Facebook Page (fbpage.ts)
 }
 
 /** GET /api/brands/:id/pinterest */

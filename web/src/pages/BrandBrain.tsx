@@ -154,8 +154,8 @@ function BrainEditor({ brandId }: { brandId: string }) {
   const postAsIs = async (a: Asset) => {
     setPosting(a.id);
     try {
-      const p = await api.createPhotoPost(brandId, { mediaAssetIds: [a.id] });
-      if (p.status === "failed") toast("error", "Couldn't prepare the image", p.error);
+      const p = a.kind === "video" ? await api.createVideoPost(brandId, { mediaAssetId: a.id }) : await api.createPhotoPost(brandId, { mediaAssetIds: [a.id] });
+      if (p.status === "failed") toast("error", a.kind === "video" ? "Instagram won't take this video" : "Couldn't prepare the image", p.error);
       else toast("success", "Added to Approve", "Posted as-is once you approve it. Add the caption there.");
     } catch (e) { fail(e, "Couldn't create the post"); } finally { setPosting(null); }
   };
@@ -322,12 +322,12 @@ function BrainEditor({ brandId }: { brandId: string }) {
                   <div className="truncate">{a.originalName}</div>
                   <div className="opacity-70">{a.kind} · {fmtBytes(a.size)}</div>
                 </div>
-                {a.kind === "image" && (
+                {(a.kind === "image" || a.kind === "video") && (
                   <button
                     onClick={() => postAsIs(a)}
                     disabled={posting === a.id}
                     className="absolute left-1 top-1 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white opacity-100 transition hover:bg-violet-600 disabled:opacity-60 sm:opacity-0 sm:group-hover:opacity-100"
-                    title="Post this image unchanged (no template). It waits in Approve for your yes."
+                    title={a.kind === "video" ? "Post this video as a reel, exactly as made. It waits in Approve for your yes." : "Post this image unchanged (no template). It waits in Approve for your yes."}
                   >
                     {posting === a.id ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />} Post as-is
                   </button>

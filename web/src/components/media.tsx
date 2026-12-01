@@ -174,7 +174,7 @@ export function Dropzone({ onFiles, compact, disabled, children }: { onFiles: (f
         <UploadCloud className="size-5" />
       </div>
       <div className="text-sm font-semibold">{over ? "Drop to add" : "Drag & drop photos or videos"}</div>
-      <div className="text-xs text-zinc-500 dark:text-zinc-400">or click to browse · up to 10 files · images ≤ 25MB · mp4/mov/webm ≤ 500MB</div>
+      <div className="text-xs text-zinc-500 dark:text-zinc-400">or click to browse · up to 10 files · images ≤ 40MB · mp4/mov/webm ≤ 500MB</div>
       {children}
     </div>
   );

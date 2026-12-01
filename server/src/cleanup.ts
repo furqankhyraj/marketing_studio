@@ -197,8 +197,15 @@ export async function cleanupAfterPublish(postId: string): Promise<AfterPublishR
       }
       for (const e of !out.keptRenders && fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) if (e.isDirectory()) fs.rmSync(path.join(dir, e.name), { recursive: true, force: true });
 
-      // 3. an as-is post's uploaded originals, when nothing else uses them
-      const sources = ((post.spec as { kind?: string; sources?: { assetId: string; url: string }[] }).kind === "photo" ? (post.spec as any).sources : []) as { assetId: string; url: string }[];
+      // 3. an as-is post's uploaded originals (images, or the video and its cover), when nothing else uses them
+      const sp = post.spec as { kind?: string; sources?: { assetId: string; url: string }[]; source?: { assetId: string; url: string }; coverAssetId?: string };
+      const sources = (
+        sp.kind === "photo"
+          ? sp.sources ?? []
+          : sp.kind === "video"
+            ? [sp.source, ...(sp.coverAssetId ? [{ assetId: sp.coverAssetId, url: db.getAsset(sp.coverAssetId)?.url ?? "" }] : [])].filter(Boolean)
+            : []
+      ) as { assetId: string; url: string }[];
       if (sources.length) {
         const rows = referencingRows(post.id);
         for (const s of sources) {

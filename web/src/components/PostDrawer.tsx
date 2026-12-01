@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
-import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene } from "../lib/types";
+import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { AssetThumb, isHtmlSpec, PostPreview } from "./media";
@@ -205,6 +205,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   const spec = draft.spec;
   const html = isHtmlSpec(spec);
   const photo = (spec as { kind?: string }).kind === "photo" ? (spec as PhotoSpec) : undefined;
+  const ownVideo = (spec as { kind?: string }).kind === "video" ? (spec as VideoAsIsSpec) : undefined;
   const setSpec = (s: Post["spec"]) => setDraft({ ...draft, spec: s });
   const allStyles = styles.data?.styles ?? [];
   const styleOptions = draft.type === "image" ? allStyles : allStyles.filter((s) => !s.supports?.length || s.supports.includes(draft.type as "reel" | "carousel" | "story"));
@@ -284,6 +285,8 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 View on Instagram <ExternalLink className="size-3" />
               </a>
             )}
+            {current.fbPostId && <div>Also on the Facebook Page <span className="text-zinc-400">({current.fbPostId})</span></div>}
+            {current.fbError && <div className="rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Facebook Page: {current.fbError}</div>}
             {current.error && <div className="rounded-lg bg-rose-50 p-2 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{current.error}</div>}
           </div>
           {(events.data?.length ?? 0) > 0 && (
@@ -353,7 +356,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
           <div className="border-t border-zinc-200 pt-5 dark:border-zinc-800">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">{photo ? "Your design (posted as-is)" : html ? "HTML composition" : draft.type === "image" ? "Design" : draft.type === "carousel" ? "Slides" : "Scenes"}</h3>
+              <h3 className="font-semibold">{ownVideo ? "Your video (posted as-is)" : photo ? "Your design (posted as-is)" : html ? "HTML composition" : draft.type === "image" ? "Design" : draft.type === "carousel" ? "Slides" : "Scenes"}</h3>
               <Button size="sm" variant="ghost" icon={<Braces className="size-4" />} onClick={() => setRaw(raw === null ? JSON.stringify(spec, null, 2) : null)}>
                 {raw === null ? "Raw JSON" : "Form view"}
               </Button>
@@ -371,6 +374,12 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 >
                   Apply JSON
                 </Button>
+              </div>
+            ) : ownVideo ? (
+              <div className="space-y-2 text-sm text-zinc-600 dark:text-zinc-400">
+                <p>Posted exactly as uploaded: no render, no re-encode, no music or text added. Edit the caption and hashtags above.</p>
+                {ownVideo.probe && <p className="text-xs">{ownVideo.probe.width}×{ownVideo.probe.height} · {ownVideo.probe.fps} fps · {ownVideo.probe.durationSec}s · {ownVideo.probe.videoCodec}{ownVideo.probe.audioCodec ? ` + ${ownVideo.probe.audioCodec}` : ", no audio"} · {(ownVideo.probe.bytes / 1048576).toFixed(1)} MB</p>}
+                <p className="text-xs">Cover: {ownVideo.coverAssetId ? "your cover image" : ownVideo.coverOffsetMs !== undefined ? `the frame at ${(ownVideo.coverOffsetMs / 1000).toFixed(1)}s` : "Instagram's default frame"}</p>
               </div>
             ) : photo ? (
               <div className="space-y-3">

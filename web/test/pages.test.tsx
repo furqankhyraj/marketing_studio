@@ -77,6 +77,12 @@ describe("pages render their loading and loaded states without hook-order errors
     expect(hookErrors()).toEqual([]);
   });
 
+  test("Instagram (connected): the Facebook Page option", async () => {
+    mount("/instagram", "b1");
+    expect(await screen.findByText("Also post to the Facebook Page", {}, { timeout: 4000 })).toBeTruthy();
+    expect(hookErrors()).toEqual([]);
+  });
+
   test("Instagram (not connected): the connection method choice", async () => {
     mount("/instagram", "b2");
     expect(await screen.findByText("Connection method", {}, { timeout: 4000 })).toBeTruthy();
