@@ -861,10 +861,10 @@ export function registerTools(server: McpServer) {
     {
       title: "Get Instagram connect link",
       description:
-        "Get the connect link for a brand's Instagram. mode 'instagram_login' = Instagram Login (graph.instagram.com, older Meta apps); 'facebook_login' = Meta's 'API setup with Unified login' (Facebook Login for Business / system-user token, graph.facebook.com, the only option for new Meta apps). Omit mode to use the brand's current method or whichever app is set up in Settings. Give any link to the user to open and log in themselves. If the method needs a system-user token, relay the returned steps: the owner pastes the token in Studio's Instagram page themselves. Never ask for passwords, app secrets or tokens and never enter them yourself.",
+        "Get the connect link for a brand's Instagram. mode 'instagram_login' = Instagram Login (graph.instagram.com, older Meta apps); 'facebook_login' = Meta's 'API setup with Unified login' (Facebook Login for Business / system-user token, graph.facebook.com, the only option for new Meta apps). Omit mode to use the brand's current method (Instagram Login for brands not connected yet); use facebook_login only when the owner chose Unified login. Give any link to the user to open and log in themselves. If the method needs a system-user token, relay the returned steps: the owner pastes the token in Studio's Instagram page themselves. Never ask for passwords, app secrets or tokens and never enter them yourself.",
       inputSchema: {
         brandId,
-        mode: z.enum(["instagram_login", "facebook_login"]).optional().describe("Connection method (see description). Omit for the default."),
+        mode: z.enum(["instagram_login", "facebook_login"]).optional().describe("Connection method (see description). Omit for the brand's current method / Instagram Login."),
       },
       annotations: { readOnlyHint: true },
     },

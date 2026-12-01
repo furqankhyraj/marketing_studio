@@ -100,12 +100,13 @@ export function brandGraph(brandId: string): { base: string; igUserId: string; q
 }
 
 // ---------- auth ----------
-/** The mode to use when the caller doesn't say: the brand's current one, else whichever app is configured (Instagram Login first). */
+/**
+ * The mode to use when the caller doesn't say: the brand's current one, else Instagram Login. Unified login is
+ * strictly opt-in (the owner picks it), so existing and new brands never switch method on their own.
+ */
 export function defaultMode(brandId: string): IgAuthMode {
   const b = getBrand(brandId);
-  if (b?.igConnected && b.igAuthMode) return normalizeMode(b.igAuthMode);
-  const s = getSettings();
-  return !s.igAppId && s.fbAppId ? "facebook_login" : "instagram_login";
+  return b?.igConnected ? normalizeMode(b.igAuthMode) : "instagram_login";
 }
 
 export const PASTE_TOKEN_STEPS =
@@ -146,7 +147,10 @@ export function authUrl(brandId: string, mode?: IgAuthMode): string {
       throw new IgError("Set the Unified login App ID and App Secret in Settings first (Meta app → Instagram → API setup with Unified login), or paste a system-user token on the Instagram page");
     return fbLoginDialogUrl({ appId: s.fbAppId, redirectUri: IG_REDIRECT_URI, state: buildState(brandId, m), version: IG_API_VERSION, configId: s.fbConfigId });
   }
-  if (!s.igAppId) throw new IgError("Set igAppId and igAppSecret in Settings first (Meta app → Instagram → API setup with Instagram login)");
+  if (!s.igAppId)
+    throw new IgError(
+      "Set igAppId and igAppSecret in Settings first (Meta app → Instagram → API setup with Instagram login). Newer Meta apps only offer Unified login: choose that method instead (mode facebook_login).",
+    );
   return (
     "https://www.instagram.com/oauth/authorize?" +
     qs({

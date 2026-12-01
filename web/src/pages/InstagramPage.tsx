@@ -27,10 +27,9 @@ function InstagramInner({ brandId }: { brandId: string }) {
   const [token, setToken] = useState("");
   const [igUserId, setIgUserId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  // Settings are owner-only on a hosted Studio; without them we just default to Instagram Login.
-  const settings = useApi(() => api.settings(), []);
+  // Unified login is opt-in: the brand's current method, else Instagram Login until the owner picks the other one.
   const [modePick, setModePick] = useState<IgAuthMode | null>(null);
-  const mode: IgAuthMode = modePick ?? brand?.igAuthMode ?? (!settings.data?.igAppId && settings.data?.fbAppId ? "facebook_login" : "instagram_login");
+  const mode: IgAuthMode = modePick ?? brand?.igAuthMode ?? "instagram_login";
   const unified = mode === "facebook_login";
   const [steps, setSteps] = useState<string | null>(null);
 

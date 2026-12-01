@@ -64,6 +64,7 @@ before(() => {
     const fields = u.searchParams.get("fields") ?? "";
     if (fields.includes("status_code")) return json({ status_code: "FINISHED" });
     if (fields === "permalink") return json({ permalink: "https://instagram.com/p/x" });
+    if (/\/comments$/.test(p)) return json({ data: [{ id: "c1", text: "LEARN", username: "someone", timestamp: "2026-11-30T10:00:00+0000" }] });
     if (/\/media$/.test(p)) return json({ data: [{ id: "m1", caption: "hi", like_count: 2, comments_count: 1, permalink: "https://instagram.com/p/m1", timestamp: "2026-11-30T10:00:00+0000" }] });
     if (fields === "id,username") return json({ id: p.slice(1), username: p.includes("17841400000000002") ? "second_acct" : "azkaar_test" });
     if (fields.includes("followers_count")) return json({ followers_count: 1234, media_count: 56, username: "azkaar_test" });
@@ -327,7 +328,7 @@ test("connectInfo / authUrl: Unified login without an app returns paste-token st
   assert.equal(u.searchParams.get("config_id"), "cfg42");
   assert.equal(u.searchParams.get("state"), "fb:fb8");
   assert.equal(info.instructions, undefined);
-  assert.equal(ig.defaultMode("fb8"), "facebook_login", "only the Unified-login app is set up");
+  assert.equal(ig.defaultMode("fb8"), "instagram_login", "Unified login is opt-in even when only its app is set up");
   db.setSetting("igAppId", "555");
   assert.equal(ig.defaultMode("fb8"), "instagram_login");
   assert.equal(new URL(ig.authUrl("fb8", "instagram_login")).host, "www.instagram.com");
@@ -344,4 +345,40 @@ test("disconnect clears the mode", async () => {
   assert.equal(b?.igConnected, false);
   assert.equal(b?.igAuthMode, undefined);
   assert.equal(db.getIgCreds("fb9"), undefined);
+});
+
+// ---------- regression: "keep both options, the old profile isn't impacted" ----------
+test("regression: an Instagram-Login brand routes everything to graph.instagram.com even with the Unified-login app configured", async () => {
+  // Owner has set up the new Unified-login app as well; the existing brand must not notice.
+  db.setSetting("igAppId", "555");
+  db.setSetting("fbAppId", "1000000000000005");
+  db.setSetting("fbAppSecret", "test_secret_not_real");
+  db.setSetting("fbConfigId", "cfg42");
+  // Connected the way brands were before modes existed: no igAuthMode stored, token close to expiry.
+  mkBrand("legacy", { igConnected: true, igUserId: "1789", instagramHandle: "legacy_ig" });
+  const expires = new Date(Date.now() + 2 * 86400000).toISOString();
+  db.setIgCreds("legacy", { token: IG_TOKEN, expires, username: "legacy_ig" });
+  calls = [];
+
+  assert.equal(ig.defaultMode("legacy"), "instagram_login");
+  assert.equal(new URL(ig.connectInfo("legacy").url!).host, "www.instagram.com", "reconnect link stays Instagram Login");
+  const out = await ig.publishPost(mkPost("legacy").id);
+  assert.equal(out.status, "posted");
+  await ig.listMediaComments("legacy", "m1");
+  await ig.replyToComment("legacy", "c1", "thanks");
+  await ig.privateReply("legacy", "c1", "dm");
+  await ig.getInsights("legacy");
+  await ig.refreshTokens();
+
+  const graph = calls.filter((c) => c.url.startsWith("https://graph."));
+  assert.ok(graph.length >= 8);
+  for (const c of graph) {
+    assert.ok(c.url.startsWith("https://graph.instagram.com/"), `went to ${c.url}`);
+    assert.ok(!c.url.includes("appsecret_proof") && !(c.body && typeof c.body === "object" && "appsecret_proof" in c.body), "no Facebook-only params");
+  }
+  assert.ok(calls.some((c) => c.url === `https://graph.instagram.com/${V}/1789/media_publish`));
+  assert.ok(calls.some((c) => c.url.startsWith("https://graph.instagram.com/refresh_access_token?") && c.url.includes("grant_type=ig_refresh_token")), "Instagram token refresh unchanged");
+  const b = db.getBrand("legacy")!;
+  assert.equal(b.igAuthMode, undefined, "no migration: the stored brand is not rewritten to a mode");
+  assert.equal(b.igUserId, "1789");
 });
