@@ -1090,12 +1090,15 @@ export function buildTools(): ChatTool[] {
     },
     {
       name: "connect_instagram_url",
-      description: "Get the Instagram Login link for a brand. The user opens it and logs in themselves; never ask for passwords or tokens.",
-      input_schema: obj({ brandId: S.brandId }, ["brandId"]),
-      run: async ({ brandId }) => {
+      description:
+        "Get the Instagram connect link for a brand (Instagram Login, or Unified login via Facebook Login for Business with mode facebook_login). The user opens it and logs in themselves; never ask for passwords or tokens. If the method needs a system-user token, this returns steps for the owner to paste it in Studio themselves.",
+      input_schema: obj({ brandId: S.brandId, mode: { type: "string", enum: ["instagram_login", "facebook_login"], description: "Connection method; omit for the brand's current one (Instagram Login if not connected). facebook_login only when the owner chose Unified login." } }, ["brandId"]),
+      run: async ({ brandId, mode }) => {
         const b = brandOrThrow(brandId);
         try {
-          return { ok: true, label: "Instagram connect link", links: [{ label: "Instagram page", to: "/instagram" }], text: `Open this link and log in: ${ig.authUrl(b.id)}` };
+          const info = ig.connectInfo(b.id, mode === "facebook_login" || mode === "instagram_login" ? mode : undefined);
+          const text = [info.url ? `Open this link and log in: ${info.url}` : "", info.instructions ?? ""].filter(Boolean).join("\n\n");
+          return { ok: true, label: "Instagram connect link", links: [{ label: "Instagram page", to: "/instagram" }], text };
         } catch (e: any) {
           return { ok: false, label: "Can't create connect link", links: [{ label: "Settings", to: "/settings" }, { label: "Instagram page", to: "/instagram" }], text: e.message };
         }

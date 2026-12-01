@@ -861,13 +861,21 @@ export function registerTools(server: McpServer) {
     {
       title: "Get Instagram connect link",
       description:
-        "Get the Instagram Login OAuth URL for a brand. Give the link to the user to open in their browser and log in themselves; never ask for their password or token.",
-      inputSchema: { brandId },
+        "Get the connect link for a brand's Instagram. mode 'instagram_login' = Instagram Login (graph.instagram.com, older Meta apps); 'facebook_login' = Meta's 'API setup with Unified login' (Facebook Login for Business / system-user token, graph.facebook.com, the only option for new Meta apps). Omit mode to use the brand's current method (Instagram Login for brands not connected yet); use facebook_login only when the owner chose Unified login. Give any link to the user to open and log in themselves. If the method needs a system-user token, relay the returned steps: the owner pastes the token in Studio's Instagram page themselves. Never ask for passwords, app secrets or tokens and never enter them yourself.",
+      inputSchema: {
+        brandId,
+        mode: z.enum(["instagram_login", "facebook_login"]).optional().describe("Connection method (see description). Omit for the brand's current method / Instagram Login."),
+      },
       annotations: { readOnlyHint: true },
     },
-    safe(async ({ brandId }) => {
-      const r = await get<{ url: string }>("/instagram/auth-url", { brandId });
-      return ok(`Ask the user to open this link and log in to Instagram to connect the account:\n${r.url}`, r);
+    safe(async ({ brandId, mode }) => {
+      const r = await get<{ mode: string; url?: string; instructions?: string }>("/instagram/auth-url", { brandId, ...(mode ? { mode } : {}) });
+      const how = r.mode === "facebook_login" ? "Unified login (Facebook Login for Business)" : "Instagram Login";
+      const parts = [
+        r.url ? `Ask the user to open this link and log in to connect the account (${how}):\n${r.url}` : `Connection method: ${how}. There is no login link yet.`,
+        r.instructions ? `Steps for the owner (they do these themselves; never ask for or enter the token):\n${r.instructions}` : "",
+      ];
+      return ok(parts.filter(Boolean).join("\n\n"), r);
     }),
   );
 

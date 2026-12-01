@@ -6,7 +6,7 @@ import { topKeywords } from "../brain.ts";
 import { EtsyApi, fetchShopRss } from "../etsy-client.ts";
 import { etsyKey } from "../etsy.ts";
 import { fetchPlayListing, packageIdFrom } from "../playstore.ts";
-import { getIgCreds, getBrand } from "../db.ts";
+import { brandGraph } from "../instagram.ts";
 import { ACTORS, apifyAvailable, runActor } from "./apify.ts";
 import { CTA_RE, OFFER_RE, PRICE_RE, UA, domainOf, topCounts, uniq } from "./util.ts";
 import { etsyShopFromUrl } from "./discover.ts";
@@ -161,11 +161,10 @@ function summarize(r: IgRaw): CompetitorSocial {
 
 /** Own-token route (free): Instagram Graph API business_discovery. Works only for business/creator accounts. */
 async function viaBusinessDiscovery(brandId: string, username: string): Promise<IgRaw | undefined> {
-  const creds = getIgCreds(brandId);
-  const b = getBrand(brandId);
-  if (!creds || !b?.igUserId) return undefined;
+  const g = brandGraph(brandId); // graph.instagram.com or graph.facebook.com, per the brand's connection method
+  if (!g) return undefined;
   const fields = `business_discovery.username(${username}){username,followers_count,follows_count,media_count,biography,website,media.limit(12){like_count,comments_count,media_type,media_product_type,timestamp,caption,permalink}}`;
-  const url = `https://graph.instagram.com/v23.0/${b.igUserId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(creds.token)}`;
+  const url = `${g.base}/${g.igUserId}?${new URLSearchParams({ fields, ...g.query }).toString()}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   const j: any = await res.json().catch(() => ({}));
   const d = j?.business_discovery;

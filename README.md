@@ -145,6 +145,37 @@ Without either, the app still renders everything; it just uses simpler built-in 
 | Pexels / Pixabay | Settings → Media (free keys) | stock b-roll for brands without media |
 | Apify | Settings → Research (optional) | automates ad-library scraping; without it, Claude gathers the ads itself |
 
+#### Connecting Instagram: which method?
+
+Meta has two "API setup" tabs, and Studio supports both. You pick the method per brand on the **Instagram** page.
+
+- **Instagram Login** (graph.instagram.com) is for older Meta apps that still show "API setup with Instagram login". Put the Instagram App ID and Secret in Settings, then click **Connect with Instagram**.
+- **Unified login** (graph.facebook.com, Facebook Login for Business) is the only option for Meta apps created recently. Those apps show "API setup with Instagram login is not available for newer apps". Follow the steps below.
+
+**Unified login: what to do on Meta's side.** You need a **business portfolio** (Meta Business Suite) that owns both the app and the Instagram professional account. A Facebook Page isn't required.
+
+1. **App.** In the Meta App Dashboard, open your app (it must be owned by the business portfolio). Add the use case *Manage messaging & content on Instagram* → **API setup with Unified login**.
+2. **Instagram account in the business.** In Business settings → Accounts → Instagram accounts, add the Instagram professional account if it isn't there yet. If you also use a Facebook Page, link it under Pages.
+3. **System user.** In Business settings → Users → **System users**, click **Add**, give it a name and the role *Admin* or *Employee*. Standard access allows one of each.
+4. **Assign assets** to the system user:
+   - the **app**, with *Manage app* (full control)
+   - the **Instagram account**, with content, comments and messages access
+5. **Generate the token.** Click the system user → **Generate token**, then:
+   - choose the app
+   - set the expiry: *Never* for a token that doesn't expire, or 60 days if you prefer a token that needs replacing
+   - tick `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments` and `instagram_manage_messages`
+   - optionally add `instagram_manage_insights` for richer research data. Ads tools use `ads_read` and `ads_management`.
+
+   Copy the token. Meta shows it only once.
+6. **Connect in Studio.** On the **Instagram** page, choose *Unified login (Facebook)*. Paste the token under **Or paste a system-user token** and click **Save token**. Paste it into Studio only, never into a chat with an assistant. Studio finds the Instagram account the token can reach (`/me/assigned_instagram_accounts`, or a linked Page). If the token reaches several accounts, enter the IG user id.
+
+**Optional: a login button instead of pasting.** In the App Dashboard → Facebook Login for Business → **Configurations**:
+- Create one with *System-user access token*, the expiry and the permissions above.
+- Add the **OAuth redirect URL** shown in Studio's Settings (`SERVER_URL` + `/api/instagram/callback`) under Valid OAuth Redirect URIs.
+- In Studio → Settings → Instagram app → *Unified login*, enter the Meta **App ID**, **App Secret** and **Configuration ID**. **Log in with Facebook** then works on the Instagram page.
+
+Once the App Secret is saved, Studio signs every graph.facebook.com call with `appsecret_proof`, so you can switch on "Require App Secret" in the app's advanced settings. System-user tokens set to *Never* don't need refreshing. Other Unified-login tokens can't be refreshed by Studio, so the server log warns 10 days before they expire. Meta doc links are in the header of `server/src/igauth.ts`. Server env equivalents: `FB_APP_ID`, `FB_APP_SECRET`, `FB_CONFIG_ID`.
+
 ### 9. Let Claude drive it (optional)
 
 - **Claude Desktop:** fully quit Claude (tray icon → Quit), run `npm run claude:add` in the terminal, reopen Claude. The Studio tools appear in every chat.
@@ -334,7 +365,7 @@ Request and response shapes live in `shared/types.ts`.
 | Integration | Needed for | Cost |
 |---|---|---|
 | **Anthropic API** or **Claude Code subscription token** | Brand analysis, planning, scripts, research strategy, chat | Your plan |
-| **Instagram API with Instagram Login** (Meta app) | Publishing, comments, DMs, insights | Free |
+| **Instagram API with Instagram Login** or **with Unified login** (Meta app; per brand) | Publishing, comments, DMs, insights | Free |
 | **Etsy Open API v3** (seller app) | Full shop import | Free |
 | **Pexels / Pixabay** | Stock b-roll | Free |
 | **Apify** | Automated ad-library / Instagram scraping in research | Optional (≈ $1 per run); agents can gather findings by hand instead |

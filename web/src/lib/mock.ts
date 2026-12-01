@@ -80,7 +80,7 @@ const comments: CommentLog[] = [
   { id: "c2", brandId: "b1", igCommentId: "2", igMediaId: "m", username: "omar_99", text: "Love this", replied: false, dmSent: false, createdAt: iso(-2) },
 ];
 let settings = {
-  anthropicApiKeySet: false, anthropicModel: "claude-sonnet-5-5", igAppSecretSet: false, timezone: "Asia/Karachi", autoPublish: true,
+  anthropicApiKeySet: false, anthropicModel: "claude-sonnet-5-5", igAppSecretSet: false, igRedirectUri: "http://localhost:4300/api/instagram/callback", timezone: "Asia/Karachi", autoPublish: true,
   voice: "af_heart", autoVoiceover: true, pexelsApiKeySet: false, pixabayApiKeySet: false, etsyApiKeySet: false,
 } as Record<string, unknown>;
 
@@ -175,7 +175,9 @@ export async function mockHandle(method: string, path: string, body: any): Promi
     case "GET /brands/:id/comments": return comments.filter((c) => c.brandId === sid);
     case "POST /brands/:id/instagram/token": if (!brand) break; brand.igConnected = true; return brand;
     case "DELETE /brands/:id/instagram": if (!brand) break; brand.igConnected = false; return brand;
-    case "GET /instagram/auth-url": throw new ApiError("Set your Instagram App ID in Settings first (mock)", 400);
+    case "GET /instagram/auth-url":
+      if (path.includes("mode=facebook_login")) return { mode: "facebook_login", instructions: "Add the Meta App ID and App Secret in Settings, or paste a system-user token (mock)." };
+      throw new ApiError("Set your Instagram App ID in Settings first (mock)", 400);
     case "GET /brands/:id/instagram/insights": return { followers: 12840, mediaCount: 212, recent: [{ id: "r1", caption: "Student story", likeCount: 432, commentsCount: 51, permalink: "https://instagram.com", timestamp: iso(-30) }] };
     case "GET /mcp/config": return { claudeDesktopConfigSnippet: { mcpServers: { "social-mcp-studio": { command: "npx", args: ["tsx", "C:\\Users\\you\\Social_MCP\\mcp\\src\\index.ts"], env: { SOCIAL_MCP_API: "http://localhost:4300" } } } }, configPath: "%APPDATA%\\Claude\\claude_desktop_config.json" };
   }

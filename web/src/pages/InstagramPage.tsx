@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ExternalLink, Heart, KeyRound, LogOut, MessageCircle, Users } from "lucide-react";
 import { Instagram } from "../components/icons";
-import { api } from "../lib/api";
+import { api, type IgAuthMode } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
-import { Badge, Button, Card, Field, Input, PageHeader, Skeleton } from "../components/ui";
+import { Badge, Button, Card, Field, Input, PageHeader, Select, Skeleton } from "../components/ui";
 
 function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value?: number }) {
   return (
@@ -27,15 +27,26 @@ function InstagramInner({ brandId }: { brandId: string }) {
   const [token, setToken] = useState("");
   const [igUserId, setIgUserId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // Unified login is opt-in: the brand's current method, else Instagram Login until the owner picks the other one.
+  const [modePick, setModePick] = useState<IgAuthMode | null>(null);
+  const mode: IgAuthMode = modePick ?? brand?.igAuthMode ?? "instagram_login";
+  const unified = mode === "facebook_login";
+  const [steps, setSteps] = useState<string | null>(null);
 
   const oauth = async () => {
     setBusy("oauth");
-    try { const { url } = await api.igAuthUrl(brandId); window.location.href = url; } catch (e) { fail(e, "Couldn't start Instagram login"); setBusy(null); }
+    setSteps(null);
+    try {
+      const r = await api.igAuthUrl(brandId, mode);
+      if (r.url) { window.location.href = r.url; return; }
+      setSteps(r.instructions ?? "Set up the app in Settings first.");
+      setBusy(null);
+    } catch (e) { fail(e, "Couldn't start the login"); setBusy(null); }
   };
   const paste = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy("token");
-    try { upsert(await api.igToken(brandId, token.trim(), igUserId.trim())); setToken(""); setIgUserId(""); toast("success", "Instagram connected"); } catch (err) { fail(err, "Token was not accepted"); } finally { setBusy(null); }
+    try { upsert(await api.igToken(brandId, token.trim(), igUserId.trim(), mode)); setToken(""); setIgUserId(""); toast("success", "Instagram connected"); } catch (err) { fail(err, "Token was not accepted"); } finally { setBusy(null); }
   };
   const disconnect = async () => {
     if (!confirm(`Disconnect Instagram from ${brand?.name}? Scheduled posts won't publish until you reconnect.`)) return;
@@ -52,7 +63,7 @@ function InstagramInner({ brandId }: { brandId: string }) {
             <div className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 via-pink-500 to-violet-600 text-white"><Instagram className="size-6" /></div>
             <div className="flex-1">
               <div className="flex items-center gap-2 font-semibold">{brand?.instagramHandle ? `@${brand.instagramHandle.replace(/^@/, "")}` : "Instagram account"}<Badge tone="green">Connected</Badge></div>
-              {brand?.igUserId && <div className="text-xs text-zinc-500">IG user id {brand.igUserId}</div>}
+              {brand?.igUserId && <div className="text-xs text-zinc-500">IG user id {brand.igUserId} · {brand.igAuthMode === "facebook_login" ? "Unified login (graph.facebook.com)" : "Instagram Login (graph.instagram.com)"}</div>}
             </div>
             <Button variant="secondary" icon={<LogOut className="size-4" />} loading={busy === "disconnect"} onClick={disconnect}>Disconnect</Button>
           </Card>
@@ -87,25 +98,42 @@ function InstagramInner({ brandId }: { brandId: string }) {
           )}
         </div>
       ) : (
+        <div className="space-y-6">
+        <Card className="p-5">
+          <Field label="Connection method" hint="Match the API setup tab of your Meta app. New Meta apps only offer Unified login.">
+            <Select value={mode} onChange={(e) => { setModePick(e.target.value as IgAuthMode); setSteps(null); }}>
+              <option value="instagram_login">Instagram Login (API setup with Instagram login)</option>
+              <option value="facebook_login">Unified login (Facebook): API setup with Unified login</option>
+            </Select>
+          </Field>
+        </Card>
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="flex flex-col p-6">
             <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 via-pink-500 to-violet-600 text-white"><Instagram className="size-6" /></div>
-            <h2 className="text-lg font-semibold">Connect with Instagram</h2>
+            <h2 className="text-lg font-semibold">{unified ? "Connect with Facebook Login for Business" : "Connect with Instagram"}</h2>
             <p className="mt-1 flex-1 text-sm text-zinc-600 dark:text-zinc-400">
-              Log in with Instagram and allow publishing, comments and messages. Needs a Business or Creator account and your Instagram App ID & secret in <Link to="/settings" className="font-medium text-violet-600 dark:text-violet-300">Settings</Link>.
+              {unified
+                ? <>Log in with Facebook or Instagram and choose the business and Instagram account. Needs the Meta App ID, App Secret and (for a never-expiring token) Configuration ID in <Link to="/settings" className="font-medium text-violet-600 dark:text-violet-300">Settings</Link>.</>
+                : <>Log in with Instagram and allow publishing, comments and messages. Needs a Business or Creator account and your Instagram App ID & secret in <Link to="/settings" className="font-medium text-violet-600 dark:text-violet-300">Settings</Link>.</>}
             </p>
-            <Button variant="primary" size="lg" className="mt-5" loading={busy === "oauth"} icon={<Instagram className="size-4" />} onClick={oauth}>Connect with Instagram</Button>
+            {steps && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{steps}</p>}
+            <Button variant="primary" size="lg" className="mt-5" loading={busy === "oauth"} icon={<Instagram className="size-4" />} onClick={oauth}>{unified ? "Log in with Facebook" : "Connect with Instagram"}</Button>
           </Card>
           <Card className="p-6">
             <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"><KeyRound className="size-6" /></div>
-            <h2 className="text-lg font-semibold">Or paste a long-lived token</h2>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Generated in the Meta developer dashboard. Stored locally on this computer and never shown again.</p>
+            <h2 className="text-lg font-semibold">{unified ? "Or paste a system-user token" : "Or paste a long-lived token"}</h2>
+            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+              {unified
+                ? "Meta Business settings → Users → System users → Generate token (this app; instagram_basic, instagram_content_publish, instagram_manage_comments, instagram_manage_messages). Stored on the server, never shown again."
+                : "Generated in the Meta developer dashboard. Stored on the server and never shown again."}
+            </p>
             <form onSubmit={paste} className="mt-4 space-y-3">
-              <Field label="Access token"><Input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="IGAA…" /></Field>
-              <Field label="IG user id" hint="Optional — we'll look it up"><Input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} /></Field>
+              <Field label="Access token"><Input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={unified ? "EAA…" : "IGAA…"} /></Field>
+              <Field label="IG user id" hint={unified ? "Optional. Needed only if the token reaches several accounts" : "Optional. We'll look it up"}><Input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} /></Field>
               <Button type="submit" disabled={!token.trim()} loading={busy === "token"}>Save token</Button>
             </form>
           </Card>
+        </div>
         </div>
       )}
     </div>

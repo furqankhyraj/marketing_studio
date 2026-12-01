@@ -40,7 +40,7 @@ export function brandLine(b: Brand): string {
     b.instagramHandle ? `IG: @${b.instagramHandle.replace(/^@/, "")}` : "",
     `analysis: ${b.analysisStatus}${b.analysisError ? ` (${b.analysisError})` : ""}`,
     `brain: ${b.brain ? "yes" : "no"}`,
-    `instagram connected: ${b.igConnected ? "yes" : "no"}`,
+    `instagram connected: ${b.igConnected ? `yes${b.igAuthMode === "facebook_login" ? " (Unified login)" : ""}` : "no"}`,
   ].filter(Boolean);
   return "- " + bits.join(" | ");
 }
