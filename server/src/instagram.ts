@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import type { Post } from "../../shared/types.ts";
 import { IG_API_VERSION, IG_REDIRECT_URI, localPathForUrl, publicUrlFor, nowIso } from "./config.ts";
-import { getIgCreds, setIgCreds, getSettings, secrets, updateBrand, getBrand, updatePost, getPost, listBrands } from "./db.ts";
+import { getIgCreds, setIgCreds, getSettings, secrets, updateBrand, getBrand, updatePost, getPost, listBrands, listPosts } from "./db.ts";
 import { fullCaption } from "./posts.ts";
 import {
   reelContainerExtras, shareToFeed, singleImageExtras, carouselItemExtras, carouselParentExtras,
@@ -524,6 +524,27 @@ export async function privateReply(brandId: string, commentId: string, text: str
   const { ctx, igUserId } = creds(brandId);
   return post(`${igUserId}/messages`, ctx, { recipient: { comment_id: commentId }, message: { text } });
 }
+/**
+ * How much of Instagram's 24-hour publishing quota is used: GET /{ig-user-id}/content_publishing_limit
+ * (quota_usage + config.quota_total, "currently 50" per 24 h per Meta's reference). If that call fails, Studio counts
+ * its own posts from the last 24 hours against 50.
+ */
+export async function publishingQuota(brandId: string): Promise<{ used: number; total: number; source: "api" | "studio" }> {
+  try {
+    const { ctx, igUserId } = creds(brandId);
+    const r = await get(`${igUserId}/content_publishing_limit`, ctx, { fields: "quota_usage,config" });
+    const d = r?.data?.[0];
+    const used = Number(d?.quota_usage);
+    const total = Number(d?.config?.quota_total);
+    if (Number.isFinite(used) && Number.isFinite(total) && total > 0) return { used, total, source: "api" };
+    throw new IgError("no quota in the response");
+  } catch {
+    const since = Date.now() - 86400_000;
+    const used = listPosts({ brandId }).filter((p) => p.status === "posted" && p.postedAt && Date.parse(p.postedAt) > since).length;
+    return { used, total: 50, source: "studio" };
+  }
+}
+
 export function igUsername(brandId: string) {
   return getIgCreds(brandId)?.username;
 }

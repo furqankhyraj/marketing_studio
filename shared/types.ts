@@ -417,6 +417,7 @@ export interface Post {
   audioName?: string;           // reels: rename the original audio (once). undefined = "<Brand> original audio", "" = don't send
   hookVariants?: HookVariant[]; // last generated hook A/B variants
   publishWarnings?: string[];   // optional params Instagram rejected on the last publish (retried without them)
+  daily?: DailyRef;             // made by a daily job (dailyjobs.ts)
 }
 
 // ---------- Image posts (single 4:5 feed graphic, autopost agent) ----------
@@ -804,6 +805,7 @@ export interface PinterestSettings {
 
 export interface Brand {
   pinterest?: PinterestSettings; // undefined = off
+  dailyJobs?: DailyJobs;        // daily feed + recurring series (dailyjobs.ts)
 }
 
 /** GET /api/brands/:id/pinterest */
@@ -1031,4 +1033,84 @@ export interface Brand {
 }
 export interface Settings {
   apifyTokenSet?: boolean;      // Apify API token stored (ad libraries, Instagram profiles, Google search)
+}
+
+// ---------- Daily jobs (server-side, no AI): a feed of ready-made posts + a pre-approved recurring series ----------
+export type Weekday = "sat" | "sun" | "mon" | "tue" | "wed" | "thu" | "fri";
+
+/**
+ * Daily feed: each day one item from a JSON API becomes an as-is post (its image + a caption built only from the item's
+ * fields). Drafts are made for the next leadDays days and each one needs the owner's approval; a draft not approved by
+ * its slot never posts (missed: "skip" frees the item for later, "roll" moves the draft to the next free day).
+ */
+export interface FeedJob {
+  enabled: boolean;
+  sourceUrl?: string;           // https JSON API, e.g. a list of hadith
+  listKey?: string;             // property holding the list; default = the first array in the response
+  idField?: string;             // default "id"
+  imageField?: string;          // default "postImage"
+  captionTemplate?: string;     // {{field}} or {{first|fallback}}; a line whose fields are all empty is dropped
+  hashtags?: string[];          // fixed hashtags (no '#'); topic hashtags are added up to Instagram's 5
+  topicsField?: string;         // list field turned into hashtags (default "topics"; "" = none)
+  leadDays?: number;            // drafts kept ready for the next N days (default 7)
+  slot?: string;                // "HH:MM" local posting time (default "18:00")
+  timezone?: string;            // default Settings → timezone
+  missed?: "skip" | "roll";     // default "skip"
+  usedIds?: string[];           // items already turned into posts (never repeated until the pool runs out)
+  exhaustedAt?: string;         // set when every item has been used; cleared when new items appear
+  lastRunAt?: string;
+  lastError?: string;
+}
+
+export interface SeriesItem {
+  weekday: Weekday;
+  assetId: ID;                  // image in the brand library (kept by media cleanup: it's reused every cycle)
+  url: string;
+  sha256: string;               // of the image file when it was set: the post must be byte-identical
+  caption: string;              // exact caption (hashtags included as written)
+  altText?: string;
+}
+export interface RecurringSeries {
+  id: string;                   // "A", "B", …
+  name?: string;
+  items: SeriesItem[];          // one per weekday
+}
+
+/**
+ * Recurring pre-approved series: one fixed image + caption per weekday, alternating series week by week, posted at a
+ * daily time (Fajr + offset, or a fixed time). The owner approves the whole set once in the dashboard; any change to
+ * an image or caption needs a new approval. Instances are checked byte-for-byte against the approved content before
+ * publishing. enabled = false pauses everything.
+ */
+export interface SeriesJob {
+  enabled: boolean;
+  series: RecurringSeries[];
+  anchorDate?: string;          // YYYY-MM-DD in the week that uses series[0] (default: first set)
+  weekStart?: Weekday;          // default "sat"
+  timezone?: string;            // default Settings → timezone
+  timing: {
+    mode: "fajr" | "fixed";
+    offsetMin?: number;         // minutes after Fajr (default 15)
+    prayerApiUrl?: string;      // https URL with {date} (YYYY-MM-DD); response has an ISO "fajr" time
+    fixedTime?: string;         // "HH:MM" for mode "fixed", and the last fallback for "fajr"
+  };
+  approval?: { by: string; at: string; contentHash: string };
+  knownFajr?: Record<string, string>; // YYYY-MM-DD → ISO, recent days (fallback when the API is down)
+  lastRunAt?: string;
+  lastError?: string;
+}
+
+export interface DailyJobs {
+  feed?: FeedJob;
+  series?: SeriesJob;
+}
+
+/** Which daily job made a post, for which day. */
+export interface DailyRef {
+  kind: "feed" | "series";
+  date: string;                 // YYYY-MM-DD (local)
+  itemId?: string;              // feed item id
+  seriesId?: string;
+  weekday?: Weekday;
+  contentHash?: string;         // series approval hash this instance was made under
 }

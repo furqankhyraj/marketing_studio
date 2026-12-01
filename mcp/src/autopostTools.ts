@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AutopilotDigest, AutopilotSettings, Post } from "../../shared/types.ts";
-import { get, patch, post } from "./api.ts";
+import { get, patch, post, put } from "./api.ts";
 import { fail, ok, postLine, safe } from "./format.ts";
 
 const enc = encodeURIComponent;
@@ -103,6 +103,128 @@ export function registerAutopostTools(server: McpServer) {
         `Created as-is ${p.type === "carousel" ? `carousel (${s?.sources?.length} slides)` : "image post"}${size}:\n${postLine(p)}\n${p.status === "failed" ? `Problem: ${p.error}` : "Show it to the user; it publishes only after they approve it."}`,
         { id: p.id, status: p.status, type: p.type, mediaUrls: p.mediaUrls, spec: p.spec, caption: p.caption, hashtags: p.hashtags, altText: p.altText, scheduledAt: p.scheduledAt },
       );
+    }),
+  );
+
+  // ================= Daily jobs (server-side, no AI) =================
+  const weekday = z.enum(["sat", "sun", "mon", "tue", "wed", "thu", "fri"]);
+  server.registerTool(
+    "daily_jobs_status",
+    {
+      title: "Daily jobs status",
+      description:
+        "The brand's two daily jobs: the daily feed (one ready-made post per day from a JSON API; each draft needs the user's approval, unapproved drafts are skipped or moved at their slot) and the weekday series (fixed image + caption per weekday, alternating series weekly, posted after Fajr or at a fixed time; pre-approved as a set by the owner in the dashboard). Shows settings, the draft queue and the next 7 days.",
+      inputSchema: { brandId },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async ({ brandId }) => {
+      const s = await get<any>(`/brands/${enc(brandId)}/daily-jobs`);
+      const f = s.feed.settings;
+      const se = s.series.settings;
+      const lines = [
+        `Daily feed: ${f.enabled ? "on" : "off"} · source ${f.sourceUrl ?? "(not set)"} · ${f.slot} ${f.timezone} · ${f.leadDays} days ahead · missed → ${f.missed} · ${s.feed.usedCount} used${f.exhaustedAt ? " · POOL USED UP" : ""}${f.lastError ? ` · last error: ${f.lastError}` : ""}`,
+        ...s.feed.queue.map((q: any) => `  ${q.date} item ${q.itemId}: ${q.status}${q.error ? ` (${q.error})` : ""} [post ${q.postId}]`),
+        `Weekday series: ${se.enabled ? "on" : "paused"} · ${se.series.map((x: any) => `${x.id} (${x.items.length}/7)`).join(", ") || "no series"} · ${se.timing.mode === "fajr" ? `Fajr + ${se.timing.offsetMin} min` : `fixed ${se.timing.fixedTime}`} · ${s.series.needsApproval ? "NEEDS THE OWNER'S APPROVAL in the dashboard (Autopilot page)" : `approved by ${se.approval?.by} at ${se.approval?.at}`}${se.lastError ? ` · last error: ${se.lastError}` : ""}`,
+        ...s.series.upcoming.map((u: any) => `  ${u.date} ${u.weekday}: series ${u.seriesId ?? "-"}${u.postId ? ` · ${u.status} ${u.scheduledAt ?? ""}` : ""}`),
+      ];
+      return ok(lines.join("\n"), s);
+    }),
+  );
+
+  server.registerTool(
+    "set_daily_feed",
+    {
+      title: "Set up the daily feed",
+      description:
+        "Configure the daily feed: an https JSON API whose items each have an id and a finished image (e.g. a hadith list with postImage). Each day's draft is an as-is image post with a caption built ONLY from the item's fields via captionTemplate ({{field}}, or {{a|b}} for the first non-empty, so {{speakerEn|speakerUr}} switches to English once the API has it; a line whose fields are empty is dropped). Drafts always wait for the user's approval. Never invent text the API doesn't provide.",
+      inputSchema: {
+        brandId,
+        enabled: z.boolean().optional(),
+        sourceUrl: z.string().url().optional().describe("https JSON API, e.g. https://www.example.org/api/hadith"),
+        listKey: z.string().optional().describe("Property holding the list (default: the first array)."),
+        idField: z.string().optional().describe("Default id."),
+        imageField: z.string().optional().describe("Default postImage."),
+        captionTemplate: z.string().optional(),
+        hashtags: z.array(z.string()).max(5).optional().describe("Fixed hashtags; the item's topics are added up to 5 in total."),
+        topicsField: z.string().optional().describe("List field turned into hashtags (default topics; empty string = none)."),
+        leadDays: z.number().int().min(1).max(30).optional(),
+        slot: z.string().optional().describe("Local posting time HH:MM, e.g. 18:00."),
+        timezone: z.string().optional().describe("IANA zone; default the Studio's."),
+        missed: z.enum(["skip", "roll"]).optional().describe("A draft not approved by its slot: skip (default) or move to the next free day. It never auto-approves."),
+      },
+    },
+    safe(async ({ brandId, ...body }) => {
+      const s = await patch<any>(`/brands/${enc(brandId)}/daily-jobs/feed`, body);
+      return ok(`Daily feed ${s.feed.settings.enabled ? "on" : "off"}, ${s.feed.settings.slot} ${s.feed.settings.timezone}. Use run_daily_jobs to make the drafts now.`, s.feed.settings);
+    }),
+  );
+
+  server.registerTool(
+    "set_series_item",
+    {
+      title: "Set one weekday of a recurring series",
+      description:
+        "Add or replace one weekday's image + exact caption in a weekday series (e.g. series A and B, 7 days each, alternating weekly). Give url (public https image) or assetId. The caption posts exactly as written (max 5 hashtags, none repeated). Any change means the owner must approve the series again in the dashboard before anything posts; you can't approve it.",
+      inputSchema: {
+        brandId,
+        seriesId: z.string().min(1).max(20).describe("e.g. A or B"),
+        weekday,
+        url: z.string().url().optional(),
+        assetId: z.string().optional(),
+        caption: z.string().min(1),
+        altText: z.string().optional(),
+        name: z.string().optional().describe("Optional series name."),
+      },
+    },
+    safe(async ({ brandId, ...body }) => {
+      const s = await put<any>(`/brands/${enc(brandId)}/daily-jobs/series/items`, body);
+      const set = s.series.settings.series.find((x: any) => x.id === body.seriesId);
+      return ok(`Series ${body.seriesId} ${body.weekday} set (${set?.items.length ?? 0}/7 days). ${s.series.needsApproval ? "The owner must approve the series in the dashboard (Autopilot page) before it posts." : ""}`, { series: s.series.settings.series, needsApproval: s.series.needsApproval });
+    }),
+  );
+
+  server.registerTool(
+    "set_series_settings",
+    {
+      title: "Weekday series timing / pause",
+      description:
+        "Timing and the pause switch of the weekday series: mode fajr (prayerApiUrl with {date}, offsetMin after Fajr; fixedTime is the fallback when the API is down and no recent Fajr is known) or fixed (fixedTime). anchorDate = a date in the week that uses the first series. enabled:false pauses it. Turning it on never approves it.",
+      inputSchema: {
+        brandId,
+        enabled: z.boolean().optional(),
+        anchorDate: z.string().optional().describe("YYYY-MM-DD"),
+        weekStart: weekday.optional().describe("Default sat."),
+        timezone: z.string().optional(),
+        timing: z
+          .object({
+            mode: z.enum(["fajr", "fixed"]).optional(),
+            offsetMin: z.number().int().min(-120).max(240).optional(),
+            prayerApiUrl: z.string().optional().describe("https URL with {date}, returning an ISO fajr time."),
+            fixedTime: z.string().optional().describe("HH:MM"),
+          })
+          .optional(),
+      },
+    },
+    safe(async ({ brandId, ...body }) => {
+      const s = await patch<any>(`/brands/${enc(brandId)}/daily-jobs/series`, body);
+      return ok(`Series ${s.series.settings.enabled ? "on" : "paused"}; ${s.series.needsApproval ? "still needs the owner's approval in the dashboard" : "approved"}.`, s.series.settings);
+    }),
+  );
+
+  server.registerTool(
+    "run_daily_jobs",
+    {
+      title: "Run the daily jobs now",
+      description: "Top up the daily feed drafts and make the next series posts now (they also run every 15 minutes on their own). Drafts still need the user's approval.",
+      inputSchema: { brandId },
+    },
+    safe(async ({ brandId }) => {
+      const r = await post<any>(`/brands/${enc(brandId)}/daily-jobs/run`, {}, 180_000);
+      const bits = [
+        r.feed ? `Feed: ${r.feed.created.length} new draft(s)${r.feed.exhausted ? ", pool used up" : ""}${r.feed.missingFields?.length ? `; the API has no ${r.feed.missingFields.join(", ")}` : ""}${r.feed.error ? `; error: ${r.feed.error}` : ""}` : "Feed: off",
+        r.series ? `Series: ${r.series.created.length} new post(s)${r.series.held ? `; held: ${r.series.held}` : ""}` : "Series: off",
+      ];
+      return ok(bits.join("\n"), r);
     }),
   );
 

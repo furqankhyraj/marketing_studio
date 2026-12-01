@@ -4,16 +4,19 @@ import type { Automation } from "../../shared/types.ts";
 import { nowIso } from "./config.ts";
 import { listPosts, getSettings, getBrand, listBrands, listAutomations, hasComment, saveComment, getIgCreds, updatePost } from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
-import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername } from "./instagram.ts";
+import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername, publishingQuota } from "./instagram.ts";
+import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
   if (schedulerBusy || workerMode()) return; // a render PC never publishes: the hosted Studio does
   schedulerBusy = true;
   try {
+    enforceFeedDeadlines(); // daily-feed drafts not approved by their slot never post
     if (!getSettings().autoPublish) return;
     const now = Date.now();
     const due = listPosts({ status: "approved" }).filter((p) => p.scheduledAt && Date.parse(p.scheduledAt) <= now && p.mediaUrls.length);
+    const quota = new Map<string, Awaited<ReturnType<typeof publishingQuota>>>();
     for (const p of due) {
       const b = getBrand(p.brandId);
       if (!b?.igConnected || !getIgCreds(p.brandId)) {
@@ -21,9 +24,24 @@ export async function schedulerTick() {
         if (p.error !== msg) updatePost(p.id, (x) => void (x.error = msg));
         continue;
       }
+      if (p.daily?.kind === "series") {
+        const v = verifySeriesPost(p); // pre-approved series: only the exact approved image + caption
+        if (!v.ok) {
+          holdSeriesPost(p, v.reason);
+          continue;
+        }
+      }
+      if (!quota.has(p.brandId)) quota.set(p.brandId, await publishingQuota(p.brandId));
+      const q = quota.get(p.brandId)!;
+      if (q.used >= q.total) {
+        const msg = `Waiting: Instagram's limit of ${q.total} posts per 24 hours is reached (${q.source === "api" ? "per Instagram" : "counted by Studio"})`;
+        if (p.error !== msg) updatePost(p.id, (x) => void (x.error = msg));
+        continue;
+      }
       try {
-        console.log(`[scheduler] publishing post ${p.id} (${p.type})`);
+        console.log(`[scheduler] publishing post ${p.id} (${p.type}${p.daily ? `, daily ${p.daily.kind} ${p.daily.date}` : ""})`);
         await publishPost(p.id);
+        q.used++;
       } catch (e: any) {
         console.warn(`[scheduler] publish failed for ${p.id}: ${e?.message}`);
       }
@@ -136,4 +154,5 @@ export function startWorkers() {
   void import("./autopilot.ts").then((m) => m.startAutopilot()); // weekly content autopilot
   void import("./pinterest.ts").then((m) => m.startPinterestWorker()); // Pinterest pin queue
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands
+  void import("./dailyjobs.ts").then((m) => m.startDailyJobs()); // daily feed drafts + pre-approved recurring series
 }

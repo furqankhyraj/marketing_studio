@@ -333,6 +333,18 @@ flowchart LR
 
 **Your own designs, posted as-is.** Finished artwork goes out exactly as designed: no template, no added text. In the dashboard, hover over an image in the brand's media library and click **Post as-is**. From Claude, use `create_photo_post` with the asset ids: one image makes a feed post, 2–10 make a carousel. The server only makes the copy Instagram accepts (JPEG, sRGB, at most 1440 px wide, under 8 MB, ratio between 4:5 and 1.91:1). If an image's ratio falls outside that range it gets padding, never a crop, and carousel slides are padded to the first slide's ratio. This runs on the server itself, so it works on a hosted Studio without a render PC. To get files onto a hosted Studio, use the browser upload, `upload_asset` (it sends a local file up, up to 30 MB) or `add_asset_from_url` (any public https link, up to 40 MB). Like every post, as-is posts wait for your approval.
 
+**Daily jobs (no AI, server-side).** Set on the Autopilot page, or from Claude with `set_daily_feed`, `set_series_item`, `set_series_settings`, `run_daily_jobs` and `daily_jobs_status`.
+- *Daily feed:* an https JSON API whose items each have a finished image becomes one as-is post per day.
+  - Drafts are kept ready for the next 7 days, with captions built only from the item's fields through a template. `{{speakerEn|speakerUr}}` takes the first field that has a value, so a caption switches to English on its own once the API adds that field.
+  - Items never repeat. When every item has been used, Studio reports it and stops instead of looping.
+  - Every draft needs your approval. One that isn't approved by its slot never posts: it is skipped (its item goes back in the pool) or moved to the next free day.
+- *Weekday series:* a fixed image and caption for each weekday, with two or more series alternating week by week.
+  - Each day's post goes out at Fajr plus an offset, using any prayer-times API that returns an ISO `fajr` time. If that API is down, Studio uses the nearest day's known Fajr, then a fixed time.
+  - You approve the whole set once in the dashboard; tokens and MCP can't approve it. After that, each day posts on its own.
+  - Before each post, Studio checks the image file and the caption byte for byte against what you approved. Any change, or the pause switch, holds the post for review.
+  - The series images stay in the library after publishing because they're reused.
+- *Publishing limit:* everything waits when Instagram's 24-hour limit is reached. Studio reads the limit from `content_publishing_limit` (50 per Meta's reference).
+
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.
 
 ---
