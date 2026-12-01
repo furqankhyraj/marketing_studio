@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ExternalLink, Heart, KeyRound, LogOut, MessageCircle, Users } from "lucide-react";
 import { Instagram } from "../components/icons";
-import { api, type IgAuthMode } from "../lib/api";
+import { api, request, type IgAuthMode } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
@@ -113,6 +113,19 @@ function InstagramInner({ brandId }: { brandId: string }) {
                     </div>
                     <span className="flex items-center gap-1 tabular-nums text-zinc-600 dark:text-zinc-400"><Heart className="size-4" />{r.likeCount}</span>
                     <span className="flex items-center gap-1 tabular-nums text-zinc-600 dark:text-zinc-400"><MessageCircle className="size-4" />{r.commentsCount}</span>
+                    {fbPage.data?.pageId && (
+                      <button
+                        className="text-xs font-medium text-zinc-500 hover:text-violet-600 disabled:opacity-50"
+                        disabled={busy !== null}
+                        title="Post this to the Facebook Page (the Instagram post isn't changed)"
+                        onClick={async () => {
+                          if (!confirm("Post this Instagram post to the Facebook Page now? It goes public.")) return;
+                          setBusy(`fb-${r.id}`);
+                          try { const x = await request<{ fbPostId: string }>("POST", `/api/brands/${brandId}/facebook-repost`, { igMediaId: r.id }); toast("success", "Posted to the Facebook Page", x.fbPostId); }
+                          catch (e) { fail(e, "Couldn't post to Facebook"); } finally { setBusy(null); }
+                        }}
+                      >{busy === `fb-${r.id}` ? "Posting…" : "To Facebook"}</button>
+                    )}
                     <a href={r.permalink} target="_blank" rel="noreferrer" className="text-zinc-400 hover:text-violet-600" aria-label="Open on Instagram"><ExternalLink className="size-4" /></a>
                   </li>
                 ))}

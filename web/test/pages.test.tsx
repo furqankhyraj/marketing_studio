@@ -66,6 +66,8 @@ describe("pages render their loading and loaded states without hook-order errors
     mount("/autopilot");
     expect(await screen.findByText("Daily feed", {}, { timeout: 4000 })).toBeTruthy();
     expect(screen.getByText("Weekday series")).toBeTruthy();
+    expect(await screen.findByText("Weekly trend report", {}, { timeout: 4000 })).toBeTruthy();
+    expect(await screen.findByText(/Daily growth & plan email/, {}, { timeout: 4000 })).toBeTruthy();
     expect(hookErrors()).toEqual([]);
   });
 

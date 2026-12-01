@@ -164,4 +164,11 @@ export function startWorkers() {
   void import("./pinterest.ts").then((m) => m.startPinterestWorker()); // Pinterest pin queue
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands
   void import("./dailyjobs.ts").then((m) => m.startDailyJobs()); // daily feed drafts + pre-approved recurring series
+  // weekly trend report + daily growth & plan email (each brand's own day/time; checked every 10 minutes)
+  const reportsTick = () =>
+    void Promise.all([import("./trends.ts"), import("./digest-email.ts")])
+      .then(([t, d]) => Promise.all([t.trendsTick(), d.digestTick()]))
+      .catch((e) => console.warn("[reports]", e?.message ?? e));
+  setTimeout(reportsTick, 60_000).unref?.();
+  setInterval(reportsTick, 10 * 60_000).unref?.();
 }

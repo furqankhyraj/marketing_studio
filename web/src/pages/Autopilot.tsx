@@ -11,6 +11,7 @@ import { NeedBrand } from "../components/media";
 import { Badge, Button, Card, ChipInput, Field, Input, PageHeader, Skeleton, Toggle } from "../components/ui";
 import { AutopilotDigestCard } from "../components/AutopilotDigestCard";
 import { DailyJobsCard } from "../components/DailyJobsCard";
+import { DailyEmailCard, TrendsCard } from "../components/ReportsCards";
 
 const FORMATS: { key: keyof AutopilotSettings["postsPerWeek"]; label: string; hint: string; icon: React.ReactNode }[] = [
   { key: "reel", label: "Reels", hint: "9:16 videos · best for reach", icon: <Film className="size-5" /> },
@@ -209,6 +210,8 @@ function AutopilotInner({ brandId }: { brandId: string }) {
             </Card>
           )}
           <DailyJobsCard brandId={brandId} />
+          <TrendsCard brandId={brandId} />
+          <DailyEmailCard brandId={brandId} />
           <AutopilotDigestCard brandId={brandId} compact />
         </div>
       </div>

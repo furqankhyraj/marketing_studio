@@ -192,6 +192,8 @@ export async function mockHandle(method: string, path: string, body: any): Promi
       return { thanks: { enabled: false, replies: [], avoidLast: 5, maxPerHour: 30, recent: [], approved: false }, queue: [] };
     case "GET /posts/:id/quiz": return null;
     case "GET /brands/:id/facebook-page": return { enabled: false };
+    case "GET /brands/:id/trends": return { settings: { enabled: false, hashtags: [], accounts: [], weekday: "mon", time: "09:00", timezone: "Asia/Karachi" }, latest: null, history: [] };
+    case "GET /brands/:id/daily-email": return { settings: { enabled: false, to: [], time: "21:00", timezone: "Asia/Karachi" }, provider: { kind: "none", missing: ["SMTP_HOST, SMTP_USER, SMTP_PASS, MAIL_FROM (or RESEND_API_KEY + MAIL_FROM)"] } };
     case "POST /brands/:id/video-posts": {
       if (!brand) break;
       const p = mkPost(brand, { title: "Own reel", status: "ready", type: "reel" });

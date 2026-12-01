@@ -636,6 +636,46 @@ app.patch("/api/brands/:id/facebook-page", async (req, res) => {
   const fbp = await import("./fbpage.ts");
   res.json(fbp.facebookPageOf(fbp.setFacebookPage(brandOr404(p(req, "id")).id, req.body ?? {})));
 });
+// ---------- weekly trend report ----------
+app.get("/api/brands/:id/trends", async (req, res) => {
+  const t = await import("./trends.ts");
+  const b = brandOr404(p(req, "id"));
+  res.json({ settings: t.trendsOf(b), latest: t.listReports(b.id, "trends", 1)[0] ?? null, history: t.listReports<{ id: string; createdAt: string }>(b.id, "trends", 12).map((r) => ({ id: r.id, createdAt: r.createdAt })) });
+});
+app.patch("/api/brands/:id/trends", async (req, res) => {
+  const t = await import("./trends.ts");
+  res.json({ settings: t.trendsOf(t.setTrends(brandOr404(p(req, "id")).id, req.body ?? {})) });
+});
+app.post("/api/brands/:id/trends/run", async (req, res) => res.json(await (await import("./trends.ts")).runTrendReport(brandOr404(p(req, "id")).id)));
+
+// ---------- daily growth & plan email ----------
+app.get("/api/brands/:id/daily-email", async (req, res) => {
+  const m = await import("./digest-email.ts");
+  const prov = m.mailProvider();
+  res.json({ settings: m.dailyEmailOf(brandOr404(p(req, "id"))), provider: { kind: prov.kind, from: prov.from, missing: prov.missing } });
+});
+app.patch("/api/brands/:id/daily-email", async (req, res) => {
+  const m = await import("./digest-email.ts");
+  res.json({ settings: m.dailyEmailOf(m.setDailyEmail(brandOr404(p(req, "id")).id, req.body ?? {})) });
+});
+app.get("/api/brands/:id/daily-email/preview", async (req, res) => {
+  const m = await import("./digest-email.ts");
+  const r = m.renderDigest(await m.gatherDigest(brandOr404(p(req, "id")).id));
+  if (req.query.format === "json") return res.json(r);
+  res.type("html").send(r.html);
+});
+app.post("/api/brands/:id/daily-email/test", async (req, res) => res.json(await (await import("./digest-email.ts")).sendDigest(brandOr404(p(req, "id")).id)));
+
+app.post("/api/brands/:id/facebook-repost", async (req, res) => {
+  const b = brandOr404(p(req, "id"));
+  const r = await (await import("./fbpage.ts")).repostToPage(b.id, {
+    postId: optStr(req.body?.postId),
+    igMediaId: optStr(req.body?.igMediaId),
+    caption: typeof req.body?.caption === "string" ? req.body.caption : undefined,
+    force: req.body?.force === true,
+  });
+  res.json(r);
+});
 app.delete("/api/brands/:id/instagram", (req, res) => res.json(ig.disconnect(brandOr404(p(req, "id")).id)));
 app.get("/api/brands/:id/instagram/insights", async (req, res) => {
   const b = brandOr404(p(req, "id"));

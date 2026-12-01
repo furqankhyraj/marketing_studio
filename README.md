@@ -342,6 +342,26 @@ flowchart LR
 - It needs the Unified-login connection. The system user needs content access to the Page, and the token needs `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`.
 - A Facebook failure is shown on the post and never touches the Instagram post.
 
+**Copy older posts to the Facebook Page.** Use *Post to Facebook Page* on a posted post, *To Facebook* in the Instagram page's recent posts, or `repost_to_facebook` from Claude.
+- It uses Studio's files when they still exist; otherwise it reads the media back from Instagram.
+- Reels are copied only at full quality. Studio refuses, and says why, if Instagram returns a smaller copy or no file (which happens with licensed audio).
+- The caption is the original, and the Instagram post is never changed.
+
+**Weekly trend report** (Autopilot page, or `trend_report` / `set_trend_report` from Claude), every Monday at 09:00 by default.
+- What it collects: hashtag top and recent posts (at most 30 hashtags per 7 days, Meta's limit), the public accounts you list, and your own week on Instagram and the Facebook Page.
+- What it shows: the top 10 posts and a "what to make next" list built only from those numbers.
+- Hashtag search needs Meta's App Review for *Instagram Public Content Access*. Until then, that section reports the error.
+
+**Daily growth & plan email** (Autopilot page, or `set_daily_email` / `send_daily_email_test` from Claude), at 21:00 by default.
+- It covers: followers today vs yesterday vs 7 days ago; today's posts with reach, likes, comments, saves and shares; comments handled; approvals waiting; the next 7 days; occasions from a daily-card API, with Hijri dates by the Azkaar app's tabular method; the hadith pool; and warnings.
+- It's plain HTML, with no images and no tracking.
+- Sending is configured in the server's environment, either SMTP or Resend:
+
+| Variable | For |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT` (465), `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Any SMTP server, e.g. Gmail with an app password |
+| `RESEND_API_KEY`, `MAIL_FROM` | Resend. `MAIL_FROM` must be on a domain verified in Resend |
+
 **Daily jobs (no AI, server-side).** Set on the Autopilot page, or from Claude with `set_daily_feed`, `set_series_item`, `set_series_settings`, `run_daily_jobs` and `daily_jobs_status`.
 - *Daily feed:* an https JSON API whose items each have a finished image becomes one as-is post per day.
   - Drafts are kept ready for the next 7 days, with captions built only from the item's fields through a template. `{{speakerEn|speakerUr}}` takes the first field that has a value, so a caption switches to English on its own once the API adds that field.

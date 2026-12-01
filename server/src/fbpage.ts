@@ -15,8 +15,10 @@
 //    (https://developers.facebook.com/docs/video-api/guides/reels-publishing).
 // Stories are not copied.
 import fs from "node:fs";
+import path from "node:path";
+import { nanoid } from "nanoid";
 import type { Brand, Post } from "../../shared/types.ts";
-import { IG_API_VERSION, localPathForUrl, nowIso, publicUrlFor } from "./config.ts";
+import { DATA_DIR, IG_API_VERSION, localPathForUrl, nowIso, publicUrlFor } from "./config.ts";
 import * as db from "./db.ts";
 import { appSecretProof, normalizeMode } from "./igauth.ts";
 import { fbReelProblems, probeMp4 } from "./mp4probe.ts";
@@ -164,5 +166,124 @@ export async function crossPostToPage(postId: string): Promise<{ ok: boolean; id
     return done({ ok: true, id: await postPhotos(s.pageId, token, urls, caption) });
   } catch (e: any) {
     return done({ ok: false, error: String(e?.message ?? e) });
+  }
+}
+
+// ---------- repost an Instagram post that is already live ----------
+// For posts that went to Instagram before the Page copy was on (or were made outside Studio). If Studio still has the
+// files, those are used; otherwise the media is read back from Instagram (GET /{ig-media-id}?fields=media_type,
+// media_url,thumbnail_url,children{media_type,media_url},caption,permalink) and uploaded to the Page as bytes. Meta: media_url is "omitted for video with copyrighted or licensed audio, even when the app user owns the media"; reading
+// your own media is not affected by the downloads-off rule
+// (https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media).
+
+const MAX_DOWNLOAD = 300 * 1024 * 1024;
+async function download(url: string): Promise<Buffer> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new FbError(`Couldn't download the media from Instagram (HTTP ${res.status})`);
+  const len = Number(res.headers.get("content-length"));
+  if (len > MAX_DOWNLOAD) throw new FbError("The media is larger than 300 MB");
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_DOWNLOAD) throw new FbError("The media is larger than 300 MB");
+  return buf;
+}
+
+async function uploadPhotoBytes(pageId: string, token: string, buf: Buffer, o: { caption?: string; published: boolean }): Promise<{ id: string; post_id?: string }> {
+  const form = new FormData();
+  form.set("source", new Blob([new Uint8Array(buf)], { type: "image/jpeg" }), "photo.jpg");
+  form.set("published", o.published ? "true" : "false");
+  if (o.caption !== undefined) form.set("caption", o.caption);
+  for (const [k, v] of Object.entries({ ...proof(token), access_token: token })) form.set(k, v);
+  return fb(`${G}/${pageId}/photos`, { method: "POST", body: form });
+}
+
+export interface RepostResult {
+  fbPostId: string;
+  kind: "image" | "carousel" | "reel";
+  source: "studio files" | "instagram";
+  note?: string;
+}
+
+/** Copy one already-published Instagram post to the brand's Facebook Page. Never changes the Instagram post. */
+export async function repostToPage(brandId: string, o: { postId?: string; igMediaId?: string; caption?: string; force?: boolean }): Promise<RepostResult> {
+  const b = db.getBrand(brandId);
+  if (!b) throw Object.assign(new Error("Brand not found"), { status: 404 });
+  const s = facebookPageOf(b);
+  if (!s.pageId) throw Object.assign(new Error("Set the Facebook Page id first (Instagram page → Also post to the Facebook Page)"), { status: 400 });
+  const post = o.postId ? db.getPost(o.postId) : db.listPosts({ brandId }).find((p) => p.igMediaId && p.igMediaId === o.igMediaId);
+  if (o.postId && (!post || post.brandId !== brandId)) throw Object.assign(new Error("Post not found"), { status: 404 });
+  if (post && post.status !== "posted") throw Object.assign(new Error("Only posts already on Instagram can be reposted"), { status: 400 });
+  const igMediaId = post?.igMediaId ?? o.igMediaId;
+  if (!igMediaId) throw Object.assign(new Error("Give a posted Studio post id or an Instagram media id"), { status: 400 });
+  const done = b.facebookReposts?.[igMediaId] ?? post?.fbPostId;
+  if (done && !o.force) throw Object.assign(new Error(`Already on the Facebook Page (${done})`), { status: 409 });
+
+  const c = db.getIgCreds(brandId);
+  if (!c || normalizeMode(b.igAuthMode) !== "facebook_login") throw Object.assign(new Error("Needs the brand connected with Unified login"), { status: 400 });
+  const token = await pageToken(brandId, s.pageId);
+  const record = (r: RepostResult) => {
+    db.updateBrand(brandId, (x) => void (x.facebookReposts = { ...(x.facebookReposts ?? {}), [igMediaId]: r.fbPostId }));
+    if (post)
+      db.updatePost(post.id, (x) => {
+        x.fbPostId = r.fbPostId;
+        x.fbPostedAt = nowIso();
+        delete x.fbError;
+      });
+    db.logEvent({ postId: post?.id, brandId, action: "facebook_reposted", detail: { igMediaId, ...r } });
+    return r;
+  };
+
+  // 1. Studio still has the files: same path as the automatic copy
+  const localFiles = (post?.mediaUrls ?? []).map((u) => localPathForUrl(u)).filter((f): f is string => !!f && fs.existsSync(f));
+  if (post && localFiles.length && localFiles.length === post.mediaUrls.length) {
+    const caption = o.caption ?? fullCaption(post);
+    if (post.type === "reel") {
+      const problems = fbReelProblems(probeMp4(localFiles[0]));
+      if (problems.length) throw Object.assign(new Error(`Outside Facebook's reel limits: ${problems.join("; ")}`), { status: 400 });
+      return record({ fbPostId: await postReel(s.pageId, token, localFiles[0], caption), kind: "reel", source: "studio files" });
+    }
+    if (post.type === "story") throw Object.assign(new Error("Stories aren't copied to the Page"), { status: 400 });
+    if (localFiles.length === 1) return record({ fbPostId: String((await uploadPhotoBytes(s.pageId, token, fs.readFileSync(localFiles[0]), { caption, published: true })).post_id), kind: "image", source: "studio files" });
+    const ids: string[] = [];
+    for (const f of localFiles.slice(0, 10)) ids.push((await uploadPhotoBytes(s.pageId, token, fs.readFileSync(f), { published: false })).id);
+    const r = await fb(`${G}/${s.pageId}/feed`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: qs({ message: caption, attached_media: JSON.stringify(ids.map((id) => ({ media_fbid: id }))), ...proof(token), access_token: token }) });
+    return record({ fbPostId: String(r.id), kind: "carousel", source: "studio files" });
+  }
+
+  // 2. Read it back from Instagram
+  const m = await fb(`${G}/${igMediaId}?${qs({ fields: "id,media_type,media_product_type,media_url,thumbnail_url,caption,permalink,children{id,media_type,media_url}", ...proof(c.token), access_token: c.token })}`);
+  const caption = o.caption ?? (post ? fullCaption(post) : typeof m.caption === "string" ? m.caption : undefined);
+  if (caption === undefined) throw Object.assign(new Error("Instagram didn't return this post's caption; give the caption to use"), { status: 400 });
+  if (m.media_product_type === "STORY") throw Object.assign(new Error("Stories aren't copied to the Page"), { status: 400 });
+  if (m.media_type === "IMAGE") {
+    if (!m.media_url) throw Object.assign(new Error("Instagram didn't return the image file"), { status: 502 });
+    return record({ fbPostId: String((await uploadPhotoBytes(s.pageId, token, await download(m.media_url), { caption, published: true })).post_id), kind: "image", source: "instagram" });
+  }
+  if (m.media_type === "CAROUSEL_ALBUM") {
+    const kids = (m.children?.data ?? []) as { media_type: string; media_url?: string }[];
+    if (!kids.length) throw Object.assign(new Error("Instagram didn't return the carousel's slides"), { status: 502 });
+    if (kids.some((k) => k.media_type !== "IMAGE" || !k.media_url)) throw Object.assign(new Error("This carousel has a video slide (or a slide Instagram didn't return); only all-image carousels are copied"), { status: 400 });
+    const ids: string[] = [];
+    for (const k of kids.slice(0, 10)) ids.push((await uploadPhotoBytes(s.pageId, token, await download(k.media_url!), { published: false })).id);
+    const r = await fb(`${G}/${s.pageId}/feed`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: qs({ message: caption, attached_media: JSON.stringify(ids.map((id) => ({ media_fbid: id }))), ...proof(token), access_token: token }) });
+    return record({ fbPostId: String(r.id), kind: "carousel", source: "instagram" });
+  }
+  // VIDEO / REELS
+  if (!m.media_url) throw Object.assign(new Error("Instagram didn't return the video file (it does that for reels with copyrighted or licensed audio), so it can't be copied at full quality"), { status: 409 });
+  const dir = path.join(DATA_DIR, "tmp");
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `repost-${nanoid(8)}.mp4`);
+  fs.writeFileSync(tmp, await download(m.media_url));
+  try {
+    const info = probeMp4(tmp);
+    // Full quality: as large as Studio's original if we know it, else at least 720 px on the short side.
+    const ref = (post?.spec as { probe?: { width?: number; height?: number } } | undefined)?.probe;
+    const short = Math.min(info.width ?? 0, info.height ?? 0);
+    if (ref?.width && ref.height ? (info.width ?? 0) < ref.width || (info.height ?? 0) < ref.height : short < 720)
+      throw Object.assign(new Error(`Instagram only returned a ${info.width}×${info.height} copy${ref?.width ? ` (the original was ${ref.width}×${ref.height})` : ""}; not uploading a lower-quality version`), { status: 409 });
+    const problems = fbReelProblems(info);
+    if (problems.length) throw Object.assign(new Error(`Outside Facebook's reel limits: ${problems.join("; ")}`), { status: 400 });
+    return record({ fbPostId: await postReel(s.pageId, token, tmp, caption), kind: "reel", source: "instagram", note: `${info.width}×${info.height}, ${Math.round(info.durationSec)} s` });
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
 }

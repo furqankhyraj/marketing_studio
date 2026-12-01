@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
-import { api, type StylesResponse } from "../lib/api";
+import { api, request, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
 import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
 import { useApi } from "../lib/useApi";
@@ -286,6 +286,13 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               </a>
             )}
             {current.fbPostId && <div>Also on the Facebook Page <span className="text-zinc-400">({current.fbPostId})</span></div>}
+            {current.status === "posted" && !current.fbPostId && (
+              <Button size="sm" variant="secondary" loading={busy === "fb"} onClick={() => confirm("Post this to the Facebook Page now? It goes public; the Instagram post isn't changed.") && run("fb", async () => {
+                const r = await request<{ fbPostId: string }>("POST", `/api/brands/${current.brandId}/facebook-repost`, { postId: current.id });
+                toast("success", "Posted to the Facebook Page", r.fbPostId);
+                apply(await api.post(current.id));
+              })}>Post to Facebook Page</Button>
+            )}
             {current.fbError && <div className="rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Facebook Page: {current.fbError}</div>}
             {current.error && <div className="rounded-lg bg-rose-50 p-2 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{current.error}</div>}
           </div>

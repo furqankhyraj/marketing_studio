@@ -886,6 +886,7 @@ export interface Brand {
   dailyJobs?: DailyJobs;        // daily feed + recurring series (dailyjobs.ts)
   engage?: EngageSettings;      // thank-you replies + questions queue (engage.ts)
   facebookPage?: FacebookPageSettings; // also post to the linked Facebook Page (fbpage.ts)
+  facebookReposts?: Record<string, string>; // Instagram media id → Facebook post id, for posts copied after the fact
 }
 
 /** GET /api/brands/:id/pinterest */
