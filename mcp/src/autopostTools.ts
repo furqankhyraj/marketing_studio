@@ -288,23 +288,21 @@ export function registerAutopostTools(server: McpServer) {
     {
       title: "Quiz / fill-in-the-blank on a post",
       description:
-        "Turn a post into a quiz: comments with an accepted answer (list every spelling: Urdu, Roman Urdu, English; case and diacritics don't matter) get a rotating correct reply. Before revealAt, replies must NOT contain the answer (refused if they do). Optional gentle reply for other comments, optional DM (none by default), optional reveal: at revealAt Studio comments revealComment (answer + reference) on the post and switches to the after-reveal replies. Questions go to the needs-a-reply queue. Nothing runs until the OWNER approves the quiz in the dashboard; edits need approval again.",
+        "Turn a post into a quiz: every top-level comment on it gets ONE private reply (DM) opening with dmCorrect or dmWrong (rotated), followed by answerText (the correct answer, the full saying and its reference). Accepted answers: list every spelling (Urdu, Roman Urdu, English); case and diacritics don't matter. Nothing about the answer or the verdict is posted publicly; an optional short public reply ('Sent you a DM 📩', on by default) confirms. Instagram allows the DM within 7 days of the comment. Nothing runs until the OWNER approves the quiz in the dashboard (Automations page); edits need approval again. Write the texts with the user; take the saying and reference from the source, never invent them.",
       inputSchema: {
         postId: z.string().min(1),
         answers: z.array(z.string().min(1)).min(1).max(30).optional(),
-        correctBefore: z.array(z.string().min(1)).max(10).optional(),
-        correctAfter: z.array(z.string().min(1)).max(10).optional(),
-        otherBefore: z.string().optional(),
-        otherAfter: z.string().optional(),
-        dmText: z.string().optional(),
-        revealAt: z.string().optional().describe("ISO time"),
-        revealComment: z.string().optional(),
+        dmCorrect: z.array(z.string().min(1)).max(10).optional(),
+        dmWrong: z.array(z.string().min(1)).max(10).optional(),
+        answerText: z.string().max(900).optional(),
+        publicAck: z.boolean().optional(),
+        publicAckTexts: z.array(z.string().min(1)).max(10).optional(),
         enabled: z.boolean().optional(),
       },
     },
     safe(async ({ postId, ...body }) => {
       const q = await put<any>(`/posts/${enc(postId)}/quiz`, body);
-      return ok(`Quiz ${q.enabled ? "on" : "off"}: ${q.answers.length} accepted answers, ${q.correctBefore.length} correct replies${q.revealAt ? `, reveal at ${q.revealAt}` : ""}. ${q.approved ? "Approved." : "The owner must approve it in the dashboard (Automations page) before it runs."}`, q);
+      return ok(`Quiz ${q.enabled ? "on" : "off"}: ${q.answers.length} accepted answers, DM openings ${q.dmCorrect.length} correct / ${q.dmWrong.length} other, public "DM sent" reply ${q.publicAck === false ? "off" : "on"}. ${q.approved ? "Approved." : "The owner must approve it in the dashboard (Automations page) before it runs."}`, q);
     }),
   );
 

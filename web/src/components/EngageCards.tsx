@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, HelpCircle, Heart, Puzzle, Send, X } from "lucide-react";
 import { api, request } from "../lib/api";
-import { relTime, toLocalInput, fromLocalInput } from "../lib/format";
+import { relTime } from "../lib/format";
 import type { CommentLog, Post, QuizSettings, ThanksSettings } from "../lib/types";
 import { useToast } from "../state/toast";
 import { Badge, Button, Card, Field, Input, Select, Textarea, Toggle } from "./ui";
@@ -71,9 +71,9 @@ export function ThanksAndQueue({ brandId }: { brandId: string }) {
 }
 
 type Quiz = QuizSettings & { approved: boolean };
-const empty = { answers: "", correctBefore: "", correctAfter: "", otherBefore: "", otherAfter: "", dmText: "", revealAt: "", revealComment: "" };
+const empty = { answers: "", dmCorrect: "", dmWrong: "", answerText: "", publicAck: true, publicAckTexts: "" };
 
-/** Automations page: a quiz / fill-in-the-blank automation for one post. */
+/** Automations page: a quiz / fill-in-the-blank post. Every comment gets one DM with the verdict and the answer. */
 export function QuizCard({ brandId }: { brandId: string }) {
   const { toast, fail } = useToast();
   const [posts, setPosts] = useState<Post[]>([]);
@@ -84,15 +84,15 @@ export function QuizCard({ brandId }: { brandId: string }) {
   useEffect(() => { api.posts({ brandId }).then((ps) => setPosts(ps.filter((p) => ["posted", "approved", "ready"].includes(p.status)))).catch(() => setPosts([])); }, [brandId]);
   const fill = (x: Quiz | null) => {
     setQ(x);
-    setF(x ? { answers: x.answers.join("\n"), correctBefore: x.correctBefore.join("\n"), correctAfter: (x.correctAfter ?? []).join("\n"), otherBefore: x.otherBefore ?? "", otherAfter: x.otherAfter ?? "", dmText: x.dmText ?? "", revealAt: toLocalInput(x.revealAt), revealComment: x.revealComment ?? "" } : empty);
+    setF(x ? { answers: x.answers.join("\n"), dmCorrect: x.dmCorrect.join("\n"), dmWrong: x.dmWrong.join("\n"), answerText: x.answerText, publicAck: x.publicAck !== false, publicAckTexts: (x.publicAckTexts ?? []).join("\n") } : empty);
   };
   useEffect(() => { if (postId) request<Quiz | null>("GET", `/api/posts/${postId}/quiz`).then(fill).catch(() => fill(null)); else fill(null); }, [postId]);
   const save = async (extra: Record<string, unknown> = {}) => {
     setBusy("save");
     try {
       fill(await request<Quiz>("PUT", `/api/posts/${postId}/quiz`, {
-        answers: lines(f.answers), correctBefore: lines(f.correctBefore), correctAfter: lines(f.correctAfter),
-        otherBefore: f.otherBefore, otherAfter: f.otherAfter, dmText: f.dmText, revealAt: f.revealAt ? fromLocalInput(f.revealAt) : null, revealComment: f.revealComment, ...extra,
+        answers: lines(f.answers), dmCorrect: lines(f.dmCorrect), dmWrong: lines(f.dmWrong), answerText: f.answerText,
+        publicAck: f.publicAck, ...(lines(f.publicAckTexts).length ? { publicAckTexts: lines(f.publicAckTexts) } : {}), ...extra,
       }));
       toast("success", "Saved");
     } catch (e) { fail(e); } finally { setBusy(null); }
@@ -101,7 +101,7 @@ export function QuizCard({ brandId }: { brandId: string }) {
   return (
     <Card className="mb-6 p-5">
       <div className="mb-2 flex items-center gap-2 font-semibold"><Puzzle className="size-4" />Quiz post</div>
-      <p className="mb-3 text-xs text-zinc-500">Correct answers get a reply that doesn't give the answer away until the reveal. At the reveal time Studio comments the answer on the post. Nothing runs until you approve it.</p>
+      <p className="mb-3 text-xs text-zinc-500">Every comment on the post gets one DM: "correct" or "not quite", then the answer with the full saying and its reference. Nothing about the answer is posted publicly, so nobody's guess is spoiled. Instagram allows the DM within 7 days of the comment. Nothing runs until you approve it.</p>
       <Field label="Post">
         <Select value={postId} onChange={(e) => setPostId(e.target.value)}>
           <option value="">Choose a post…</option>
@@ -111,26 +111,24 @@ export function QuizCard({ brandId }: { brandId: string }) {
       {postId && (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field label="Accepted answers (one per line, every spelling)"><Textarea value={f.answers} onChange={(e) => setF({ ...f, answers: e.target.value })} placeholder={"صبر\nsabr\npatience"} /></Field>
-          <Field label="Reply to correct answers before the reveal (no answer in it)"><Textarea value={f.correctBefore} onChange={(e) => setF({ ...f, correctBefore: e.target.value })} placeholder="Correct! 🎉 The answer is revealed tomorrow 🤍" /></Field>
-          <Field label="Reply to correct answers after the reveal"><Textarea value={f.correctAfter} onChange={(e) => setF({ ...f, correctAfter: e.target.value })} /></Field>
-          <Field label="Reply to other comments before the reveal (optional)"><Input value={f.otherBefore} onChange={(e) => setF({ ...f, otherBefore: e.target.value })} placeholder="Nice try! The answer is revealed tomorrow 🤍" /></Field>
-          <Field label="Reveal time (optional)"><Input type="datetime-local" value={f.revealAt} onChange={(e) => setF({ ...f, revealAt: e.target.value })} /></Field>
-          <Field label="Reveal comment (answer + reference)"><Textarea value={f.revealComment} onChange={(e) => setF({ ...f, revealComment: e.target.value })} /></Field>
-          <Field label="Reply to other comments after the reveal (optional)"><Input value={f.otherAfter} onChange={(e) => setF({ ...f, otherAfter: e.target.value })} /></Field>
-          <Field label="DM to correct answers (optional)"><Input value={f.dmText} onChange={(e) => setF({ ...f, dmText: e.target.value })} /></Field>
+          <Field label="Answer, full saying and reference (sent in every DM)"><Textarea value={f.answerText} onChange={(e) => setF({ ...f, answerText: e.target.value })} className="min-h-24" /></Field>
+          <Field label="DM opening when correct (one per line, rotated)"><Textarea value={f.dmCorrect} onChange={(e) => setF({ ...f, dmCorrect: e.target.value })} placeholder={"Correct! 🎉\nYou got it! 🤍"} /></Field>
+          <Field label="DM opening otherwise (one per line, rotated)"><Textarea value={f.dmWrong} onChange={(e) => setF({ ...f, dmWrong: e.target.value })} placeholder={"Not quite 🤍\nClose! 🤍"} /></Field>
+          <div className="sm:col-span-2">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-violet-600" checked={f.publicAck} onChange={(e) => setF({ ...f, publicAck: e.target.checked })} />Also reply publicly that a DM was sent</label>
+            {f.publicAck && <Textarea className="mt-2" value={f.publicAckTexts} onChange={(e) => setF({ ...f, publicAckTexts: e.target.value })} placeholder={"Sent you a DM 📩\nCheck your DMs 📩"} />}
+          </div>
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
             <Button size="sm" variant="secondary" loading={busy === "save"} onClick={() => save()}>Save</Button>
             {q && <Toggle checked={q.enabled} label="Quiz on" disabled={busy !== null} onChange={(v) => save({ enabled: v })} />}
             {q && !q.approved && (
               <Button size="sm" variant="primary" icon={<CheckCircle2 className="size-4" />} loading={busy === "approve"} onClick={async () => {
-                if (!confirm("Approve this quiz? Studio will reply to answers and post the reveal comment automatically.")) return;
+                if (!confirm("Approve this quiz? Studio will DM every commenter on this post automatically.")) return;
                 setBusy("approve");
                 try { fill(await request<Quiz>("POST", `/api/posts/${postId}/quiz/approve`, {})); toast("success", "Quiz approved"); } catch (e) { fail(e); } finally { setBusy(null); }
               }}>Approve quiz</Button>
             )}
             {q?.approved && <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-3.5" />Approved</span>}
-            {q?.revealedAt && <Badge tone="green">Revealed {relTime(q.revealedAt)}</Badge>}
-            {q?.revealError && <span className="text-xs text-rose-600">Reveal failed: {q.revealError}</span>}
           </div>
         </div>
       )}

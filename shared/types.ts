@@ -327,26 +327,23 @@ export interface ThanksSettings {
 }
 
 /**
- * Quiz / fill-in-the-blank automation on one post: correct answers get an owner-approved reply (variants rotated);
- * replies before revealAt must not contain the answer. At revealAt Studio comments the reveal text on the post, and
- * replies switch to the after-reveal variants.
+ * Quiz / fill-in-the-blank on one post: every top-level comment gets ONE private reply (a DM through Instagram's
+ * private reply to the comment) opening with "correct" or "not quite" (rotated owner-approved openings), followed by
+ * answerText (the answer, the full saying and its reference). Nothing about the answer appears in public; an optional
+ * short public reply ("Sent you a DM 📩") confirms it was sent.
  */
 export interface QuizSettings {
   enabled: boolean;
-  answers: string[];            // accepted answers (any script / spelling); matched case- and diacritic-insensitively
-  correctBefore: string[];      // replies to correct answers before the reveal (must not contain an answer)
-  correctAfter?: string[];      // after the reveal (may contain the answer)
-  otherBefore?: string;         // optional gentle reply to other comments before the reveal
-  otherAfter?: string;          // optional reply to other comments after the reveal
-  dmText?: string;              // optional DM to correct answers (none by default)
-  revealAt?: string;            // ISO
-  revealComment?: string;       // top-level comment posted at revealAt (answer + reference)
-  revealedAt?: string;
-  revealCommentId?: string;
-  revealError?: string;
-  startedAt?: string;
+  answers: string[];            // accepted answers (every spelling); matched case- and diacritic-insensitively
+  dmCorrect: string[];          // DM openings for a correct answer, rotated ("Correct! 🎉 {username}")
+  dmWrong: string[];            // DM openings otherwise ("Not quite 🤍")
+  answerText: string;           // added to every DM: the correct answer + the full saying + its reference
+  publicAck?: boolean;          // short public reply after the DM (default on)
+  publicAckTexts?: string[];    // rotated; default "Sent you a DM 📩" variants; must not reveal the answer or a verdict
   approval?: TextApproval;
   recent?: number[];
+  recentWrong?: number[];
+  recentAck?: number[];
 }
 
 export interface EngageSettings {

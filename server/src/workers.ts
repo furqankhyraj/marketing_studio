@@ -6,7 +6,7 @@ import { listPosts, getSettings, getBrand, listBrands, listAutomations, hasComme
 import { workerMode } from "./cloud-config.ts";
 import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername, publishingQuota } from "./instagram.ts";
 import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
-import { engageActive, engageComment, revealDueQuizzes } from "./engage.ts";
+import { engageActive, engageComment } from "./engage.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
@@ -64,7 +64,6 @@ export async function commentPollTick() {
   if (pollerBusy || workerMode()) return;
   pollerBusy = true;
   try {
-    await revealDueQuizzes().catch((e) => console.warn(`[quiz] ${e?.message ?? e}`));
     for (const brand of listBrands()) {
       if (!brand.igConnected || !getIgCreds(brand.id)) continue;
       const autos = listAutomations(brand.id).filter((a) => a.enabled);

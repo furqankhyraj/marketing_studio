@@ -349,7 +349,11 @@ flowchart LR
 - Replies rotate so none repeats within the last few.
 - There's never more than one reply per comment, never the brand's own comments, never the same person twice on a post, nothing older than when you switched it on, and at most a set number per hour (default 30).
 - Questions (a `?`, or a question word in English, Urdu or Roman Urdu) are never answered automatically. They wait in **Needs a reply** on the Automations page, or come up through `list_comment_queue` and `answer_comment`.
-- **Quiz posts:** accepted answers in any spelling (case and diacritics don't matter) get a reply that doesn't reveal the answer before the reveal time. At the reveal time Studio comments the answer and its reference on the post, then switches to the after-reveal replies.
+- **Quiz posts:** every comment on the post gets one DM, Instagram's private reply to that comment.
+  - The DM opens with "correct" or "not quite" (rotated openings you approve), then gives the answer with the full saying and its reference.
+  - Answers count in any spelling; case and diacritics don't matter.
+  - Nothing about the answer or the verdict is posted publicly. An optional public "Sent you a DM 📩" reply confirms it.
+  - Instagram allows one private reply per comment, within 7 days of the comment, and 750 an hour per account; older comments are logged and skipped.
 - You approve the reply lists and each quiz in the dashboard; any edit needs approval again.
 
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.

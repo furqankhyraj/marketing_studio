@@ -3,9 +3,11 @@
 //    same text doesn't come back within the last N replies. Off until the owner approves the list.
 //  - Needs-a-reply queue: questions (a "?" / "؟" or a question word in English, Urdu or Roman Urdu) are never answered
 //    automatically; they wait for the owner, who can answer from the dashboard or through an agent with their OK.
-//  - Quiz posts: accepted answers on one post get an approved reply (no spoilers before the reveal); at the reveal time
-//    Studio comments the answer on its own post (POST /{ig-media-id}/comments, which needs the comments permission the
-//    app already has; not supported on live video).
+//  - Quiz posts: every top-level comment on the post gets ONE private reply (Instagram's private reply to a comment, a
+//    DM) saying "correct" or "not quite" (rotated owner-approved openings) followed by the owner's answer text (the
+//    answer, the full saying and its reference). Nothing about the answer is said in public; an optional short public
+//    reply ("Sent you a DM 📩") can confirm. Meta's private-reply rules: one private reply per comment, within 7 days of
+//    the comment, 750 calls per hour per account (https://developers.facebook.com/docs/instagram-platform/private-replies).
 // Rules for every automatic reply: one reply per comment, never the brand's own comments, never the same person twice
 // on one post, never comments older than when the feature was switched on, and at most maxPerHour replies per brand
 // (Meta publishes no per-hour number for comment replies; the Business Use Case limit is 4800 × impressions / 24 h).
@@ -14,7 +16,7 @@ import type { Express, Request } from "express";
 import type { Brand, CommentLog, Post, QuizSettings, ThanksSettings } from "../../shared/types.ts";
 import { HOSTED, nowIso } from "./config.ts";
 import * as db from "./db.ts";
-import { commentOnMedia, privateReply, replyToComment } from "./instagram.ts";
+import { privateReply, replyToComment } from "./instagram.ts";
 import { fillUsername, looksLikeQuestion, matchesAnswer, nextReplyIndex, pushRecent, spoilers, textsHash } from "./engage-core.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -65,49 +67,53 @@ export function approveThanks(brandId: string, by: string): Brand {
 }
 
 // ---------- quiz ----------
+export const PRIVATE_REPLY_WINDOW_MS = 7 * 86400_000; // Meta: send a private reply within 7 days of the comment
+export const PRIVATE_REPLY_HOURLY = 700; // Meta: 750 private-reply calls per hour per account; stay a little under
+export const DEFAULT_ACK = ["Sent you a DM 📩", "Check your DMs 📩", "DM sent 🤍"];
+
 export function quizOf(p: Post): QuizSettings | undefined {
   return p.quiz;
 }
 export const quizHash = (q: QuizSettings) =>
-  textsHash({ answers: q.answers, correctBefore: q.correctBefore, correctAfter: q.correctAfter ?? [], otherBefore: q.otherBefore ?? "", otherAfter: q.otherAfter ?? "", dmText: q.dmText ?? "", revealAt: q.revealAt ?? "", revealComment: q.revealComment ?? "" });
+  textsHash({ answers: q.answers, dmCorrect: q.dmCorrect, dmWrong: q.dmWrong, answerText: q.answerText, publicAck: q.publicAck === false ? false : (q.publicAckTexts ?? DEFAULT_ACK) });
 export const quizApproved = (q: QuizSettings) => !!q.approval && q.approval.contentHash === quizHash(q);
+export const ackTexts = (q: QuizSettings) => (q.publicAck === false ? [] : q.publicAckTexts?.length ? q.publicAckTexts : DEFAULT_ACK);
 
 export function setQuiz(postId: string, body: any): Post {
   const p = db.getPost(postId);
   if (!p) throw httpErr(404, "Post not found");
-  const cur: QuizSettings = p.quiz ?? { enabled: false, answers: [], correctBefore: [] };
-  const q: QuizSettings = { ...cur };
+  const q: QuizSettings = { enabled: false, answers: [], dmCorrect: [], dmWrong: [], answerText: "", ...(p.quiz ?? {}) };
   const answers = clean(body?.answers, 100);
   if (answers) q.answers = answers;
-  const cb = clean(body?.correctBefore);
-  if (cb) q.correctBefore = cb;
-  const ca = clean(body?.correctAfter);
-  if (ca) q.correctAfter = ca;
-  for (const k of ["otherBefore", "otherAfter", "dmText", "revealComment"] as const) if (body?.[k] !== undefined) q[k] = optText(body[k], k === "revealComment" ? 2000 : 1000);
-  if (body?.revealAt !== undefined) {
-    if (body.revealAt === null || body.revealAt === "") delete q.revealAt;
-    else {
-      const t = Date.parse(String(body.revealAt));
-      if (isNaN(t)) throw httpErr(400, "revealAt must be an ISO date-time");
-      q.revealAt = new Date(t).toISOString();
-    }
-  }
+  const dc = clean(body?.dmCorrect, 200);
+  if (dc) q.dmCorrect = dc;
+  const dw = clean(body?.dmWrong, 200);
+  if (dw) q.dmWrong = dw;
+  if (typeof body?.answerText === "string") q.answerText = body.answerText.trim().slice(0, 900);
+  if (typeof body?.publicAck === "boolean") q.publicAck = body.publicAck;
+  const ack = clean(body?.publicAckTexts, 100);
+  if (ack) q.publicAckTexts = ack;
   if (!q.answers.length) throw httpErr(400, "answers: give at least one accepted answer (add every spelling: Urdu, Roman Urdu, English)");
-  const bad = spoilers([...q.correctBefore, q.otherBefore], q.answers);
-  if (bad.length) throw httpErr(400, `These before-reveal replies give the answer away: ${bad.map((x) => `"${x}"`).join(", ")}. Put the answer only in correctAfter / otherAfter / revealComment.`);
-  if (q.revealAt && !q.revealComment) throw httpErr(400, "revealComment is required with revealAt (the answer and its reference)");
-  if (typeof body?.enabled === "boolean") {
-    if (body.enabled && !q.enabled) q.startedAt = nowIso();
-    q.enabled = body.enabled;
-  }
+  if (!q.dmCorrect.length || !q.dmWrong.length) throw httpErr(400, "dmCorrect and dmWrong need at least one opening each (e.g. \"Correct! 🎉\" / \"Not quite 🤍\")");
+  if (!q.answerText) throw httpErr(400, "answerText is required: the correct answer, the full saying and its reference, sent in every DM");
+  const bad = spoilers(ackTexts(q), q.answers);
+  if (bad.length) throw httpErr(400, `These public replies give the answer away: ${bad.map((x) => `"${x}"`).join(", ")}`);
+  const verdicts = ackTexts(q).filter((x) => /\b(correct|wrong|right|not quite|sahi|ghalat|galat)\b|درست|غلط|صحیح/i.test(x));
+  if (verdicts.length) throw httpErr(400, `Public replies must not say whether the answer was right: ${verdicts.map((x) => `"${x}"`).join(", ")}`);
+  if (typeof body?.enabled === "boolean") q.enabled = body.enabled;
   return db.updatePost(postId, (x) => void (x.quiz = q))!;
 }
 export function approveQuiz(postId: string, by: string): Post {
   const p = db.getPost(postId);
   if (!p?.quiz) throw httpErr(404, "This post has no quiz");
-  if (!p.quiz.correctBefore.length) throw httpErr(400, "Add at least one reply for correct answers");
+  if (!p.quiz.dmCorrect.length || !p.quiz.dmWrong.length || !p.quiz.answerText) throw httpErr(400, "Fill in the DM texts first");
   db.logEvent({ postId, brandId: p.brandId, action: "quiz_approved", detail: { by } });
   return db.updatePost(postId, (x) => void (x.quiz = { ...x.quiz!, approval: { by, at: nowIso(), contentHash: quizHash(x.quiz!) } }))!;
+}
+
+function privateRepliesThisHour(brandId: string): number {
+  const since = Date.now() - 3600_000;
+  return db.listComments(brandId).filter((c) => c.dmSent && Date.parse(c.createdAt) > since).length;
 }
 
 // ---------- the decision for one comment ----------
@@ -121,6 +127,11 @@ export interface IncomingComment {
 function repliesThisHour(brandId: string): number {
   const since = Date.now() - 3600_000;
   return db.listComments(brandId).filter((c) => c.replied && Date.parse(c.createdAt) > since).length;
+}
+function alreadyMessagedOnPost(brandId: string, mediaId: string, username: string): boolean {
+  if (!username) return false;
+  const u = username.toLowerCase();
+  return db.listComments(brandId).some((c) => c.igMediaId === mediaId && c.dmSent && c.username.toLowerCase() === u);
 }
 function alreadyRepliedToUser(brandId: string, mediaId: string, username: string): boolean {
   if (!username) return false;
@@ -162,36 +173,44 @@ export async function engageComment(brand0: Brand, mediaId: string, post0: Post 
     }
   };
 
-  // quiz post
+  // quiz post: every comment gets one private reply with the verdict and the answer; nothing about it in public
   const q = post?.quiz;
-  if (q?.enabled && quizApproved(q) && (!q.startedAt || ts >= Date.parse(q.startedAt))) {
-    const revealed = !!q.revealAt && Date.parse(q.revealAt) <= now.getTime();
+  if (q?.enabled) {
+    if (!quizApproved(q)) return skip("quiz not approved");
+    if (now.getTime() - ts > PRIVATE_REPLY_WINDOW_MS) return skip("older than Instagram's 7-day private-reply window");
+    if (alreadyMessagedOnPost(brand.id, mediaId, c.username)) return skip("already sent this person the answer for this post");
+    if (privateRepliesThisHour(brand.id) >= PRIVATE_REPLY_HOURLY) return skip("hourly private-reply limit reached");
     const correct = matchesAnswer(c.text, q.answers);
-    if (!correct && looksLikeQuestion(c.text)) return Object.assign(log, { kind: "question" as const, needsReply: true });
-    if (alreadyRepliedToUser(brand.id, mediaId, c.username)) return skip("already replied to this person on this post");
-    if (correct) {
-      log.kind = "quiz-correct";
-      const pool = revealed && q.correctAfter?.length ? q.correctAfter : q.correctBefore;
-      const i = nextReplyIndex(pool.length, q.recent, 3);
-      await send(pool[i]);
-      if (log.replied) db.updatePost(post!.id, (x) => void (x.quiz = { ...x.quiz!, recent: pushRecent(x.quiz!.recent, i) }));
-      if (log.replied && q.dmText) {
-        try {
-          await privateReply(brand.id, c.id, fillUsername(q.dmText, c.username));
-          log.dmSent = true;
-        } catch (e: any) {
-          log.error = [log.error, `dm: ${e?.message ?? e}`].filter(Boolean).join("; ");
-        }
+    const pool = correct ? q.dmCorrect : q.dmWrong;
+    const key = correct ? "recent" : "recentWrong";
+    const i = nextReplyIndex(pool.length, q[key], 3);
+    const dm = `${fillUsername(pool[i], c.username)}\n\n${q.answerText}`;
+    log.kind = correct ? "quiz-correct" : "quiz-other";
+    try {
+      await privateReply(brand.id, c.id, dm);
+      log.dmSent = true;
+      log.replyText = dm;
+    } catch (e: any) {
+      log.error = `dm: ${e?.message ?? e}`;
+      return log;
+    }
+    let ackIndex: number | undefined;
+    const acks = ackTexts(q);
+    if (acks.length && repliesThisHour(brand.id) < thanksOf(brand).maxPerHour!) {
+      ackIndex = nextReplyIndex(acks.length, q.recentAck, 2);
+      try {
+        await replyToComment(brand.id, c.id, fillUsername(acks[ackIndex], c.username));
+        log.replied = true;
+      } catch (e: any) {
+        log.error = `public reply: ${e?.message ?? e}`;
       }
-      return log;
     }
-    const other = revealed ? (q.otherAfter ?? q.otherBefore) : q.otherBefore;
-    if (other) {
-      log.kind = "quiz-other";
-      await send(other);
-      return log;
-    }
-    // no reply for other answers on a quiz post: fall through to thank-you handling
+    db.updatePost(post!.id, (x) => {
+      const cur = x.quiz!;
+      x.quiz = { ...cur, [key]: pushRecent(cur[key], i), ...(ackIndex !== undefined && log.replied ? { recentAck: pushRecent(cur.recentAck, ackIndex) } : {}) };
+    });
+    if (!correct && looksLikeQuestion(c.text)) log.needsReply = true; // they may have asked something else too
+    return log;
   }
 
   if (looksLikeQuestion(c.text)) return Object.assign(log, { kind: "question" as const, needsReply: true });
@@ -244,26 +263,6 @@ export async function answerQueued(id: string, body: { text?: string; dismiss?: 
   db.saveComment(out);
   db.logEvent({ brandId: c.brandId, postId: c.postId, action: "comment_answered", detail: { commentId: c.igCommentId, text } });
   return out;
-}
-
-// ---------- quiz reveal ----------
-/** Post the reveal comment on quiz posts whose reveal time has come. Runs with the comment poller. */
-export async function revealDueQuizzes(now = new Date()): Promise<string[]> {
-  const done: string[] = [];
-  for (const p of db.listPosts().filter((x) => x.quiz?.enabled && x.quiz.revealAt && !x.quiz.revealedAt && x.igMediaId && Date.parse(x.quiz.revealAt) <= now.getTime())) {
-    const q = p.quiz!;
-    if (!quizApproved(q) || !q.revealComment) continue;
-    try {
-      const r = await commentOnMedia(p.brandId, p.igMediaId!, q.revealComment);
-      db.updatePost(p.id, (x) => void (x.quiz = { ...x.quiz!, revealedAt: nowIso(), revealCommentId: r?.id, revealError: undefined }));
-      db.logEvent({ postId: p.id, brandId: p.brandId, action: "quiz_revealed", detail: { commentId: r?.id }, actor: "system" });
-      done.push(p.id);
-    } catch (e: any) {
-      db.updatePost(p.id, (x) => void (x.quiz = { ...x.quiz!, revealError: String(e?.message ?? e) }));
-      console.warn(`[quiz] reveal on ${p.id} failed: ${e?.message ?? e}`);
-    }
-  }
-  return done;
 }
 
 // ---------- routes ----------

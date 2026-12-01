@@ -198,61 +198,81 @@ function quizPost(brandId: string, mediaId: string): Post {
   } as Post);
 }
 
-test("quiz setup refuses before-reveal replies that give the answer away", () => {
+const QUIZ = {
+  answers: ["صبر", "sabr", "patience"],
+  dmCorrect: ["Correct! 🎉", "You got it! 🤍"],
+  dmWrong: ["Not quite 🤍", "Close! 🤍"],
+  answerText: "The answer is صبر (sabr, patience).\n\n<the full saying> — <reference>",
+};
+const dms = () => calls.filter((c) => c.method === "POST" && c.url.endsWith("/messages"));
+const dmFor = (commentId: string) => dms().find((c) => c.body?.recipient?.comment_id === commentId);
+
+test("quiz setup refuses public replies that reveal the answer or a verdict, and needs the DM texts", () => {
   brand("z0");
   const p = quizPost("z0", "mz0");
-  assert.throws(() => G.setQuiz(p.id, { answers: ["sabr"], correctBefore: ["Correct, it's sabr!"] }), /give the answer away/);
-  assert.throws(() => G.setQuiz(p.id, { answers: ["sabr"], correctBefore: ["Correct!"], revealAt: new Date().toISOString() }), /revealComment is required/);
-  assert.throws(() => G.setQuiz(p.id, { answers: [], correctBefore: ["Correct!"] }), /at least one accepted answer/);
+  assert.throws(() => G.setQuiz(p.id, { ...QUIZ, publicAckTexts: ["It's sabr! DM sent"] }), /give the answer away/);
+  assert.throws(() => G.setQuiz(p.id, { ...QUIZ, publicAckTexts: ["Correct! Check your DMs"] }), /must not say whether the answer was right/);
+  assert.throws(() => G.setQuiz(p.id, { ...QUIZ, answerText: "" }), /answerText is required/);
+  assert.throws(() => G.setQuiz(p.id, { answers: ["sabr"], dmCorrect: ["Correct!"] }), /dmCorrect and dmWrong/);
+  assert.throws(() => G.setQuiz(p.id, { ...QUIZ, answers: [] }), /at least one accepted answer/);
 });
 
-test("quiz: correct answers get the no-spoiler reply before the reveal; others the gentle reply; questions queue", async () => {
+test("quiz: every comment gets one DM with the verdict and the answer; public replies say only 'DM sent'", async () => {
   brand("z1");
   const p = quizPost("z1", "mq");
-  G.setQuiz(p.id, {
-    answers: ["صبر", "sabr", "patience"],
-    correctBefore: ["Correct! 🎉 The answer is revealed tomorrow 🤍", "You got it! 🤍 Answer revealed tomorrow"],
-    correctAfter: ["Yes! The answer is Sabr (patience) 🤍"],
-    otherBefore: "Nice try! The answer is revealed tomorrow 🤍",
-    revealAt: new Date(Date.now() + 3600_000).toISOString(),
-    revealComment: "The answer: صبر (Sabr, patience). Reference: …",
-    enabled: true,
-  });
-  G.approveQuiz(p.id, "owner");
+  G.setQuiz(p.id, { ...QUIZ, enabled: true });
   const later = (s: number) => new Date(Date.now() + s * 1000).toISOString();
   comments.set("mq", [
     { id: "k1", text: "Sabr!", username: "ali", timestamp: later(1) },
     { id: "k2", text: "صَبْر", username: "sara", timestamp: later(2) },
     { id: "k3", text: "shukr", username: "zain", timestamp: later(3) },
     { id: "k4", text: "what is the answer?", username: "hina", timestamp: later(4) },
+    { id: "k5", text: "sabr (second try)", username: "zain", timestamp: later(5) },
+    { id: "k6", text: "patience", username: "old", timestamp: ago(8 * 24 * 60) },
   ]);
   await commentPollTick();
-  const r1 = repliedTo("k1")!.body.message;
-  const r2 = repliedTo("k2")!.body.message;
-  assert.ok(!E.matchesAnswer(r1, ["sabr", "صبر", "patience"]) && !E.matchesAnswer(r2, ["sabr", "صبر", "patience"]), "no spoiler before the reveal");
-  assert.notEqual(r1, r2, "variants rotate");
-  assert.equal(repliedTo("k3")!.body.message, "Nice try! The answer is revealed tomorrow 🤍");
-  assert.equal(repliedTo("k4"), undefined);
-  assert.ok(G.commentQueue("z1").some((c) => c.igCommentId === "k4"));
-  assert.ok(!calls.some((c) => c.url.endsWith("/messages")), "no DM unless configured");
-  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/mq/comments")), "not revealed yet");
+  assert.equal(dms().length, 0, "not approved → nothing sent");
+  G.approveQuiz(p.id, "owner");
+  for (const c of comments.get("mq")!) db.db.prepare("DELETE FROM comment_log WHERE ig_comment_id = ?").run(c.id); // let the poller see them again
+  calls = [];
+  await commentPollTick();
+  const d1 = dmFor("k1")!.body.message.text;
+  const d2 = dmFor("k2")!.body.message.text;
+  const d3 = dmFor("k3")!.body.message.text;
+  const d4 = dmFor("k4")!.body.message.text;
+  assert.match(d1, /^(Correct! 🎉|You got it! 🤍)\n\nThe answer is صبر/);
+  assert.match(d2, /^(Correct! 🎉|You got it! 🤍)\n\n/);
+  assert.notEqual(d1.split("\n")[0], d2.split("\n")[0], "correct openings rotate");
+  assert.match(d3, /^(Not quite 🤍|Close! 🤍)\n\nThe answer is صبر/);
+  assert.match(d4, /^(Not quite 🤍|Close! 🤍)/, "a question gets the answer too");
+  assert.equal(dmFor("k5"), undefined, "one DM per person per post");
+  assert.equal(dmFor("k6"), undefined, "older than the 7-day private-reply window");
+  const logs = db.listComments("z1");
+  assert.equal(logs.find((c) => c.igCommentId === "k6")!.skipReason, "older than Instagram's 7-day private-reply window");
+  assert.equal(logs.find((c) => c.igCommentId === "k1")!.kind, "quiz-correct");
+  assert.equal(logs.find((c) => c.igCommentId === "k3")!.kind, "quiz-other");
+  assert.ok(G.commentQueue("z1").some((c) => c.igCommentId === "k4"), "the question also waits for the owner");
+  // public replies: only the "DM sent" texts, never the answer or a verdict
+  for (const r of replies()) {
+    assert.ok(G.DEFAULT_ACK.includes(r.body.message), r.body.message);
+    assert.ok(!E.matchesAnswer(r.body.message, QUIZ.answers));
+  }
+  assert.equal(replies().length, 4);
+  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/mq/comments")), "no public reveal comment");
+  calls = [];
+  await commentPollTick();
+  assert.equal(dms().length + replies().length, 0, "nothing sent twice");
 });
 
-test("quiz reveal: one top-level comment on the post at revealAt, then replies use the after-reveal text", async () => {
-  db.updatePost("quiz-z1", (x) => void (x.quiz = { ...x.quiz!, revealAt: new Date(Date.now() - 1000).toISOString() }));
-  // revealAt changed → the owner must approve again before anything happens
+test("quiz: the public 'DM sent' reply can be switched off; editing needs approval again", async () => {
+  brand("z2");
+  const p = quizPost("z2", "mq2");
+  G.setQuiz(p.id, { ...QUIZ, enabled: true, publicAck: false });
+  G.approveQuiz(p.id, "owner");
+  comments.set("mq2", [{ id: "n1", text: "patience", username: "ali", timestamp: new Date(Date.now() + 1000).toISOString() }]);
   await commentPollTick();
-  assert.ok(!calls.some((c) => c.url.endsWith("/mq/comments") && c.method === "POST"), "edited quiz waits for approval");
-  G.approveQuiz("quiz-z1", "owner");
-  calls = [];
-  comments.set("mq", [...(comments.get("mq") ?? []), { id: "k5", text: "patience", username: "omar", timestamp: new Date(Date.now() + 9000).toISOString() }]);
-  await commentPollTick();
-  const reveal = calls.filter((c) => c.method === "POST" && c.url.endsWith("/mq/comments"));
-  assert.equal(reveal.length, 1);
-  assert.match(reveal[0].body.message, /^The answer: صبر/);
-  assert.ok(db.getPost("quiz-z1")!.quiz!.revealedAt);
-  assert.equal(repliedTo("k5")!.body.message, "Yes! The answer is Sabr (patience) 🤍");
-  calls = [];
-  await commentPollTick();
-  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/mq/comments")).length, 0, "revealed only once");
+  assert.ok(dmFor("n1"));
+  assert.equal(replies().length, 0);
+  G.setQuiz(p.id, { answerText: "Edited answer text" });
+  assert.equal(G.quizApproved(db.getPost(p.id)!.quiz!), false);
 });
