@@ -22,6 +22,7 @@ import { requestChange } from "./change.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { getStyles, loadHyperframes, loadVoice } from "./engines.ts";
 import * as ig from "./instagram.ts";
+import { IG_AUTH_MODES, parseState, type IgAuthMode } from "./igauth.ts";
 import { startWorkers } from "./workers.ts";
 import { registerGrowthRoutes } from "./growth.ts";
 
@@ -84,14 +85,14 @@ app.patch("/api/settings", (req, res) => {
   if (typeof b.claudeOauthToken === "string") b.claudeOauthToken = b.claudeOauthToken.replace(/\s+/g, ""); // terminals wrap the long token across lines
   if (typeof b.claudeOauthToken === "string" && b.claudeOauthToken && !/^sk-ant-oat\d*-[A-Za-z0-9_-]{20,}$/.test(b.claudeOauthToken)) throw bad("That doesn't look like a Claude Code token (it starts with sk-ant-oat01-). Run `claude setup-token` to get one.");
   if (b.llmProvider !== undefined && !["auto", "api", "subscription"].includes(b.llmProvider)) throw bad("llmProvider must be auto, api or subscription");
-  for (const k of ["anthropicApiKey", "igAppSecret", "pexelsApiKey", "pixabayApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
+  for (const k of ["anthropicApiKey", "igAppSecret", "fbAppSecret", "pexelsApiKey", "pixabayApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
   if (typeof b.cloudUrl === "string") {
     const u = b.cloudUrl.trim().replace(/\/+$/, "");
     if (u && !/^https?:\/\//.test(u)) throw bad("cloudUrl must start with https://");
     db.setSetting("cloudUrl", u);
   }
   if (typeof b.llmProvider === "string") db.setSetting("llmProvider", b.llmProvider === "auto" ? "" : b.llmProvider);
-  for (const k of ["anthropicModel", "igAppId", "timezone", "voice"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
+  for (const k of ["anthropicModel", "igAppId", "fbAppId", "fbConfigId", "timezone", "voice"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
   if (typeof b.publicBaseUrl === "string") db.setSetting("publicBaseUrl", b.publicBaseUrl.trim().replace(/\/$/, ""));
   if (typeof b.autoPublish === "boolean") db.setSetting("autoPublish", String(b.autoPublish));
   if (typeof b.autoVoiceover === "boolean") db.setSetting("autoVoiceover", String(b.autoVoiceover));
@@ -530,29 +531,34 @@ app.post("/api/brands/:id/instagram/token", async (req, res) => {
   const b = brandOr404(p(req, "id"));
   const token = str(req.body?.accessToken);
   if (!token) throw bad("accessToken is required");
+  const mode = req.body?.mode;
+  if (mode !== undefined && !IG_AUTH_MODES.includes(mode)) throw bad("mode must be instagram_login or facebook_login");
   try {
-    res.json(await ig.connectWithToken(b.id, token, optStr(req.body?.igUserId)));
+    res.json(await ig.connectWithToken(b.id, token, optStr(req.body?.igUserId), undefined, mode));
   } catch (e: any) {
     throw bad(e.message);
   }
 });
 app.get("/api/instagram/auth-url", (req, res) => {
   const b = brandOr404(String(req.query.brandId ?? ""));
+  const mode = req.query.mode;
+  if (mode !== undefined && !IG_AUTH_MODES.includes(mode as IgAuthMode)) throw bad("mode must be instagram_login or facebook_login");
   try {
-    res.json({ url: ig.authUrl(b.id) });
+    // { mode, url?, instructions? }: Unified login without an app set up returns instructions to paste a system-user token instead of a url.
+    res.json(ig.connectInfo(b.id, mode as IgAuthMode | undefined));
   } catch (e: any) {
     throw bad(e.message);
   }
 });
 app.get("/api/instagram/callback", async (req, res) => {
-  const brandId = String(req.query.state ?? "");
+  const { brandId, mode } = parseState(String(req.query.state ?? ""));
   const code = str(req.query.code);
   const errDesc = str(req.query.error_description) ?? str(req.query.error);
   const back = (q: string) => res.redirect(`${WEB_URL}/brands/${encodeURIComponent(brandId)}?${q}`);
   if (!db.getBrand(brandId)) return res.status(400).send("Unknown brand (state)");
   if (!code) return back(`ig=error&message=${encodeURIComponent(errDesc ?? "No code returned")}`);
   try {
-    await ig.exchangeCode(brandId, code);
+    await ig.exchangeCode(brandId, code, mode);
     back("ig=connected");
   } catch (e: any) {
     back(`ig=error&message=${encodeURIComponent(e.message)}`);

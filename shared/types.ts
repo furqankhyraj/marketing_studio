@@ -46,6 +46,7 @@ export interface Brand {
   analysisError?: string;
   igConnected: boolean;         // token present (token itself is never returned by the API)
   igUserId?: string;
+  igAuthMode?: "instagram_login" | "facebook_login"; // how the token was made: graph.instagram.com (default) or graph.facebook.com (Unified / Facebook Login)
   createdAt: string;            // ISO
   updatedAt: string;
 }
@@ -301,6 +302,10 @@ export interface Settings {
   anthropicModel: string;       // default "claude-sonnet-5-5"
   igAppId?: string;
   igAppSecretSet: boolean;
+  fbAppId?: string;             // Meta app for "API setup with Unified login" (Facebook Login for Business)
+  fbAppSecretSet?: boolean;
+  fbConfigId?: string;          // Facebook Login for Business configuration id (not a secret)
+  igRedirectUri?: string;       // the OAuth redirect URL to register in Meta (SERVER_URL + /api/instagram/callback)
   publicBaseUrl?: string;       // optional tunnel URL (e.g. cloudflared) for IG to fetch media
   timezone: string;             // e.g. "Asia/Karachi"
   autoPublish: boolean;         // publish approved posts at their time (default true)

@@ -41,16 +41,16 @@ export default function SettingsPage() {
   const voices = useApi(() => api.voices(), []);
   const tracks = useApi(() => api.music(), []);
   const s = q.data;
-  const [f, setF] = useState({ anthropicModel: "", igAppId: "", publicBaseUrl: "", timezone: "", autoPublish: true, voice: "", autoVoiceover: true });
+  const [f, setF] = useState({ anthropicModel: "", igAppId: "", fbAppId: "", fbConfigId: "", publicBaseUrl: "", timezone: "", autoPublish: true, voice: "", autoVoiceover: true });
   const [mu, setMu] = useState({ autoMusic: true, musicVolume: 0.3, defaultMusicMood: "" });
-  const [secrets, setSecrets] = useState({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", etsyApiKey: "", apifyToken: "" });
+  const [secrets, setSecrets] = useState({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", etsyApiKey: "", apifyToken: "" });
   const [provider, setProvider] = useState<"auto" | "api" | "subscription">("auto");
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const zones = useMemo(() => { try { return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf("timeZone"); } catch { return []; } }, []);
 
   const load = (x: SettingsX) => {
-    setF({ anthropicModel: x.anthropicModel ?? "", igAppId: x.igAppId ?? "", publicBaseUrl: x.publicBaseUrl ?? "", timezone: x.timezone ?? "", autoPublish: x.autoPublish ?? true, voice: x.voice ?? "", autoVoiceover: x.autoVoiceover ?? true });
+    setF({ anthropicModel: x.anthropicModel ?? "", igAppId: x.igAppId ?? "", fbAppId: x.fbAppId ?? "", fbConfigId: x.fbConfigId ?? "", publicBaseUrl: x.publicBaseUrl ?? "", timezone: x.timezone ?? "", autoPublish: x.autoPublish ?? true, voice: x.voice ?? "", autoVoiceover: x.autoVoiceover ?? true });
     setProvider(x.llmProvider ?? "auto");
     setMu({ autoMusic: x.autoMusic ?? true, musicVolume: x.musicVolume ?? 0.3, defaultMusicMood: x.defaultMusicMood ?? "" });
   };
@@ -63,6 +63,8 @@ export default function SettingsPage() {
     if (f.anthropicModel !== (s.anthropicModel ?? "")) patch.anthropicModel = f.anthropicModel;
     if (provider !== (s.llmProvider ?? "auto")) patch.llmProvider = provider;
     if (f.igAppId !== (s.igAppId ?? "")) patch.igAppId = f.igAppId;
+    if (f.fbAppId !== (s.fbAppId ?? "")) patch.fbAppId = f.fbAppId;
+    if (f.fbConfigId !== (s.fbConfigId ?? "")) patch.fbConfigId = f.fbConfigId;
     if (f.publicBaseUrl !== (s.publicBaseUrl ?? "")) patch.publicBaseUrl = f.publicBaseUrl.replace(/\/+$/, "");
     if (f.timezone !== (s.timezone ?? "")) patch.timezone = f.timezone;
     if (f.autoPublish !== s.autoPublish) patch.autoPublish = f.autoPublish;
@@ -77,7 +79,7 @@ export default function SettingsPage() {
     try {
       const next = await api.updateSettings(patch);
       q.setData(next);
-      setSecrets({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", etsyApiKey: "", apifyToken: "" });
+      setSecrets({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", etsyApiKey: "", apifyToken: "" });
       toast("success", "Settings saved");
     } catch (err) { fail(err, "Couldn't save settings"); } finally { setSaving(false); }
   };
@@ -143,10 +145,16 @@ export default function SettingsPage() {
           <p className="-mt-2 text-xs text-zinc-500">Free account at apify.com → Settings → API &amp; Integrations → Personal API tokens. The free tier's $5/month credit covers a few full research runs (≈ $1 each).</p>
         </Section>
 
-        <Section icon={<Instagram className="size-5" />} title="Instagram app" desc="From your Meta developer app (Instagram API with Instagram Login).">
+        <Section icon={<Instagram className="size-5" />} title="Instagram app" desc="From your Meta developer app. Older apps use Instagram Login; apps created since Meta switched to Unified login use the second block.">
+          <div className="text-sm font-medium">API setup with Instagram login</div>
           <Field label="Instagram App ID"><Input value={f.igAppId} onChange={(e) => setF({ ...f, igAppId: e.target.value })} /></Field>
           <SecretField label="Instagram App Secret" isSet={s.igAppSecretSet} value={secrets.igAppSecret} onChange={(v) => setSecrets({ ...secrets, igAppSecret: v })} />
-          <p className="text-xs text-zinc-500">OAuth redirect URL: <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono dark:bg-zinc-800">http://localhost:4300/api/instagram/callback</code></p>
+          <div className="border-t border-zinc-200 pt-4 text-sm font-medium dark:border-zinc-800">API setup with Unified login (Facebook Login for Business)</div>
+          <Field label="Meta App ID" hint="App Dashboard → App settings → Basic"><Input value={f.fbAppId} onChange={(e) => setF({ ...f, fbAppId: e.target.value })} /></Field>
+          <SecretField label="Meta App Secret" isSet={!!s.fbAppSecretSet} value={secrets.fbAppSecret} onChange={(v) => setSecrets({ ...secrets, fbAppSecret: v })} />
+          <Field label="Configuration ID" hint="Optional. Facebook Login for Business → Configurations (System-user access token). Not a secret."><Input value={f.fbConfigId} onChange={(e) => setF({ ...f, fbConfigId: e.target.value })} /></Field>
+          <p className="text-xs text-zinc-500">No login link needed if you connect with a system-user token pasted on the Instagram page.</p>
+          <p className="text-xs text-zinc-500">OAuth redirect URL (add it to both setups in Meta): <code className="break-all rounded bg-zinc-100 px-1 py-0.5 font-mono dark:bg-zinc-800">{s.igRedirectUri ?? "(update the server to show it)"}</code></p>
         </Section>
 
         <Section icon={<Mic className="size-5" />} title="Voiceover" desc="Local text-to-speech narration for reels.">
