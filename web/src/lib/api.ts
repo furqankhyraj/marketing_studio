@@ -75,10 +75,11 @@ const q = (o: Record<string, string | undefined>) => {
   return str ? `?${str}` : "";
 };
 
+export type IgAuthMode = "instagram_login" | "facebook_login";
 export type BrandInput = { name: string; website?: string; instagramHandle?: string; driveLink?: string; description?: string };
 export type SettingsPatch = {
   claudeOauthToken?: string; llmProvider?: "auto" | "api" | "subscription"; apifyToken?: string;
-  anthropicApiKey?: string; anthropicModel?: string; igAppId?: string; igAppSecret?: string;
+  anthropicApiKey?: string; anthropicModel?: string; igAppId?: string; igAppSecret?: string; fbAppId?: string; fbAppSecret?: string; fbConfigId?: string;
   publicBaseUrl?: string; timezone?: string; autoPublish?: boolean;
   voice?: string; autoVoiceover?: boolean; pexelsApiKey?: string; pixabayApiKey?: string; etsyApiKey?: string;
   autoMusic?: boolean; musicVolume?: number; defaultMusicMood?: string;
@@ -155,9 +156,10 @@ export const api = {
   deleteAutomation: (id: string) => request<{ ok: true }>("DELETE", `/api/automations/${id}`),
   comments: (brandId: string) => request<CommentLog[]>("GET", `/api/brands/${brandId}/comments`),
 
-  igToken: (brandId: string, accessToken: string, igUserId?: string) =>
-    request<Brand>("POST", `/api/brands/${brandId}/instagram/token`, { accessToken, igUserId: igUserId || undefined }),
-  igAuthUrl: (brandId: string) => request<{ url: string }>("GET", `/api/instagram/auth-url${q({ brandId })}`),
+  igToken: (brandId: string, accessToken: string, igUserId?: string, mode?: IgAuthMode) =>
+    request<Brand>("POST", `/api/brands/${brandId}/instagram/token`, { accessToken, igUserId: igUserId || undefined, mode }),
+  igAuthUrl: (brandId: string, mode?: IgAuthMode) =>
+    request<{ mode: IgAuthMode; url?: string; instructions?: string }>("GET", `/api/instagram/auth-url${q({ brandId, mode })}`),
   igDisconnect: (brandId: string) => request<Brand>("DELETE", `/api/brands/${brandId}/instagram`),
   igInsights: (brandId: string) => request<Insights>("GET", `/api/brands/${brandId}/instagram/insights`),
 

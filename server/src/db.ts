@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { DB_PATH, DEFAULT_MODEL } from "./config.ts";
+import { DB_PATH, DEFAULT_MODEL, IG_REDIRECT_URI } from "./config.ts";
 import { capHashtags } from "./hashtags.ts";
 import type { Brand, Asset, Audit, Post, Automation, CommentLog, Settings, PostEvent } from "../../shared/types.ts";
 
@@ -84,6 +84,7 @@ export function anthropicKey(): string | undefined {
 }
 export const secrets = {
   igAppSecret: () => getSetting("igAppSecret") || process.env.IG_APP_SECRET || undefined,
+  fbAppSecret: () => getSetting("fbAppSecret") || process.env.FB_APP_SECRET || undefined,
   pexels: () => getSetting("pexelsApiKey") || process.env.PEXELS_API_KEY || undefined,
   pixabay: () => getSetting("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
   etsy: () => getSetting("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
@@ -99,6 +100,10 @@ export function getSettings(): ServerSettings {
     anthropicModel: getSetting("anthropicModel") || DEFAULT_MODEL,
     igAppId: getSetting("igAppId") || process.env.IG_APP_ID || undefined,
     igAppSecretSet: !!secrets.igAppSecret(),
+    fbAppId: getSetting("fbAppId") || process.env.FB_APP_ID || undefined,
+    fbAppSecretSet: !!secrets.fbAppSecret(),
+    fbConfigId: getSetting("fbConfigId") || process.env.FB_CONFIG_ID || undefined,
+    igRedirectUri: IG_REDIRECT_URI,
     publicBaseUrl: getSetting("publicBaseUrl") || undefined,
     timezone: getSetting("timezone") || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
     autoPublish: getSetting("autoPublish") !== "false",
