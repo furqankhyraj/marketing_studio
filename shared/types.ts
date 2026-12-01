@@ -242,7 +242,7 @@ export interface Post {
   hook: string;
   caption: string;              // Instagram caption (without hashtags)
   hashtags: string[];           // without '#'
-  spec: ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec; // ImageSpec for type "image"; ReelSpec (Remotion) or HtmlReelSpec (HyperFrames, has engine:"hyperframes") for reel/story; CarouselSpec for carousel
+  spec: ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec; // PhotoSpec = the owner's own design posted as-is (type image or carousel); ImageSpec for type "image"; ReelSpec (Remotion) or HtmlReelSpec (HyperFrames, has engine:"hyperframes") for reel/story; CarouselSpec for carousel
   scheduledAt?: string;         // ISO
   postedAt?: string;
   igMediaId?: string;
@@ -458,6 +458,28 @@ export interface ImageSpec {
   media?: MediaRef;             // product photo / background photo (image)
   language?: string;            // per-post override of brand.brain.language
   variant?: string;             // style "persian": mihrab | toranj | tazhib | kashi | shab (default: picked from the headline)
+}
+
+// ---------- As-is posts (the owner's own finished designs, no template) ----------
+/** One source image of an as-is post: an image asset from the brand's library. */
+export interface PhotoSource {
+  assetId: ID;
+  url: string;                  // the original upload (kept unchanged)
+  width?: number;               // original pixel size, filled when normalised
+  height?: number;
+}
+
+/**
+ * Post.type "image" (one source) or "carousel" (2–10 finished slides). Never rendered through a template: the server
+ * only converts each source to what Instagram accepts (JPEG, sRGB, 4:5–1.91:1, ≤1440 px wide, ≤8 MB), padding
+ * instead of cropping. mediaUrls hold those JPEGs.
+ */
+export interface PhotoSpec {
+  kind: "photo";                // discriminator
+  sources: PhotoSource[];
+  width?: number;               // output size of the first JPEG (filled when normalised)
+  height?: number;
+  padColor?: string;            // hex fill used only when a source has to be padded (default #ffffff)
 }
 
 // ---------- Autopilot (fully automatic weekly content, autopost agent) ----------

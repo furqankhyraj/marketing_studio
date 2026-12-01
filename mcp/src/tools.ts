@@ -15,7 +15,7 @@ import type {
   Post,
   PostStatus,
 } from "../../shared/types.ts";
-import { del, get, patch, post, sleep } from "./api.ts";
+import { API_BASE, del, get, patch, post, sleep } from "./api.ts";
 import {
   assetLine,
   auditText,
@@ -307,16 +307,57 @@ export function registerTools(server: McpServer) {
   server.registerTool(
     "upload_asset",
     {
-      title: "Upload local file as brand asset",
+      title: "Upload a file as brand asset",
       description:
-        "Add a local image/video/audio file (absolute path on this computer) to the brand's media library. Returns the asset id to use as scene mediaAssetId.",
-      inputSchema: { brandId, path: z.string().min(1).describe("Absolute local file path, e.g. C:\\Users\\me\\Pictures\\product.jpg") },
+        "Add an image/video/audio file to the brand's media library and get its asset id (for scene mediaAssetId or create_photo_post). " +
+        "Give `path` for a file on the computer this MCP server runs on: it works with a local Studio and with a hosted Studio (the file is sent up, ≤ 30 MB). " +
+        "Or give `data` (base64 or a data: URL, ≤ 30 MB) plus `name` with its extension. For a file at a public https link use add_asset_from_url instead.",
+      inputSchema: {
+        brandId,
+        path: z.string().min(1).optional().describe("Absolute file path on this computer, e.g. /Users/me/Designs/hadith-12.png"),
+        data: z.string().min(1).optional().describe("Base64 file contents (or a data: URL). Use with name."),
+        name: z.string().min(1).optional().describe("File name with extension, e.g. hadith-12.png (required with data)."),
+      },
     },
-    safe(async ({ brandId, path: p }) => {
+    safe(async ({ brandId, path: p, data, name }) => {
+      const b = encodeURIComponent(brandId);
+      if (data) {
+        if (!name) return fail("name (with a file extension) is required with data");
+        const a = await post<Asset>(`/brands/${b}/assets/base64`, { name, data }, 180_000);
+        return ok(`Uploaded asset:\n${assetLine(a)}`, a);
+      }
+      if (!p) return fail("Give path (a file on this computer), or data + name. For a public https link use add_asset_from_url.");
       const abs = path.resolve(p);
-      if (!fs.existsSync(abs)) return fail(`File not found: ${abs}`);
-      const a = await post<Asset>(`/brands/${encodeURIComponent(brandId)}/assets/from-path`, { path: abs });
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
+        return fail(`File not found here: ${abs}. If the file is on another computer, upload it with add_asset_from_url (public https link) or data + name.`);
+      const localApi = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(API_BASE);
+      if (localApi) {
+        const a = await post<Asset>(`/brands/${b}/assets/from-path`, { path: abs });
+        return ok(`Uploaded asset:\n${assetLine(a)}`, a);
+      }
+      // hosted Studio: the server can't read this computer's disk, so send the bytes
+      const size = fs.statSync(abs).size;
+      if (size > 30 * 1024 * 1024) return fail(`${path.basename(abs)} is ${Math.round(size / 1048576)} MB; the hosted Studio takes up to 30 MB this way. Use add_asset_from_url with a public https link, or the Library page in the browser.`);
+      const a = await post<Asset>(`/brands/${b}/assets/base64`, { name: path.basename(abs), data: fs.readFileSync(abs).toString("base64") }, 180_000);
       return ok(`Uploaded asset:\n${assetLine(a)}`, a);
+    }),
+  );
+
+  server.registerTool(
+    "add_asset_from_url",
+    {
+      title: "Add media from a public link",
+      description:
+        "Download an image/video/audio file from a public https link into the brand's media library (≤ 40 MB) and get its asset id. Works with a hosted Studio. Only public internet addresses are allowed.",
+      inputSchema: {
+        brandId,
+        url: z.string().url().describe("Public https link to the file itself (not a web page)."),
+        name: z.string().optional().describe("Optional file name to show in the library, e.g. eid-post.png"),
+      },
+    },
+    safe(async ({ brandId, url, name }) => {
+      const a = await post<Asset>(`/brands/${encodeURIComponent(brandId)}/assets/from-url`, { url, name }, 180_000);
+      return ok(`Added asset:\n${assetLine(a)}`, a);
     }),
   );
 

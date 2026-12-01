@@ -168,6 +168,9 @@ export const api = {
   // image posts + autopilot (autopost)
   imageDesigns: () => request<{ id: ImageDesign; description: string }[]>("GET", "/api/image-designs"),
   createImagePost: (brandId: string, b: Record<string, unknown>) => request<Post>("POST", `/api/brands/${brandId}/image-posts`, b),
+  /** The owner's own finished image(s), posted unchanged (no template). Lands in "ready" for approval. */
+  createPhotoPost: (brandId: string, b: { mediaAssetIds: string[]; caption?: string; hashtags?: string[]; altText?: string | string[]; scheduledAt?: string; padColor?: string }) =>
+    request<Post>("POST", `/api/brands/${brandId}/photo-posts`, b),
   autopilot: (brandId: string) => request<AutopilotInfo>("GET", `/api/brands/${brandId}/autopilot`),
   setAutopilot: (brandId: string, b: Partial<AutopilotSettings> & { acknowledgeAutoApprove?: boolean }) =>
     request<Omit<AutopilotInfo, "preview">>("PATCH", `/api/brands/${brandId}/autopilot`, b),

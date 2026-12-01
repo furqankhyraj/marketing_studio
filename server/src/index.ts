@@ -22,6 +22,7 @@ import { requestChange } from "./change.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { getStyles, loadHyperframes, loadVoice } from "./engines.ts";
 import * as ig from "./instagram.ts";
+import { decodeBase64Upload, downloadPublic, safeName } from "./fetch-asset.ts";
 import { IG_AUTH_MODES, parseState, type IgAuthMode } from "./igauth.ts";
 import { startWorkers } from "./workers.ts";
 import { registerGrowthRoutes } from "./growth.ts";
@@ -30,7 +31,9 @@ assertHostedConfig();
 const app = express();
 installAuth(app); // hosted mode: login cookie or bearer token on everything but /files
 if (!HOSTED) app.use(cors());
-app.use(express.json({ limit: "10mb" }));
+const jsonSmall = express.json({ limit: "10mb" });
+const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤ 30 MB decoded, see fetch-asset.ts)
+app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next));
 app.use(ownershipGuard); // hosted: every brand / post / job id a request names must belong to the caller
 registerAccountRoutes(app, HOSTED); // /api/me, personal tokens, and the owner's team page
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
@@ -197,7 +200,7 @@ app.post("/api/brands/:id/analyze", (req, res) => {
 });
 
 // ---------- assets ----------
-const IMAGE_MAX = 25 * 1024 * 1024;
+const IMAGE_MAX = 40 * 1024 * 1024; // finished designs at 3240×4050 PNG can be large; as-is posts shrink them to ≤ 8 MB JPEG
 const upload = multer({
   storage: multer.diskStorage({
     destination: (req, _f, cb) => {
@@ -234,7 +237,7 @@ function assetFromFile(brandId: string, absPath: string, originalName: string, m
   const size = fs.statSync(absPath).size;
   if (kind === "image" && size > IMAGE_MAX) {
     fs.rmSync(absPath, { force: true });
-    throw bad(`Image too large (max 25MB): ${originalName}`);
+    throw bad(`Image too large (max 40MB): ${originalName}`);
   }
   return db.saveAsset({ id: nanoid(12), brandId, kind, url: fileUrlFor(absPath), path: absPath, originalName, mime: m, size, createdAt: nowIso() });
 }
@@ -250,19 +253,83 @@ app.post(
   (req, res) => {
     const files = (req.files as Express.Multer.File[]) ?? [];
     if (!files.length) throw bad("No files uploaded (multipart field 'files')");
-    const out: Asset[] = [];
-    const errors: string[] = [];
-    for (const f of files) {
-      try {
-        out.push(assetFromFile(p(req, "id"), f.path, f.originalname, f.mimetype));
-      } catch (e: any) {
-        errors.push(e.message);
+    // multer finishes outside the request's async context, so put the signed-in user's scope back (hosted Studio)
+    const scope = (req as any).user;
+    const inScope = <T>(fn: () => T): T => (scope ? db.userStore.run(scope, fn) : fn());
+    inScope(() => {
+      const out: Asset[] = [];
+      const errors: string[] = [];
+      for (const f of files) {
+        try {
+          out.push(assetFromFile(p(req, "id"), f.path, f.originalname, f.mimetype));
+        } catch (e: any) {
+          errors.push(e.message);
+        }
       }
-    }
-    if (!out.length) throw bad(errors.join("; "));
-    res.status(201).json(out);
+      if (!out.length) throw bad(errors.join("; "));
+      res.status(201).json(out);
+    });
   },
 );
+const MIME_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, m]) => [m, ext]).reverse());
+/** Check an image really decodes (not an HTML error page saved as .jpg). */
+async function assertImage(abs: string, name: string) {
+  try {
+    const m = await (await import("sharp")).default(abs).metadata();
+    if (!m.width || !m.height) throw new Error("no size");
+  } catch {
+    fs.rmSync(abs, { force: true });
+    throw bad(`${name} isn't a readable image`);
+  }
+}
+/** Download a public https link into the brand's library (for agents that can't reach the server's disk). */
+app.post("/api/brands/:id/assets/from-url", async (req, res) => {
+  const b = brandOr404(p(req, "id"));
+  const url = str(req.body?.url);
+  if (!url) throw bad("url (https) is required");
+  const dir = path.join(UPLOADS_DIR, b.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `dl-${nanoid(10)}.part`);
+  let d;
+  try {
+    d = await downloadPublic(url, tmp);
+  } catch (e: any) {
+    fs.rmSync(tmp, { force: true });
+    throw bad(e.message);
+  }
+  const name = safeName(str(req.body?.name) ?? d.fileName);
+  const ext = EXT_MIME[path.extname(name).toLowerCase()] ? path.extname(name).toLowerCase() : d.contentType && MIME_EXT[d.contentType] ? MIME_EXT[d.contentType] : "";
+  if (!ext || !kindOf(d.contentType ?? "", `x${ext}`)) {
+    fs.rmSync(tmp, { force: true });
+    throw bad(`Unsupported file type (${d.contentType ?? "unknown"}). Use a JPEG, PNG, WebP, GIF, MP4, MOV, WebM, MP3, WAV or M4A link.`);
+  }
+  const dest = path.join(dir, `${nanoid(10)}${ext}`);
+  fs.renameSync(tmp, dest);
+  const display = path.extname(name) ? name : `${name}${ext}`;
+  if (kindOf("", dest) === "image") await assertImage(dest, display);
+  res.status(201).json(assetFromFile(b.id, dest, display, EXT_MIME[ext]));
+});
+/** Upload a file as base64 JSON {name, data} (≤ 30 MB): for MCP clients that can't send multipart. */
+app.post("/api/brands/:id/assets/base64", async (req, res) => {
+  const b = brandOr404(p(req, "id"));
+  const name = safeName(str(req.body?.name) ?? "upload");
+  const data = typeof req.body?.data === "string" ? req.body.data : "";
+  let dec;
+  try {
+    dec = decodeBase64Upload(data);
+  } catch (e: any) {
+    throw bad(e.message);
+  }
+  const ext = EXT_MIME[path.extname(name).toLowerCase()] ? path.extname(name).toLowerCase() : dec.mime && MIME_EXT[dec.mime] ? MIME_EXT[dec.mime] : "";
+  if (!ext) throw bad("name needs a file extension (.jpg, .png, .webp, .gif, .mp4, .mov, .webm, .mp3, .wav, .m4a)");
+  const dir = path.join(UPLOADS_DIR, b.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, `${nanoid(10)}${ext}`);
+  fs.writeFileSync(dest, dec.buf);
+  const display = path.extname(name) ? name : `${name}${ext}`;
+  if (kindOf("", dest) === "image") await assertImage(dest, display);
+  res.status(201).json(assetFromFile(b.id, dest, display, EXT_MIME[ext]));
+});
 app.post("/api/brands/:id/assets/from-path", (req, res) => {
   const b = brandOr404(p(req, "id"));
   const src = str(req.body?.path);

@@ -1,7 +1,7 @@
 // HTTP routes for image posts + autopilot + occasions. Registered from index.ts via registerAutopostRoutes(app).
 import type { Express, Request } from "express";
 import type { ImageDesign } from "../../shared/types.ts";
-import { getAsset, getBrand, listPosts } from "./db.ts";
+import { getAsset, getBrand, listPosts, updatePost } from "./db.ts";
 import { ensureBrain } from "./brain.ts";
 import { newPost } from "./posts.ts";
 import { enqueueRender } from "./render.ts";
@@ -11,6 +11,8 @@ import { IMAGE_DESIGNS, IMAGE_DESIGN_INFO, brandPhotos, imageSpecFromIdea, norma
 import { autopilotDigest, autopilotOf, autopilotStatus, planAutopilot, runAutopilot, setAutopilot } from "./autopilot.ts";
 import { OCCASIONS, upcomingOccasions } from "./occasions.ts";
 import { capHashtags, heuristicHashtags, keywordFirstCaption } from "./hashtags.ts";
+import { cleanPadColor, photoSources, runPhotoJob } from "./photopost.ts";
+import { cleanCollaborators, MAX_ALT_TEXT } from "./igparams.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const brandOr404 = (id: string) => {
@@ -65,6 +67,45 @@ export async function createImagePost(brandId: string, body: any) {
   return body?.render === false ? post : enqueueRender(post.id) ?? post;
 }
 
+/**
+ * Create an as-is post from the owner's finished design(s): one image asset → "image" post, 2–10 → "carousel".
+ * No template and no AI rewrite: the images are only converted to an Instagram-safe JPEG (photopost.ts). The post
+ * lands in "ready" (waiting for the owner's yes) like every other post; nothing here approves or schedules it for real.
+ */
+export async function createPhotoPost(brandId: string, body: any) {
+  const brand = brandOr404(brandId);
+  const ids: string[] = Array.isArray(body?.mediaAssetIds) ? body.mediaAssetIds.map(String) : body?.mediaAssetId ? [String(body.mediaAssetId)] : [];
+  let sources;
+  try {
+    sources = photoSources(ids, brandId);
+  } catch (e: any) {
+    throw httpErr(400, e.message);
+  }
+  if (body?.padColor !== undefined && !cleanPadColor(body.padColor)) throw httpErr(400, "padColor must be a hex colour like #ffffff");
+  const alt: string[] | undefined = typeof body?.altText === "string" ? [body.altText] : Array.isArray(body?.altText) ? body.altText.map((a: any) => String(a ?? "")) : undefined;
+  const caption = typeof body?.caption === "string" ? body.caption : "";
+  const scheduledAt = iso(body?.scheduledAt) ?? (body?.schedule === false ? undefined : nextSlotForBrand(brand));
+  const first = getAsset(sources[0].assetId);
+  const post = newPost({
+    brandId,
+    type: sources.length > 1 ? "carousel" : "image",
+    title: typeof body?.title === "string" && body.title.trim() ? body.title.trim().slice(0, 120) : `Own design: ${(caption.split("\n")[0] || first?.originalName || "image").slice(0, 60)}`,
+    hook: typeof body?.hook === "string" ? body.hook : caption.split("\n")[0]?.slice(0, 150) ?? "",
+    caption,
+    hashtags: Array.isArray(body?.hashtags) ? capHashtags(body.hashtags) : [],
+    spec: { kind: "photo", sources, ...(cleanPadColor(body?.padColor) ? { padColor: cleanPadColor(body.padColor) } : {}) },
+    scheduledAt,
+  });
+  updatePost(post.id, (x) => {
+    x.status = "rendering";
+    x.renderProgress = 0;
+    if (alt?.some((a) => a.trim())) x.altText = alt.slice(0, sources.length).map((a) => a.trim().slice(0, MAX_ALT_TEXT));
+    const collab = cleanCollaborators(body?.collaborators);
+    if (collab.length) x.collaborators = collab;
+  });
+  return (await runPhotoJob(post.id)) ?? post;
+}
+
 export function registerAutopostRoutes(app: Express) {
   const id = (req: Request) => String(req.params.id);
 
@@ -72,7 +113,12 @@ export function registerAutopostRoutes(app: Express) {
   app.get("/api/image-designs", (_req, res) =>
     res.json(IMAGE_DESIGNS.map((d) => ({ id: d, description: IMAGE_DESIGN_INFO[d] }))),
   );
-  app.post("/api/brands/:id/image-posts", async (req, res) => res.status(201).json(await createImagePost(id(req), req.body ?? {})));
+  app.post("/api/brands/:id/image-posts", async (req, res) => {
+    const body = req.body ?? {};
+    // asIs: the owner's own finished image(s), posted unchanged instead of a template design
+    res.status(201).json(body.asIs === true ? await createPhotoPost(id(req), body) : await createImagePost(id(req), body));
+  });
+  app.post("/api/brands/:id/photo-posts", async (req, res) => res.status(201).json(await createPhotoPost(id(req), req.body ?? {})));
 
   // ----- autopilot -----
   app.get("/api/brands/:id/autopilot", (req, res) => {

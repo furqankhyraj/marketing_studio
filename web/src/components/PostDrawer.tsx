@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
-import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, Post, PostEvent, ReelSpec, Scene } from "../lib/types";
+import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { AssetThumb, isHtmlSpec, PostPreview } from "./media";
@@ -204,6 +204,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
   const spec = draft.spec;
   const html = isHtmlSpec(spec);
+  const photo = (spec as { kind?: string }).kind === "photo" ? (spec as PhotoSpec) : undefined;
   const setSpec = (s: Post["spec"]) => setDraft({ ...draft, spec: s });
   const allStyles = styles.data?.styles ?? [];
   const styleOptions = draft.type === "image" ? allStyles : allStyles.filter((s) => !s.supports?.length || s.supports.includes(draft.type as "reel" | "carousel" | "story"));
@@ -352,7 +353,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
           <div className="border-t border-zinc-200 pt-5 dark:border-zinc-800">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">{html ? "HTML composition" : draft.type === "image" ? "Design" : draft.type === "carousel" ? "Slides" : "Scenes"}</h3>
+              <h3 className="font-semibold">{photo ? "Your design (posted as-is)" : html ? "HTML composition" : draft.type === "image" ? "Design" : draft.type === "carousel" ? "Slides" : "Scenes"}</h3>
               <Button size="sm" variant="ghost" icon={<Braces className="size-4" />} onClick={() => setRaw(raw === null ? JSON.stringify(spec, null, 2) : null)}>
                 {raw === null ? "Raw JSON" : "Form view"}
               </Button>
@@ -370,6 +371,20 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 >
                   Apply JSON
                 </Button>
+              </div>
+            ) : photo ? (
+              <div className="space-y-3">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  Posted exactly as uploaded: no template or text is added. Studio only made the Instagram copy (JPEG{photo.width && photo.height ? `, ${photo.width}×${photo.height}` : ""}); a ratio outside Instagram's 4:5–1.91:1 range is padded, never cropped. Edit the caption, hashtags and alt text above.
+                </p>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {photo.sources.map((s, i) => (
+                    <a key={`${s.assetId}-${i}`} href={mediaUrl(s.url)} target="_blank" rel="noreferrer" className="group relative block overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-800" title="Open the original">
+                      <img src={mediaUrl(s.url)} alt={`Original ${i + 1}`} className="aspect-[4/5] w-full object-contain" />
+                      <span className="absolute left-1 top-1 rounded bg-black/55 px-1.5 text-[10px] text-white">{i + 1}{s.width && s.height ? ` · ${s.width}×${s.height}` : ""}</span>
+                    </a>
+                  ))}
+                </div>
               </div>
             ) : draft.type === "image" ? (
               <ImagePostEditor spec={spec as ImageSpec} onChange={setSpec} styles={styleOptions} assets={assets.data ?? []} MediaPicker={MediaPicker} />

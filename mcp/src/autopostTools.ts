@@ -53,6 +53,7 @@ export function registerAutopostTools(server: McpServer) {
         "Write it yourself (headline + fields) for best results, or pass only design/topic to let the app write it.",
         "Never invent testimonials, prices, discounts or statistics. Product/offer designs use a brand photo when one is uploaded (or pass mediaAssetId).",
         "Like every post it waits for the user's approval before publishing. Publishing image posts needs publicBaseUrl (Instagram fetches the JPEG).",
+        "To post the user's OWN finished design unchanged (no template), use create_photo_post instead.",
       ].join(" "),
       inputSchema: {
         brandId,
@@ -69,6 +70,39 @@ export function registerAutopostTools(server: McpServer) {
     safe(async ({ brandId, ...rest }) => {
       const p = await post<Post>(`/brands/${enc(brandId)}/image-posts`, rest, 120_000);
       return ok(`Created image post (${(p.spec as any).design}, style ${(p.spec as any).style}):\n${postLine(p)}\nRenders in a few seconds — then wait_for_render / show it to the user for approval.`, { id: p.id, status: p.status, spec: p.spec, caption: p.caption, hashtags: p.hashtags });
+    }),
+  );
+
+  server.registerTool(
+    "create_photo_post",
+    {
+      title: "Post your own finished image(s) as-is",
+      description: [
+        "Create a feed post from the user's OWN finished design(s), posted exactly as designed: no template, no text added, no redesign.",
+        "One image asset → single image post; 2–10 → carousel (in the given order). Upload first with upload_asset or add_asset_from_url, then pass the asset ids.",
+        "The server only converts each image to what Instagram accepts (JPEG, sRGB, at most 1440 px wide, ≤ 8 MB, ratio 4:5–1.91:1); a ratio outside that range is padded with padColor, never cropped, and carousel slides are padded to the first slide's ratio.",
+        "The post lands in 'ready' and waits for the user's explicit approval like every post; never approve or publish it on your own.",
+      ].join(" "),
+      inputSchema: {
+        brandId,
+        mediaAssetIds: z.array(z.string().min(1)).min(1).max(10).describe("Image asset ids in slide order (list_assets / upload_asset)."),
+        caption: z.string().optional().describe("Instagram caption WITHOUT hashtags, exactly as the user wants it."),
+        hashtags: z.array(z.string()).max(5).optional().describe("Up to 5 hashtags without '#'."),
+        altText: z.union([z.string(), z.array(z.string())]).optional().describe("Alt text per image (string for one image, array for slides). Describe what is actually in the image; omit if unsure."),
+        scheduledAt: z.string().optional().describe("Suggested ISO time (only takes effect once the user approves); default = next best-time slot."),
+        title: z.string().optional().describe("Internal title in Studio."),
+        padColor: z.string().optional().describe("Hex colour for padding, only used when an image's ratio is outside Instagram's range. Default #ffffff."),
+        collaborators: z.array(z.string()).max(3).optional().describe("Up to 3 Instagram usernames to invite as collaborators."),
+      },
+    },
+    safe(async ({ brandId, ...rest }) => {
+      const p = await post<Post>(`/brands/${enc(brandId)}/photo-posts`, rest, 180_000);
+      const s = p.spec as any;
+      const size = s?.width && s?.height ? ` → ${s.width}×${s.height} JPEG` : "";
+      return ok(
+        `Created as-is ${p.type === "carousel" ? `carousel (${s?.sources?.length} slides)` : "image post"}${size}:\n${postLine(p)}\n${p.status === "failed" ? `Problem: ${p.error}` : "Show it to the user; it publishes only after they approve it."}`,
+        { id: p.id, status: p.status, type: p.type, mediaUrls: p.mediaUrls, spec: p.spec, caption: p.caption, hashtags: p.hashtags, altText: p.altText, scheduledAt: p.scheduledAt },
+      );
     }),
   );
 

@@ -331,6 +331,8 @@ flowchart LR
 
 **Pinterest without an API.** The studio designs and queues pins; a publisher agent (another Claude session, or any HTTP client) claims the next due pin, uploads it on pinterest.com and marks it published with the pin URL. Leases expire after 30 minutes so a crashed worker never blocks the queue.
 
+**Your own designs, posted as-is.** Finished artwork goes out exactly as designed: no template, no added text. In the dashboard, hover over an image in the brand's media library and click **Post as-is**. From Claude, use `create_photo_post` with the asset ids: one image makes a feed post, 2–10 make a carousel. The server only makes the copy Instagram accepts (JPEG, sRGB, at most 1440 px wide, under 8 MB, ratio between 4:5 and 1.91:1). If an image's ratio falls outside that range it gets padding, never a crop, and carousel slides are padded to the first slide's ratio. This runs on the server itself, so it works on a hosted Studio without a render PC. To get files onto a hosted Studio, use the browser upload, `upload_asset` (it sends a local file up, up to 30 MB) or `add_asset_from_url` (any public https link, up to 40 MB). Like every post, as-is posts wait for your approval.
+
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.
 
 ---

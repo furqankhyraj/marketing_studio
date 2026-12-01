@@ -34,12 +34,15 @@ function SpecPoster({ post }: { post: Post }) {
 export function PostPreview({ post, autoPlay = true, controls = false, className, rounded = "rounded-2xl", fit = "cover" }: { post: Post; autoPlay?: boolean; controls?: boolean; className?: string; rounded?: string; fit?: "cover" | "contain" }) {
   const [slide, setSlide] = useState(0);
   const carousel = post.type === "carousel" || post.type === "image"; // 4:5 stills (image = one slide)
+  // the owner's own design posted as-is: show it whole at its real ratio, never cropped to the 4:5 frame
+  const photo = (post.spec as { kind?: string; width?: number; height?: number })?.kind === "photo" ? (post.spec as { width?: number; height?: number }) : undefined;
+  const photoRatio = photo?.width && photo?.height ? `${photo.width} / ${photo.height}` : undefined;
   const urls = post.mediaUrls ?? [];
   const busy = post.status === "rendering" || post.status === "changes_requested";
   const video = !carousel && urls.find((u) => /\.(mp4|webm|mov)(\?|$)/i.test(u));
   const slides = carousel ? urls : [];
   return (
-    <div className={cx("relative w-full overflow-hidden bg-zinc-900", carousel ? "aspect-[4/5]" : "aspect-[9/16]", rounded, className)}>
+    <div className={cx("relative w-full overflow-hidden bg-zinc-900", photoRatio ? "" : carousel ? "aspect-[4/5]" : "aspect-[9/16]", rounded, className)} style={photoRatio ? { aspectRatio: photoRatio } : undefined}>
       {video ? (
         <video
           key={video}
@@ -54,7 +57,7 @@ export function PostPreview({ post, autoPlay = true, controls = false, className
         />
       ) : slides.length ? (
         <>
-          <img src={mediaUrl(slides[slide])} alt={`Slide ${slide + 1}`} className={cx("absolute inset-0 size-full", fit === "contain" ? "object-contain" : "object-cover")} draggable={false} />
+          <img src={mediaUrl(slides[slide])} alt={`Slide ${slide + 1}`} className={cx("absolute inset-0 size-full", fit === "contain" || photo ? "object-contain" : "object-cover")} draggable={false} />
           {slides.length > 1 && (
             <>
               <button
@@ -122,7 +125,7 @@ export function validateFiles(files: File[], max = 10): [File[], string[]] {
     const isVid = /^video\/(mp4|quicktime|webm)$/.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name);
     const isAud = f.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(f.name);
     if (!isImg && !isVid && !isAud) errs.push(`${f.name}: unsupported file type`);
-    else if (isImg && f.size > 25 * MB) errs.push(`${f.name}: images must be 25MB or less`);
+    else if (isImg && f.size > 40 * MB) errs.push(`${f.name}: images must be 40MB or less`);
     else if (isVid && f.size > 500 * MB) errs.push(`${f.name}: videos must be 500MB or less`);
     else ok.push(f);
   }

@@ -6,6 +6,7 @@ const clean = (s?: string) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 /** One alt text per image: describes the rendered slide (brand graphic + its text). Empty for reels/stories. */
 export function heuristicAltText(post: Pick<Post, "type" | "spec" | "mediaUrls">, brandName?: string): string[] {
+  if ((post.spec as { kind?: string } | undefined)?.kind === "photo") return []; // own design: only the alt text the owner wrote (we can't see what's in it)
   if (post.type === "image") return [imageAlt(post.spec as ImageSpec, brandName)];
   if (post.type !== "carousel") return [];
   const spec = post.spec as CarouselSpec;

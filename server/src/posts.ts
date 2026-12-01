@@ -1,13 +1,14 @@
 import { nanoid } from "nanoid";
-import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, Brand } from "../../shared/types.ts";
+import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, Brand } from "../../shared/types.ts";
+import { isPhotoSpec, normalizePhotoSpec } from "./photopost.ts";
 import { isImageSpec, normalizeImageSpec } from "./imagepost.ts";
 import { nowIso } from "./config.ts";
 import { savePost , listAssets } from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
 import { capHashtags, composeCaption } from "./hashtags.ts";
 
-export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec;
-export { isImageSpec };
+export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec;
+export { isImageSpec, isPhotoSpec };
 
 export const isHtmlSpec = (s: any): s is HtmlReelSpec => !!s && s.engine === "hyperframes";
 export const isCarouselSpec = (s: any): s is CarouselSpec => !!s && Array.isArray(s.slides) && !isImageSpec(s);
@@ -27,6 +28,14 @@ function framePhones(spec: any, brandId: string) {
 
 export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec {
   if (!spec || typeof spec !== "object") throw new Error("spec is required");
+  if (isPhotoSpec(spec)) {
+    // the owner's own design, posted as-is (photopost.ts): only its images can change, never a template
+    if (type !== "image" && type !== "carousel") throw new Error("as-is images can only be image or carousel posts");
+    const out = normalizePhotoSpec(spec, brand);
+    if (type === "image" && out.sources.length !== 1) throw new Error("an as-is image post has exactly one image; use a carousel for several");
+    if (type === "carousel" && out.sources.length < 2) throw new Error("an as-is carousel needs 2–10 images");
+    return out;
+  }
   framePhones(spec, brand.id);
   const brandRef = brandStyleRef(brand);
   if (type === "image") return normalizeImageSpec(spec, brand); // single 4:5 graphic (imagepost.ts)

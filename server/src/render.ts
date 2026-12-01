@@ -10,6 +10,7 @@ import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } f
 import { isCarouselSpec, isHtmlSpec } from "./posts.ts";
 import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender } from "./audio.ts";
 import { renderImageOutputs } from "./imagepost.ts";
+import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 
 const queue: string[] = [];
 let running: string | undefined;
@@ -22,6 +23,11 @@ export function enqueueRender(postId: string): Post | undefined {
     x.error = undefined;
   });
   if (!p) return undefined;
+  if (isPhotoSpec(p.spec)) {
+    // the owner's own design: converted right here (hosted or not), never sent to the renderer or the render PC
+    outsideUser(() => setImmediate(() => void runPhotoJob(postId)));
+    return p;
+  }
   if (running === postId || leases.has(postId)) rerun.add(postId); // edited while rendering: render again with the new spec when this one ends
   else if (!queue.includes(postId)) queue.push(postId);
   outsideUser(() => setImmediate(pump));

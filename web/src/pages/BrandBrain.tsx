@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { AlertTriangle, Brain, Check, ImagePlus, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, Brain, Check, ImagePlus, Loader2, RefreshCw, Save, Send, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { cx, fmtBytes } from "../lib/format";
 import type { Asset, Brand, BrandBrain, BrandColors } from "../lib/types";
@@ -149,6 +149,15 @@ function BrainEditor({ brandId }: { brandId: string }) {
     setUploading(true);
     try { const added = await api.uploadAssets(brandId, ok); assetsQ.setData([...(assetsQ.data ?? []), ...added]); toast("success", `Uploaded ${added.length} file${added.length === 1 ? "" : "s"}`); }
     catch (e) { fail(e, "Upload failed"); } finally { setUploading(false); }
+  };
+  const [posting, setPosting] = useState<string | null>(null);
+  const postAsIs = async (a: Asset) => {
+    setPosting(a.id);
+    try {
+      const p = await api.createPhotoPost(brandId, { mediaAssetIds: [a.id] });
+      if (p.status === "failed") toast("error", "Couldn't prepare the image", p.error);
+      else toast("success", "Added to Approve", "Posted as-is once you approve it. Add the caption there.");
+    } catch (e) { fail(e, "Couldn't create the post"); } finally { setPosting(null); }
   };
   const removeAsset = async (a: Asset) => {
     if (!confirm(`Delete ${a.originalName}?`)) return;
@@ -313,6 +322,16 @@ function BrainEditor({ brandId }: { brandId: string }) {
                   <div className="truncate">{a.originalName}</div>
                   <div className="opacity-70">{a.kind} · {fmtBytes(a.size)}</div>
                 </div>
+                {a.kind === "image" && (
+                  <button
+                    onClick={() => postAsIs(a)}
+                    disabled={posting === a.id}
+                    className="absolute left-1 top-1 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white opacity-100 transition hover:bg-violet-600 disabled:opacity-60 sm:opacity-0 sm:group-hover:opacity-100"
+                    title="Post this image unchanged (no template). It waits in Approve for your yes."
+                  >
+                    {posting === a.id ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />} Post as-is
+                  </button>
+                )}
                 <button
                   onClick={() => removeAsset(a)}
                   className="absolute right-1 top-1 rounded-full bg-black/55 p-1.5 text-white opacity-100 transition hover:bg-rose-600 sm:opacity-0 sm:group-hover:opacity-100"
