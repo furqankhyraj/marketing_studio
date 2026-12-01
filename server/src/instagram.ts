@@ -13,6 +13,7 @@ import {
   stripOptional, looksLikeParamError, disabledFromEnv, imageContainerBody, type IgParamOptions,
 } from "./igparams.ts";
 import { heuristicAltText } from "./alttext.ts";
+import { cleanupAfterPublish } from "./cleanup.ts";
 import {
   type IgAuthMode, normalizeMode, graphBase, buildState, fbLoginDialogUrl, fbCodeExchangeUrl, appSecretProof,
   accountsFromAssigned, accountsFromPages, pickIgAccount, expiryIso, type IgAccountRef,
@@ -484,7 +485,7 @@ export async function publishPost(postId: string): Promise<Post> {
     } catch {
       /* stories may not have permalinks */
     }
-    return updatePost(postId, (x) => {
+    const done = updatePost(postId, (x) => {
       x.status = "posted";
       x.postedAt = nowIso();
       x.igMediaId = pub.id;
@@ -492,6 +493,9 @@ export async function publishPost(postId: string): Promise<Post> {
       x.error = undefined;
       x.publishWarnings = warnings.length ? warnings : undefined;
     })!;
+    // Instagram confirmed it (media id returned): free this server's copy of the media (setting cleanupAfterPublish)
+    const cleaned = pub.id ? await cleanupAfterPublish(postId) : undefined;
+    return cleaned ? (getPost(postId) ?? done) : done;
   } catch (e: any) {
     updatePost(postId, (x) => {
       x.status = "failed";

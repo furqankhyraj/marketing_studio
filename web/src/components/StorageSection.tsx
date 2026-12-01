@@ -3,7 +3,7 @@ import { request } from "../lib/api";
 import { useToast } from "../state/toast";
 import { Button, Field, Input } from "./ui";
 
-type Storage = { retentionDays: number; rendersBytes: number; uploadsBytes: number; reclaimable: { bytes: number; posts: number; orphans: number } };
+type Storage = { retentionDays: number; cleanupAfterPublish?: boolean; rendersBytes: number; uploadsBytes: number; reclaimable: { bytes: number; posts: number; orphans: number } };
 
 const size = (n: number) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`);
 
@@ -42,6 +42,18 @@ export function StorageSection() {
       setBusy(false);
     }
   };
+  const setAfterPublish = async (on: boolean) => {
+    setBusy(true);
+    try {
+      await request("PATCH", "/api/storage", { cleanupAfterPublish: on });
+      await load();
+      toast("success", on ? "Media is removed after publishing" : "Media is kept after publishing");
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   const clean = async () => {
     setBusy(true);
     try {
@@ -72,6 +84,17 @@ export function StorageSection() {
           <dd className="font-medium">{size(s.reclaimable.bytes)}</dd>
         </div>
       </dl>
+      {s.cleanupAfterPublish !== undefined && (
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 accent-violet-600" checked={s.cleanupAfterPublish} disabled={busy} onChange={(e) => setAfterPublish(e.target.checked)} />
+          <span>
+            <span className="font-medium">Remove media after a post is published</span>
+            <span className="block text-xs text-zinc-500">
+              Once Instagram confirms a post, its rendered files and the uploaded originals of an as-is post are deleted from this server. A small thumbnail, the caption and the Instagram link stay. Anything another unpublished post or an automation still uses is kept, and failed posts are never touched.
+            </span>
+          </span>
+        </label>
+      )}
       <Field label="Keep published videos for (days)" hint="After this many days a published post's video is deleted from this server. Instagram keeps its own copy, and the post stays here with its thumbnail. 0 keeps everything.">
         <div className="flex gap-2">
           <Input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, "").slice(0, 4))} aria-label="Days to keep published videos" className="max-w-32" />

@@ -28,6 +28,7 @@ import type { Brand, ImageSpec, PhotoSpec, Post } from "../../shared/types.ts";
 // ---------- fetch stub (publishing) ----------
 type Call = { url: string; method: string; body: any };
 let calls: Call[] = [];
+let failPublish = false;
 const realFetch = globalThis.fetch;
 let n = 0;
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
@@ -47,7 +48,8 @@ before(() => {
     const u = new URL(url);
     if (!["graph.instagram.com", "graph.facebook.com"].includes(u.host)) throw new Error(`unexpected host ${url}`);
     if (method === "POST" && /\/media$/.test(u.pathname)) return json({ id: `c${++n}` });
-    if (method === "POST" && /\/media_publish$/.test(u.pathname)) return json({ id: "m-published" });
+    if (method === "POST" && /\/media_publish$/.test(u.pathname))
+      return failPublish ? json({ error: { message: "Media upload has failed", code: 9007 } }, 400) : json({ id: "m-published" });
     const fields = u.searchParams.get("fields") ?? "";
     if (fields.includes("status_code")) return json({ status_code: "FINISHED" });
     if (fields === "permalink") return json({ permalink: "https://instagram.com/p/x" });
@@ -65,6 +67,8 @@ after(() => {
 });
 beforeEach(() => {
   calls = [];
+  failPublish = false;
+  db.setSetting("cleanupAfterPublish", null);
   db.setSetting("publicBaseUrl", "https://studio.example.test");
 });
 
@@ -312,4 +316,91 @@ test("decodeBase64Upload: plain and data: URLs, size cap, junk refused", () => {
   assert.throws(() => F.decodeBase64Upload("not base64 !!"), /base64/);
   assert.throws(() => F.decodeBase64Upload(Buffer.alloc(2048).toString("base64"), 1024), /too large/);
   assert.equal(F.safeName("../../etc/passwd"), "_.._etc_passwd");
+});
+
+// ---------- cleanup after publish ----------
+const renderFiles = (id: string) => (fs.existsSync(path.join(DATA, "renders", id)) ? fs.readdirSync(path.join(DATA, "renders", id)).sort() : []);
+
+test("after a successful publish: render folder emptied to a small thumbnail, the uploaded original deleted, history kept", async () => {
+  const a = await asset("az", "gone.png", 2160, 2700);
+  const p = await createPhotoPost("az", { mediaAssetIds: [a.id], caption: "Bye files" });
+  assert.deepEqual(renderFiles(p.id), ["photo-1.jpg", "thumb.jpg"]);
+  db.updatePost(p.id, (x) => void (x.status = "approved"));
+  const out = await ig.publishPost(p.id);
+  assert.equal(out.status, "posted");
+  assert.equal(out.igMediaId, "m-published");
+  assert.equal(out.igPermalink, "https://instagram.com/p/x", "Instagram link kept");
+  assert.equal(out.caption, "Bye files");
+  assert.deepEqual(renderFiles(p.id), ["thumb-small.jpg"]);
+  const m = await sharp(path.join(DATA, "renders", p.id, "thumb-small.jpg")).metadata();
+  assert.equal(m.width, 400);
+  assert.match(out.thumbnailUrl!, /thumb-small\.jpg\?v=1$/);
+  assert.deepEqual(out.mediaUrls, []);
+  assert.equal(fs.existsSync(a.path), false, "uploaded original deleted");
+  assert.equal(db.getAsset(a.id), undefined, "and gone from the library");
+  const ev = db.listPostEvents(p.id).find((e) => e.action === "media_cleaned");
+  assert.ok(ev, "logged");
+  assert.deepEqual((ev!.detail as any).removedAssets, [a.id]);
+});
+
+test("a failed publish keeps everything", async () => {
+  const a = await asset("az", "keep-fail.png", 1080, 1350);
+  const p = await createPhotoPost("az", { mediaAssetIds: [a.id] });
+  db.updatePost(p.id, (x) => void (x.status = "approved"));
+  failPublish = true;
+  await assert.rejects(ig.publishPost(p.id), /Media upload has failed/);
+  const q = db.getPost(p.id)!;
+  assert.equal(q.status, "failed");
+  assert.deepEqual(renderFiles(p.id), ["photo-1.jpg", "thumb.jpg"]);
+  assert.equal(q.mediaUrls.length, 1);
+  assert.ok(fs.existsSync(a.path) && db.getAsset(a.id), "original kept for the retry");
+  // the retry works and only then cleans up
+  failPublish = false;
+  db.updatePost(p.id, (x) => void (x.status = "approved"));
+  assert.equal((await ig.publishPost(p.id)).status, "posted");
+  assert.equal(db.getAsset(a.id), undefined);
+});
+
+test("an original another unpublished post still uses is kept; that post can still publish", async () => {
+  const a = await asset("az", "shared.png", 1080, 1350);
+  const first = await createPhotoPost("az", { mediaAssetIds: [a.id] });
+  const second = await createPhotoPost("az", { mediaAssetIds: [a.id] });
+  db.updatePost(first.id, (x) => void (x.status = "approved"));
+  await ig.publishPost(first.id);
+  assert.ok(fs.existsSync(a.path) && db.getAsset(a.id), "kept: the second post isn't published yet");
+  assert.deepEqual(renderFiles(first.id), ["thumb-small.jpg"], "the published post's own files still go");
+  assert.deepEqual(renderFiles(second.id), ["photo-1.jpg", "thumb.jpg"], "the pending post's files untouched");
+  const ev = db.listPostEvents(first.id).find((e) => e.action === "media_cleaned")!;
+  assert.equal((ev.detail as any).keptAssets[0].id, a.id);
+  db.updatePost(second.id, (x) => void (x.status = "approved"));
+  assert.equal((await ig.publishPost(second.id)).status, "posted");
+  assert.equal(db.getAsset(a.id), undefined, "removed once nothing pending uses it");
+});
+
+test("cleanupAfterPublish off: nothing is removed", async () => {
+  db.setSetting("cleanupAfterPublish", "false");
+  const a = await asset("az", "off.png", 1080, 1350);
+  const p = await createPhotoPost("az", { mediaAssetIds: [a.id] });
+  db.updatePost(p.id, (x) => void (x.status = "approved"));
+  const out = await ig.publishPost(p.id);
+  assert.equal(out.status, "posted");
+  assert.deepEqual(renderFiles(p.id), ["photo-1.jpg", "thumb.jpg"]);
+  assert.equal(out.mediaUrls.length, 1);
+  assert.ok(db.getAsset(a.id));
+});
+
+test("rendered files stay while Pinterest may still make a pin from the post", async () => {
+  db.saveBrand({ ...db.getBrand("az")!, pinterest: { enabled: true } as any });
+  try {
+    const a = await asset("az", "pin.png", 1080, 1350);
+    const p = await createPhotoPost("az", { mediaAssetIds: [a.id] });
+    db.updatePost(p.id, (x) => void (x.status = "approved"));
+    const out = await ig.publishPost(p.id);
+    assert.deepEqual(renderFiles(p.id), ["photo-1.jpg", "thumb.jpg"], "kept for the pin");
+    assert.equal(out.mediaUrls.length, 1);
+    assert.equal(db.getAsset(a.id), undefined, "the uploaded original still goes (pins use the rendered copy)");
+    assert.match((db.listPostEvents(p.id).find((e) => e.action === "media_cleaned")!.detail as any).keptRenders, /Pinterest/);
+  } finally {
+    db.saveBrand({ ...db.getBrand("az")!, pinterest: undefined });
+  }
 });

@@ -83,7 +83,7 @@ export function PostPreview({ post, autoPlay = true, controls = false, className
           )}
         </>
       ) : post.thumbnailUrl ? (
-        <img src={mediaUrl(post.thumbnailUrl)} alt="" className="absolute inset-0 size-full object-cover" draggable={false} />
+        <img src={mediaUrl(post.thumbnailUrl)} alt="" className={cx("absolute inset-0 size-full", photo || post.status === "posted" ? "object-contain" : "object-cover")} draggable={false} />
       ) : (
         <SpecPoster post={post} />
       )}

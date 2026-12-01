@@ -266,7 +266,7 @@ The server refuses to start without the password and tokens. Everything except `
 
 **Claude, from anywhere.** The server exposes the same MCP tools over HTTP at `/mcp` with the API token as a bearer header. The local stdio server also works against a hosted Studio: set `SOCIAL_MCP_API` to the server address and `SOCIAL_MCP_TOKEN` to the API token.
 
-**Disk space.** A published post's video is deleted from the server 30 days after it goes live (Settings → Storage changes the number; 0 keeps everything). Instagram keeps its own copy, and the post stays with its thumbnail. Unpublished posts and uploaded assets are never touched.
+**Disk space.** As soon as Instagram confirms a post, Studio deletes that post's rendered files from the server and keeps only a 400 px thumbnail; the caption and the Instagram link stay with the post. For an as-is post it also deletes the uploaded originals. Media that another unpublished post, an automation, a pin or an Etsy listing still uses is kept, as are the rendered files while Pinterest may still make a pin from the post. Failed posts are never touched. Settings → Storage turns this off (`cleanupAfterPublish`, on by default). Brand-library photos used inside template reels stay. Anything left over is covered by the older rule: a published post's video is deleted 30 days after it goes live (Settings → Storage changes the number; 0 keeps everything). Every cleanup is logged in the post's history and the server log.
 
 Not hosted yet, still PC-only: HTML template reels, stock search, cover re-renders, Pinterest pin images and clips cut from long videos.
 
