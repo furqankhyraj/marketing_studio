@@ -99,6 +99,7 @@ function BrainEditor({ brandId }: { brandId: string }) {
   const [uploading, setUploading] = useState(false);
   const [stock, setStock] = useState(false);
   const [snapshot, setSnapshot] = useState("");
+  const [posting, setPosting] = useState<string | null>(null); // "Post as-is": every hook must stay above the early returns below
 
   useEffect(() => {
     if (params.get("ig") === "connected") {
@@ -150,7 +151,6 @@ function BrainEditor({ brandId }: { brandId: string }) {
     try { const added = await api.uploadAssets(brandId, ok); assetsQ.setData([...(assetsQ.data ?? []), ...added]); toast("success", `Uploaded ${added.length} file${added.length === 1 ? "" : "s"}`); }
     catch (e) { fail(e, "Upload failed"); } finally { setUploading(false); }
   };
-  const [posting, setPosting] = useState<string | null>(null);
   const postAsIs = async (a: Asset) => {
     setPosting(a.id);
     try {

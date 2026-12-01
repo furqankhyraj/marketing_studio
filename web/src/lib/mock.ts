@@ -61,7 +61,9 @@ const posts: Post[] = [
   mkPost(brands[1], { title: "How we dye linen", spec: reelSpec(brands[1], "warm-film"), scheduledAt: iso(30) }),
 ];
 
-const assets: Asset[] = [];
+const assets: Asset[] = [
+  { id: "a1", brandId: "b1", kind: "image", url: "/favicon.svg", path: "/mock/a1.png", originalName: "finished-design.png", mime: "image/png", size: 123456, createdAt: iso(-5) },
+];
 const audits: Audit[] = [{
   id: "a1", brandId: "b1", summary: "Strong teaching content, but posting is irregular and hooks are slow.",
   strengths: ["Clear, trustworthy voice", "Consistent brand colors"], weaknesses: ["No reels in 30 days", "Hooks start after 3s"],
@@ -175,6 +177,26 @@ export async function mockHandle(method: string, path: string, body: any): Promi
     case "GET /brands/:id/comments": return comments.filter((c) => c.brandId === sid);
     case "POST /brands/:id/instagram/token": if (!brand) break; brand.igConnected = true; return brand;
     case "DELETE /brands/:id/instagram": if (!brand) break; brand.igConnected = false; return brand;
+    case "GET /brands/:id/autopilot":
+      return {
+        settings: { enabled: false, postsPerWeek: { reel: 3, carousel: 1, image: 2, story: 0 }, approval: "manual", leadDays: 7, occasions: true },
+        status: { windowStart: iso(0), windowEnd: iso(7 * 24), targets: { reel: 3, carousel: 1, image: 2, story: 0 }, scheduled: { reel: 0, carousel: 0, image: 0, story: 0 }, deficit: { reel: 3, carousel: 1, image: 2, story: 0 }, occasions: [] },
+        preview: [],
+      };
+    case "GET /brands/:id/daily-jobs":
+      return {
+        feed: { settings: { enabled: false, idField: "id", imageField: "postImage", captionTemplate: "{{textEn}}", hashtags: [], topicsField: "topics", leadDays: 7, slot: "18:00", timezone: "Asia/Karachi", missed: "skip", usedIds: [] }, queue: [], usedCount: 0 },
+        series: { settings: { enabled: false, series: [], weekStart: "sat", timezone: "Asia/Karachi", timing: { mode: "fajr", offsetMin: 15 } }, needsApproval: true, upcoming: [] },
+      };
+    case "GET /brands/:id/engage":
+      return { thanks: { enabled: false, replies: [], avoidLast: 5, maxPerHour: 30, recent: [], approved: false }, queue: [] };
+    case "GET /posts/:id/quiz": return null;
+    case "POST /brands/:id/photo-posts": {
+      if (!brand) break;
+      const p = mkPost(brand, { title: "Own design", status: "ready", type: "image" });
+      posts.unshift(p);
+      return p;
+    }
     case "GET /instagram/auth-url":
       if (path.includes("mode=facebook_login")) return { mode: "facebook_login", instructions: "Add the Meta App ID and App Secret in Settings, or paste a system-user token (mock)." };
       throw new ApiError("Set your Instagram App ID in Settings first (mock)", 400);
