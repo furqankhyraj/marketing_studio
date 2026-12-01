@@ -280,6 +280,19 @@ test("series alternates: the next week's Saturday uses series B", async () => {
   assert.equal(J.seriesItemFor(s, "2026-12-12")!.set.id, "A");
 });
 
+test("one series (the default): the same weekday image every week", async () => {
+  mkBrand("one");
+  for (const wd of ["sat", "sun", "mon", "tue", "wed", "thu", "fri"])
+    await J.setSeriesItem("one", { seriesId: "A", weekday: wd, url: `${API}/zikr/V-${wd}.jpg`, caption: `Tasbih ${wd}` });
+  const s = J.seriesOf(db.getBrand("one")!);
+  assert.equal(s.series.length, 1);
+  for (const d of ["2026-12-05", "2026-12-12", "2026-12-19", "2027-05-01"]) {
+    const pick = J.seriesItemFor(s, d)!;
+    assert.equal(pick.set.id, "A");
+    assert.equal(pick.item.caption, "Tasbih sat", `${d} is a Saturday`);
+  }
+});
+
 test("Fajr fallback: prayer API down → last known Fajr (logged), else the fixed time", async () => {
   prayerFails = true;
   const t = await J.seriesTimeFor("ser1", "2026-12-04"); // 3 Dec is known from the previous test

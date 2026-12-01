@@ -4,7 +4,8 @@
 //    the next N days, one per day at the slot time. Each draft waits for the owner's approval; one that isn't approved
 //    by its slot never posts ("skip" frees the item for later, "roll" moves the draft to the next free day). Items are
 //    never repeated until the pool is used up, which is reported (exhaustedAt), not looped.
-// 2. Recurring series (SeriesJob): a fixed image + caption per weekday, series alternating week by week, posted at
+// 2. Recurring series (SeriesJob): a fixed image + caption per weekday, the same every week (normally one series; with
+//    several, they alternate week by week), posted at
 //    Fajr + offset (or a fixed time). The owner approves the whole set once in the dashboard (who/when stored); each
 //    day's post is created already approved, and right before publishing it is checked byte-for-byte (image file hash,
 //    caption) against what was approved. Any change to the set needs a new approval; enabled = false pauses it.

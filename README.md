@@ -338,7 +338,7 @@ flowchart LR
   - Drafts are kept ready for the next 7 days, with captions built only from the item's fields through a template. `{{speakerEn|speakerUr}}` takes the first field that has a value, so a caption switches to English on its own once the API adds that field.
   - Items never repeat. When every item has been used, Studio reports it and stops instead of looping.
   - Every draft needs your approval. One that isn't approved by its slot never posts: it is skipped (its item goes back in the pool) or moved to the next free day.
-- *Weekday series:* a fixed image and caption for each weekday, with two or more series alternating week by week.
+- *Weekday series:* a fixed image and caption for each weekday, the same every week. If you add a second series, the two alternate week by week.
   - Each day's post goes out at Fajr plus an offset, using any prayer-times API that returns an ISO `fajr` time. If that API is down, Studio uses the nearest day's known Fajr, then a fixed time.
   - You approve the whole set once in the dashboard; tokens and MCP can't approve it. After that, each day posts on its own.
   - Before each post, Studio checks the image file and the caption byte for byte against what you approved. Any change, or the pause switch, holds the post for review.

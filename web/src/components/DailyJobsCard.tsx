@@ -81,13 +81,13 @@ export function DailyJobsCard({ brandId }: { brandId: string }) {
           <Toggle checked={se.enabled} disabled={busy !== null || !se.series.length} label="Weekday series (pause switch)" onChange={(v) => act("series", () => request("PATCH", `${base}/series`, { enabled: v }), v ? "Series on" : "Series paused")} />
         </div>
         <p className="text-xs text-zinc-500">
-          The same image and caption for each weekday, alternating {se.series.map((x) => x.id).join(" / ") || "series"} week by week, posted {se.timing.mode === "fajr" ? `${se.timing.offsetMin ?? 15} min after Fajr` : `at ${se.timing.fixedTime ?? "a fixed time"}`}. Approved once as a set: each day posts without asking, exactly as approved.
+          The same image and caption for each weekday{se.series.length > 1 ? `, alternating ${se.series.map((x) => x.id).join(" / ")} week by week` : ", every week"}, posted {se.timing.mode === "fajr" ? `${se.timing.offsetMin ?? 15} min after Fajr` : `at ${se.timing.fixedTime ?? "a fixed time"}`}. Approved once as a set: each day posts without asking, exactly as approved.
         </p>
         {se.series.length > 0 && (
           <div className="mt-3 space-y-2">
             {se.series.map((set) => (
               <div key={set.id}>
-                <div className="mb-1 text-xs font-medium">Series {set.id}{set.id === nextSeries ? " · this week" : ""}</div>
+                {se.series.length > 1 && <div className="mb-1 text-xs font-medium">Series {set.id}{set.id === nextSeries ? " · this week" : ""}</div>}
                 <div className="grid grid-cols-7 gap-1.5">
                   {DAYS.map((d) => {
                     const it = set.items.find((i) => i.weekday === d);

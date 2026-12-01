@@ -113,7 +113,7 @@ export function registerAutopostTools(server: McpServer) {
     {
       title: "Daily jobs status",
       description:
-        "The brand's two daily jobs: the daily feed (one ready-made post per day from a JSON API; each draft needs the user's approval, unapproved drafts are skipped or moved at their slot) and the weekday series (fixed image + caption per weekday, alternating series weekly, posted after Fajr or at a fixed time; pre-approved as a set by the owner in the dashboard). Shows settings, the draft queue and the next 7 days.",
+        "The brand's two daily jobs: the daily feed (one ready-made post per day from a JSON API; each draft needs the user's approval, unapproved drafts are skipped or moved at their slot) and the weekday series (fixed image + caption per weekday, the same every week; several series alternate weekly; posted after Fajr or at a fixed time; pre-approved as a set by the owner in the dashboard). Shows settings, the draft queue and the next 7 days.",
       inputSchema: { brandId },
       annotations: { readOnlyHint: true },
     },
@@ -164,10 +164,10 @@ export function registerAutopostTools(server: McpServer) {
     {
       title: "Set one weekday of a recurring series",
       description:
-        "Add or replace one weekday's image + exact caption in a weekday series (e.g. series A and B, 7 days each, alternating weekly). Give url (public https image) or assetId. The caption posts exactly as written (max 5 hashtags, none repeated). Any change means the owner must approve the series again in the dashboard before anything posts; you can't approve it.",
+        "Add or replace one weekday's image + exact caption in the weekday series (normally one series, e.g. seriesId \"A\", 7 days, repeated every week; a second seriesId would alternate week by week, so only add one if the owner asks). Give url (public https image) or assetId. The caption posts exactly as written (max 5 hashtags, none repeated). Any change means the owner must approve the series again in the dashboard before anything posts; you can't approve it.",
       inputSchema: {
         brandId,
-        seriesId: z.string().min(1).max(20).describe("e.g. A or B"),
+        seriesId: z.string().min(1).max(20).describe("Use one id (e.g. A) unless the owner wants alternating series."),
         weekday,
         url: z.string().url().optional(),
         assetId: z.string().optional(),
