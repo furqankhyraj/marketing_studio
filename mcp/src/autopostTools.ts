@@ -274,17 +274,18 @@ export function registerAutopostTools(server: McpServer) {
         id: z.string().min(1).describe("Queue entry id from list_comment_queue."),
         text: z.string().max(2000).optional(),
         dismiss: z.boolean().optional().describe("Remove it from the queue without replying."),
+        saveFaq: z.boolean().optional().describe("Default true: save the question + this answer as a FAQ entry so it's answered automatically next time (from an agent it waits for the owner's approval in the dashboard)."),
         userConfirmed: z.literal(true).describe("The user approved this exact reply (or the dismissal)."),
       },
     },
-    safe(async ({ id, text, dismiss }) => {
-      const r = await post<any>(`/comments/${enc(id)}/answer`, { text, dismiss });
-      return ok(dismiss ? "Dismissed." : `Replied to @${r.username}.`, r);
+    safe(async ({ id, text, dismiss, saveFaq }) => {
+      const r = await post<any>(`/comments/${enc(id)}/answer`, { text, dismiss, saveFaq });
+      return ok(dismiss ? "Dismissed." : `Replied to @${r.username}.${r.faqId ? ` Saved as FAQ entry ${r.faqId} (the owner approves it in the dashboard).` : ""}`, r);
     }),
   );
 
   // ================= Automatic answers (knowledge base) =================
-  const factLine = (f: any) => `- [${f.id}] (${f.source}/${f.kind}) ${f.title}: ${String(f.text).replace(/\n/g, " ").slice(0, 300)}`;
+  const factLine = (f: any) => `- [${f.id}] (${f.learned ? `FAQ from ${f.learned.from}, ${f.approved ? "in use" : "needs approval"}` : `${f.source}/${f.kind}`}) ${f.title}: ${String(f.text).replace(/\n/g, " ").slice(0, 300)}`;
   server.registerTool(
     "get_knowledge_base",
     {
@@ -338,7 +339,7 @@ export function registerAutopostTools(server: McpServer) {
     {
       title: "Automatic answers to questions in comments",
       description:
-        "Claude answers real questions in comments (price, sizes, how to order, COD…) from the APPROVED knowledge base only, in the brand voice and the commenter's language. Complaints, refunds, order status, personal data, abuse and anything not covered stay in the needs-a-reply queue. Shadow mode (the default when switched on) only drafts and logs; going LIVE is only possible by the owner in the dashboard. Only change these settings when the user asks. `guidance` (extra rules for the answerer) is part of the approved content.",
+        "Claude answers real questions in comments (price, sizes, how to order, COD…) from the APPROVED knowledge base and learned FAQ, in the brand voice and the commenter's language. Not covered → it reads the brand's website live (liveLookup, default on) and answers only if the site clearly says, saving that as a FAQ entry. Still nothing → the owner is asked (queue + email to notifyEmails or the daily email's recipients); their answer is posted and saved as a FAQ entry. Complaints, refunds, order status, personal data and abuse always stay with a person. Shadow mode (the default when switched on) only drafts and logs; going LIVE is only possible by the owner in the dashboard. Only change these settings when the user asks. `guidance` (extra rules for the answerer) is part of the approved content.",
       inputSchema: {
         brandId,
         enabled: z.boolean().optional().describe("On/off (starts in shadow mode). Only comments made after switching on are considered."),
@@ -347,13 +348,15 @@ export function registerAutopostTools(server: McpServer) {
         dmFollowUp: z.boolean().optional().describe("Instagram: also send one private reply with the product link when it helps."),
         facebook: z.boolean().optional().describe("Also answer comments on the linked Facebook Page (needs pages_manage_engagement / pages_read_user_engagement and the MODERATE task)."),
         rescrapeHours: z.number().int().min(6).max(168).optional(),
+        liveLookup: z.boolean().optional().describe("Read the website live when the knowledge base doesn't cover a question (default on)."),
+        notifyEmails: z.array(z.string().email()).max(10).optional().describe("Who is emailed questions Claude couldn't answer. Only addresses the user gives."),
         guidance: z.string().max(1500).optional(),
       },
     },
     safe(async ({ brandId, ...body }) => {
       const v = await patch<any>(`/brands/${enc(brandId)}/answers`, body);
       const s = v.settings;
-      return ok(`Automatic answers: ${s.enabled ? `on, ${s.mode.toUpperCase()}` : "off"} · max ${s.maxPerHour}/h · DM follow-up ${s.dmFollowUp ? "on" : "off"} · Facebook ${s.facebook ? "on" : "off"} · KB ${v.kb.approved ? `approved (${v.kb.usable} facts in use)` : "NOT approved"}${v.llm ? "" : " · Claude isn't connected"}.`, v);
+      return ok(`Automatic answers: ${s.enabled ? `on, ${s.mode.toUpperCase()}` : "off"} · max ${s.maxPerHour}/h · live website check ${s.liveLookup ? "on" : "off"} · DM follow-up ${s.dmFollowUp ? "on" : "off"} · Facebook ${s.facebook ? "on" : "off"} · KB ${v.kb.approved ? `approved (${v.kb.usable} facts in use)` : "NOT approved"}${v.llm ? "" : " · Claude isn't connected"}.`, v);
     }),
   );
   server.registerTool(
@@ -368,7 +371,7 @@ export function registerAutopostTools(server: McpServer) {
       const l = await get<any[]>(`/brands/${enc(brandId)}/answers/log`, { limit: limit ?? 50 });
       if (!l.length) return ok("No automatic answers yet.", []);
       return ok(
-        l.map((c) => `- [${c.id}] ${c.platform ?? "instagram"} @${c.username}: "${String(c.text).slice(0, 120)}" → ${c.answer.decision === "answer" ? `${c.answer.mode === "live" ? (c.answer.deletedAt ? "POSTED, deleted" : "POSTED") : "draft"}: "${c.answer.reply}" [${c.answer.factIds.join(", ")}]` : `left for a person: ${c.answer.reason}`}`).join("\n"),
+        l.map((c) => `- [${c.id}] ${c.platform ?? "instagram"} @${c.username}: "${String(c.text).slice(0, 120)}" → ${c.answer.decision === "answer" ? `${c.answer.mode === "live" ? (c.answer.deletedAt ? "POSTED, deleted" : "POSTED") : "draft"}${c.answer.source === "website" ? " (read live from the website)" : ""}: "${c.answer.reply}" [${c.answer.factIds.join(", ")}]` : `${c.answer.askOwner ? "owner asked" : "left for a person"}: ${c.answer.reason}`}`).join("\n"),
         l,
       );
     }),

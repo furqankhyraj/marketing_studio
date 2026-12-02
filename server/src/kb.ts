@@ -12,6 +12,7 @@ import { nanoid } from "nanoid";
 import type { KbFact, KnowledgeBase } from "../../shared/types.ts";
 import { nowIso } from "./config.ts";
 import * as db from "./db.ts";
+import { textsHash, normalizeText } from "./engage-core.ts";
 import { diffFacts, factsHash, htmlToText, productFact, storeFact, textFacts, type ShopifyMeta, type ShopifyProduct } from "./answer-core.ts";
 import { normalizeUrl, scrapeSite } from "./scrape.ts";
 
@@ -30,15 +31,73 @@ function saveKb(kb: KnowledgeBase): KnowledgeBase {
 }
 
 const guidanceOf = (brandId: string) => db.getBrand(brandId)?.engage?.answers?.guidance ?? "";
-export const kbHash = (kb: KnowledgeBase) => factsHash(kb.facts, guidanceOf(kb.brandId));
-export const kbApproved = (kb: KnowledgeBase) => !!kb.approval && kb.facts.length > 0 && kb.approval.contentHash === kbHash(kb);
+// Learned FAQ entries (answers the owner gave, or found on the website at question time) are approved one by one, so
+// a new entry never takes the rest of the knowledge base offline; they're left out of the knowledge base's own hash.
+const core = (kb: KnowledgeBase) => kb.facts.filter((f) => !f.learned);
+export const kbHash = (kb: KnowledgeBase) => factsHash(core(kb), guidanceOf(kb.brandId));
+export const kbApproved = (kb: KnowledgeBase) => !!kb.approval && core(kb).length > 0 && kb.approval.contentHash === kbHash(kb);
+export const factHash = (f: KbFact) => textsHash([f.title, f.text, f.url ?? ""]);
+export const factApproved = (f: KbFact) => !!f.learned && !!f.approval && f.approval.contentHash === factHash(f);
 
-/** Facts the answerer may use right now: approved, minus anything a re-scrape found changed or gone. */
+/** Facts the answerer may use right now: the approved knowledge base minus anything a re-scrape found changed or gone, plus approved FAQ entries. */
 export function usableFacts(kb: KnowledgeBase): KbFact[] {
-  if (!kbApproved(kb)) return [];
   const blocked = new Set([...(kb.pending?.changed ?? []), ...(kb.pending?.removed ?? [])]);
-  return kb.facts.filter((f) => !blocked.has(f.id));
+  const base = kbApproved(kb) ? core(kb).filter((f) => !blocked.has(f.id)) : [];
+  return [...base, ...kb.facts.filter(factApproved)];
 }
+
+const clipQ = (q: string, n: number) => (q.length > n ? `${q.slice(0, n - 1)}…` : q);
+/**
+ * Save a question and its answer as a FAQ entry, so the same question in any wording is answered next time. `by` set
+ * = approved now (the owner answered in the dashboard, or the website clearly said it); unset = waits for approval.
+ * The same question (normalized) updates the existing entry.
+ */
+export function addLearned(brandId: string, o: { question: string; answer: string; from: "owner" | "website"; urls?: string[]; by?: string }): KbFact {
+  const kb = getKb(brandId);
+  const question = o.question.trim().slice(0, 500);
+  const fact: KbFact = {
+    id: `faq:${nanoid(8)}`,
+    kind: "faq",
+    source: "owner",
+    title: `Q: ${clipQ(question.replace(/\s+/g, " "), 150)}`,
+    text: `Question: ${question}\nAnswer: ${o.answer.trim().slice(0, 1500)}`,
+    url: o.urls?.[0],
+    learned: { from: o.from, question, at: nowIso(), ...(o.urls?.length ? { urls: o.urls.slice(0, 5) } : {}) },
+  };
+  const same = kb.facts.findIndex((f) => f.learned && normalizeText(f.learned.question) === normalizeText(question));
+  if (same >= 0) fact.id = kb.facts[same].id;
+  if (o.by) fact.approval = { by: o.by, at: nowIso(), contentHash: factHash(fact) };
+  if (same >= 0) kb.facts[same] = fact;
+  else kb.facts.push(fact);
+  saveKb(kb);
+  db.logEvent({ brandId, action: "kb_faq_learned", actor: o.from === "website" ? "system" : undefined, detail: { factId: fact.id, from: o.from, approved: !!o.by, question: clipQ(question, 200) } });
+  return fact;
+}
+export function approveFact(brandId: string, factId: string, by: string): KnowledgeBase {
+  const kb = getKb(brandId);
+  const f = kb.facts.find((x) => x.id === factId);
+  if (!f?.learned) throw httpErr(404, "FAQ entry not found");
+  f.approval = { by, at: nowIso(), contentHash: factHash(f) };
+  db.logEvent({ brandId, action: "kb_faq_approved", detail: { factId, by } });
+  return saveKb(kb);
+}
+
+// ---------- live read of the website at question time ----------
+const LIVE_TTL_MS = 30 * 60_000;
+const liveCache = new Map<string, { at: number; facts: KbFact[] }>();
+/** The website's facts right now (cached 30 minutes per site), ids prefixed "live:". Never approved, never stored. */
+export async function liveFacts(brandId: string): Promise<KbFact[]> {
+  const b = db.getBrand(brandId);
+  const site = getKb(brandId).siteUrl || b?.website;
+  if (!site) return [];
+  const key = normalizeUrl(site);
+  const hit = liveCache.get(key);
+  if (hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.facts;
+  const facts = (await scrapeFacts(site)).map((f) => ({ ...f, id: `live:${f.id}` }));
+  liveCache.set(key, { at: Date.now(), facts });
+  return facts;
+}
+export const clearLiveCache = () => liveCache.clear();
 
 // ---------- scraping ----------
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"; // as scrape.ts
@@ -184,8 +243,8 @@ export function upsertFact(brandId: string, body: any): KnowledgeBase {
   if (id) {
     const i = kb.facts.findIndex((f) => f.id === id);
     if (i < 0) throw httpErr(404, "Fact not found");
-    // an edited site fact becomes the owner's: a re-scrape won't overwrite it
-    kb.facts[i] = { ...kb.facts[i], title, text, url, kind, ...(kb.facts[i].source === "site" ? { id: `owner:${nanoid(8)}`, source: "owner" as const } : {}) };
+    // an edited site fact becomes the owner's: a re-scrape won't overwrite it; an edited FAQ entry needs approval again
+    kb.facts[i] = { ...kb.facts[i], title, text, url, kind, ...(kb.facts[i].source === "site" ? { id: `owner:${nanoid(8)}`, source: "owner" as const } : {}), ...(kb.facts[i].learned ? { approval: undefined } : {}) };
   } else kb.facts.push({ id: `owner:${nanoid(8)}`, kind, source: "owner", title, text, url });
   if (kb.facts.length > 400) throw httpErr(400, "Too many facts");
   db.logEvent({ brandId, action: id ? "kb_fact_edited" : "kb_fact_added", detail: { title } });
@@ -202,13 +261,13 @@ export function removeFact(brandId: string, factId: string): KnowledgeBase {
 
 export function approveKb(brandId: string, by: string): KnowledgeBase {
   const kb = getKb(brandId);
-  if (!kb.facts.length) throw httpErr(400, "The knowledge base is empty: read the website or add facts first");
+  if (!core(kb).length) throw httpErr(400, "The knowledge base is empty: read the website or add facts first");
   kb.approval = { by, at: nowIso(), contentHash: kbHash(kb) };
-  db.logEvent({ brandId, action: "kb_approved", detail: { by, facts: kb.facts.length } });
+  db.logEvent({ brandId, action: "kb_approved", detail: { by, facts: core(kb).length } });
   return saveKb(kb);
 }
 
 export function kbView(brandId: string) {
   const kb = getKb(brandId);
-  return { ...kb, approved: kbApproved(kb), usable: usableFacts(kb).length, hash: kbHash(kb) };
+  return { ...kb, facts: kb.facts.map((f) => (f.learned ? { ...f, approved: factApproved(f) } : f)), approved: kbApproved(kb), usable: usableFacts(kb).length, hash: kbHash(kb) };
 }

@@ -297,6 +297,7 @@ export interface CommentLog {
   kind?: "keyword" | "thanks" | "quiz-correct" | "quiz-other" | "question" | "auto-answer" | "skipped";
   platform?: "instagram" | "facebook"; // default instagram
   answer?: AutoAnswerRecord;    // automatic answer attempt (answers.ts)
+  faqId?: string;               // the owner's answer was saved as this FAQ entry
   replyText?: string;           // what was replied (thank-you / quiz variant, or the owner's answer)
   postId?: ID;                  // Studio post the media belongs to
   commentedAt?: string;         // the comment's own time on Instagram
@@ -362,6 +363,9 @@ export interface KbFact {
   title: string;
   text: string;                 // the fact as the answerer sees it
   url?: string;                 // where it came from / where to send people
+  /** Learned FAQ entry: a question answered by the owner or from a live website lookup. Approved one by one. */
+  learned?: { from: "owner" | "website"; question: string; at: string; urls?: string[] };
+  approval?: TextApproval;      // learned entries only (the rest are covered by the knowledge base's approval)
 }
 
 /** Facts from a re-scrape that differ from the approved ones. Changed or removed facts are not used until reviewed. */
@@ -402,6 +406,10 @@ export interface AutoAnswerSettings {
   rescrapeHours?: number;       // re-read the website this often; default 24
   guidance?: string;            // owner's extra rules for the answerer (part of the approved content)
   facebookError?: string;       // last problem reading/answering the Facebook Page's comments
+  liveLookup?: boolean;         // not covered by the KB → read the website now and answer if it clearly says; default on
+  notifyEmails?: string[];      // who is asked for answers Claude couldn't find (default: the daily email's recipients)
+  lastNotifiedAt?: string;
+  notifyError?: string;
 }
 
 /** What the answerer did with one question (on CommentLog.answer). */
@@ -418,6 +426,11 @@ export interface AutoAnswerRecord {
   dmSent?: boolean;
   deletedAt?: string;
   modelCalled?: boolean;        // Claude was asked (counts toward the hourly model-call cap)
+  modelCalls?: number;          // how many times (2 when the website was read live)
+  source?: "kb" | "website";    // answered from the approved KB / FAQ, or from a live read of the website
+  sourceUrls?: string[];        // pages the cited facts came from
+  askOwner?: boolean;           // no answer found: the owner was asked (queue + notification)
+  notifiedAt?: string;
   at: string;
 }
 

@@ -14,15 +14,15 @@
 // maxPerHour answers per brand per hour (drafts count too, so the model isn't called without limit).
 import { nanoid } from "nanoid";
 import type { Express, Request } from "express";
-import type { AutoAnswerRecord, AutoAnswerSettings, Brand, CommentLog, Post } from "../../shared/types.ts";
-import { nowIso } from "./config.ts";
+import type { AutoAnswerRecord, AutoAnswerSettings, Brand, CommentLog, KbFact } from "../../shared/types.ts";
+import { nowIso, SERVER_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
-import { ANSWER_SYSTEM, buildAnswerPrompt, checkAnswer, riskReason, type ModelAnswer } from "./answer-core.ts";
+import { ANSWER_SYSTEM, buildAnswerPrompt, checkAnswer, riskReason, type Checked, type ModelAnswer } from "./answer-core.ts";
 import { looksLikeQuestion } from "./engage-core.ts";
 import { deleteComment, privateReply, replyToComment } from "./instagram.ts";
 import { deletePageComment, listPageComments, listPagePosts, pageToken, replyPageComment } from "./fbpage.ts";
-import { acceptPending, approveKb, discardPending, getKb, kbHash, kbView, refreshKb, removeFact, upsertFact, usableFacts } from "./kb.ts";
+import { acceptPending, addLearned, approveFact, approveKb, discardPending, getKb, kbApproved, kbHash, kbView, liveFacts, refreshKb, removeFact, upsertFact, usableFacts } from "./kb.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -32,7 +32,7 @@ export const deps = { ask: (system: string, user: string) => askJson<ModelAnswer
 
 export const SHADOW_DAY_MS = 24 * 3600_000;
 
-export function answersOf(b: Brand): Required<Pick<AutoAnswerSettings, "enabled" | "mode" | "maxPerHour" | "dmFollowUp" | "facebook" | "rescrapeHours">> & AutoAnswerSettings {
+export function answersOf(b: Brand): Required<Pick<AutoAnswerSettings, "enabled" | "mode" | "maxPerHour" | "dmFollowUp" | "facebook" | "rescrapeHours" | "liveLookup">> & AutoAnswerSettings {
   const a = b.engage?.answers;
   return {
     ...a,
@@ -42,6 +42,7 @@ export function answersOf(b: Brand): Required<Pick<AutoAnswerSettings, "enabled"
     dmFollowUp: !!a?.dmFollowUp,
     facebook: !!a?.facebook,
     rescrapeHours: Math.max(6, Math.min(168, Number(a?.rescrapeHours) || 24)),
+    liveLookup: a?.liveLookup !== false,
   };
 }
 
@@ -82,6 +83,13 @@ export function setAnswers(brandId: string, body: any, fromDashboard: boolean): 
     if (body?.maxPerHour !== undefined) a.maxPerHour = Math.max(1, Math.min(60, Math.round(Number(body.maxPerHour) || 10)));
     if (typeof body?.dmFollowUp === "boolean") a.dmFollowUp = body.dmFollowUp;
     if (typeof body?.facebook === "boolean") a.facebook = body.facebook;
+    if (typeof body?.liveLookup === "boolean") a.liveLookup = body.liveLookup;
+    if (Array.isArray(body?.notifyEmails)) {
+      const emails = body.notifyEmails.map((x: unknown) => String(x ?? "").trim()).filter(Boolean);
+      const bad = emails.filter((x: string) => !/^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/.test(x));
+      if (bad.length) throw httpErr(400, `Not an email address: ${bad.join(", ")}`);
+      a.notifyEmails = emails.slice(0, 10);
+    }
     if (body?.rescrapeHours !== undefined) a.rescrapeHours = Math.max(6, Math.min(168, Math.round(Number(body.rescrapeHours) || 24)));
     if (typeof body?.guidance === "string") a.guidance = body.guidance.trim().slice(0, 1500) || undefined; // part of the approved content
     x.engage = { ...(x.engage ?? {}), answers: a };
@@ -97,7 +105,7 @@ function answersThisHour(brandId: string, mode: "shadow" | "live"): number {
 /** Claude calls in the last hour, answered or not: at most 3 × maxPerHour, so uncovered questions can't run up usage. */
 function modelCallsThisHour(brandId: string): number {
   const since = Date.now() - 3600_000;
-  return db.listComments(brandId).filter((c) => c.answer?.modelCalled && Date.parse(c.answer.at) > since).length;
+  return db.listComments(brandId).reduce((n, c) => n + (c.answer?.modelCalled && Date.parse(c.answer.at) > since ? (c.answer.modelCalls ?? 1) : 0), 0);
 }
 
 export interface AnswerContext {
@@ -119,25 +127,62 @@ export async function autoAnswer(brand0: Brand, log: CommentLog, ctx: AnswerCont
   const ts = Date.parse(log.commentedAt ?? log.createdAt);
   if (s.startedAt && ts < Date.parse(s.startedAt)) return log;
   const mode = s.mode;
-  const rec = (r: Partial<AutoAnswerRecord>): CommentLog => Object.assign(log, { answer: { mode, decision: "skip", factIds: [], at: nowIso(), ...r } satisfies AutoAnswerRecord });
+  let calls = 0;
+  const rec = (r: Partial<AutoAnswerRecord>): CommentLog =>
+    Object.assign(log, { answer: { mode, decision: "skip", factIds: [], at: nowIso(), ...(calls ? { modelCalled: true, modelCalls: calls } : {}), ...r } satisfies AutoAnswerRecord });
+  // the owner is asked (queue + notification) when nothing known answers it; never for risky topics or limits
+  const askOwner = (reason: string, category?: string) => rec({ reason, category, askOwner: true });
   const risk = riskReason(log.text);
   if (risk) return rec({ reason: `left for a person: ${risk}`, category: risk });
-  const kb = getKb(brand.id);
-  const facts = usableFacts(kb);
-  if (!facts.length) return rec({ reason: "knowledge base not approved" });
   if (!deps.available()) return rec({ reason: "Claude isn't connected (Settings → Claude)" });
   if (answersThisHour(brand.id, mode) >= s.maxPerHour) return rec({ reason: "hourly answer limit reached" });
-  if (modelCallsThisHour(brand.id) >= s.maxPerHour * 3) return rec({ reason: "hourly Claude call limit reached" });
+  const cap = s.maxPerHour * 3;
+  const callsLeft = () => cap - modelCallsThisHour(brand.id) - calls;
+  if (callsLeft() <= 0) return rec({ reason: "hourly Claude call limit reached" });
+
+  const kb = getKb(brand.id);
   const allowDm = ctx.platform === "instagram" && s.dmFollowUp;
-  let raw: ModelAnswer;
-  try {
-    raw = await deps.ask(ANSWER_SYSTEM, buildAnswerPrompt({ brandName: brand.name, brain: brand.brain, facts, guidance: s.guidance, allowDm, platform: ctx.platform, postCaption: ctx.caption, comment: log.text }));
-  } catch (e: any) {
-    return rec({ reason: `Claude error: ${String(e?.message ?? e).slice(0, 200)}`, modelCalled: true });
+  const attempt = async (facts: KbFact[]) => {
+    calls++;
+    let raw: ModelAnswer;
+    try {
+      raw = await deps.ask(ANSWER_SYSTEM, buildAnswerPrompt({ brandName: brand.name, brain: brand.brain, facts, guidance: s.guidance, allowDm, platform: ctx.platform, postCaption: ctx.caption, comment: log.text }));
+    } catch (e: any) {
+      return { ok: false as const, reason: `Claude error: ${String(e?.message ?? e).slice(0, 200)}`, error: true };
+    }
+    return checkAnswer(raw, { facts, comment: log.text, claimsToAvoid: brand.brain?.claimsToAvoid, allowDm });
+  };
+
+  // 1. the approved knowledge base + approved FAQ
+  const known = usableFacts(kb);
+  let c: Checked | undefined;
+  let used = known;
+  let source: "kb" | "website" = "kb";
+  if (known.length) c = await attempt(known);
+  if (c && !c.ok && (c as any).error) return askOwner(c.reason);
+  // 2. not covered: read the website now and answer only if it clearly says (approved FAQ entries still count)
+  if ((!c || !c.ok) && s.liveLookup && callsLeft() > 0) {
+    let live: KbFact[] = [];
+    try {
+      live = await liveFacts(brand.id);
+    } catch (e: any) {
+      if (!c) return askOwner(`no approved facts, and the website couldn't be read: ${String(e?.message ?? e).slice(0, 160)}`);
+    }
+    if (live.length) {
+      used = [...live, ...known.filter((f) => f.learned)];
+      const c2 = await attempt(used);
+      if (c2.ok) {
+        c = c2;
+        source = "website";
+      } else if (!c) c = c2;
+    }
   }
-  const c = checkAnswer(raw, { facts, comment: log.text, claimsToAvoid: brand.brain?.claimsToAvoid, allowDm });
-  if (!c.ok) return rec({ reason: c.reason, category: c.category, modelCalled: true });
-  const record: AutoAnswerRecord = { mode, decision: "answer", modelCalled: true, category: c.category, reply: c.reply, dm: c.dm, factIds: c.factIds, kbHash: kbHash(kb), at: nowIso() };
+  if (!c) return askOwner(kbApproved(kb) ? "no facts available" : "knowledge base not approved and nothing found on the website");
+  if (!c.ok) return askOwner(`not in the known facts or on the website (${c.reason})`, c.category);
+
+  const byId = new Map(used.map((f) => [f.id, f]));
+  const sourceUrls = [...new Set(c.factIds.map((id) => byId.get(id)?.url).filter((u): u is string => !!u))];
+  const record: AutoAnswerRecord = { mode, decision: "answer", category: c.category, reply: c.reply, dm: c.dm, factIds: c.factIds, kbHash: kbHash(kb), source, sourceUrls, modelCalled: true, modelCalls: calls, at: nowIso() };
   log.answer = record;
   if (mode === "shadow") return log; // draft only: stays in the queue for a person
 
@@ -159,12 +204,14 @@ export async function autoAnswer(brand0: Brand, log: CommentLog, ctx: AnswerCont
       log.error = `auto-answer dm: ${String(e?.message ?? e).slice(0, 300)}`;
     }
   }
+  // found on the website: keep it as a FAQ entry the owner can review, edit or remove
+  if (source === "website") addLearned(brand.id, { question: log.text, answer: c.reply, from: "website", urls: sourceUrls, by: "website lookup" });
   db.logEvent({
     brandId: brand.id,
     postId: log.postId,
     actor: "system",
     action: "comment_auto_answered",
-    detail: { source: "auto-answer", platform: ctx.platform, commentId: log.igCommentId, replyId: record.replyId, reply: c.reply, dmSent: !!record.dmSent, factIds: c.factIds, kbHash: record.kbHash },
+    detail: { source: "auto-answer", answeredFrom: source, sourceUrls, platform: ctx.platform, commentId: log.igCommentId, replyId: record.replyId, reply: c.reply, dmSent: !!record.dmSent, factIds: c.factIds, kbHash: record.kbHash },
   });
   return log;
 }
@@ -269,6 +316,42 @@ export async function deleteAutoAnswer(id: string): Promise<CommentLog> {
   return out;
 }
 
+// ---------- asking the owner ----------
+export const NOTIFY_EVERY_MS = 30 * 60_000;
+/**
+ * Questions Claude couldn't answer from known facts or the website: one email per brand at most every 30 minutes,
+ * listing the new ones, to notifyEmails (default: the daily email's recipients). Their answer in the dashboard is
+ * posted and saved as a FAQ entry. Uses the server's email setup (SMTP_* or RESEND_API_KEY + MAIL_FROM).
+ */
+export async function notifyOwnerTick(now = Date.now()) {
+  if (workerMode()) return;
+  const mail = await import("./digest-email.ts");
+  for (const b of db.listBrands()) {
+    const s = answersOf(b);
+    if (!s.enabled) continue;
+    if (s.lastNotifiedAt && now - Date.parse(s.lastNotifiedAt) < NOTIFY_EVERY_MS) continue;
+    const waiting = db.listComments(b.id).filter((c) => c.answer?.askOwner && !c.answer.notifiedAt && c.needsReply && !c.answeredAt);
+    if (!waiting.length) continue;
+    const to = s.notifyEmails?.length ? s.notifyEmails : mail.dailyEmailOf(b).to;
+    let error: string | undefined;
+    if (to.length) {
+      const esc = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
+      const link = `${SERVER_URL}/automations`;
+      const items = waiting.slice(0, 20);
+      const subject = `${b.name}: ${waiting.length} question${waiting.length > 1 ? "s" : ""} need your answer`;
+      const html = `<p>Claude couldn't find these answers on the website or in the knowledge base. Answer them in <a href="${link}">Studio → Automations → Needs a reply</a>; your answer is posted and saved, so the same question is answered automatically next time.</p><ul>${items.map((c) => `<li><b>${c.platform === "facebook" ? "Facebook" : "Instagram"} @${esc(c.username)}</b>: ${esc(c.text.slice(0, 300))}</li>`).join("")}</ul>`;
+      const text = `Claude couldn't find these answers. Answer them in Studio (${link}); your answer is saved for next time.\n\n${items.map((c) => `- @${c.username}: ${c.text.slice(0, 300)}`).join("\n")}`;
+      try {
+        await mail.sendMail(to, subject, html, text);
+      } catch (e: any) {
+        error = String(e?.message ?? e).slice(0, 300);
+      }
+    } else error = "no one to notify: add notifyEmails or the daily email's recipients";
+    for (const c of waiting) db.saveComment({ ...c, answer: { ...c.answer!, notifiedAt: new Date(now).toISOString() } });
+    db.updateBrand(b.id, (x) => void (x.engage = { ...(x.engage ?? {}), answers: { ...answersOf(x), lastNotifiedAt: new Date(now).toISOString(), notifyError: error } }));
+  }
+}
+
 // ---------- scheduled website re-read ----------
 let kbBusy = false;
 export async function kbRefreshTick() {
@@ -293,6 +376,7 @@ export function startAnswerWorkers() {
   setTimeout(safe(facebookCommentTick, "fb-comments"), 45_000);
   setInterval(safe(facebookCommentTick, "fb-comments"), 180_000);
   setTimeout(safe(kbRefreshTick, "kb"), 90_000);
+  setInterval(safe(() => notifyOwnerTick(), "ask-owner"), 5 * 60_000);
   setInterval(safe(kbRefreshTick, "kb"), 3600_000);
 }
 
@@ -340,6 +424,10 @@ export function registerAnswerRoutes(app: Express, dashboardOnly: (req: Request)
   });
   app.post("/api/brands/:id/kb/pending/discard", (req, res) => {
     discardPending(brandOr404(id(req)).id);
+    res.json(kbView(id(req)));
+  });
+  app.post("/api/brands/:id/kb/facts/:factId/approve", (req, res) => {
+    approveFact(brandOr404(id(req)).id, String(req.params.factId), dashboardOnly(req));
     res.json(kbView(id(req)));
   });
   app.post("/api/brands/:id/kb/approve", (req, res) => {

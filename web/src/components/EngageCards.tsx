@@ -16,6 +16,7 @@ export function ThanksAndQueue({ brandId }: { brandId: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [noFaq, setNoFaq] = useState<Record<string, boolean>>({});
   const base = `/api/brands/${brandId}/engage`;
   const load = () => request<Engage>("GET", base).then((x) => { setE(x); setText(x.thanks.replies.join("\n")); }).catch(() => setE(null));
   useEffect(() => { void load(); }, [brandId]);
@@ -63,9 +64,10 @@ export function ThanksAndQueue({ brandId }: { brandId: string }) {
                   </div>
                 )}
                 {c.answer?.decision === "skip" && c.answer.reason && <div className="mb-2 text-xs text-zinc-500">Not auto-answered: {c.answer.reason}</div>}
+                {c.answer?.askOwner && <label className="mb-2 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400"><input type="checkbox" className="size-3.5 accent-violet-600" checked={!noFaq[c.id]} onChange={(e) => setNoFaq({ ...noFaq, [c.id]: !e.target.checked })} />Save my answer to the FAQ so this is answered automatically next time</label>}
                 <div className="flex gap-2">
                   <Input value={answers[c.id] ?? ""} onChange={(x) => setAnswers({ ...answers, [c.id]: x.target.value })} placeholder="Your reply" />
-                  <Button size="sm" variant="primary" icon={<Send className="size-4" />} disabled={!answers[c.id]?.trim() || busy !== null} loading={busy === c.id} onClick={() => act(c.id, () => request("POST", `/api/comments/${c.id}/answer`, { text: answers[c.id] }), "Replied")}>Reply</Button>
+                  <Button size="sm" variant="primary" icon={<Send className="size-4" />} disabled={!answers[c.id]?.trim() || busy !== null} loading={busy === c.id} onClick={() => act(c.id, () => request("POST", `/api/comments/${c.id}/answer`, { text: answers[c.id], saveFaq: !noFaq[c.id] }), noFaq[c.id] ? "Replied" : "Replied and saved to the FAQ")}>Reply</Button>
                   <Button size="sm" variant="ghost" icon={<X className="size-4" />} aria-label="Dismiss" disabled={busy !== null} onClick={() => act(c.id, () => request("POST", `/api/comments/${c.id}/answer`, { dismiss: true }))} />
                 </div>
               </li>

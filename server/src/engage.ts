@@ -18,6 +18,8 @@ import { HOSTED, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { privateReply, replyToComment } from "./instagram.ts";
 import { autoAnswer, answersOf, registerAnswerRoutes, replyOnPlatform } from "./answers.ts";
+import { riskReason } from "./answer-core.ts";
+import { addLearned } from "./kb.ts";
 import { fillUsername, looksLikeQuestion, matchesAnswer, nextReplyIndex, pushRecent, spoilers, textsHash } from "./engage-core.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -248,7 +250,7 @@ function getLog(id: string): CommentLog | undefined {
   return c && db.getBrand(c.brandId) ? c : undefined; // only within brands the caller can see
 }
 /** The owner's answer to a queued question (or dismissing it). */
-export async function answerQueued(id: string, body: { text?: string; dismiss?: boolean }): Promise<CommentLog> {
+export async function answerQueued(id: string, body: { text?: string; dismiss?: boolean; saveFaq?: boolean }, by?: string): Promise<CommentLog> {
   const c = getLog(id);
   if (!c) throw httpErr(404, "Comment not found");
   if (!c.needsReply || c.answeredAt) throw httpErr(409, "This comment isn't waiting for a reply");
@@ -267,6 +269,13 @@ export async function answerQueued(id: string, body: { text?: string; dismiss?: 
   const out = { ...c, replied: true, replyText: text, answeredAt: nowIso() };
   db.saveComment(out);
   db.logEvent({ brandId: c.brandId, postId: c.postId, action: "comment_answered", detail: { commentId: c.igCommentId, text } });
+  // learning loop: the owner's answer becomes a FAQ entry, so the same question (any wording) is answered next time.
+  // Approved right away when answered in the dashboard; otherwise (an agent) it waits for approval there.
+  if (body.saveFaq !== false && looksLikeQuestion(c.text) && !riskReason(c.text)) {
+    const f = addLearned(c.brandId, { question: c.text, answer: text, from: "owner", by });
+    out.faqId = f.id;
+    db.saveComment(out);
+  }
   return out;
 }
 
@@ -288,7 +297,15 @@ export function registerEngageRoutes(app: Express) {
   app.patch("/api/brands/:id/engage/thanks", (req, res) => res.json(view(setThanks(brandOr404(id(req)).id, req.body ?? {}))));
   app.post("/api/brands/:id/engage/thanks/approve", (req, res) => res.json(view(approveThanks(brandOr404(id(req)).id, dashboardOnly(req)))));
   app.get("/api/brands/:id/comments/queue", (req, res) => res.json(commentQueue(brandOr404(id(req)).id)));
-  app.post("/api/comments/:id/answer", async (req, res) => res.json(await answerQueued(id(req), req.body ?? {})));
+  app.post("/api/comments/:id/answer", async (req, res) => {
+    let by: string | undefined;
+    try {
+      by = dashboardOnly(req);
+    } catch {
+      by = undefined; // an agent's answer is saved as a FAQ entry waiting for approval
+    }
+    res.json(await answerQueued(id(req), req.body ?? {}, by));
+  });
   registerAnswerRoutes(app, dashboardOnly); // automatic answers + knowledge base
   app.get("/api/posts/:id/quiz", (req, res) => {
     const p = db.getPost(id(req));

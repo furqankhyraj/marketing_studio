@@ -7,12 +7,12 @@ import { useToast } from "../state/toast";
 import { Badge, Button, Card, Field, Input, Textarea, Toggle } from "./ui";
 
 type View = {
-  settings: Required<Pick<AutoAnswerSettings, "enabled" | "mode" | "maxPerHour" | "dmFollowUp" | "facebook" | "rescrapeHours">> & AutoAnswerSettings;
+  settings: Required<Pick<AutoAnswerSettings, "enabled" | "mode" | "maxPerHour" | "dmFollowUp" | "facebook" | "rescrapeHours" | "liveLookup">> & AutoAnswerSettings;
   kb: { approved: boolean; usable: number; facts: number; scrapedAt?: string; scrapeError?: string; pending?: { added: string[]; changed: string[]; removed: string[]; scrapedAt: string } };
   llm: boolean;
   facebookLinked: boolean;
 };
-type Kb = KnowledgeBase & { approved: boolean; usable: number };
+type Kb = Omit<KnowledgeBase, "facts"> & { facts: (KbFact & { approved?: boolean })[]; approved: boolean; usable: number };
 const KIND_ORDER = ["store", "faq", "contact", "policy", "page", "product"];
 
 /** Automations page: Claude answers real questions from the owner-approved knowledge base. */
@@ -25,10 +25,11 @@ export function AutoAnswersCard({ brandId }: { brandId: string }) {
   const [showKb, setShowKb] = useState(false);
   const [edit, setEdit] = useState<{ id?: string; title: string; text: string; url: string } | null>(null);
   const [guidance, setGuidance] = useState("");
+  const [emails, setEmails] = useState("");
   const base = `/api/brands/${brandId}`;
   const load = async () => {
     const [a, k, l] = await Promise.all([request<View>("GET", `${base}/answers`), request<Kb>("GET", `${base}/kb`), request<CommentLog[]>("GET", `${base}/answers/log?limit=50`)]);
-    setV(a); setKb(k); setLog(l); setGuidance(a.settings.guidance ?? "");
+    setV(a); setKb(k); setLog(l); setGuidance(a.settings.guidance ?? ""); setEmails((a.settings.notifyEmails ?? []).join(", "));
   };
   useEffect(() => { load().catch(() => setV(null)); }, [brandId]);
   const act = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
@@ -45,7 +46,8 @@ export function AutoAnswersCard({ brandId }: { brandId: string }) {
     if (!confirm(`Go live? Studio will post Claude's answers under comments automatically (max ${s.maxPerHour}/hour), only from the approved facts.${early ? `\n\nShadow mode has only run ${Math.floor(shadowHours)} hours. Skip the rest of the shadow day?` : ""}`)) return;
     void patch({ mode: "live", skipShadowDay: early }, "Live");
   };
-  const facts = [...kb.facts].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  const faqs = kb.facts.filter((f) => f.learned).sort((a, b) => Date.parse(b.learned!.at) - Date.parse(a.learned!.at));
+  const facts = kb.facts.filter((f) => !f.learned).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
   const blocked = new Set([...(kb.pending?.changed ?? []), ...(kb.pending?.removed ?? [])]);
 
   return (
@@ -62,20 +64,53 @@ export function AutoAnswersCard({ brandId }: { brandId: string }) {
         {s.enabled && s.mode === "live" && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => patch({ mode: "shadow" }, "Back to shadow mode")}>Back to shadow</Button>}
         <Field label="Max answers per hour"><Input type="number" min={1} max={60} className="w-24" defaultValue={s.maxPerHour} onBlur={(e) => Number(e.target.value) !== s.maxPerHour && patch({ maxPerHour: Number(e.target.value) }, "Saved")} /></Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-violet-600" checked={s.dmFollowUp} onChange={(e) => patch({ dmFollowUp: e.target.checked })} />Also DM the product link (Instagram)</label>
+        <label className="flex items-center gap-2 text-sm" title="When the knowledge base doesn't cover a question, read the website now and answer only if it clearly says"><input type="checkbox" className="size-4 accent-violet-600" checked={s.liveLookup} onChange={(e) => patch({ liveLookup: e.target.checked })} />Check the website live when facts don't cover it</label>
         <label className={`flex items-center gap-2 text-sm ${v.facebookLinked ? "" : "opacity-50"}`} title={v.facebookLinked ? "" : "Link a Facebook Page first"}><input type="checkbox" className="size-4 accent-violet-600" disabled={!v.facebookLinked} checked={s.facebook} onChange={(e) => patch({ facebook: e.target.checked })} />Facebook Page comments too</label>
       </div>
       {s.facebookError && <p className="mt-2 text-xs text-red-600">Facebook: {s.facebookError}</p>}
+      <Field label="Email these people when Claude can't find an answer (empty = the daily email's recipients)" className="mt-3">
+        <div className="flex gap-2">
+          <Input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="owner@example.com, zain@example.com" />
+          {emails !== (s.notifyEmails ?? []).join(", ") && <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => patch({ notifyEmails: emails.split(/[,\s]+/).filter(Boolean) }, "Saved")}>Save</Button>}
+        </div>
+      </Field>
+      {s.notifyError && <p className="mt-1 text-xs text-red-600">Notification: {s.notifyError}</p>}
+
+      <div className="mt-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+        <div className="mb-1 text-sm font-medium">Learned FAQ <Badge>{faqs.length}</Badge></div>
+        <p className="mb-2 text-xs text-zinc-500">Your answers to questions Claude couldn't answer, and answers it found on the website when someone asked. The same question in any wording is answered automatically next time. Editing an entry needs approval again.</p>
+        {!faqs.length ? <p className="text-xs text-zinc-500">Nothing learned yet.</p> : (
+          <ul className="max-h-96 space-y-2 overflow-y-auto pr-1">
+            {faqs.map((f) => (
+              <li key={f.id} className="rounded-md border border-zinc-200 p-2 text-xs dark:border-zinc-800">
+                <div className="mb-1 flex items-center gap-2">
+                  <Badge tone={f.learned!.from === "owner" ? "violet" : "blue"}>{f.learned!.from === "owner" ? "your answer" : "from the website"}</Badge>
+                  {f.approved ? <span className="text-emerald-700 dark:text-emerald-300">in use</span> : <Badge tone="amber">needs approval</Badge>}
+                  <span className="text-zinc-400">{relTime(f.learned!.at)}</span>
+                  <span className="ml-auto flex items-center gap-1">
+                    {!f.approved && <Button size="sm" variant="primary" disabled={busy !== null} onClick={() => act("fa", () => request("POST", `${base}/kb/facts/${encodeURIComponent(f.id)}/approve`, {}), "Approved")}>Approve</Button>}
+                    <button aria-label="Edit" onClick={() => { setShowKb(true); setEdit({ id: f.id, title: f.title, text: f.text, url: f.url ?? "" }); }}><Pencil className="size-3.5" /></button>
+                    <button aria-label="Remove" onClick={() => confirm(`Remove this FAQ entry?`) && act("rm", () => request("DELETE", `${base}/kb/facts/${encodeURIComponent(f.id)}`), "Removed")}><Trash2 className="size-3.5" /></button>
+                  </span>
+                </div>
+                <div className="whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">{f.text}</div>
+                {(f.learned!.urls ?? []).map((u) => <a key={u} className="mr-2 text-violet-600 underline" href={u} target="_blank" rel="noreferrer">{u}</a>)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="mt-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <BookOpen className="size-4" /><span className="font-medium">Knowledge base</span>
-          <span className="text-zinc-500">{kb.facts.length} facts{kb.scrapedAt ? ` · website read ${relTime(kb.scrapedAt)}` : ""}</span>
-          {v.kb.approved ? <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-3.5" />Approved {kb.approval ? relTime(kb.approval.at) : ""}</span> : kb.facts.length > 0 && <Badge tone="amber">Needs your approval</Badge>}
+          <span className="text-zinc-500">{facts.length} facts{kb.scrapedAt ? ` · website read ${relTime(kb.scrapedAt)}` : ""}</span>
+          {v.kb.approved ? <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="size-3.5" />Approved {kb.approval ? relTime(kb.approval.at) : ""}</span> : facts.length > 0 && <Badge tone="amber">Needs your approval</Badge>}
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="ghost" onClick={() => setShowKb(!showKb)}>{showKb ? "Hide" : "Review facts"}</Button>
             <Button size="sm" variant="secondary" icon={<RefreshCw className="size-4" />} loading={busy === "scrape"} disabled={busy !== null} onClick={() => act("scrape", () => request("POST", `${base}/kb/scrape`, {}), "Website read")}>Read website</Button>
-            {!v.kb.approved && kb.facts.length > 0 && (
-              <Button size="sm" variant="primary" icon={<CheckCircle2 className="size-4" />} disabled={busy !== null} onClick={() => confirm(`Approve all ${kb.facts.length} facts and the extra rules? Claude will answer only from these.`) && act("approve", () => request("POST", `${base}/kb/approve`, {}), "Knowledge base approved")}>Approve</Button>
+            {!v.kb.approved && facts.length > 0 && (
+              <Button size="sm" variant="primary" icon={<CheckCircle2 className="size-4" />} disabled={busy !== null} onClick={() => confirm(`Approve all ${facts.length} facts and the extra rules? Claude will answer only from these.`) && act("approve", () => request("POST", `${base}/kb/approve`, {}), "Knowledge base approved")}>Approve</Button>
             )}
           </div>
         </div>
@@ -147,7 +182,9 @@ export function AutoAnswersCard({ brandId }: { brandId: string }) {
                   {a.reply && <div className="mt-1">→ {a.reply}</div>}
                   {a.dm && <div className="mt-1 text-zinc-500">DM: {a.dm}</div>}
                   {a.reason && <div className="mt-1 text-zinc-500">{a.reason}</div>}
-                  {a.factIds.length > 0 && <div className="mt-1 text-zinc-400">Facts: {a.factIds.join(", ")}</div>}
+                  {a.factIds.length > 0 && <div className="mt-1 text-zinc-400">{a.source === "website" ? "Read live from the website: " : "Facts: "}{a.factIds.join(", ")}</div>}
+                  {(a.sourceUrls ?? []).map((u) => <a key={u} className="mr-2 text-violet-600 underline" href={u} target="_blank" rel="noreferrer">{u}</a>)}
+                  {a.askOwner && <div className="mt-1 text-amber-700 dark:text-amber-300">Asked you for the answer{a.notifiedAt ? ` (emailed ${relTime(a.notifiedAt)})` : ""}. Your reply in Needs a reply is saved for next time.</div>}
                 </li>
               );
             })}
