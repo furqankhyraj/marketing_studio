@@ -377,6 +377,9 @@ export function startAnswerWorkers() {
   setInterval(safe(facebookCommentTick, "fb-comments"), 180_000);
   setTimeout(safe(kbRefreshTick, "kb"), 90_000);
   setInterval(safe(() => notifyOwnerTick(), "ask-owner"), 5 * 60_000);
+  const shopify = () => import("./shopify.ts").then((m) => m.shopifyResyncTick()); // full Shopify resync every 6 h (webhooks cover changes in between)
+  setTimeout(safe(shopify, "shopify"), 120_000);
+  setInterval(safe(shopify, "shopify"), 3600_000);
   setInterval(safe(kbRefreshTick, "kb"), 3600_000);
 }
 

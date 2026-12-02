@@ -31,6 +31,7 @@ assertHostedConfig();
 const app = express();
 installAuth(app); // hosted mode: login cookie or bearer token on everything but /files
 if (!HOSTED) app.use(cors());
+(await import("./shopify.ts")).registerShopifyWebhook(app); // before the JSON parser: Shopify's HMAC needs the raw body
 const jsonSmall = express.json({ limit: "10mb" });
 const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤ 30 MB decoded, see fetch-asset.ts)
 app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next));
@@ -688,6 +689,7 @@ app.get("/api/brands/:id/instagram/insights", async (req, res) => {
 
 registerGrowthRoutes(app); // growth: hooks, alt text, covers, trial/collab/audio options
 (await import("./dailyjobs.ts")).registerDailyJobRoutes(app); // daily feed drafts + pre-approved recurring series
+(await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./autopost-routes.ts")).registerAutopostRoutes(app); // image posts, autopilot, occasions
 

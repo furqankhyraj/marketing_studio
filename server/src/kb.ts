@@ -33,16 +33,19 @@ function saveKb(kb: KnowledgeBase): KnowledgeBase {
 const guidanceOf = (brandId: string) => db.getBrand(brandId)?.engage?.answers?.guidance ?? "";
 // Learned FAQ entries (answers the owner gave, or found on the website at question time) are approved one by one, so
 // a new entry never takes the rest of the knowledge base offline; they're left out of the knowledge base's own hash.
-const core = (kb: KnowledgeBase) => kb.facts.filter((f) => !f.learned);
-export const kbHash = (kb: KnowledgeBase) => factsHash(core(kb), guidanceOf(kb.brandId));
-export const kbApproved = (kb: KnowledgeBase) => !!kb.approval && core(kb).length > 0 && kb.approval.contentHash === kbHash(kb);
+// Shopify facts are left out too: they're the store's own data and update without re-approval (owner, 2026-12-02);
+// approving the knowledge base approves using them.
+const core = (kb: KnowledgeBase) => kb.facts.filter((f) => !f.learned && f.source !== "shopify");
+const shopFacts = (kb: KnowledgeBase) => kb.facts.filter((f) => f.source === "shopify");
+export const kbHash = (kb: KnowledgeBase) => factsHash(core(kb), guidanceOf(kb.brandId) + (shopFacts(kb).length ? "\u0000shopify" : ""));
+export const kbApproved = (kb: KnowledgeBase) => !!kb.approval && (core(kb).length > 0 || shopFacts(kb).length > 0) && kb.approval.contentHash === kbHash(kb);
 export const factHash = (f: KbFact) => textsHash([f.title, f.text, f.url ?? ""]);
 export const factApproved = (f: KbFact) => !!f.learned && !!f.approval && f.approval.contentHash === factHash(f);
 
 /** Facts the answerer may use right now: the approved knowledge base minus anything a re-scrape found changed or gone, plus approved FAQ entries. */
 export function usableFacts(kb: KnowledgeBase): KbFact[] {
   const blocked = new Set([...(kb.pending?.changed ?? []), ...(kb.pending?.removed ?? [])]);
-  const base = kbApproved(kb) ? core(kb).filter((f) => !blocked.has(f.id)) : [];
+  const base = kbApproved(kb) ? [...core(kb).filter((f) => !blocked.has(f.id)), ...shopFacts(kb)] : [];
   return [...base, ...kb.facts.filter(factApproved)];
 }
 
@@ -88,12 +91,14 @@ const liveCache = new Map<string, { at: number; facts: KbFact[] }>();
 /** The website's facts right now (cached 30 minutes per site), ids prefixed "live:". Never approved, never stored. */
 export async function liveFacts(brandId: string): Promise<KbFact[]> {
   const b = db.getBrand(brandId);
-  const site = getKb(brandId).siteUrl || b?.website;
+  const site = getKb(brandId).siteUrl || b?.website || (b?.shopify?.primaryDomain ?? "");
   if (!site) return [];
-  const key = normalizeUrl(site);
+  const key = `${brandId}|${normalizeUrl(site)}`;
   const hit = liveCache.get(key);
   if (hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.facts;
-  const facts = (await scrapeFacts(site)).map((f) => ({ ...f, id: `live:${f.id}` }));
+  const { shopifyConnected, shopifyFacts } = await import("./shopify.ts");
+  const fromShop = b && shopifyConnected(b);
+  const facts = (fromShop ? await shopifyFacts(brandId) : await scrapeFacts(site)).map((f) => ({ ...f, id: `live:${f.id}` }));
   liveCache.set(key, { at: Date.now(), facts });
   return facts;
 }
@@ -185,6 +190,15 @@ export async function scrapeFacts(site: string): Promise<KbFact[]> {
 export async function refreshKb(brandId: string, site?: string): Promise<KnowledgeBase> {
   const b = db.getBrand(brandId);
   if (!b) throw httpErr(404, "Brand not found");
+  const { shopifyConnected, syncShopify } = await import("./shopify.ts");
+  if (shopifyConnected(b) && !site) {
+    await syncShopify(brandId).catch((e) => {
+      const kb = getKb(brandId);
+      kb.scrapeError = `Shopify: ${String(e?.message ?? e).slice(0, 280)}`;
+      saveKb(kb);
+    });
+    return getKb(brandId);
+  }
   const kb = getKb(brandId);
   const url = site?.trim() || kb.siteUrl || b.website;
   if (!url) throw httpErr(400, "The brand has no website: add it on the brand first");
@@ -244,7 +258,7 @@ export function upsertFact(brandId: string, body: any): KnowledgeBase {
     const i = kb.facts.findIndex((f) => f.id === id);
     if (i < 0) throw httpErr(404, "Fact not found");
     // an edited site fact becomes the owner's: a re-scrape won't overwrite it; an edited FAQ entry needs approval again
-    kb.facts[i] = { ...kb.facts[i], title, text, url, kind, ...(kb.facts[i].source === "site" ? { id: `owner:${nanoid(8)}`, source: "owner" as const } : {}), ...(kb.facts[i].learned ? { approval: undefined } : {}) };
+    kb.facts[i] = { ...kb.facts[i], title, text, url, kind, ...(kb.facts[i].source !== "owner" ? { id: `owner:${nanoid(8)}`, source: "owner" as const } : {}), ...(kb.facts[i].learned ? { approval: undefined } : {}) };
   } else kb.facts.push({ id: `owner:${nanoid(8)}`, kind, source: "owner", title, text, url });
   if (kb.facts.length > 400) throw httpErr(400, "Too many facts");
   db.logEvent({ brandId, action: id ? "kb_fact_edited" : "kb_fact_added", detail: { title } });
@@ -259,9 +273,28 @@ export function removeFact(brandId: string, factId: string): KnowledgeBase {
   return saveKb(kb);
 }
 
+/**
+ * Replace the website facts with Shopify's (source of truth when connected). Owner facts and learned FAQ entries are
+ * kept. Changes apply at once and are logged; returns how many facts were added, changed or removed.
+ */
+export function applyShopifyFacts(brandId: string, fresh: KbFact[]): number {
+  const kb = getKb(brandId);
+  const before = new Map(kb.facts.filter((f) => f.source === "shopify").map((f) => [f.id, `${f.title}\n${f.text}\n${f.url ?? ""}`]));
+  const after = new Map(fresh.map((f) => [f.id, `${f.title}\n${f.text}\n${f.url ?? ""}`]));
+  const changed = [...after].filter(([id, t]) => before.get(id) !== t).map(([id]) => id);
+  const removed = [...before.keys()].filter((id) => !after.has(id));
+  kb.facts = [...fresh, ...kb.facts.filter((f) => f.source === "owner")];
+  kb.pending = undefined; // website re-scrape differences no longer apply
+  kb.scrapedAt = nowIso();
+  kb.scrapeError = undefined;
+  saveKb(kb);
+  if (changed.length || removed.length) db.logEvent({ brandId, action: "kb_shopify_synced", actor: "system", detail: { changed: changed.slice(0, 50), removed: removed.slice(0, 50), total: fresh.length } });
+  return changed.length + removed.length;
+}
+
 export function approveKb(brandId: string, by: string): KnowledgeBase {
   const kb = getKb(brandId);
-  if (!core(kb).length) throw httpErr(400, "The knowledge base is empty: read the website or add facts first");
+  if (!core(kb).length && !shopFacts(kb).length) throw httpErr(400, "The knowledge base is empty: read the website, connect Shopify or add facts first");
   kb.approval = { by, at: nowIso(), contentHash: kbHash(kb) };
   db.logEvent({ brandId, action: "kb_approved", detail: { by, facts: core(kb).length } });
   return saveKb(kb);

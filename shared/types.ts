@@ -356,10 +356,25 @@ export interface EngageSettings {
 
 // ---------- Automatic answers to questions in comments (answers.ts, kb.ts) ----------
 /** One fact the answerer may use. Site facts are rebuilt on every scrape; owner facts are only changed by the owner. */
+/** Per-brand Shopify connection (shopify.ts). The Client secret and tokens live in a write-only table. */
+export interface ShopifySettings {
+  shopDomain: string;           // xxx.myshopify.com
+  clientId?: string;            // Dev Dashboard app's Client ID
+  connectedAt?: string;
+  shopName?: string;
+  primaryDomain?: string;       // e.g. https://shop.example
+  currency?: string;
+  moneyFormat?: string;
+  scopes?: string[];            // granted access scopes
+  webhooks?: string[];          // subscribed topics
+  lastSyncAt?: string;
+  lastError?: string;
+}
+
 export interface KbFact {
   id: string;                   // stable: "product:<handle>", "policy:<handle>", "page:<handle>", "store", "owner:<nanoid>"
   kind: "product" | "policy" | "page" | "contact" | "store" | "faq";
-  source: "site" | "owner";
+  source: "site" | "owner" | "shopify"; // shopify = synced from the store's Admin API (applies without re-approval)
   title: string;
   text: string;                 // the fact as the answerer sees it
   url?: string;                 // where it came from / where to send people
@@ -969,6 +984,7 @@ export interface Brand {
   pinterest?: PinterestSettings; // undefined = off
   dailyJobs?: DailyJobs;        // daily feed + recurring series (dailyjobs.ts)
   engage?: EngageSettings;      // thank-you replies + questions queue (engage.ts)
+  shopify?: ShopifySettings;    // Shopify store connection (shopify.ts)
   facebookPage?: FacebookPageSettings; // also post to the linked Facebook Page (fbpage.ts)
   facebookReposts?: Record<string, string>; // Instagram media id → Facebook post id, for posts copied after the fact
 }

@@ -284,6 +284,35 @@ export function registerAutopostTools(server: McpServer) {
     }),
   );
 
+  // ================= Shopify store =================
+  server.registerTool(
+    "shopify_status",
+    {
+      title: "Shopify connection",
+      description:
+        "Whether the brand's Shopify store is connected (Dev Dashboard app, client credentials), the shop, granted access scopes and any missing ones, last sync and webhooks. Connecting is done ONLY by the owner in the dashboard (Automations → Shopify store): never ask for the Client ID/secret in chat.",
+      inputSchema: { brandId },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async ({ brandId }) => {
+      const v = await get<any>(`/brands/${enc(brandId)}/shopify`);
+      if (!v.connected) return ok("Shopify isn't connected. The owner connects it in the dashboard: Automations → Shopify store (steps shown there).", v);
+      return ok(`Connected: ${v.shopName} (${v.primaryDomain ?? v.shopDomain}, ${v.currency}). Last sync ${v.lastSyncAt ?? "never"}. Webhooks: ${v.webhooks.join(", ") || "none"}.${v.missingRequired.length ? ` MISSING scopes: ${v.missingRequired.join(", ")}.` : ""}${v.missingOptional.length ? ` Not granted: ${v.missingOptional.join(", ")}.` : ""}${v.lastError ? ` Last error: ${v.lastError}` : ""}`, v);
+    }),
+  );
+  server.registerTool(
+    "shopify_sync",
+    {
+      title: "Sync from Shopify now",
+      description: "Re-read products, prices, stock, policies and pages from the connected Shopify store into the knowledge base (normally automatic: webhooks + every 6 h).",
+      inputSchema: { brandId },
+    },
+    safe(async ({ brandId }) => {
+      const v = await post<any>(`/brands/${enc(brandId)}/shopify/sync`, {}, 180_000);
+      return ok(`Synced ${v.facts} facts from Shopify (${v.changed} changed).`, v);
+    }),
+  );
+
   // ================= Automatic answers (knowledge base) =================
   const factLine = (f: any) => `- [${f.id}] (${f.learned ? `FAQ from ${f.learned.from}, ${f.approved ? "in use" : "needs approval"}` : `${f.source}/${f.kind}`}) ${f.title}: ${String(f.text).replace(/\n/g, " ").slice(0, 300)}`;
   server.registerTool(
