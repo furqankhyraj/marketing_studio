@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
-  Bot, Brain, CalendarDays, Check, ChevronDown, ClipboardCheck, Heart, Home, LayoutGrid, Menu, MessageSquareReply, Moon,
+  Bot, Brain, CalendarDays, Check, ChevronDown, ClipboardCheck, Heart, Home, LayoutGrid, Megaphone, Menu, MessageSquareReply, Moon,
   Palette, Pin, Plus, Radar, Rocket, Scissors, Settings, Sparkles, Store, Sun, Wand2, X, Zap,
 } from "lucide-react";
 import { Instagram } from "./icons";
@@ -41,6 +41,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: "/research", label: "Market research", icon: <Radar className="size-4" /> },
       { to: "/automations", label: "Automations", icon: <MessageSquareReply className="size-4" /> },
       { to: "/instagram", label: "Instagram", icon: <Instagram className="size-4" /> },
+      { to: "/ads", label: "Meta Ads", icon: <Megaphone className="size-4" /> },
       { to: "/pinterest", label: "Pinterest", icon: <Pin className="size-4" /> },
     ],
   },
