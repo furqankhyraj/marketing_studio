@@ -108,7 +108,7 @@ export interface DigestData {
   date: string;
   followers: { ig?: number; igYesterday?: number; ig7d?: number; fb?: number; fbYesterday?: number; fb7d?: number };
   postedToday: { title: string; type: string; permalink?: string; fb: boolean; reach?: number; likes?: number; comments?: number; saved?: number; shares?: number }[];
-  engagement: { comments: number; thanks: number; quizDms: number; queue: number };
+  engagement: { comments: number; thanks: number; quizDms: number; queue: number; autoAnswers?: number; autoDrafts?: number };
   approvals: { label: string; count: number }[];
   plan: { date: string; items: string[] }[];
   occasions: { date: string; hijri: string; title: string; running: boolean }[];
@@ -166,7 +166,7 @@ export async function gatherDigest(brandId: string, now = new Date()): Promise<D
 
   // engagement today
   const logs = db.listComments(brandId).filter((c) => Date.parse(c.createdAt) >= dayStart);
-  d.engagement = { comments: logs.length, thanks: logs.filter((c) => c.kind === "thanks" && c.replied).length, quizDms: logs.filter((c) => c.kind?.startsWith("quiz") && c.dmSent).length, queue: commentQueue(brandId).length };
+  d.engagement = { comments: logs.length, thanks: logs.filter((c) => c.kind === "thanks" && c.replied).length, quizDms: logs.filter((c) => c.kind?.startsWith("quiz") && c.dmSent).length, queue: commentQueue(brandId).length, autoAnswers: logs.filter((c) => c.answer?.decision === "answer" && c.answer.mode === "live" && !c.answer.deletedAt).length, autoDrafts: logs.filter((c) => c.answer?.decision === "answer" && c.answer.mode === "shadow").length };
 
   // approvals waiting
   const ready = posts.filter((p) => p.status === "ready");
@@ -251,7 +251,7 @@ export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: st
         ? `<table style="border-collapse:collapse">${row(["Post", "Reach", "Likes", "Comments", "Saves", "Shares", "Facebook"])}${d.postedToday.map((p) => row([p.permalink ? `<a href="${esc(p.permalink)}">${esc(p.title)}</a>` : esc(p.title), p.reach ?? "–", p.likes ?? "–", p.comments ?? "–", p.saved ?? "–", p.shares ?? "–", p.fb ? "yes" : "no"])).join("")}</table>`
         : "<p>Nothing published today.</p>",
     ),
-    sec("Engagement today", `<p>${d.engagement.comments} comments · ${d.engagement.thanks} thank-you replies · ${d.engagement.quizDms} quiz DMs · <b>${d.engagement.queue}</b> waiting for your reply</p>`),
+    sec("Engagement today", `<p>${d.engagement.comments} comments · ${d.engagement.thanks} thank-you replies · ${d.engagement.quizDms} quiz DMs · ${d.engagement.autoAnswers ?? 0} automatic answers${d.engagement.autoDrafts ? ` (+${d.engagement.autoDrafts} shadow drafts)` : ""} · <b>${d.engagement.queue}</b> waiting for your reply</p>`),
     sec("Waiting for your approval", d.approvals.length ? `<ul>${d.approvals.map((a) => `<li>${esc(a.label)}: ${a.count}</li>`).join("")}</ul><p><a href="${esc(baseUrl)}/approve">Open Approve</a></p>` : "<p>Nothing waiting.</p>"),
     sec("Next 7 days", d.plan.map((p) => `<p style="margin:4px 0"><b>${esc(p.date)}</b>: ${p.items.length ? p.items.map(esc).join(" · ") : "nothing scheduled"}</p>`).join("")),
     d.occasions.length ? sec("Occasions (next 14 days)", `<ul>${d.occasions.map((o) => `<li>${esc(o.date)} (${esc(o.hijri)}): ${esc(o.title)}${o.running ? " (running)" : ""}</li>`).join("")}</ul>`) : "",
@@ -264,7 +264,7 @@ export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: st
     `Instagram followers: ${f.ig ?? "n/a"} (${delta(f.ig, f.igYesterday)} vs yesterday, ${delta(f.ig, f.ig7d)} vs 7 days)`,
     f.fb !== undefined ? `Facebook Page followers: ${f.fb} (${delta(f.fb, f.fbYesterday)} / ${delta(f.fb, f.fb7d)})` : "",
     `Posted today: ${d.postedToday.length ? d.postedToday.map((p) => `${p.title} (reach ${p.reach ?? "–"}, likes ${p.likes ?? "–"}, comments ${p.comments ?? "–"})${p.permalink ? ` ${p.permalink}` : ""}`).join("; ") : "nothing"}`,
-    `Engagement: ${d.engagement.comments} comments, ${d.engagement.thanks} thank-you replies, ${d.engagement.quizDms} quiz DMs, ${d.engagement.queue} waiting`,
+    `Engagement: ${d.engagement.comments} comments, ${d.engagement.thanks} thank-you replies, ${d.engagement.quizDms} quiz DMs, ${d.engagement.autoAnswers ?? 0} automatic answers${d.engagement.autoDrafts ? ` (+${d.engagement.autoDrafts} shadow drafts)` : ""}, ${d.engagement.queue} waiting`,
     `Approvals: ${d.approvals.map((a) => `${a.label} ${a.count}`).join(", ") || "none"} ${baseUrl}/approve`,
     ...d.plan.map((p) => `${p.date}: ${p.items.join(" · ") || "nothing scheduled"}`),
     ...d.occasions.map((o) => `${o.date} (${o.hijri}): ${o.title}`),

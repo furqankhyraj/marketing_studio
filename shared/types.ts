@@ -294,7 +294,9 @@ export interface CommentLog {
   error?: string;
   createdAt: string;
   // comment engagement (engage.ts)
-  kind?: "keyword" | "thanks" | "quiz-correct" | "quiz-other" | "question" | "skipped";
+  kind?: "keyword" | "thanks" | "quiz-correct" | "quiz-other" | "question" | "auto-answer" | "skipped";
+  platform?: "instagram" | "facebook"; // default instagram
+  answer?: AutoAnswerRecord;    // automatic answer attempt (answers.ts)
   replyText?: string;           // what was replied (thank-you / quiz variant, or the owner's answer)
   postId?: ID;                  // Studio post the media belongs to
   commentedAt?: string;         // the comment's own time on Instagram
@@ -348,6 +350,75 @@ export interface QuizSettings {
 
 export interface EngageSettings {
   thanks?: ThanksSettings;
+  answers?: AutoAnswerSettings;
+}
+
+// ---------- Automatic answers to questions in comments (answers.ts, kb.ts) ----------
+/** One fact the answerer may use. Site facts are rebuilt on every scrape; owner facts are only changed by the owner. */
+export interface KbFact {
+  id: string;                   // stable: "product:<handle>", "policy:<handle>", "page:<handle>", "store", "owner:<nanoid>"
+  kind: "product" | "policy" | "page" | "contact" | "store" | "faq";
+  source: "site" | "owner";
+  title: string;
+  text: string;                 // the fact as the answerer sees it
+  url?: string;                 // where it came from / where to send people
+}
+
+/** Facts from a re-scrape that differ from the approved ones. Changed or removed facts are not used until reviewed. */
+export interface KbPending {
+  facts: KbFact[];              // the new site facts
+  scrapedAt: string;
+  added: string[];
+  changed: string[];
+  removed: string[];
+}
+
+/** Per-brand knowledge base. Nothing is answered from it until the owner approves this exact content (contentHash). */
+export interface KnowledgeBase {
+  brandId: ID;
+  siteUrl?: string;
+  facts: KbFact[];
+  scrapedAt?: string;
+  scrapeError?: string;
+  approval?: TextApproval;
+  pending?: KbPending;
+  updatedAt: string;
+}
+
+/**
+ * Claude answers real questions in comments from the approved knowledge base only. "shadow" drafts and logs without
+ * posting (the default); "live" posts. Anything not covered, or risky (complaint, refund, order status, personal data,
+ * abuse), stays in the needs-a-reply queue.
+ */
+export interface AutoAnswerSettings {
+  enabled: boolean;
+  mode: "shadow" | "live";
+  maxPerHour?: number;          // posted answers per hour per brand; default 10
+  startedAt?: string;           // comments older than this are never answered
+  shadowSince?: string;         // when shadow mode started (going live within 24 h needs an explicit override)
+  liveSince?: string;
+  dmFollowUp?: boolean;         // Instagram: also send one private reply (DM) with the link when it helps; default off
+  facebook?: boolean;           // also answer comments on the linked Facebook Page's posts; default off
+  rescrapeHours?: number;       // re-read the website this often; default 24
+  guidance?: string;            // owner's extra rules for the answerer (part of the approved content)
+  facebookError?: string;       // last problem reading/answering the Facebook Page's comments
+}
+
+/** What the answerer did with one question (on CommentLog.answer). */
+export interface AutoAnswerRecord {
+  mode: "shadow" | "live";
+  decision: "answer" | "skip";
+  category?: string;            // price, size, order, delivery, payment, availability, other, …
+  reason?: string;              // why it was skipped
+  reply?: string;               // drafted / posted public reply
+  dm?: string;                  // drafted / sent private reply (Instagram)
+  factIds: string[];            // KB facts the reply is based on
+  kbHash?: string;              // the approved KB version used
+  replyId?: string;             // the posted reply's id (to delete it)
+  dmSent?: boolean;
+  deletedAt?: string;
+  modelCalled?: boolean;        // Claude was asked (counts toward the hourly model-call cap)
+  at: string;
 }
 
 export interface Settings {

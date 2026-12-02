@@ -287,3 +287,30 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
     fs.rmSync(tmp, { force: true });
   }
 }
+
+// ---------- Page comments (automatic answers, answers.ts) ----------
+// Meta docs (checked 2026-12-02): reading comments needs the Page token of someone with the MODERATE task plus
+// pages_read_engagement / pages_read_user_engagement (https://developers.facebook.com/docs/pages-api/comments-mentions);
+// replying as the Page: POST /{comment-id}/comments with a Page token and pages_manage_engagement
+// (https://developers.facebook.com/docs/graph-api/reference/object/comments); deleting: DELETE /{comment-id}, MODERATE
+// task (https://developers.facebook.com/docs/graph-api/reference/page/feed). Listing posts: GET /{page-id}/published_posts.
+export interface PageComment {
+  id: string;
+  message: string;
+  from?: { id: string; name?: string };
+  created_time: string;
+}
+export async function listPagePosts(pageId: string, token: string, limit = 10): Promise<{ id: string; message?: string; created_time: string }[]> {
+  const r = await fb(`${G}/${pageId}/published_posts?${qs({ fields: "id,message,created_time", limit: String(limit), ...proof(token), access_token: token })}`);
+  return r?.data ?? [];
+}
+export async function listPageComments(postId: string, token: string): Promise<PageComment[]> {
+  const r = await fb(`${G}/${postId}/comments?${qs({ fields: "id,message,from,created_time", filter: "toplevel", order: "reverse_chronological", limit: "50", ...proof(token), access_token: token })}`);
+  return r?.data ?? [];
+}
+export async function replyPageComment(commentId: string, token: string, message: string): Promise<{ id: string }> {
+  return fb(`${G}/${commentId}/comments`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: qs({ message, ...proof(token), access_token: token }) });
+}
+export async function deletePageComment(commentId: string, token: string): Promise<void> {
+  await fb(`${G}/${commentId}?${qs({ ...proof(token), access_token: token })}`, { method: "DELETE" });
+}

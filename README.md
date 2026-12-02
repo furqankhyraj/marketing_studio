@@ -377,13 +377,19 @@ flowchart LR
 **Every comment gets an answer, no spam.** Comments that match no keyword get one of your approved thank-you replies.
 - Replies rotate so none repeats within the last few.
 - There's never more than one reply per comment, never the brand's own comments, never the same person twice on a post, nothing older than when you switched it on, and at most a set number per hour (default 30).
-- Questions (a `?`, or a question word in English, Urdu or Roman Urdu) are never answered automatically. They wait in **Needs a reply** on the Automations page, or come up through `list_comment_queue` and `answer_comment`.
+- Questions (a `?`, or a question word in English, Urdu or Roman Urdu) are never thanked. They wait in **Needs a reply** on the Automations page, or come up through `list_comment_queue` and `answer_comment`, unless automatic answers handle them (below).
 - **Quiz posts:** every comment on the post gets one DM, Instagram's private reply to that comment.
   - The DM opens with "correct" or "not quite" (rotated openings you approve), then gives the answer with the full saying and its reference.
   - Answers count in any spelling; case and diacritics don't matter.
   - Nothing about the answer or the verdict is posted publicly. An optional public "Sent you a DM 📩" reply confirms it.
   - Instagram allows one private reply per comment, within 7 days of the comment, and 750 an hour per account; older comments are logged and skipped.
 - You approve the reply lists and each quiz in the dashboard; any edit needs approval again.
+
+**Automatic answers to real questions** (per brand, off by default; Automations page, or `set_auto_answers`).
+- **Knowledge base:** facts read from the brand's website and your own facts and FAQ. Shopify stores give products, prices, sizes, options, stock, policy pages and the contact page. You approve the whole knowledge base once, and any edit needs approval again. The site is read again on a schedule (default every 24 h). Changes are never used silently: changed or removed facts stop being used until you review them.
+- **Answerer:** Claude replies only from approved facts, in your brand voice and the commenter's language, briefly. Complaints, refunds and returns, order status, personal data, abuse and anything not covered stay in **Needs a reply**; these never reach the model. Every draft is checked before posting: each cited fact must exist, every number and link must appear in those facts, and nothing from `claimsToAvoid` is allowed. On Instagram it can optionally DM the product link.
+- **Controls:** on/off per brand and a maximum number of answers per hour (default 10). **Shadow mode** is the default when you switch it on: it drafts and logs without posting. Only you can go live, in the dashboard, and only after a day of shadow mode unless you confirm skipping it. The answer log shows the facts each reply used, and you can delete a posted reply in one click. Posted answers appear in the action history as `system` with source `auto-answer`.
+- **Facebook Page comments** too, if you switch it on and the brand has a linked Page. This needs the Page token's user to have the MODERATE task and `pages_read_engagement`, `pages_read_user_engagement` and `pages_manage_engagement`.
 
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.
 

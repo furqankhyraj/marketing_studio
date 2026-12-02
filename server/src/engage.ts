@@ -17,6 +17,7 @@ import type { Brand, CommentLog, Post, QuizSettings, ThanksSettings } from "../.
 import { HOSTED, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { privateReply, replyToComment } from "./instagram.ts";
+import { autoAnswer, answersOf, registerAnswerRoutes, replyOnPlatform } from "./answers.ts";
 import { fillUsername, looksLikeQuestion, matchesAnswer, nextReplyIndex, pushRecent, spoilers, textsHash } from "./engage-core.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -213,7 +214,11 @@ export async function engageComment(brand0: Brand, mediaId: string, post0: Post 
     return log;
   }
 
-  if (looksLikeQuestion(c.text)) return Object.assign(log, { kind: "question" as const, needsReply: true });
+  if (looksLikeQuestion(c.text)) {
+    // a real question: Claude may answer it from the approved knowledge base (answers.ts); otherwise it waits
+    Object.assign(log, { kind: "question" as const, needsReply: true });
+    return autoAnswer(brand, log, { platform: "instagram", caption: post?.caption });
+  }
 
   const t = thanksOf(brand);
   if (!t.enabled) return log; // nothing to do: just logged
@@ -229,7 +234,7 @@ export async function engageComment(brand0: Brand, mediaId: string, post0: Post 
 
 /** Does this brand need the poller even without keyword automations? */
 export function engageActive(brand: Brand): boolean {
-  if (thanksOf(brand).enabled) return true;
+  if (thanksOf(brand).enabled || answersOf(brand).enabled) return true;
   return db.listPosts({ brandId: brand.id }).some((p) => p.quiz?.enabled && p.igMediaId);
 }
 
@@ -255,9 +260,9 @@ export async function answerQueued(id: string, body: { text?: string; dismiss?: 
   const text = String(body.text ?? "").trim();
   if (!text) throw httpErr(400, "text is required");
   try {
-    await replyToComment(c.brandId, c.igCommentId, text.slice(0, 2000));
+    await replyOnPlatform(c, text.slice(0, 2000));
   } catch (e: any) {
-    throw httpErr(502, `Instagram didn't take the reply: ${e?.message ?? e}`);
+    throw httpErr(502, `${c.platform === "facebook" ? "Facebook" : "Instagram"} didn't take the reply: ${e?.message ?? e}`);
   }
   const out = { ...c, replied: true, replyText: text, answeredAt: nowIso() };
   db.saveComment(out);
@@ -266,7 +271,7 @@ export async function answerQueued(id: string, body: { text?: string; dismiss?: 
 }
 
 // ---------- routes ----------
-function dashboardOnly(req: Request) {
+export function dashboardOnly(req: Request) {
   const principal = (req as any).principal as string | undefined;
   if ((HOSTED && principal !== "session") || req.get("x-actor") !== "dashboard") throw httpErr(403, "Approve this yourself in the Studio dashboard");
   return HOSTED ? String((req as any).user?.id ?? "owner") : "owner (local Studio)";
@@ -284,6 +289,7 @@ export function registerEngageRoutes(app: Express) {
   app.post("/api/brands/:id/engage/thanks/approve", (req, res) => res.json(view(approveThanks(brandOr404(id(req)).id, dashboardOnly(req)))));
   app.get("/api/brands/:id/comments/queue", (req, res) => res.json(commentQueue(brandOr404(id(req)).id)));
   app.post("/api/comments/:id/answer", async (req, res) => res.json(await answerQueued(id(req), req.body ?? {})));
+  registerAnswerRoutes(app, dashboardOnly); // automatic answers + knowledge base
   app.get("/api/posts/:id/quiz", (req, res) => {
     const p = db.getPost(id(req));
     if (!p) throw httpErr(404, "Post not found");

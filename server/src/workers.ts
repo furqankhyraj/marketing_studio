@@ -160,6 +160,7 @@ export function startWorkers() {
   setInterval(safe(commentPollTick, "comments"), 120_000);
   setTimeout(safe(refreshTokens, "ig-refresh"), 30_000);
   setInterval(safe(refreshTokens, "ig-refresh"), 12 * 3600_000);
+  void import("./answers.ts").then((m) => m.startAnswerWorkers()); // Facebook Page comments + website re-reads for automatic answers
   void import("./autopilot.ts").then((m) => m.startAutopilot()); // weekly content autopilot
   void import("./pinterest.ts").then((m) => m.startPinterestWorker()); // Pinterest pin queue
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands

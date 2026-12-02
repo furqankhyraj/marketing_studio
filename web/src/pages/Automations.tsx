@@ -10,6 +10,7 @@ import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
 import { QuizCard, ThanksAndQueue } from "../components/EngageCards";
+import { AutoAnswersCard } from "../components/AutoAnswersCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 
 const BLANK: AutomationInput = { keyword: "", replyText: "Just sent you a DM! 📩", dmText: "", link: "", postId: "", enabled: true };
@@ -87,6 +88,7 @@ function AutomationsInner({ brandId }: { brandId: string }) {
       )}
 
       <ThanksAndQueue brandId={brandId} />
+      <AutoAnswersCard brandId={brandId} />
       <QuizCard brandId={brandId} />
 
       {rules.loading ? (

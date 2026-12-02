@@ -523,6 +523,11 @@ export async function replyToComment(brandId: string, commentId: string, message
   const { ctx } = creds(brandId);
   return post(`${commentId}/replies`, ctx, { message });
 }
+/** Delete a comment or reply on the brand's own media (DELETE /{ig-comment-id}; instagram_manage_comments). */
+export async function deleteComment(brandId: string, commentId: string) {
+  const { ctx } = creds(brandId);
+  return igFetch(`${graphBase(ctx.mode, IG_API_VERSION)}/${commentId}?${qs({ ...proof(ctx), access_token: ctx.token })}`, { method: "DELETE" });
+}
 export async function privateReply(brandId: string, commentId: string, text: string) {
   const { ctx, igUserId } = creds(brandId);
   return post(`${igUserId}/messages`, ctx, { recipient: { comment_id: commentId }, message: { text } });

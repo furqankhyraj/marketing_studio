@@ -54,8 +54,15 @@ export function ThanksAndQueue({ brandId }: { brandId: string }) {
           <ul className="space-y-3">
             {e.queue.slice(0, 20).map((c) => (
               <li key={c.id} className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
-                <div className="mb-1 text-xs text-zinc-500">@{c.username} · {relTime(c.commentedAt ?? c.createdAt)}</div>
+                <div className="mb-1 text-xs text-zinc-500">{c.platform === "facebook" ? "Facebook · " : ""}@{c.username} · {relTime(c.commentedAt ?? c.createdAt)}</div>
                 <div className="mb-2 whitespace-pre-wrap">{c.text}</div>
+                {c.answer?.decision === "answer" && c.answer.reply && (
+                  <div className="mb-2 rounded-md bg-violet-50 p-2 text-xs dark:bg-violet-950/40">
+                    <span className="font-medium">Draft answer{c.answer.mode === "shadow" ? " (shadow)" : ""}:</span> {c.answer.reply}
+                    <button className="ml-2 underline" onClick={() => setAnswers({ ...answers, [c.id]: c.answer!.reply! })}>Use draft</button>
+                  </div>
+                )}
+                {c.answer?.decision === "skip" && c.answer.reason && <div className="mb-2 text-xs text-zinc-500">Not auto-answered: {c.answer.reason}</div>}
                 <div className="flex gap-2">
                   <Input value={answers[c.id] ?? ""} onChange={(x) => setAnswers({ ...answers, [c.id]: x.target.value })} placeholder="Your reply" />
                   <Button size="sm" variant="primary" icon={<Send className="size-4" />} disabled={!answers[c.id]?.trim() || busy !== null} loading={busy === c.id} onClick={() => act(c.id, () => request("POST", `/api/comments/${c.id}/answer`, { text: answers[c.id] }), "Replied")}>Reply</Button>
