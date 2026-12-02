@@ -528,6 +528,16 @@ export async function deleteComment(brandId: string, commentId: string) {
   const { ctx } = creds(brandId);
   return igFetch(`${graphBase(ctx.mode, IG_API_VERSION)}/${commentId}?${qs({ ...proof(ctx), access_token: ctx.token })}`, { method: "DELETE" });
 }
+/** A DM to someone who messaged the brand (inside Meta's messaging window): POST /{ig-user-id}/messages. */
+export async function sendDm(brandId: string, recipientId: string, text: string) {
+  const { ctx, igUserId } = creds(brandId);
+  return post(`${igUserId}/messages`, ctx, { recipient: { id: recipientId }, message: { text } });
+}
+/** Subscribe the brand's Instagram account to the app's webhooks (messages): POST /{ig-user-id}/subscribed_apps. */
+export async function subscribeWebhooks(brandId: string, fields = ["messages"]) {
+  const { ctx, igUserId } = creds(brandId);
+  return post(`${igUserId}/subscribed_apps`, ctx, { subscribed_fields: fields.join(",") });
+}
 export async function privateReply(brandId: string, commentId: string, text: string) {
   const { ctx, igUserId } = creds(brandId);
   return post(`${igUserId}/messages`, ctx, { recipient: { comment_id: commentId }, message: { text } });

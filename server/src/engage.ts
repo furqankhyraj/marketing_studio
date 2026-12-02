@@ -20,6 +20,8 @@ import { privateReply, replyToComment } from "./instagram.ts";
 import { autoAnswer, answersOf, registerAnswerRoutes, replyOnPlatform } from "./answers.ts";
 import { riskReason } from "./answer-core.ts";
 import { addLearned } from "./kb.ts";
+import { registerOfferRoutes } from "./offers.ts";
+import { registerMetaWebhookRoutes } from "./meta-webhook.ts";
 import { fillUsername, looksLikeQuestion, matchesAnswer, nextReplyIndex, pushRecent, spoilers, textsHash } from "./engage-core.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -307,6 +309,8 @@ export function registerEngageRoutes(app: Express) {
     res.json(await answerQueued(id(req), req.body ?? {}, by));
   });
   registerAnswerRoutes(app, dashboardOnly); // automatic answers + knowledge base
+  registerOfferRoutes(app, dashboardOnly); // personalised offers
+  registerMetaWebhookRoutes(app, dashboardOnly); // webhook setup info + subscribe
   app.get("/api/posts/:id/quiz", (req, res) => {
     const p = db.getPost(id(req));
     if (!p) throw httpErr(404, "Post not found");

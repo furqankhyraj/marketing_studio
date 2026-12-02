@@ -127,7 +127,7 @@ input:focus{outline:2px solid #25d366;outline-offset:1px}button{margin-top:20px;
 
 /** Paths anyone may reach. Media stays public (Instagram downloads it); the OAuth callback carries its own state check. */
 const isPublic = (req: Request) =>
-  req.path === "/api/health" || req.path === "/login" || req.path === "/logout" || req.path === "/api/instagram/callback" || req.path.startsWith("/api/shopify/webhooks/") || req.path.startsWith("/files/") || req.path === "/favicon.ico" || req.path === "/robots.txt";
+  req.path === "/api/health" || req.path === "/login" || req.path === "/logout" || req.path === "/api/instagram/callback" || req.path.startsWith("/api/shopify/webhooks/") || req.path === "/api/meta/webhook" || req.path.startsWith("/files/") || req.path === "/favicon.ico" || req.path === "/robots.txt";
 
 /** Mount before every route. */
 export function installAuth(app: Express) {

@@ -401,6 +401,49 @@ export async function planCreateCreative(g: MetaGraph, account: MetaAdAccount, c
   };
 }
 
+// ---------------------------------------------------------------- Instagram engagement audience (retargeting)
+// POST /act_{id}/customaudiences { name, rule, prefill } with rule.inclusions.rules[{ event_sources: [{ id: <IG account>,
+// type: "ig_business" }], retention_seconds, filter: { field: "event", operator: "eq", value } }]. Max 730 days; the ad
+// account must have accepted the Custom Audiences terms. Creating an audience spends nothing.
+// https://developers.facebook.com/docs/marketing-api/audiences/guides/engagement-custom-audiences
+export const IG_ENGAGEMENT_EVENTS = [
+  "ig_business_profile_all", "ig_business_profile_engaged", "ig_user_messaged_business", "ig_business_profile_visit", "ig_business_profile_ad_saved",
+  "ig_organic_like", "ig_organic_comment", "ig_organic_share", "ig_organic_save", "ig_ad_like", "ig_ad_comment", "ig_ad_share", "ig_ad_save", "ig_ad_cta_click",
+] as const;
+export async function planCreateIgEngagementAudience(g: MetaGraph, account: MetaAdAccount, cfg: MetaAdsBrandConfig, input: { name: string; days?: number; events?: string[]; instagramUserId?: string }): Promise<PlannedWrite> {
+  const name = text(input.name, "name", 200)!;
+  const days = Math.round(Number(input.days ?? 30));
+  if (!(days >= 1 && days <= 730)) throw new MetaApiError("invalid_param", "days must be 1–730 (Meta's limit for Instagram engagement)");
+  const events = input.events?.length ? input.events : ["ig_business_profile_engaged"];
+  const bad = events.filter((e) => !(IG_ENGAGEMENT_EVENTS as readonly string[]).includes(e));
+  if (bad.length) throw new MetaApiError("invalid_param", `Unknown Instagram engagement event(s): ${bad.join(", ")}. Use ${IG_ENGAGEMENT_EVENTS.join(", ")}`);
+  let ig = input.instagramUserId ?? cfg.instagramUserId;
+  if (!ig && cfg.pageId) {
+    try {
+      ig = (await g.get([cfg.pageId], { fields: "instagram_business_account{id}" }))?.instagram_business_account?.id;
+    } catch {
+      /* fall through */
+    }
+  }
+  const igId = id(ig, "Instagram account (instagramUserId, or connect the Instagram account to the brand's Page)");
+  const rule = {
+    inclusions: {
+      operator: "or",
+      rules: events.map((e) => ({ event_sources: [{ id: igId, type: "ig_business" }], retention_seconds: days * 86400, filter: { operator: "and", filters: [{ field: "event", operator: "eq", value: e }] } })),
+    },
+  };
+  return {
+    action: "create_audience",
+    summary: `Create Instagram engagement audience "${name}": people who ${events.join(" or ")} in the last ${days} days (account ${igId}). Costs nothing; target it from a PAUSED ad set.`,
+    target: { type: "audience", name },
+    before: null,
+    after: { name, instagramAccount: igId, days, events },
+    warnings: ["The ad account must have accepted Meta's Custom Audiences terms (Ads Manager → Audiences) or Meta refuses this.", "Meta fills the audience over a few hours; small audiences (under ~1,000 people) may not deliver."],
+    request: { method: "POST", path: [account.id, "customaudiences"], params: { name, rule: JSON.stringify(rule), prefill: 1 } },
+    finish: (r) => ({ audienceId: String(r?.id ?? "") }),
+  };
+}
+
 export async function planCreateAd(g: MetaGraph, account: MetaAdAccount, input: { adsetId: string; creativeId: string; name: string }): Promise<PlannedWrite> {
   const sid = id(input.adsetId, "Ad set");
   const s = await owned(g, account, sid, "id,name,status", "Ad set");

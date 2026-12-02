@@ -12,6 +12,7 @@ import { NeedBrand } from "../components/media";
 import { QuizCard, ThanksAndQueue } from "../components/EngageCards";
 import { AutoAnswersCard } from "../components/AutoAnswersCard";
 import { ShopifyCard } from "../components/ShopifyCard";
+import { OffersCard } from "../components/OffersCard";
 import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 
 const BLANK: AutomationInput = { keyword: "", replyText: "Just sent you a DM! 📩", dmText: "", link: "", postId: "", enabled: true };
@@ -91,6 +92,7 @@ function AutomationsInner({ brandId }: { brandId: string }) {
       <ThanksAndQueue brandId={brandId} />
       <ShopifyCard brandId={brandId} />
       <AutoAnswersCard brandId={brandId} />
+      <OffersCard brandId={brandId} />
       <QuizCard brandId={brandId} />
 
       {rules.loading ? (

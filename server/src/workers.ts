@@ -7,6 +7,7 @@ import { workerMode } from "./cloud-config.ts";
 import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername, publishingQuota } from "./instagram.ts";
 import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
 import { engageActive, engageComment } from "./engage.ts";
+import { offerForComment, offersOf } from "./offers.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
@@ -67,7 +68,7 @@ export async function commentPollTick() {
     for (const brand of listBrands()) {
       if (!brand.igConnected || !getIgCreds(brand.id)) continue;
       const autos = listAutomations(brand.id).filter((a) => a.enabled);
-      if (!autos.length && !engageActive(brand)) continue;
+      if (!autos.length && !engageActive(brand) && !offersOf(brand).enabled) continue;
       try {
         await pollBrand(brand.id, autos);
       } catch (e: any) {
@@ -109,7 +110,10 @@ async function pollBrand(brandId: string, autos: Automation[]) {
       const auto = autos.find((a) => (!a.postId || a.postId === postId) && ts >= Date.parse(a.createdAt) && matches(a, c.text ?? ""));
       if (!auto) {
         // no keyword: quiz answer, question for the owner, thank-you reply or nothing (engage.ts)
-        saveComment(await engageComment(brand, mediaId, posts.find((p) => p.id === postId), { id: c.id, text: c.text ?? "", username, timestamp: c.timestamp }));
+        const post = posts.find((p) => p.id === postId);
+        const log = await engageComment(brand, mediaId, post, { id: c.id, text: c.text ?? "", username, timestamp: c.timestamp });
+        await offerForComment(brand, post, log).catch((e) => console.warn(`[offers] ${brandId}: ${e?.message ?? e}`)); // (a) one private reply with an approved offer, if nothing else used it
+        saveComment(log);
         continue;
       }
       const log = {

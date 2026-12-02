@@ -32,6 +32,7 @@ const app = express();
 installAuth(app); // hosted mode: login cookie or bearer token on everything but /files
 if (!HOSTED) app.use(cors());
 (await import("./shopify.ts")).registerShopifyWebhook(app); // before the JSON parser: Shopify's HMAC needs the raw body
+(await import("./meta-webhook.ts")).registerMetaWebhook(app); // Instagram messaging webhook (DMs, story replies/mentions → offers); raw body for the signature
 const jsonSmall = express.json({ limit: "10mb" });
 const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤ 30 MB decoded, see fetch-asset.ts)
 app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next));

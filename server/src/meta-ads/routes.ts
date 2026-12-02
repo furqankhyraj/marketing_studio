@@ -26,7 +26,7 @@ import { lintCopy } from "../copy.ts";
 import { lookup, uploadMedia, type LookupKind } from "./media.ts";
 import { estimateAudience } from "./estimate.ts";
 import { agencyIds, saveAgencyIds, setupGuide } from "./setup.ts";
-import { planCreateAd, planCreateAdSet, planCreateCampaign, planCreateCreative, planDailyBudget, planDuplicateAdset, planSetStatus, runWrite, type PlannedWrite } from "./write.ts";
+import { planCreateAd, planCreateIgEngagementAudience, planCreateAdSet, planCreateCampaign, planCreateCreative, planDailyBudget, planDuplicateAdset, planSetStatus, runWrite, type PlannedWrite } from "./write.ts";
 import type { MetaWriteResult } from "../../../shared/types.ts";
 
 const httpErr = (e: unknown) => {
@@ -174,6 +174,7 @@ export function registerMetaAdsRoutes(app: Express) {
         case "create_adset": plan = await planCreateAdSet(g, account, cfg, b as any); break;
         case "create_creative": plan = await planCreateCreative(g, account, cfg, b as any, copyLint); break;
         case "create_ad": plan = await planCreateAd(g, account, { adsetId: b.adsetId, creativeId: b.creativeId, name: b.name }); break;
+        case "create_audience": plan = await planCreateIgEngagementAudience(g, account, cfg, { name: b.name, days: b.days, events: b.events, instagramUserId: b.instagramUserId }); break;
         default: throw new MetaApiError("not_found", `Unknown action ${action}`);
       }
       out = await runWrite(g, plan, opts);

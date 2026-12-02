@@ -283,11 +283,12 @@ export const webhookUrl = (brandId: string) => `${SERVER_URL}/api/shopify/webhoo
 export async function registerWebhooks(brandId: string): Promise<string[]> {
   if (!/^https:\/\//.test(SERVER_URL)) throw httpErr(400, "Webhooks need the Studio's public https address (SERVER_URL)");
   const uri = webhookUrl(brandId);
+  const topics = [...WEBHOOK_TOPICS, ...((db.getBrand(brandId)?.shopify?.scopes ?? []).includes("read_orders") ? ["ORDERS_CREATE"] : [])]; // orders → offer attribution
   const have: any = await gql(brandId, `query($uri: String) { webhookSubscriptions(first: 50, uri: $uri) { nodes { id topic } } }`, { uri });
   const existing = new Set<string>((have?.webhookSubscriptions?.nodes ?? []).map((n: any) => String(n.topic)));
-  const done: string[] = [...existing].filter((t) => WEBHOOK_TOPICS.includes(t));
+  const done: string[] = [...existing].filter((t) => topics.includes(t));
   const errors: string[] = [];
-  for (const topic of WEBHOOK_TOPICS.filter((t) => !existing.has(t))) {
+  for (const topic of topics.filter((t) => !existing.has(t))) {
     const r: any = await gql(
       brandId,
       `mutation($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { webhookSubscription { id topic } userErrors { field message } } }`,
@@ -341,8 +342,75 @@ export function registerShopifyWebhook(app: Express) {
     }
     const topic = String(req.get("x-shopify-topic") ?? "");
     if (/^(products|inventory_levels)\//.test(topic)) scheduleSync(brandId);
+    else if (topic === "orders/create") {
+      // attribution only: the order's codes and landing page are matched to the offer log; nothing else is kept
+      let o: any = {};
+      try {
+        o = JSON.parse(raw.toString("utf8"));
+      } catch {
+        /* ignore */
+      }
+      void import("./offers.ts").then((m) =>
+        m.attributeOrder(brandId, {
+          name: String(o?.name ?? o?.id ?? ""),
+          codes: (Array.isArray(o?.discount_codes) ? o.discount_codes : []).map((d: any) => String(d?.code ?? "")).filter(Boolean),
+          landingSite: typeof o?.landing_site === "string" ? o.landing_site : undefined,
+          total: o?.total_price != null ? String(o.total_price) : undefined,
+          currency: typeof o?.currency === "string" ? o.currency : undefined,
+        }),
+      ).catch((e) => console.warn(`[shopify] attribution ${brandId}: ${e?.message ?? e}`));
+    }
     res.json({ ok: true }); // within Shopify's 5 seconds; the sync runs afterwards
   });
+}
+
+// ---------- discount codes (personalised offers) ----------
+// discountCodeBasicCreate (write_discounts), 2026-10: context { all: ALL }, customerGets { value { percentage 0.00–1.00 |
+// discountAmount { amount, appliesOnEachItem } }, items { all: true } }, minimumRequirement { quantity {
+// greaterThanOrEqualToQuantity } | subtotal { greaterThanOrEqualToSubtotal } }, usageLimit, appliesOncePerCustomer,
+// startsAt, endsAt (https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/discountCodeBasicCreate).
+export interface NewCode {
+  code: string;
+  title: string;
+  percentage?: number; // 0–100
+  amount?: number;
+  minQuantity?: number;
+  minSubtotal?: number;
+  endsAt: string;
+}
+export function discountInput(o: NewCode, now = new Date()) {
+  const pct = o.percentage !== undefined ? Number(o.percentage) : undefined;
+  const amt = o.amount !== undefined ? Number(o.amount) : undefined;
+  if ((pct === undefined) === (amt === undefined)) throw new ShopifyError("A code needs exactly one of percentage or amount");
+  if (pct !== undefined && !(pct > 0 && pct <= 100)) throw new ShopifyError("percentage must be between 0 and 100");
+  if (amt !== undefined && !(amt > 0)) throw new ShopifyError("amount must be positive");
+  return {
+    title: o.title.slice(0, 255),
+    code: o.code,
+    startsAt: now.toISOString(),
+    endsAt: o.endsAt,
+    usageLimit: 1,
+    appliesOncePerCustomer: true,
+    context: { all: "ALL" },
+    customerGets: { value: pct !== undefined ? { percentage: Math.round(pct * 100) / 10000 } : { discountAmount: { amount: amt!.toFixed(2), appliesOnEachItem: false } }, items: { all: true } },
+    ...(o.minQuantity ? { minimumRequirement: { quantity: { greaterThanOrEqualToQuantity: String(Math.round(o.minQuantity)) } } } : o.minSubtotal ? { minimumRequirement: { subtotal: { greaterThanOrEqualToSubtotal: Number(o.minSubtotal).toFixed(2) } } } : {}),
+  };
+}
+export async function createDiscountCode(brandId: string, o: NewCode): Promise<{ id: string; code: string }> {
+  const b = db.getBrand(brandId);
+  if (!b || !shopifyConnected(b)) throw new ShopifyError("Shopify isn't connected for this brand");
+  if (!(b.shopify?.scopes ?? []).includes("write_discounts")) throw new ShopifyError("The Shopify app needs the write_discounts scope to create codes");
+  const r: any = await gql(
+    brandId,
+    `mutation($d: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $d) { codeDiscountNode { id } userErrors { field message code } } }`,
+    { d: discountInput(o) },
+  );
+  const errs = r?.discountCodeBasicCreate?.userErrors ?? [];
+  if (errs.length) throw new ShopifyError(`Shopify didn't create the code: ${errs.map((e: any) => e.message).join("; ")}`);
+  const id = String(r?.discountCodeBasicCreate?.codeDiscountNode?.id ?? "");
+  if (!id) throw new ShopifyError("Shopify didn't return the new code");
+  db.logEvent({ brandId, action: "shopify_code_created", actor: "system", detail: { code: o.code, id, endsAt: o.endsAt } });
+  return { id, code: o.code };
 }
 
 // ---------- periodic resync ----------

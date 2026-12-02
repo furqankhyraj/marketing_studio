@@ -412,6 +412,26 @@ export function registerMetaAdsTools(server: McpServer) {
   );
 
   server.registerTool(
+    "meta_ads_create_engagement_audience",
+    {
+      title: "Create an Instagram engagement audience (retargeting)",
+      description:
+        "A custom audience of people who engaged with the brand's Instagram account in the last N days (likes, saves, shares, comments, profile visits, DMs; Instagram doesn't expose who they are, Meta matches them at delivery). Costs nothing; use its id in meta_ads_create_adset customAudiences for a PAUSED retargeting ad set with an approved offer creative. Events default ig_business_profile_engaged. The ad account must have accepted the Custom Audiences terms. Preview first; confirm:true + changeId creates.",
+      inputSchema: {
+        brandId,
+        name: z.string(),
+        days: z.number().int().min(1).max(730).optional().describe("Look-back window, default 30."),
+        events: z.array(z.enum(["ig_business_profile_all", "ig_business_profile_engaged", "ig_user_messaged_business", "ig_business_profile_visit", "ig_business_profile_ad_saved", "ig_organic_like", "ig_organic_comment", "ig_organic_share", "ig_organic_save", "ig_ad_like", "ig_ad_comment", "ig_ad_share", "ig_ad_save", "ig_ad_cta_click"])).optional(),
+        instagramUserId: z.string().optional(),
+        confirm,
+        changeId,
+      },
+      annotations: wr,
+    },
+    safe(write("create_audience")),
+  );
+
+  server.registerTool(
     "meta_ads_create_ad",
     {
       title: "Create an ad (PAUSED)",

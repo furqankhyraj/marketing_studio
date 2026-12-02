@@ -155,6 +155,7 @@ const OWNER_ONLY: [string, RegExp][] = [
   ["*", /^\/api\/users/],
   ["*", /^\/api\/mcp\/config$/],
   ["PUT", /^\/api\/meta-ads\/setup$/], // the Studio-wide business portfolio / app ids
+  ["GET", /^\/api\/meta\/webhook\/setup$/], // the Studio's Meta app webhook verify token
 ];
 
 /** Brand a row belongs to: a string, null when the row has no brand, undefined when there is no such row/table. */

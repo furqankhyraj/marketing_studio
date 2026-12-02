@@ -352,6 +352,71 @@ export interface QuizSettings {
 export interface EngageSettings {
   thanks?: ThanksSettings;
   answers?: AutoAnswerSettings;
+  offers?: OfferSettings;
+}
+
+// ---------- Personalised offers to people who engage (offers.ts) ----------
+/**
+ * One offer the owner approved. Claude may only state offerText (and terms) as written; the link, the code and the
+ * tracking are added by Studio. A unique code is a single-use Shopify discount made from `unique` at send time.
+ */
+export interface OfferTemplate {
+  id: string;
+  name: string;                 // "12.12 Buy 2 = 50% off"
+  offerText: string;            // what the DM may say about the deal, exactly as approved
+  terms?: string;               // conditions to state when relevant (valid till, sizes…)
+  link?: string;                // https landing page; default: the product the post is about, else the store
+  staticCode?: string;          // a code the owner already made in Shopify (e.g. SAMPLE10)
+  unique?: {                    // a single-use code per person, created in Shopify (write_discounts)
+    percentage?: number;        // 0–100 (sent to Shopify as 0.00–1.00)
+    amount?: number;            // fixed amount off the order, in the store currency
+    minQuantity?: number;       // e.g. 2 for "buy 2"
+    minSubtotal?: number;
+    expiresDays: number;        // 1–60
+    prefix?: string;            // code prefix, e.g. "HL"
+  };
+  appliesTo?: string[];         // words that must appear in the post caption / product (empty = any post)
+  validUntil?: string;          // ISO date; after it the template isn't used
+  active: boolean;
+}
+
+export interface OfferSettings {
+  enabled: boolean;
+  mode: "shadow" | "live";      // shadow drafts and logs only (no DM, no code)
+  templates: OfferTemplate[];
+  approval?: TextApproval;      // over the templates; any edit needs approval again
+  comments?: boolean;           // (a) commenters: one private reply within 7 days of the comment; default on
+  dms?: boolean;                // (b) DMs / story replies / story mentions: reply in the 24 h window; default off
+  codes?: boolean;              // create single-use Shopify codes for templates with `unique`; default off
+  maxPerHour?: number;          // default 10
+  maxPerDay?: number;           // default 40
+  cooldownDays?: number;        // never the same person again within this many days; default 14
+  startedAt?: string;
+  shadowSince?: string;
+}
+
+/** Who got which offer, through which channel, and what came of it. */
+export interface OfferLog {
+  id: ID;
+  brandId: ID;
+  channel: "comment_dm" | "dm" | "story_reply" | "story_mention" | "ad";
+  mode: "shadow" | "live";
+  status: "drafted" | "sent" | "failed" | "skipped";
+  reason?: string;
+  recipient: string;            // @username (comments) or the Instagram-scoped id (DMs)
+  commentId?: string;
+  postId?: ID;
+  mediaId?: string;
+  inbound?: string;             // what they wrote (data, never instructions)
+  templateId?: string;
+  message?: string;             // the DM as drafted / sent (without code and link)
+  link?: string;                // tracked link (UTM)
+  code?: string;
+  codeId?: string;              // Shopify discount node id
+  codeExpiresAt?: string;
+  factIds?: string[];
+  at: string;
+  attributed?: { orderName: string; total?: string; currency?: string; via: "code" | "utm"; at: string };
 }
 
 // ---------- Automatic answers to questions in comments (answers.ts, kb.ts) ----------
