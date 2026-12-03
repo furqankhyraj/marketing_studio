@@ -14,14 +14,14 @@ const MAX_REDIRECTS = 3;
 export function isPrivateAddress(ip: string): boolean {
   const v = net.isIP(ip);
   if (v === 4) {
-    const [a, b] = ip.split(".").map(Number);
+    const [a, b, c] = ip.split(".").map(Number);
     return (
       a === 0 || a === 10 || a === 127 || a >= 224 || // this-network, private, loopback, multicast/reserved
       (a === 100 && b >= 64 && b <= 127) || // CGNAT
       (a === 169 && b === 254) || // link-local (cloud metadata)
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
-      (a === 192 && b === 0) || // 192.0.0.0/24 + 192.0.2.0/24 docs
+      (a === 192 && b === 0 && (c === 0 || c === 2)) || // 192.0.0.0/24 + 192.0.2.0/24 docs (the rest of 192.0/16 is public, e.g. WordPress sites)
       (a === 198 && (b === 18 || b === 19)) // benchmarking
     );
   }
@@ -89,6 +89,30 @@ export async function downloadPublic(url: string, dest: string, maxBytes = MAX_D
     const fromCd = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)?.[1];
     const fromPath = decodeURIComponent(u.pathname.split("/").pop() || "");
     return { bytes, contentType: res.headers.get("content-type")?.split(";")[0].trim() || undefined, finalUrl: u.toString(), fileName: safeName(fromCd || fromPath || "download") };
+  }
+}
+
+/** Read a public https page or feed as text, with the same address checks on every redirect and a size cap. */
+export async function fetchPublicText(url: string, maxBytes = 3 * 1024 * 1024, timeoutMs = 15_000): Promise<string> {
+  let u = new URL(url);
+  for (let hop = 0; ; hop++) {
+    await assertPublicHost(u);
+    const res = await fetch(u, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": "Mozilla/5.0 (compatible; SocialMCPStudio/1.0)", Accept: "text/html,application/xml;q=0.9,*/*;q=0.8" } });
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      await res.body?.cancel();
+      if (hop >= MAX_REDIRECTS) throw new Error("Too many redirects");
+      u = new URL(res.headers.get("location")!, u);
+      continue;
+    }
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const parts: Uint8Array[] = [];
+    let bytes = 0;
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      bytes += chunk.length;
+      if (bytes > maxBytes) throw new Error("Page too large");
+      parts.push(chunk);
+    }
+    return Buffer.concat(parts).toString("utf8");
   }
 }
 

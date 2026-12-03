@@ -155,6 +155,7 @@ const OWNER_ONLY: [string, RegExp][] = [
   ["*", /^\/api\/company/i],
   ["*", /^\/api\/users/],
   ["*", /^\/api\/mcp\/config$/],
+  ["PUT", /^\/api\/linkedin\/app$/], // the Studio's LinkedIn app keys
   ["PUT", /^\/api\/meta-ads\/setup$/], // the Studio-wide business portfolio / app ids
   ["GET", /^\/api\/meta\/webhook\/setup$/], // the Studio's Meta app webhook verify token
 ];

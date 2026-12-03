@@ -275,6 +275,48 @@ Not hosted yet, still PC-only: HTML template reels, stock search, cover re-rende
 
 **Meta Ads (per brand).** Read performance (account, campaigns, ad sets, ads) and creatives. Create campaigns, ad sets, creatives and ads, always PAUSED, with click-to-message destinations (Instagram Direct, WhatsApp, Messenger) and custom-audience targeting. Every write is previewed first (before → after) and only applied with the preview's `changeId`. Turning delivery on or changing a budget also needs `userConfirmed: true`, after the user explicitly approves that change. On the hosted Studio each brand uses its own Meta token: its Unified-login System User token, or a token saved in the dashboard; the shared `.env` token is never used there. `meta_ads_setup` checks for `ads_read` and `ads_management` and names exactly what's missing. Dashboard: Meta Ads page; MCP: `meta_ads_*`.
 
+**LinkedIn posts (personal profile).** The server writes one post a day, draws its image, emails you the full text and picture, and publishes after you approve it. No other computer has to be on.
+- Topics take turns by day. Facts come from public feeds you choose and from your own notes. Every claim carries an exact quote from its source, and a figure that isn't in a quote from news or your notes is rejected.
+- Approving covers exactly the version you saw; any edit clears it. API and MCP tokens can write drafts (`linkedin_*` tools) but can't approve or post.
+- If the connection drops while posting, Studio asks you to check LinkedIn instead of posting again.
+
+<details><summary><b>LinkedIn setup</b></summary>
+
+#### 1. Create the LinkedIn app (once)
+
+1. Go to https://www.linkedin.com/developers/apps and choose **Create app**. LinkedIn asks for an app name, a company **LinkedIn Page**, a privacy policy link and a logo. The Page can't be changed later.
+2. **Products** tab: add **Sign in with LinkedIn using OpenID Connect** and **Share on LinkedIn**. Both are self-service.
+3. **Auth** tab: under redirect URLs add the address shown in Studio → LinkedIn → App keys (`SERVER_URL` + `/api/linkedin/callback`).
+4. Copy the **Client ID** and **Client Secret** from the Auth tab into Studio → LinkedIn → App keys. They can also be set on the server as `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`. Never paste them into a chat.
+5. In Studio → LinkedIn press **Connect LinkedIn** and allow access.
+
+A connection lasts 60 days. LinkedIn gives automatic renewal to approved partners only, so Studio emails you 10 and 3 days before it ends and when it has ended. Reconnecting while it still works skips LinkedIn's consent screen.
+
+#### 2. Email
+
+Approval emails need the server's mail settings: `MAIL_FROM` plus either `RESEND_API_KEY`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS`. Without them, drafts still appear on the LinkedIn page.
+
+#### 3. Daily draft
+
+LinkedIn belongs to a Studio brand, so make one for the profile first (its colours are used on the images). Then in Studio → LinkedIn → Daily draft:
+
+Set the time, timezone, audience and topics. Each topic has its own news feeds, and can name one product of yours with its page.
+
+Save, try **Write one now**, then switch the daily draft on.
+
+#### Your own work in the posts
+
+The server can't read the repositories. Real work reaches posts as notes: add them on the LinkedIn page, or let an assistant that can see the repositories call `linkedin_add_note`. Posts say "I built" only when a note supports it.
+
+#### Sources
+
+- [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin)
+- [Getting access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access)
+- [Authorization code flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow)
+- [Create an app for a LinkedIn Page](https://www.linkedin.com/help/linkedin/answer/a1667239)
+
+</details>
+
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.
 
 </details>

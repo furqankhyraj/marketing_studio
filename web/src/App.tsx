@@ -17,6 +17,7 @@ import StylesPage from "./pages/Styles";
 import AutomationsPage from "./pages/Automations";
 import InstagramPage from "./pages/InstagramPage";
 import MetaAdsPage from "./pages/MetaAdsPage";
+import LinkedInPage from "./pages/LinkedInPage";
 import SettingsPage from "./pages/SettingsPage";
 import UseInClaude from "./pages/UseInClaude";
 import CompanyPage from "./pages/Company"; // work board, agent team, approvals
@@ -51,6 +52,7 @@ export function App() {
               <Route path="automations" element={<AutomationsPage />} />
               <Route path="instagram" element={<InstagramPage />} />
               <Route path="ads" element={<MetaAdsPage />} />
+              <Route path="linkedin" element={<LinkedInPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="claude" element={<UseInClaude />} />
               <Route path="assistant" element={<AssistantPage />} />

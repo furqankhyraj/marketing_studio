@@ -21,6 +21,7 @@ export async function buildServer(): Promise<McpServer> {
   (await import("./playstoreTools.ts")).registerPlayStoreTools(server); // playstore_import, playstore_get
   (await import("./pinterestTools.ts")).registerPinterestTools(server); // pinterest_* (pin queue + publisher-agent loop)
   (await import("./metaAdsTools.ts")).registerMetaAdsTools(server); // meta_ads_* (per-brand ad account: performance, campaigns, ad sets, ads, creatives; writes preview → confirm, PAUSED)
+  (await import("./linkedinTools.ts")).registerLinkedInTools(server); // linkedin_* (status, notes, drafts; approving is dashboard-only)
   registerPrompts(server);
   registerResources(server);
   return server;

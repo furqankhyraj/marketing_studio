@@ -1,0 +1,273 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
+import { AlertTriangle, Check, ExternalLink, ImagePlus, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { NeedBrand } from "../components/media";
+import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Skeleton, Textarea, Toggle } from "../components/ui";
+import { api, request } from "../lib/api";
+import { relTime } from "../lib/format";
+import type { LinkedInCard, LinkedInDraft, LinkedInNote, LinkedInSettings, LinkedInTopic } from "../lib/types";
+import { useBrands } from "../state/brand";
+import { useToast } from "../state/toast";
+
+type View = {
+  settings: LinkedInSettings; starterTopics: LinkedInTopic[]; appReady: boolean; redirectUri: string; scopes: string[];
+  account: { name: string; expiresAt: string; daysLeft: number; expired: boolean } | null;
+  mailReady: boolean; notifyTo: string[]; llm: boolean; today: { attempts: number; done: boolean; error?: string } | null; notes: LinkedInNote[]; drafts: LinkedInDraft[];
+};
+const STATUS: Record<LinkedInDraft["status"], { label: string; tone: "amber" | "green" | "gray" | "red" | "blue" }> = {
+  pending: { label: "Waiting for you", tone: "amber" }, publishing: { label: "Posting", tone: "blue" }, posted: { label: "Posted", tone: "green" },
+  skipped: { label: "Skipped", tone: "gray" }, failed: { label: "Not posted", tone: "red" }, unknown: { label: "Check LinkedIn", tone: "red" },
+};
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+const Notice = ({ children }: { children: ReactNode }) => (
+  <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><div className="min-w-0 space-y-2">{children}</div></div>
+);
+
+function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; base: string; brandId: string; onChange: () => Promise<void> }) {
+  const { toast, fail } = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ text: string; altText: string; card?: LinkedInCard } | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const url = `${base}/drafts/${d.id}`;
+  const open = d.status === "pending" || d.status === "failed";
+  const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
+    setBusy(key);
+    try { await fn(); if (done) toast("success", done); } catch (e) { fail(e); } finally { await onChange(); setBusy(null); }
+  };
+  const approve = () => {
+    if (!confirm(`Post this to LinkedIn now as ${v.account?.name || "you"}?`)) return;
+    void run("approve", async () => {
+      const r = await request<LinkedInDraft>("POST", `${url}/approve`, { contentHash: d.contentHash });
+      if (r.status !== "posted") throw new Error(r.error ?? "LinkedIn didn't take the post");
+    }, "Posted to LinkedIn");
+  };
+  const saveEdit = () => run("save", async () => {
+    const card = edit!.card && JSON.stringify(edit!.card) !== JSON.stringify(d.card) ? edit!.card : undefined;
+    await request("PATCH", url, { text: edit!.text, altText: edit!.altText, card });
+    setEdit(null);
+  }, "Saved. Approve it when it's right");
+  const replaceImage = (f?: File) => f && run("image", async () => {
+    const [a] = await api.uploadAssets(brandId, [f]);
+    await request("PATCH", url, { assetId: a.id });
+  }, "Image replaced");
+  const c = edit?.card;
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 p-4 pb-3 text-sm">
+        <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>
+        {d.topicName && <span className="font-medium">{d.topicName}</span>}
+        <span className="text-zinc-500">{relTime(d.postedAt ?? d.createdAt)}</span>
+        {d.postUrl && <a className="ml-auto inline-flex items-center gap-1 text-violet-600 underline" href={d.postUrl} target="_blank" rel="noreferrer">View post <ExternalLink className="size-3.5" /></a>}
+      </div>
+      <div className="grid gap-5 p-4 pt-0 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+        <div>
+          <img src={d.imageUrl} alt={d.altText} className="w-full rounded-lg" />
+          {open && (
+            <>
+              <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { void replaceImage(e.target.files?.[0]); e.target.value = ""; }} />
+              <Button size="sm" variant="ghost" className="mt-2" icon={<ImagePlus className="size-4" />} loading={busy === "image"} disabled={!!busy} onClick={() => file.current?.click()}>Use my own image</Button>
+            </>
+          )}
+        </div>
+        <div className="min-w-0">
+          {d.error && <p className="mb-3 text-sm text-red-600 dark:text-red-400">{d.error}</p>}
+          {!edit ? (
+            <>
+              <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{d.text}</div>
+              {d.evidence.length > 0 && (
+                <details className="mt-4 text-sm">
+                  <summary className="cursor-pointer font-medium">Facts and sources ({d.evidence.length})</summary>
+                  <ul className="mt-2 space-y-2">{d.evidence.map((e, i) => { const s = d.sources.find((x) => x.id === e.sourceId); return <li key={i} className="text-zinc-600 dark:text-zinc-400">“{e.quote}” {s?.url ? <a className="text-violet-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.title}</a> : s?.title}</li>; })}</ul>
+                </details>
+              )}
+              {!d.evidence.length && d.sources.length > 0 && <ul className="mt-3 space-y-1 text-sm">{d.sources.map((s) => <li key={s.id}><a className="break-all text-violet-600 underline" href={s.url} target="_blank" rel="noreferrer">{s.title}</a></li>)}</ul>}
+              {open && d.warnings.length > 0 && <p className="mt-3 text-xs text-zinc-500">Worth a look: {d.warnings.join("; ")}</p>}
+              {open && d.notifyError && <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">You weren't emailed about this post: {d.notifyError}</p>}
+            </>
+          ) : (
+            <div className="space-y-3">
+              <Field label="Post" right={<span className={`text-xs ${edit.text.length > 3000 ? "text-red-600" : "text-zinc-500"}`}>{edit.text.length} / 3000</span>}><Textarea value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} className="min-h-72" /></Field>
+              {c && (
+                <>
+                  <Field label="Image headline"><Input value={c.headline} onChange={(e) => setEdit({ ...edit, card: { ...c, headline: e.target.value } })} /></Field>
+                  <Field label="Words to colour" hint="Copied exactly from the headline"><Input value={c.highlight ?? ""} onChange={(e) => setEdit({ ...edit, card: { ...c, highlight: e.target.value } })} /></Field>
+                  {c.points && <Field label="Image points (one per line)"><Textarea value={c.points.join("\n")} onChange={(e) => setEdit({ ...edit, card: { ...c, points: e.target.value.split("\n") } })} className="min-h-20" /></Field>}
+                </>
+              )}
+              <Field label="Image description for screen readers"><Input value={edit.altText} onChange={(e) => setEdit({ ...edit, altText: e.target.value })} /></Field>
+            </div>
+          )}
+        </div>
+      </div>
+      {open && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200 p-4 dark:border-zinc-800">
+          {!edit ? (
+            <>
+              <Button variant="primary" className="w-full sm:w-auto" icon={<Send className="size-4" />} loading={busy === "approve"} disabled={!!busy || !v.account || v.account.expired} onClick={approve}>Approve and post</Button>
+              <Button icon={<Pencil className="size-4" />} disabled={!!busy} onClick={() => setEdit({ text: d.text, altText: d.altText, card: d.card })}>Edit</Button>
+              <Button variant="ghost" icon={<X className="size-4" />} loading={busy === "skip"} disabled={!!busy} onClick={() => run("skip", () => request("POST", `${url}/skip`), "Skipped")}>Skip</Button>
+              {(!v.account || v.account.expired) && <p className="w-full text-sm text-zinc-500">{v.account ? "Reconnect" : "Connect"} LinkedIn below to post this.</p>}
+            </>
+          ) : (
+            <>
+              <Button variant="primary" icon={<Check className="size-4" />} loading={busy === "save"} disabled={!!busy || !edit.text.trim() || edit.text.length > 3000} onClick={saveEdit}>Save changes</Button>
+              <Button variant="ghost" disabled={!!busy} onClick={() => setEdit(null)}>Cancel</Button>
+            </>
+          )}
+        </div>
+      )}
+      {d.status === "unknown" && (
+        <div className="flex flex-wrap gap-2 border-t border-zinc-200 p-4 dark:border-zinc-800">
+          <Button disabled={!!busy} onClick={() => run("yes", () => request("POST", `${url}/resolve`, { posted: true }))}>It's on LinkedIn</Button>
+          <Button disabled={!!busy} onClick={() => run("no", () => request("POST", `${url}/resolve`, { posted: false }))}>It isn't there</Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Connection({ v, base, onChange }: { v: View; base: string; onChange: () => Promise<void> }) {
+  const { toast, fail } = useToast();
+  const [keys, setKeys] = useState({ clientId: "", clientSecret: "" });
+  const [showKeys, setShowKeys] = useState(!v.appReady);
+  const [busy, setBusy] = useState(false);
+  const act = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); } catch (e) { fail(e); } finally { setBusy(false); } };
+  const connect = () => act(async () => { location.href = (await request<{ url: string }>("POST", `${base}/connect`)).url; });
+  return (
+    <Card className="space-y-3 p-5">
+      <h2 className="font-semibold">LinkedIn profile</h2>
+      {v.account ? (
+        <p className="text-sm">{v.account.name}. {v.account.expired ? "The connection has expired." : `Connected until ${day(v.account.expiresAt)}.`}</p>
+      ) : <p className="text-sm text-zinc-500">{v.appReady ? "Connect the profile that posts should come from." : "Create a LinkedIn app first, then connect your profile."}</p>}
+      <div className="flex flex-wrap gap-2">
+        {v.appReady && <Button variant={v.account && !v.account.expired ? "secondary" : "primary"} disabled={busy} onClick={connect}>{v.account ? "Reconnect" : "Connect LinkedIn"}</Button>}
+        {v.account && <Button variant="ghost" disabled={busy} onClick={() => confirm("Disconnect this LinkedIn profile?") && act(async () => { await request("DELETE", `${base}/account`); await onChange(); })}>Disconnect</Button>}
+        {v.appReady && <Button variant="ghost" onClick={() => setShowKeys(!showKeys)}>App keys</Button>}
+      </div>
+      {showKeys && (
+        <div className="space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm text-zinc-600 dark:text-zinc-300">
+            <li>Open <a className="text-violet-600 underline" href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">LinkedIn's developer site</a> and create an app. LinkedIn asks for a company Page, a privacy policy link and a logo.</li>
+            <li>Under Products, add "Sign in with LinkedIn using OpenID Connect" and "Share on LinkedIn".</li>
+            <li>Under Auth, add this redirect URL: <code className="break-all">{v.redirectUri}</code></li>
+            <li>Copy the Client ID and Client Secret from Auth into these fields.</li>
+          </ol>
+          <Field label="Client ID"><Input value={keys.clientId} autoComplete="off" onChange={(e) => setKeys({ ...keys, clientId: e.target.value })} /></Field>
+          <Field label="Client Secret"><Input type="password" value={keys.clientSecret} autoComplete="new-password" onChange={(e) => setKeys({ ...keys, clientSecret: e.target.value })} /></Field>
+          <Button variant="primary" disabled={busy || !keys.clientId.trim() || !keys.clientSecret.trim()} onClick={() => act(async () => { await request("PUT", "/api/linkedin/app", keys); setKeys({ clientId: "", clientSecret: "" }); setShowKeys(false); toast("success", "Keys saved"); await onChange(); })}>Save keys</Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Daily({ v, base, onChange }: { v: View; base: string; onChange: () => Promise<void> }) {
+  const { toast, fail } = useToast();
+  const [s, setS] = useState(v.settings);
+  const [emails, setEmails] = useState(v.settings.notifyEmails.join(", "));
+  const [busy, setBusy] = useState(false);
+  const save = async (patch: Partial<LinkedInSettings> = {}) => {
+    setBusy(true);
+    try {
+      const r = await request<View>("PATCH", base, { ...s, notifyEmails: emails.split(/[,\s]+/).filter(Boolean), ...patch });
+      setS(r.settings); toast("success", "Saved"); await onChange();
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
+  const topic = (i: number, p: Partial<LinkedInTopic>) => setS({ ...s, topics: s.topics.map((t, j) => (j === i ? { ...t, ...p } : t)) });
+  return (
+    <Card className="space-y-4 p-5">
+      <div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Daily draft</h2><Toggle checked={s.enabled} disabled={busy || !s.topics.length} label="Daily draft" onChange={(enabled) => save({ enabled })} /></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Time"><Input type="time" value={s.time} onChange={(e) => setS({ ...s, time: e.target.value })} /></Field>
+        <Field label="Timezone"><Input value={s.timezone} onChange={(e) => setS({ ...s, timezone: e.target.value })} placeholder="Asia/Karachi" /></Field>
+        <Field label="Written for"><Input value={s.audience} onChange={(e) => setS({ ...s, audience: e.target.value })} placeholder="Founders, CTOs and finance leaders" /></Field>
+        <Field label="Name on the image"><Input value={s.signature} onChange={(e) => setS({ ...s, signature: e.target.value })} /></Field>
+      </div>
+      <Field label="Email for approvals"><Input value={emails} inputMode="email" onChange={(e) => setEmails(e.target.value)} placeholder="you@example.com" /></Field>
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Topics, one a day in turn</span>
+          <div className="flex gap-2">
+            {!s.topics.length && <Button size="sm" onClick={() => setS({ ...s, topics: v.starterTopics })}>Start with AI and Fintech</Button>}
+            <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={() => setS({ ...s, topics: [...s.topics, { id: "", name: "", brief: "", feeds: [] }] })}>Add topic</Button>
+          </div>
+        </div>
+        <div className="space-y-3">
+          {s.topics.map((t, i) => (
+            <div key={i} className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+              <div className="flex gap-2"><Input value={t.name} aria-label="Topic name" placeholder="Topic" onChange={(e) => topic(i, { name: e.target.value })} /><Button variant="ghost" aria-label={`Remove ${t.name || "topic"}`} icon={<Trash2 className="size-4" />} onClick={() => setS({ ...s, topics: s.topics.filter((_, j) => j !== i) })} /></div>
+              <Field label="What makes a good post"><Textarea value={t.brief} onChange={(e) => topic(i, { brief: e.target.value })} className="min-h-16" /></Field>
+              <Field label="News feeds (one per line)"><Textarea value={t.feeds.join("\n")} onChange={(e) => topic(i, { feeds: e.target.value.split("\n") })} className="min-h-20 text-xs" /></Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Product to mention"><Input value={t.promote?.name ?? ""} onChange={(e) => topic(i, { promote: e.target.value || t.promote?.url ? { ...t.promote, name: e.target.value, url: t.promote?.url ?? "" } : undefined })} /></Field>
+                <Field label="Its page"><Input value={t.promote?.url ?? ""} inputMode="url" placeholder="https://…" onChange={(e) => topic(i, { promote: e.target.value || t.promote?.name ? { ...t.promote, name: t.promote?.name ?? "", url: e.target.value } : undefined })} /></Field>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Button variant="primary" loading={busy} onClick={() => save()}>Save</Button>
+    </Card>
+  );
+}
+
+function Notes({ v, base, onChange }: { v: View; base: string; onChange: () => Promise<void> }) {
+  const { fail } = useToast();
+  const [text, setText] = useState("");
+  const [topicId, setTopicId] = useState("");
+  const act = (fn: () => Promise<unknown>) => fn().then(onChange).catch(fail);
+  return (
+    <Card className="space-y-3 p-5">
+      <h2 className="font-semibold">Your own material</h2>
+      <p className="text-sm text-zinc-500">Recent work, results or dates that posts may use for the next two weeks. Posts treat these as true.</p>
+      <Textarea value={text} aria-label="New note" onChange={(e) => setText(e.target.value)} placeholder="What you shipped or learned this week" />
+      <div className="flex flex-wrap gap-2">
+        <Select value={topicId} aria-label="Topic for this note" onChange={(e) => setTopicId(e.target.value)}><option value="">Any topic</option>{v.settings.topics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
+        <Button disabled={text.trim().length < 10} onClick={() => act(async () => { await request("POST", `${base}/notes`, { text, topicId }); setText(""); })}>Add note</Button>
+      </div>
+      <ul className="space-y-2">{v.notes.map((n) => <li key={n.id} className="flex gap-2 text-sm"><span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{n.text}</span><Button size="sm" variant="ghost" aria-label="Remove note" icon={<Trash2 className="size-4" />} onClick={() => act(() => request("DELETE", `${base}/notes/${n.id}`))} /></li>)}</ul>
+    </Card>
+  );
+}
+
+function Inner({ brandId }: { brandId: string }) {
+  const { toast, fail } = useToast();
+  const [params, setParams] = useSearchParams();
+  const [v, setV] = useState<View | null>(null);
+  const [writing, setWriting] = useState(false);
+  const base = `/api/brands/${brandId}/linkedin`;
+  const load = () => request<View>("GET", base).then(setV).catch(fail) as Promise<void>;
+  useEffect(() => { void load(); }, [brandId]);
+  useEffect(() => {
+    const error = params.get("error");
+    if (error) toast("error", error);
+    else if (params.get("connected")) toast("success", "LinkedIn connected");
+    if (error || params.get("connected")) { params.delete("error"); params.delete("connected"); setParams(params, { replace: true }); }
+  }, []);
+  if (!v) return <Skeleton className="h-96" />;
+  const wanted = params.get("draft");
+  const order = (d: LinkedInDraft) => (d.id === wanted ? 0 : d.status === "pending" || d.status === "failed" || d.status === "unknown" ? 1 : 2);
+  const drafts = [...v.drafts].sort((a, b) => order(a) - order(b));
+  const write = async () => { setWriting(true); try { await request("POST", `${base}/drafts`, {}); } catch (e) { fail(e); } finally { await load(); setWriting(false); } };
+  return (
+    <>
+      <PageHeader title="LinkedIn" subtitle="A post is written every day. You approve it, then it goes out." actions={v.settings.topics.length > 0 && v.llm ? <Button loading={writing} onClick={write}>Write one now</Button> : undefined} />
+      <div className="space-y-4">
+        {v.account && (v.account.expired || v.account.daysLeft <= 10) && <Notice><p>{v.account.expired ? "The LinkedIn connection has expired, so posts can't go out." : `The LinkedIn connection ends on ${day(v.account.expiresAt)}.`} Use Reconnect below.</p></Notice>}
+        {v.settings.enabled && (!v.mailReady || !v.notifyTo.length) && <Notice><p>{v.mailReady ? "Add an email address below to be asked for approvals." : "Email isn't set up on the server, so you won't be asked for approvals. New posts still appear on this page."}</p></Notice>}
+        {v.today?.error && !v.today.done && <Notice><p>Today's post isn't written yet: {v.today.error}</p></Notice>}
+        {drafts.length ? drafts.slice(0, 12).map((d) => <Draft key={d.id} d={d} v={v} base={base} brandId={brandId} onChange={load} />) : <EmptyState icon={<Send className="size-6" />} title="No posts yet">Add your topics below, then write the first one.</EmptyState>}
+        <div className="grid items-start gap-4 pt-4 lg:grid-cols-2"><div className="space-y-4"><Connection v={v} base={base} onChange={load} /><Notes v={v} base={base} onChange={load} /></div><Daily v={v} base={base} onChange={load} /></div>
+      </div>
+    </>
+  );
+}
+
+export default function LinkedInPage() {
+  const { brandId, setBrandId, brands } = useBrands();
+  const [params] = useSearchParams();
+  const asked = params.get("brand");
+  // the link in an email opens the right brand
+  useEffect(() => { if (asked && asked !== brandId && brands.some((b) => b.id === asked)) setBrandId(asked); }, [asked, brands.length]);
+  return <NeedBrand>{(id) => <Inner key={id} brandId={id} />}</NeedBrand>;
+}

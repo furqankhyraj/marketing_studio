@@ -1550,3 +1550,56 @@ export interface Asset {
   aiJobId?: ID;                 // made by local AI generation
   prompt?: string;
 }
+
+// ---------- LinkedIn posts (server/src/linkedin*.ts) ----------
+/** One subject of the daily post. Topics alternate by day. */
+export interface LinkedInTopic {
+  id: string;
+  name: string;                 // "AI", "Fintech"
+  brief: string;                // what makes a good post on it
+  feeds: string[];              // public https RSS/Atom feeds the facts come from
+  promote?: { name: string; url: string; about?: string }; // product to name in the post; described only from its own page
+}
+export interface LinkedInSettings {
+  enabled: boolean;             // write a draft every day (nothing is ever posted without approval)
+  time: string;                 // HH:MM local
+  timezone: string;
+  audience: string;
+  signature: string;            // name shown on the image
+  topics: LinkedInTopic[];
+  notifyEmails: string[];       // who is asked to approve (default: the daily email's recipients)
+}
+/** Real material from the owner (recent work, figures they vouch for). Facts in notes may be used in posts. */
+export interface LinkedInNote { id: ID; text: string; topicId?: string; createdAt: string; expiresAt: string }
+/** The card the server draws. */
+export interface LinkedInCard { layout: "statement" | "points" | "contrast"; eyebrow: string; headline: string; highlight?: string; points?: string[] }
+export interface LinkedInSource { id: string; title: string; url?: string; kind: "news" | "note" | "product" }
+export interface LinkedInEvidence { claim: string; sourceId: string; quote: string }
+export interface LinkedInDraft {
+  id: ID;
+  brandId: ID;
+  date: string;                 // local YYYY-MM-DD it was written for
+  topicId?: string;
+  topicName?: string;
+  text: string;
+  altText: string;
+  card?: LinkedInCard;          // absent when the owner replaced the image
+  imageUrl: string;
+  imageSha: string;
+  hooks: string[];              // alternative first lines
+  sources: LinkedInSource[];
+  evidence: LinkedInEvidence[];
+  warnings: string[];
+  origin: "daily" | "manual" | "agent";
+  status: "pending" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // unknown: LinkedIn may have posted it, check there
+  approval?: TextApproval;      // of exactly this text, alt text and image
+  contentHash: string;
+  postUrn?: string;
+  postUrl?: string;
+  postedAt?: string;
+  error?: string;
+  notifiedAt?: string;
+  notifyError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
