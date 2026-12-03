@@ -187,13 +187,13 @@ test("create ad set: Karachi radius, ages, interests, Advantage+ audience, place
 test("create creative: image and video specs, Instagram identity from the Page, copy warnings, https only", async () => {
   reset();
   const lint = (t: string) => (/unlock/i.test(t) ? ['"unlock": machine-sounding'] : []);
-  const img = await write.planCreateCreative(g(), ACCOUNT, { pageId: "4242" }, { imageHash: "abc123", primaryText: "280GSM. Cut for Karachi heat. Unlock your style today with our new heavyweight tee collection made for summer evenings in the city.", headline: "The Heavyweight Tee", link: "https://sample.store/tee?utm_source=meta" }, lint);
+  const img = await write.planCreateCreative(g(), ACCOUNT, { pageId: "4242" }, { imageHash: "abc123", primaryText: "280GSM. Cut for Karachi heat. Unlock your style today with our new heavyweight tee collection made for summer evenings in the city.", headline: "The Heavyweight Tee", link: "https://store.example.test/tee?utm_source=meta" }, lint);
   const spec = img.request.params.object_story_spec as any;
   assert.equal(spec.page_id, "4242");
   assert.equal(spec.instagram_user_id, "17841400000000001");
   assert.equal(spec.link_data.image_hash, "abc123");
   assert.equal(spec.link_data.name, "The Heavyweight Tee");
-  assert.deepEqual(spec.link_data.call_to_action, { type: "SHOP_NOW", value: { link: "https://sample.store/tee?utm_source=meta" } });
+  assert.deepEqual(spec.link_data.call_to_action, { type: "SHOP_NOW", value: { link: "https://store.example.test/tee?utm_source=meta" } });
   assert.ok(img.warnings.some((w) => /@sample\.store/.test(w)));
   assert.ok(img.warnings.some((w) => /See more/.test(w)));
   assert.ok(img.warnings.some((w) => /Copy: "unlock"/.test(w)));
