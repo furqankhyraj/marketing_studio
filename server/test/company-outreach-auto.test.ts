@@ -293,6 +293,26 @@ test("an error shows on the lead at once, the owner hears about several in a row
   O.saveOutreach({ auto: false });
 });
 
+test("with enough leads ready, research still completes known ones, up to 150 websites a day, but adds no new ones", async () => {
+  mock.timers.setTime(Date.parse("2026-12-16T15:00:00Z"));
+  on();
+  await M.mailTick();
+  for (let i = 0; i < 50; i++) lead(`Ready${i} Eyes`);
+  for (let i = 0; i < 160; i++) lead(`Gap${i} Eyes`, { email: "" });
+  sites["gap0.example"] = page("Gap0 Eyes", "info@gap0.example");
+  let looked = 0;
+  P.places.read = async () => (looked++, []);
+  const gaps = () => O.all().filter((l) => l.name.startsWith("Gap"));
+  await A.research();
+  assert.equal(gaps().find((l) => l.name === "Gap0 Eyes")!.email, "info@gap0.example");
+  assert.equal(gaps().filter((l) => l.readAt).length, 150);
+  mock.timers.setTime(Date.parse("2026-12-17T15:00:00Z"));
+  await M.mailTick();
+  await A.research();
+  assert.equal(gaps().filter((l) => l.readAt).length, 160);
+  assert.equal(looked, 0);
+});
+
 test("rules: companies, domains and time zones", () => {
   assert.equal(S.companyOnSite("Site by Other Studio Ltd. VAT 123456789", "Sample Eyes"), undefined);
   assert.match(S.companyOnSite("© 2026 Sample Vision Ltd. All rights reserved", "Sample Eyes")!, /Sample Vision Ltd/);

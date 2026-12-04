@@ -1,6 +1,6 @@
 // Automatic outreach, when the owner has switched it on (Outreach → Sending). It covers first emails only.
 // One lead at a time: read their website now, write the email, have every claim compared with that text in a separate run, send.
-// Anything that doesn't pass waits for the owner in Approvals. Once a day it also looks for new leads when few are left.
+// Anything that doesn't pass waits for the owner in Approvals. Once a day it also completes the leads it has, and looks for new ones when few are left.
 import { nanoid } from "nanoid";
 import type { CompanyRun, Lead } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -137,19 +137,20 @@ async function handle(l: Lead, now: number) {
 
 // ---------- new leads ----------
 let searching = false;
-/** Once a day, when few usable leads are left. Costs nothing: no Claude here. */
+/** Once a day: fills in what is missing about the leads we have, then looks for new ones when few are usable. Costs nothing: no Claude here. */
 export async function research() {
-  if (searching || off() || workerMode() || db.getSetting("companyLeadSearch") === today() || all().filter(usable.is).length >= FEW) return;
+  if (searching || off() || workerMode() || db.getSetting("companyLeadSearch") === today()) return;
   searching = true;
   db.setSetting("companyLeadSearch", today());
   let visits = 0;
   let filled = 0;
   let found = 0;
-  const enough = () => visits >= VISITS || !!off() || all().filter(usable.is).length >= FEW;
+  const done = () => visits >= VISITS || !!off();
+  const enough = () => done() || all().filter(usable.is).length >= FEW;
   try {
     // first the leads we already have, but know too little about
     for (const { id } of all("new").filter((l) => !l.readAt && !l.skip && ownDomain(l.website) && (l.country === "UK" || l.country === "US") && (!l.email || (l.country === "UK" && !l.company)))) {
-      if (enough()) break;
+      if (done()) break;
       visits++;
       const l = get(id);
       const site = await readSite(l.website).catch(() => undefined);
@@ -190,7 +191,7 @@ export async function research() {
   } finally {
     searching = false;
   }
-  say(undefined, WHO, `Looked for leads: ${found} new, ${filled} older ones completed, ${visits} websites read`);
+  if (visits) say(undefined, WHO, `Looked for leads: ${found} new, ${filled} older ones completed, ${visits} websites read`);
 }
 const freeEmail = (s: Site) => s.emails.find((e) => !barred(e) && !all().some((l) => l.email === e)) ?? "";
 /** What most leads of this trade were offered. */
