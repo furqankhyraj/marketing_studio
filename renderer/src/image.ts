@@ -1,13 +1,12 @@
-// Single-image feed posts: render the "ImagePost" composition as one still (JPEG for Instagram + a small thumb).
-// Re-exported from index.ts. Uses index.ts's shared bundle/browser helpers (function declarations, so the
-// circular import is safe: they are only called at render time).
+// Single-image feed posts and Pinterest pins: one still of the "ImagePost" / "PinImage" composition
+// (JPEG for Instagram + a small thumb), captured by the studio's own frame runtime (./frames, no Remotion).
+// Re-exported from index.ts. probe() comes from index.ts (function declaration, so the circular import is
+// safe: it is only called at render time).
 import path from "node:path";
 import fs from "node:fs/promises";
-import { renderStill as remotionRenderStill, selectComposition } from "@remotion/renderer";
 import type { ImageDesign, ImageSpec, MediaRef, PinImageSpec } from "../../shared/types.ts";
-import { getServeUrl, withBrowser, probe } from "./index.ts";
-
-const TIMEOUT = 90_000;
+import { probe } from "./index.ts";
+import { renderStillFrames } from "./frames/host.ts";
 
 export const IMAGE_DESIGNS: { id: ImageDesign; name: string; description: string; fields: string[] }[] = [
   { id: "quote", name: "Quote card", description: "Big quote in the brand's heading font with an accent quote mark and author line.", fields: ["headline", "author", "cta"] },
@@ -54,28 +53,12 @@ export async function renderImagePost(spec: ImageSpec, outDir: string): Promise<
   const out = path.resolve(outDir);
   await fs.mkdir(out, { recursive: true });
   const prepared = await prepareImage(spec);
-  const serveUrl = await getServeUrl();
-  const inputProps = { spec: prepared };
   const imagePath = path.join(out, "image.jpg");
   const thumbnailPath = path.join(out, "thumb.jpg");
-  await withBrowser(async (browser) => {
-    const composition = await selectComposition({ serveUrl, id: "ImagePost", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: TIMEOUT });
-    for (const [file, scale, q] of [[imagePath, 1, 93], [thumbnailPath, 0.4, 85]] as const) {
-      await remotionRenderStill({
-        composition,
-        serveUrl,
-        inputProps,
-        frame: 0,
-        output: file,
-        imageFormat: "jpeg",
-        jpegQuality: q,
-        scale,
-        overwrite: true,
-        puppeteerInstance: browser,
-        timeoutInMilliseconds: TIMEOUT,
-      });
-    }
-  });
+  await renderStillFrames("ImagePost", { spec: prepared }, 0, [
+    { file: imagePath, format: "jpeg", quality: 93 },
+    { file: thumbnailPath, format: "jpeg", quality: 85, scale: 0.4 },
+  ]);
   return { imagePath, thumbnailPath };
 }
 
@@ -93,15 +76,11 @@ export async function renderPinImage(spec: PinImageSpec, outDir: string): Promis
     brand: { ...spec.brand, name: spec.brand?.name || "Brand", logoUrl: logoOk ? spec.brand.logoUrl : undefined },
     photos,
   };
-  const serveUrl = await getServeUrl();
-  const inputProps = { spec: prepared };
   const imagePath = path.join(out, "pin.jpg");
   const thumbnailPath = path.join(out, "thumb.jpg");
-  await withBrowser(async (browser) => {
-    const composition = await selectComposition({ serveUrl, id: "PinImage", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: TIMEOUT });
-    for (const [file, scale, q] of [[imagePath, 1, 92], [thumbnailPath, 0.35, 85]] as const) {
-      await remotionRenderStill({ composition, serveUrl, inputProps, frame: 0, output: file, imageFormat: "jpeg", jpegQuality: q, scale, overwrite: true, puppeteerInstance: browser, timeoutInMilliseconds: TIMEOUT });
-    }
-  });
+  await renderStillFrames("PinImage", { spec: prepared }, 0, [
+    { file: imagePath, format: "jpeg", quality: 92 },
+    { file: thumbnailPath, format: "jpeg", quality: 85, scale: 0.35 },
+  ]);
   return { imagePath, thumbnailPath };
 }

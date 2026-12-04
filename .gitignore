@@ -13,3 +13,5 @@ test-output/
 !/README.md
 docs/
 .claude/
+renderer/.frames-cache/
+.mcp.json

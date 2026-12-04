@@ -42,7 +42,7 @@ function buildUrl(path: string, query?: Query): string {
 }
 
 export async function api<T = unknown>(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   opts: { body?: unknown; query?: Query; timeoutMs?: number } = {},
 ): Promise<T> {
@@ -89,6 +89,7 @@ export const get = <T>(path: string, query?: Query) => api<T>("GET", path, { que
 export const post = <T>(path: string, body?: unknown, timeoutMs?: number) =>
   api<T>("POST", path, { body: body ?? {}, timeoutMs });
 export const patch = <T>(path: string, body: unknown) => api<T>("PATCH", path, { body });
+export const put = <T>(path: string, body: unknown) => api<T>("PUT", path, { body });
 export const del = <T>(path: string) => api<T>("DELETE", path);
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

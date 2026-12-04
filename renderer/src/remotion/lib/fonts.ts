@@ -16,6 +16,8 @@ const FAMILIES: { css: string; name: string; faces: string[] }[] = [
   { css: "Montserrat:ital,wght@0,600;0,900;1,900", name: "Montserrat", faces: ["600", "900", "italic 900"] },
   { css: "Fraunces:ital,wght@0,400;0,700;1,400", name: "Fraunces", faces: ["400", "700", "italic 400"] },
   { css: "DM+Serif+Display", name: "DM Serif Display", faces: ["400"] },
+  { css: "Archivo:wght@400;700;800", name: "Archivo", faces: ["400", "700", "800"] },
+  { css: "Assistant:wght@400;600;700", name: "Assistant", faces: ["400", "600", "700"] },
 ];
 
 let loaded = false;
@@ -169,6 +171,9 @@ const known: Record<string, string> = {
   montserrat: FONTS.heavy,
   fraunces: FONTS.soft,
   "dm serif display": FONTS.display,
+  // brand fonts (requested via brain.fonts): loaded above, used when a brand asks for them
+  archivo: `'Archivo', ${URDU}, ${SANS}`,
+  assistant: `'Assistant', ${URDU}, ${SANS}`,
 };
 
 /** If the brand asks for a font we have loaded, use it; otherwise keep the style's own font. */

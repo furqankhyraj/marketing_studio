@@ -23,10 +23,12 @@ registerTools(server);
 registerGrowthTools(server);
 (await import("./etsyTools.ts")).registerEtsyTools(server); // etsy_import, etsy_list_listings, etsy_add_listing, etsy_create_posts
 (await import("./clipTools.ts")).registerClipTools(server); // clips_start_job, clips_job_status, clips_make_custom
+(await import("./aiGenTools.ts")).registerAiGenTools(server); // ai_generate_image, ai_generate_clip, ai_gen_jobs (local ComfyUI)
 (await import("./autopostTools.ts")).registerAutopostTools(server); // create_image_post, update_image_post, get_autopilot, set_autopilot, run_autopilot, autopilot_digest
 (await import("./researchTools.ts")).registerResearchTools(server); // research_start, research_status, research_report, research_apply
 (await import("./playstoreTools.ts")).registerPlayStoreTools(server); // playstore_import, playstore_get
 (await import("./pinterestTools.ts")).registerPinterestTools(server); // pinterest_* (pin queue + publisher-agent loop)
+(await import("./metaAdsTools.ts")).registerMetaAdsTools(server); // meta_ads_* (per-brand ad account: performance, campaigns, ad sets, ads, creatives)
 registerPrompts(server);
 registerResources(server);
 

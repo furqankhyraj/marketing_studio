@@ -5,6 +5,17 @@ import { fileURLToPath } from "node:url";
 export const VERSION = "0.1.0";
 export const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ROOT_DIR = path.resolve(SERVER_DIR, "..");
+
+// Secrets such as META_ACCESS_TOKEN can live in <studio>/.env (gitignored). Variables already set in the
+// environment win; values are never logged.
+const ENV_FILE = path.join(ROOT_DIR, ".env");
+if (fs.existsSync(ENV_FILE) && !process.env.SOCIAL_MCP_NO_DOTENV) {
+  try {
+    process.loadEnvFile(ENV_FILE);
+  } catch (e) {
+    console.error(`[config] could not read .env: ${(e as Error).message.split("\n")[0]}`);
+  }
+}
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, "data"));
 export const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 export const RENDERS_DIR = path.join(DATA_DIR, "renders");

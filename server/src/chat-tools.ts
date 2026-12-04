@@ -21,6 +21,7 @@ import { MAX_HASHTAGS } from "./hashtags.ts";
 import * as ig from "./instagram.ts";
 import type { ChatTool, ToolCtx, ToolResult } from "./chat-agent.ts";
 import { etsyChatTools } from "./etsy-chat.ts";
+import { aiGenChatTools } from "./aigen-chat.ts";
 import { clipsChatTools } from "./clips-chat.ts";
 import { autopostChatTools } from "./chat-autopost.ts";
 
@@ -1168,6 +1169,7 @@ export function buildTools(): ChatTool[] {
   ];
   tools.push(...autopostChatTools()); // image posts + autopilot (chat-autopost.ts)
   tools.push(...etsyChatTools()); // etsy_import, etsy_list_listings, etsy_create_posts (etsy-chat.ts)
+  tools.push(...aiGenChatTools()); // ai_generate_image, ai_generate_clip, ai_gen_jobs (aigen-chat.ts)
   tools.push(...clipsChatTools()); // clips_start_job, clips_job_status, clips_make_custom (clips-chat.ts)
   return tools;
 }

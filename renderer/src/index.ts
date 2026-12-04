@@ -16,6 +16,7 @@ import {
 import type { CarouselSpec, CaptionStyleMeta, MediaRef, ReelSpec, StyleMeta } from "../../shared/types.ts";
 import { openerSeconds } from "../../shared/opener.ts";
 import { CAPTION_STYLES, STYLE_LIST } from "./remotion/styles/meta.ts";
+import { renderStillFrames, withBrowser as framesBrowser } from "./frames/host.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY = path.join(HERE, "remotion", "entry.ts");
@@ -228,24 +229,12 @@ export async function renderCarousel(spec: CarouselSpec, outDir: string): Promis
   const out = path.resolve(outDir);
   await fs.mkdir(out, { recursive: true });
   const prepared = await prepareCarousel(spec);
-  const serveUrl = await getServeUrl();
   const imagePaths: string[] = [];
-  await withBrowser(async (browser) => {
+  // Frame runtime (./frames): each slide is the style's scene at frame 75, once entrances have settled.
+  await framesBrowser(async (browser) => {
     for (let i = 0; i < prepared.slides.length; i++) {
-      const inputProps = { spec: prepared, index: i };
-      const composition = await selectComposition({ serveUrl, id: "CarouselSlide", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT });
       const file = path.join(out, `slide-${String(i + 1).padStart(2, "0")}.png`);
-      await remotionRenderStill({
-        composition,
-        serveUrl,
-        inputProps,
-        frame: Math.min(composition.durationInFrames - 1, 75), // entrances settled
-        output: file,
-        imageFormat: "png",
-        overwrite: true,
-        puppeteerInstance: browser,
-        timeoutInMilliseconds: DELAY_RENDER_TIMEOUT,
-      });
+      await renderStillFrames("CarouselSlide", { spec: prepared, index: i }, (d) => Math.min(d - 1, 75), [{ file, format: "png" }], browser);
       imagePaths.push(file);
     }
   });
@@ -256,26 +245,9 @@ export async function renderStill(spec: ReelSpec, frame: number, outFile: string
   const file = path.resolve(outFile);
   await fs.mkdir(path.dirname(file), { recursive: true });
   const prepared = await prepareReel(spec);
-  const serveUrl = await getServeUrl();
-  const inputProps = { spec: prepared };
   const ext = path.extname(file).toLowerCase();
-  const imageFormat = ext === ".jpg" || ext === ".jpeg" ? "jpeg" : ext === ".webp" ? "webp" : "png";
-  await withBrowser(async (browser) => {
-    const composition = await selectComposition({ serveUrl, id: "Reel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT });
-    const f = Math.max(0, Math.min(composition.durationInFrames - 1, Math.round(Number(frame) || 0)));
-    await remotionRenderStill({
-      composition,
-      serveUrl,
-      inputProps,
-      frame: f,
-      output: file,
-      imageFormat,
-      jpegQuality: imageFormat === "jpeg" ? 90 : undefined,
-      overwrite: true,
-      puppeteerInstance: browser,
-      timeoutInMilliseconds: DELAY_RENDER_TIMEOUT,
-    });
-  });
+  const format = ext === ".jpg" || ext === ".jpeg" ? "jpeg" : ext === ".webp" ? "webp" : "png";
+  await renderStillFrames("Reel", { spec: prepared }, Math.round(Number(frame) || 0), [{ file, format, quality: format === "png" ? undefined : 90 }]);
   return file;
 }
 

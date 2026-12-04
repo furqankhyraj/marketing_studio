@@ -31,6 +31,8 @@ app.use((req, _res, next) => {
 });
 (await import("./music.ts")).registerMusicRoutes(app); // music library, /api/music, POST /api/posts/:id/music, music settings
 (await import("./etsy.ts")).registerEtsyRoutes(app); // Etsy shop → listings → posts (+ etsyApiKey setting, brand etsyShop); see CONTRACTS.md "Etsy shop"
+(await import("./aigen.ts")).registerAiGenRoutes(app); // local AI images (FLUX.2 klein) + motion clips (Wan 2.2 5B) via ComfyUI → brand assets
+(await import("./meta-ads/routes.ts")).registerMetaAdsRoutes(app); // Meta (Facebook/Instagram) Ads per brand: accounts, performance, campaigns/ad sets/ads, creatives
 
 // Static files: only uploads/ and renders/ (never the DB)
 const staticOpts = { fallthrough: false, maxAge: "1h" };

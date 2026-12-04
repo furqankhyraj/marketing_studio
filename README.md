@@ -9,7 +9,7 @@ Stop renting five SaaS tools. Run the whole pipeline on your own laptop: researc
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT">
-  <img src="https://img.shields.io/badge/MCP-78%20tools-6E56CF" alt="MCP tools">
+  <img src="https://img.shields.io/badge/MCP-97%20tools-6E56CF" alt="MCP tools">
   <img src="https://img.shields.io/badge/runs-100%25%20local-success" alt="Local">
   <img src="https://img.shields.io/badge/Node-24-339933?logo=node.js&logoColor=white" alt="Node 24">
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
@@ -31,7 +31,7 @@ Social MCP Studio collapses that stack into **one engine you own**, with an **ag
 | A video template tool | 15 Remotion reel styles, 9 caption styles, 6 HTML motion templates, Persian/Islamic art design system |
 | A competitor-intelligence tool | A research engine that reads the Meta, Google and TikTok ad libraries and writes a 30-day strategy |
 | A scheduler + DM automation | Best-time scheduling, keyword comment → reply + DM, Pinterest queue |
-| A "chat with AI about marketing" add-on | 78 typed **MCP tools** so the agent *does* the work, with hard human-approval rails |
+| A "chat with AI about marketing" add-on | 97 typed **MCP tools** so the agent *does* the work, with hard human-approval rails |
 | Your brand data on someone's server | SQLite in a folder you own; your own Claude key or subscription |
 
 > The aim is simple: help people market their work well without paying third parties every month.
@@ -144,6 +144,7 @@ Without either, the app still renders everything; it just uses simpler built-in 
 | Etsy | Settings → Etsy (free seller app key) | import your whole shop |
 | Pexels / Pixabay | Settings → Media (free keys) | stock b-roll for brands without media |
 | Apify | Settings → Research (optional) | automates ad-library scraping; without it, Claude gathers the ads itself |
+| Meta Ads | `.env` → `META_ACCESS_TOKEN` (see [Meta Ads](#meta-ads-per-brand)) | read each brand's ad account: spend, ROAS, campaigns, creatives |
 
 ### 9. Let Claude drive it (optional)
 
@@ -169,7 +170,7 @@ Then just ask: *"Plan next week for my brand, 3 reels and 2 image posts, and sho
 
 ## MCP: drive it from Claude
 
-The `mcp/` package is a **Model Context Protocol** server exposing 78 tools, guided prompts and resources. Claude reads the Brand Brain, plans, creates, waits for renders, inspects results, requests changes and reports back, while hard rules stop it from approving or publishing anything without your explicit say-so in the conversation.
+The `mcp/` package is a **Model Context Protocol** server exposing 97 tools, guided prompts and resources. Claude reads the Brand Brain, plans, creates, waits for renders, inspects results, requests changes and reports back, while hard rules stop it from approving or publishing anything without your explicit say-so in the conversation.
 
 | Domain | Tools |
 |---|---|
@@ -181,6 +182,7 @@ The `mcp/` package is a **Model Context Protocol** server exposing 78 tools, gui
 | Autopilot & calendar | `get_autopilot` `set_autopilot` `run_autopilot` `autopilot_digest` `get_calendar` |
 | Publishing & growth | `approve_post` `publish_now` `preview_publish` `connect_instagram_url` `instagram_insights` `set_growth_options` `create_automation` `list_automations` `delete_automation` `get_comment_log` |
 | Etsy & Play Store | `etsy_import` `etsy_list_listings` `etsy_add_listing` `etsy_create_posts` `playstore_import` `playstore_get` |
+| Meta Ads | `meta_ads_setup` `meta_ads_list_ad_accounts` `meta_ads_status` `meta_ads_connect` `meta_ads_get_account_performance` `meta_ads_list_campaigns` `meta_ads_list_adsets` `meta_ads_list_ads` `meta_ads_get_ad_creatives` `meta_ads_lookup` `meta_ads_estimate_audience` `meta_ads_set_status` `meta_ads_update_daily_budget` `meta_ads_duplicate_adset` `meta_ads_upload_media` `meta_ads_create_campaign` `meta_ads_create_adset` `meta_ads_create_ad_creative` `meta_ads_create_ad` |
 | Pinterest | `pinterest_settings` `pinterest_status` `pinterest_generate` `pinterest_queue` `pinterest_update_pin` `pinterest_claim_next` `pinterest_mark_published` `pinterest_mark_failed` `pinterest_release` |
 
 Prompts: `pinterest_publisher`, course/academy and product-shop playbooks. Resources: `social-mcp://guides/reelspec`, `social-mcp://styles`, `social-mcp://guides/hyperframes`.
@@ -194,6 +196,61 @@ Prompts: `pinterest_publisher`, course/academy and product-shop playbooks. Resou
 - No credentials pass through the agent: Instagram is connected via an OAuth URL the user opens; tokens live in the local SQLite only.
 - Competitor pages and ads enter the research step as quoted data; the strategy they produce only reaches the Brand Brain when a human clicks "apply".
 - Pins are handed out on a 30-minute lease and must be reported back (published / failed / released), so no item is lost between agents.
+
+### Meta Ads (per brand)
+
+Manage each brand's own Facebook / Instagram ad account from Claude, with no third-party ads tool. Every brand links to its own ad account and Page; one Business Manager **System User** token in your business portfolio serves every brand whose ad account it is assigned to, including clients who share their assets with you as a partner.
+
+- **Read:** performance (spend, CTR, CPC, CPM, add to cart, purchases, ROAS in the account's currency), campaigns, ad sets with a targeting summary, ads, creatives.
+- **Change:** pause / resume, daily budgets, duplicate an ad set.
+- **Launch:** upload a studio image or rendered reel → campaign → ad set (city radius, ages, genders, interests, Advantage+ audience, placements, pixel) → creative → ad.
+- **Every write previews first** (exact before → after, warnings, the request that would be sent) and only applies with `confirm: true` plus the preview's `changeId`, after you say yes. If the ad account changed in between, the apply is refused.
+- **Everything is created PAUSED.** Nothing spends until you explicitly resume it. Targets are checked to belong to the brand's own ad account, so one client's ads are never touched while working on another. Every applied change is in the brand's action history.
+
+**Audience check before spending:** `meta_ads_estimate_audience` (or the Audience size check on the dashboard's **Meta Ads** page) asks Meta how many people match a targeting, split by age, gender or city. Read-only.
+
+**Easiest start:** open **Meta Ads** in the dashboard (Grow → Meta Ads) or ask Claude *"run meta_ads_setup for Sample Store"*. It shows each step with ✓ / ○ and a link that opens the exact Meta page (System users, the client's Partners page, your app), and tells you which token permissions are missing.
+
+**1. Create a System User token (once, about 5 minutes).** No app review or OAuth is needed for your own ad accounts.
+
+1. [business.facebook.com](https://business.facebook.com) → **Business Settings** → **Users → System users** → **Add**. Name it e.g. `studio-ads`, role **Admin** (or Employee).
+2. **Assign assets** → for each brand: its **Ad account** (Manage campaigns, or View performance for read-only) and its **Page**.
+3. **Apps → Add** a Business-type app you own (Meta for Developers → Create app → Business), then add it to the System User.
+4. **Generate new token** → pick that app → expiry **Never** → permissions `ads_read`, `ads_management`, `business_management`, `pages_read_engagement`, `pages_show_list`, `pages_manage_ads`, `instagram_basic` → copy the token.
+5. **Client brands:** in the client's portfolio, **Partners → Add → Give a partner access to your assets** with your business id; share the ad account, Page, Instagram account and dataset. Then assign them to your System User.
+
+**2. Put it in `.env`** (in the studio folder, next to `package.json`; `.env` is gitignored and the token is never logged or returned by the API):
+
+```bash
+cp .env.example .env
+```
+
+```ini
+META_ACCESS_TOKEN=EAA...            # the System User token
+META_API_VERSION=v27.0              # optional; defaults to the SDK's version
+META_AD_ACCOUNT_ID=act_1234567890   # optional: copied onto ONE brand with meta_ads_connect fromEnv
+META_PAGE_ID=1234567890             # optional, same
+```
+
+Restart the server (`npm start`) after editing `.env`.
+
+**3. Check it against your real account (read-only, no changes):**
+
+```bash
+cd server && npm run meta:smoke
+```
+
+**4. Link each brand** from Claude: *"List my Meta ad accounts and connect act_… with Page … to brand Sample Store."* (`meta_ads_list_ad_accounts` → `meta_ads_connect`). A brand in a different Business Manager can have its own token: `PUT /api/brands/:id/meta-ads {"token": "…"}` (stored write-only in the local database; `""` removes it).
+
+**5. Add the studio to Claude Code** (the Meta tools are part of the studio's MCP server). `npm run mcp:config` prints the exact command with your paths; it looks like:
+
+```bash
+claude mcp add social-mcp-studio --scope user -e SOCIAL_MCP_API=http://localhost:4300 -- node /path/to/studio/mcp/node_modules/tsx/dist/cli.mjs /path/to/studio/mcp/src/index.ts
+```
+
+Then ask: *"How did Sample Store's Meta ads do last 7 days, by campaign? Which ad set has the best ROAS?"* Money is shown in each ad account's own currency.
+
+Errors come back as plain instructions: an expired or invalid token, a missing permission (with the permission name), a rate limit (code 17 / 80004, with the wait time; reads back off and retry automatically) or an invalid parameter.
 
 ### Multi-agent workflows
 
@@ -244,7 +301,7 @@ flowchart LR
 | `hyperframes/` | HTML + GSAP, Chromium | Template and free-form HTML reels |
 | `voice/` | Kokoro, Piper, whisper.cpp | TTS in four languages, word timings, stock search |
 | `web/` | Vite, React 19 | Dashboard: Home, Brand Brain, Plan, Approve, Calendar, Autopilot, Research, Clips, Etsy, Pinterest, Instagram, Automations, Library, Styles, Settings |
-| `mcp/` | `@modelcontextprotocol/sdk`, zod | 78 tools, prompts, resources |
+| `mcp/` | `@modelcontextprotocol/sdk`, zod | 97 tools, prompts, resources |
 | `shared/` | TypeScript | Contracts shared by all packages |
 
 ---

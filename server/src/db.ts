@@ -110,7 +110,7 @@ export function updateBrand(id: string, fn: (b: Brand) => void): Brand | undefin
 }
 export function deleteBrand(id: string) {
   for (const t of ["assets", "audits", "posts", "automations", "comment_log"]) db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id);
-  for (const t of ["pins", "etsy_listings"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }
+  for (const t of ["pins", "etsy_listings", "meta_ads_creds"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }
   db.prepare("DELETE FROM brands WHERE id = ?").run(id);
 }
 export interface IgCreds {

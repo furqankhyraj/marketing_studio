@@ -29,7 +29,7 @@ export function mockEnabled(): boolean {
 }
 const MOCK = mockEnabled();
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   if (MOCK) {

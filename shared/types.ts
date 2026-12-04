@@ -1004,3 +1004,193 @@ export interface Brand {
 export interface Settings {
   apifyTokenSet?: boolean;      // Apify API token stored (ad libraries, Instagram profiles, Google search)
 }
+
+// ---------- Meta Ads (server/src/meta-ads/*) ----------
+// One brand ↔ one ad account + Page. Credentials: a per-brand System User token (stored write-only) or the global
+// META_ACCESS_TOKEN from .env. Money is in the ad account's own currency, in major units (e.g. 1500.5 PKR).
+export interface MetaAdsBrandConfig {
+  adAccountId?: string;         // "act_1234567890"
+  pageId?: string;              // Facebook Page the ads run from
+  instagramUserId?: string;     // Instagram account ads show as (else looked up from the Page)
+  pixelId?: string;             // Meta Pixel / dataset for sales campaigns
+  clientBusinessId?: string;    // the client's business portfolio, when it is not yours (setup links)
+}
+export interface Brand {
+  metaAds?: MetaAdsBrandConfig;
+}
+export interface MetaAdsStatus {
+  brandId: ID;
+  adAccountId?: string;
+  pageId?: string;
+  tokenSource: "brand" | "env" | "none"; // the token itself is never returned
+  apiVersion: string;           // e.g. "v27.0"
+  account?: MetaAdAccount;      // filled when ?check=1 and the token works
+  error?: string;
+}
+export interface MetaAdAccount {
+  id: string;                   // act_…
+  name: string;
+  currency: string;             // ISO code, e.g. "PKR"
+  timezone?: string;
+  status: string;               // ACTIVE | DISABLED | UNSETTLED | PENDING_RISK_REVIEW | …
+  amountSpent?: number;         // lifetime, major units
+  spendCap?: number;
+  business?: string;
+}
+export type MetaLevel = "account" | "campaign" | "adset" | "ad";
+export interface MetaPerformanceRow {
+  level: MetaLevel;
+  id?: string;
+  name?: string;
+  campaignName?: string;        // parent names at adset/ad level
+  adsetName?: string;
+  dateStart: string;
+  dateStop: string;
+  spend: number;
+  impressions: number;
+  reach: number;
+  frequency: number;
+  ctr: number;                  // % (all clicks / impressions)
+  cpc: number;
+  cpm: number;
+  linkClicks: number;
+  addToCart: number;
+  purchases: number;
+  purchaseValue: number;
+  roas: number;                 // purchaseValue / spend (Meta's purchase_roas when present)
+}
+export interface MetaPerformance {
+  accountId: string;
+  currency: string;
+  level: MetaLevel;
+  range: { datePreset?: string; since?: string; until?: string };
+  totals: Omit<MetaPerformanceRow, "level" | "id" | "name" | "campaignName" | "adsetName">;
+  rows: MetaPerformanceRow[];
+}
+export interface MetaCampaign {
+  id: string;
+  name: string;
+  status: string;               // configured status: ACTIVE | PAUSED | ARCHIVED
+  effectiveStatus: string;      // what is actually delivering
+  objective?: string;
+  dailyBudget?: number;         // major units (campaign budget optimisation), else set per ad set
+  lifetimeBudget?: number;
+  bidStrategy?: string;
+  startTime?: string;
+  stopTime?: string;
+}
+export interface MetaAdSet {
+  id: string;
+  name: string;
+  campaignId: string;
+  status: string;
+  effectiveStatus: string;
+  optimizationGoal?: string;
+  billingEvent?: string;
+  dailyBudget?: number;
+  lifetimeBudget?: number;
+  bidAmount?: number;
+  startTime?: string;
+  endTime?: string;
+  targetingSummary?: string;    // "PK: Karachi +40km · 18–34 · all genders · Advantage+ audience on"
+}
+export interface MetaAd {
+  id: string;
+  name: string;
+  adsetId: string;
+  campaignId: string;
+  status: string;
+  effectiveStatus: string;
+  creativeId?: string;
+}
+export interface MetaAdCreative {
+  adId: string;
+  creativeId?: string;
+  name?: string;
+  primaryText?: string;         // body
+  headline?: string;            // title
+  description?: string;
+  callToAction?: string;
+  linkUrl?: string;
+  imageUrls: string[];
+  videoIds: string[];
+  videoUrls: string[];          // source URLs when the token can read them (temporary)
+  thumbnailUrl?: string;
+  instagramPermalink?: string;
+  variants?: { primaryText?: string[]; headlines?: string[] }; // dynamic creative / asset feed options
+}
+
+// Writes (phase 2: status / budget / duplicate; phase 3: upload / create). Preview by default; confirm applies.
+export interface MetaWriteResult {
+  mode: "preview" | "applied";
+  action: string;               // set_status | update_daily_budget | duplicate_adset | upload_media | create_campaign | create_adset | create_creative | create_ad
+  changeId: string;             // pass back with confirm:true; refused if the live state changed since the preview
+  summary: string;
+  target?: { type: string; id?: string; name?: string };
+  before: unknown;
+  after: unknown;
+  warnings: string[];
+  request?: { method: string; path: string; params: Record<string, unknown> }; // preview: exactly what would be sent (no token)
+  result?: Record<string, unknown>;  // applied: new ids etc.
+}
+export interface MetaAdsSetupStep {
+  id: string;
+  title: string;
+  status: "done" | "todo" | "blocked" | "unknown";
+  detail: string;
+  link?: string;                // opens the exact Meta page for this business / client / app
+  linkLabel?: string;
+}
+export interface MetaAdsSetupGuide {
+  brandId: ID;
+  apiVersion: string;
+  businessId?: string;          // your business portfolio (owns the app + System User)
+  appId?: string;
+  clientBusinessId?: string;
+  steps: MetaAdsSetupStep[];
+  next?: string;                // id of the first step that still needs doing
+  readyToRead: boolean;
+  readyToLaunch: boolean;
+}
+
+// ---------- Local AI generation (server/src/aigen.ts) ----------
+// Images (FLUX.2 klein 4B) and short motion clips (Wan 2.2 TI2V-5B) generated on this machine through a local
+// ComfyUI server (COMFYUI_URL, default http://127.0.0.1:8188). One job runs at a time; results become brand assets.
+export type AiGenKind = "image" | "clip";
+export type AiGenAspect = "9:16" | "1:1" | "16:9" | "4:5";
+export type AiGenStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+export interface AiGenJob {
+  id: ID;
+  brandId: ID;
+  kind: AiGenKind;
+  status: AiGenStatus;
+  prompt: string;
+  negativePrompt?: string;      // clips only
+  width: number;
+  height: number;
+  frames?: number;              // clips: 4n+1 frames at 24 fps
+  steps: number;
+  seed: number;
+  startAssetId?: ID;            // clips: animate this image asset (image-to-video); else text-to-video
+  progress: number;             // 0..1
+  etaSec?: number;
+  error?: string;
+  assetId?: ID;                 // result asset (image/png or video/mp4)
+  assetUrl?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+export interface AiGenStatusInfo {
+  url: string;
+  online: boolean;
+  error?: string;
+  device?: string;
+  ready: { image: boolean; clip: boolean };
+  missing: string[];            // model files ComfyUI does not have
+  queue: { queued: number; running?: ID };
+}
+export interface Asset {
+  aiJobId?: ID;                 // made by local AI generation
+  prompt?: string;
+}
