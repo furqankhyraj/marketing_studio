@@ -14,7 +14,7 @@ process.env.DATA_DIR = DATA;
 process.env.ANTHROPIC_API_KEY = "test-key";
 const api: StandIn = await startStandIn();
 process.env.ANTHROPIC_BASE_URL = api.url;
-for (const k of ["RESEND_API_KEY", "SMTP_HOST", "MAIL_FROM", "GITHUB_TRAFFIC_TOKEN"]) delete process.env[k];
+for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "RESEND_API_KEY", "SMTP_HOST", "MAIL_FROM", "GITHUB_TRAFFIC_TOKEN"]) delete process.env[k];
 
 const db = await import("../src/db.ts");
 const S = await import("../src/company/store.ts");

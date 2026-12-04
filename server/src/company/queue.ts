@@ -7,6 +7,8 @@ import { nowIso } from "../config.ts";
 import { workerMode } from "../cloud-config.ts";
 import { addDays, atLocal } from "../dailyjobs-core.ts";
 import * as db from "../db.ts";
+import { llmMode } from "../llm.ts";
+import { NO_ACCESS } from "./agent.ts";
 import { roleName } from "./roles.ts";
 import { advance, afterWork, work } from "./social.ts";
 import { claimJob, endJob, getTask, listRuns, listTasks, onWork, openJobs, paused, renewLease, requeueJob, saveRun, say, staleJobs, today, updateTask, WaitError, type Job } from "./store.ts";
@@ -19,7 +21,7 @@ let alertOwner: (subject: string, text: string) => void = () => {};
 export const onFailure = (fn: typeof alertOwner) => void (alertOwner = fn);
 
 /** Why agents can't work right now (undefined = they can). */
-export const blocked = (): string | undefined => (db.anthropicKey() ? undefined : "Add an Anthropic API key in Settings so the agents can work");
+export const blocked = (): string | undefined => (llmMode() ? undefined : NO_ACCESS);
 
 export function pump() {
   while (started && active < AT_ONCE && !paused() && !blocked()) {
@@ -33,7 +35,7 @@ export function pump() {
   }
 }
 
-const temporary = (e: any) => e instanceof Anthropic.APIError && (e.status === undefined || e.status === 408 || e.status === 429 || e.status >= 500);
+const temporary = (e: any) => e?.temporary === true || e instanceof Anthropic.APIError && (e.status === undefined || e.status === 408 || e.status === 429 || e.status >= 500);
 
 function failTask(taskId: string, who: string, reason: string) {
   const t = updateTask(taskId, (x) => Object.assign(x, { status: "failed", nextStep: `${who} couldn't finish: ${reason}` }));
@@ -58,9 +60,9 @@ export async function runJob(job: Job) {
     const reason = String(e?.message ?? e).slice(0, 500);
     if (e instanceof WaitError) {
       close({ status: "stopped", error: reason });
-      const until = e.reason === "budget" ? atLocal(addDays(today(), 1), { h: 0, mi: 1 }, db.getSettings().timezone) : new Date();
+      const until = e.reason === "budget" ? atLocal(addDays(today(), 1), { h: 0, mi: 1 }, db.getSettings().timezone) : new Date(Date.now() + (e.reason === "usage" ? 3600_000 : 0));
       requeueJob(job, until, e.reason, true);
-      updateTask(job.taskId, (x) => void (x.nextStep = `${reason}. Carries on ${e.reason === "budget" ? "tomorrow, or when you raise the limit" : "when you resume"}`));
+      updateTask(job.taskId, (x) => void (x.nextStep = `${reason}. Carries on ${e.reason === "budget" ? "tomorrow, or when you raise the limit" : e.reason === "usage" ? "by itself: it tries again every hour" : "when you resume"}`));
       say(job.taskId, who, reason, "info");
       return;
     }

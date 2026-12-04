@@ -58,7 +58,7 @@ export default function CompanyPage() {
       <PageHeader
         icon={<Building2 className="size-5" />}
         title="Company"
-        subtitle={s ? `${usd(s.spentToday)} of ${usd(s.dailyLimit)} used by the agents today, including runs in progress` : "Your agents' work in one place"}
+        subtitle={s ? `${usd(s.spentToday)} of ${usd(s.dailyLimit)} used by the agents today, including runs in progress${s.runsOn === "subscription" ? ". Runs on your Claude subscription: counted at API prices, not billed" : ""}` : "Your agents' work in one place"}
         actions={s && <Button icon={s.paused ? <Play className="size-4" /> : <Pause className="size-4" />} variant={s.paused ? "primary" : "secondary"} onClick={() => setPaused(!s.paused)}>{s.paused ? "Resume agents" : "Pause agents"}</Button>}
       />
       <nav className="-mx-4 mb-5 flex overflow-x-auto border-b border-zinc-200 px-2 [scrollbar-width:none] sm:gap-1 sm:px-4 dark:border-zinc-800" aria-label="Company">
@@ -294,7 +294,7 @@ function TaskDrawer({ id, onClose, reload }: { id: string; onClose: () => void; 
               <Badge tone={STATUS[t.status].tone}>{STATUS[t.status].label}</Badge>
               <Badge>{DEPT[t.department]}</Badge>
               {t.agent && <Badge tone="violet">{agentName(t.agent)}</Badge>}
-              {!!d.runs.length && <Badge>{usd(d.runs.reduce((a, r) => a + r.costUsd, 0))} spent</Badge>}
+              {!!d.runs.length && <Badge>{usd(d.runs.reduce((a, r) => a + r.costUsd, 0))} used</Badge>}
             </div>
             {t.nextStep && <p className="mt-3 font-medium">{t.nextStep}</p>}
             {t.detail && <Text className="mt-3">{t.detail}</Text>}
@@ -562,10 +562,10 @@ function Settings({ onChange }: { onChange: () => void }) {
   };
   return (
     <Card className="max-w-2xl space-y-5 p-5">
-      <Field label="Daily spending limit for agents (US dollars)" hint={`The day starts at midnight, ${s.timezone}. Other Studio text (captions, plans, answers) isn't counted here. Agents use ${s.model}.`}>
+      <Field label="Daily limit for agents (US dollars)" hint={`${s.runsOn === "subscription" ? "On your subscription nothing is billed per run. The limit, counted at API prices, stops the agents from using up your plan. " : ""}The day starts at midnight, ${s.timezone}. Other Studio text (captions, plans, answers) isn't counted here. Agents use ${s.model}.`}>
         <Input type="number" min={0} max={200} step="0.5" value={f.dailyLimit ?? s.dailyLimit} onChange={(e) => setF({ ...f, dailyLimit: e.target.value })} aria-label="Daily spending limit" />
       </Field>
-      <div className="text-sm"><b>Anthropic API key:</b> {s.apiKeySet ? "added" : <>missing. <Link to="/settings" className="font-medium underline">Add it in Studio's settings</Link></>}</div>
+      <div className="text-sm"><b>Agents run on:</b> {s.runsOn === "subscription" ? "your Claude subscription, in Claude Code" : s.runsOn === "api" ? "your Anthropic API key" : <>nothing yet. <Link to="/settings" className="font-medium underline">Add a Claude subscription token or an API key</Link></>}</div>
       <Field label="Email approvals to" hint={s.emailReady ? "Email is ready." : s.emailMissing.length ? `The server can't send email yet. It needs: ${s.emailMissing.join("; ")}` : undefined}>
         <Input type="email" value={f.email ?? s.email} onChange={(e) => setF({ ...f, email: e.target.value })} aria-label="Email approvals to" />
       </Field>

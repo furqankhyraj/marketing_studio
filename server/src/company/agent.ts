@@ -1,9 +1,11 @@
-// One agent run: a Claude API conversation that ends when the role hands in its work through the save_work tool.
-// API key only, never a personal Claude subscription. Agents can read what's in the prompt and, for some roles, the
-// public web. They have no tool that publishes, approves, messages, deletes or spends.
+// One agent run, which ends when the role hands in its work through the save_work tool. With a Claude subscription token
+// it runs in Claude Code (harness.ts); with an API key, as a Claude API conversation here. Agents can read what's in the
+// prompt and, for some roles, the public web. They have no tool that publishes, approves, messages, deletes or spends.
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropicKey, getSettings } from "../db.ts";
 import type { CompanyRun } from "../../../shared/company.ts";
+import { llmMode } from "../llm.ts";
+import { runInClaudeCode } from "./harness.ts";
 import { httpErr, reserve, runCost, settle } from "./store.ts";
 
 // USD per million tokens, from platform.claude.com/docs/en/about-claude/pricing (checked 4 December 2026)
@@ -21,6 +23,7 @@ export function costOf(model: string, u: Anthropic.Usage): number {
   return (u.input_tokens * p.in + u.output_tokens * p.out + (u.cache_read_input_tokens ?? 0) * p.read + (u.cache_creation_input_tokens ?? 0) * p.write) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * SEARCH_USD;
 }
 
+export const NO_ACCESS = "Add your Claude subscription token or an Anthropic API key in Settings so the agents can work";
 const MAX_TOKENS = 20_000;
 const FETCH_TOKENS = 6_000;
 const MAX_TURNS = 8;
@@ -31,7 +34,8 @@ export interface AgentJob<T> {
   images?: { label: string; jpeg: Buffer }[];
   web?: { searches: number; fetches: number };
   schema: Record<string, unknown>; // JSON schema of the finished work (strict)
-  check: (work: any) => T;         // throws with a readable reason when the work isn't good enough
+  check: (work: any) => T | Promise<T>; // throws with a readable reason when the work isn't good enough
+  preview?: (work: T) => { label: string; jpeg: Buffer }[]; // images the agent may look at before handing in
 }
 
 /** The most the next call could cost: everything sent, the web results it may read, and a full-length answer. */
@@ -47,12 +51,13 @@ function worstCase(model: string, messages: Anthropic.MessageParam[], system: st
 let client: { key: string; c: Anthropic } | undefined;
 function getClient(): Anthropic {
   const key = anthropicKey();
-  if (!key) throw httpErr(400, "Add an Anthropic API key in Settings so the agents can work");
+  if (!key) throw httpErr(400, NO_ACCESS);
   if (!client || client.key !== key) client = { key, c: new Anthropic({ apiKey: key, maxRetries: 1 }) };
   return client.c;
 }
 
 export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: () => boolean): Promise<T> {
+  if (llmMode() === "subscription") return runInClaudeCode(run, job, stillMine);
   const api = getClient();
   const model = getSettings().anthropicModel;
   run.model = model;
@@ -110,7 +115,7 @@ export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: 
     for (const c of calls) {
       try {
         if (c.name !== "save_work") throw new Error("Unknown tool");
-        return job.check(c.input);
+        return await job.check(c.input);
       } catch (e: any) {
         if (++misses > 2) throw httpErr(502, `The work didn't pass its checks: ${e?.message ?? e}`);
         results.push({ type: "tool_result", tool_use_id: c.id, is_error: true, content: `Not accepted: ${e?.message ?? e}. Fix it and call save_work again.` });

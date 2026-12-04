@@ -103,6 +103,7 @@ export interface CompanyState {
   approvals: number;
   paused: boolean;
   blocked?: string;             // why agents can't run
+  runsOn?: "subscription" | "api";
   spentToday: number;
   dailyLimit: number;
   queue: number;
@@ -114,7 +115,7 @@ export interface CompanySettings {
   emailReady: boolean;
   emailMissing: string[];
   emailError?: string;
-  apiKeySet: boolean;
+  runsOn?: "subscription" | "api"; // what pays for the agents
   githubRepo: string;
   githubTokenSet: boolean;
   model: string;

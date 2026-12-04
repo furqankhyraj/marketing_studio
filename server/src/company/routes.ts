@@ -6,6 +6,7 @@ import * as db from "../db.ts";
 import { dashboardOnly } from "../engage.ts";
 import { mailProvider } from "../digest-email.ts";
 import { alertOwner, approvalEmailTick, approve, emailProblem, ownerEmail, pendingApprovals, reject, setOwnerEmail } from "../approvals.ts";
+import { llmMode } from "../llm.ts";
 import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
 import { workerMode } from "../cloud-config.ts";
 import { importTasks, parseTasks } from "./import.ts";
@@ -42,6 +43,7 @@ async function state(): Promise<CompanyState> {
     approvals: (await pendingApprovals()).length,
     paused: s.paused(),
     blocked: blocked(),
+    runsOn: llmMode(),
     spentToday: s.spentOn(),
     dailyLimit: s.dailyLimit(),
     queue: jobs.filter((j) => j.status === "queued").length,
@@ -49,7 +51,7 @@ async function state(): Promise<CompanyState> {
 }
 const settings = (): CompanySettings => ({
   paused: s.paused(), dailyLimit: s.dailyLimit(), email: ownerEmail(), emailReady: !emailProblem(), emailMissing: mailProvider().missing, emailError: db.getSetting("companyEmailError"),
-  apiKeySet: !!db.anthropicKey(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.getSettings().timezone,
+  runsOn: llmMode(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.getSettings().timezone,
 });
 
 export function registerCompanyRoutes(app: Express) {

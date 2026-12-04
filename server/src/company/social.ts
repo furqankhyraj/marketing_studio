@@ -230,6 +230,7 @@ async function jobFor(t: CompanyTask, role: RoleId): Promise<AgentJob<any> | und
     return {
       ...base,
       images,
+      preview: (w) => w.posts.map((p: any) => ({ label: `Image for ${p.key}`, jpeg: p.jpeg })),
       prompt: `${ctx}\n\n${photos.length ? "The brand's own photos are attached." : "The brand has no photos in its library, so don't use the photo layout."}${b.brain?.colors ? "" : " The brand's colours aren't known, so use the dark and light tones."}\n\nDesign these posts:\n${JSON.stringify(todo.map((p) => ({ key: p.key, headline: p.copy!.imageHeadline, text: p.copy!.imageText, idea: p.plan.idea, ...(p.note ? { change: p.note, currentVersion: p.design } : {}) })), null, 1)}`,
       check: async (w) => {
         const posts = keyed<any>(w.posts, todo);

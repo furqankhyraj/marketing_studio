@@ -88,10 +88,10 @@ export const dailyLimit = () => {
   return Number.isFinite(n) && n >= 0 ? n : 3;
 };
 
-/** The limit is used up, or the owner paused the agents: the job waits, it hasn't failed. */
+/** The limit (or the Claude subscription) is used up, or the owner paused the agents: the job waits, it hasn't failed. */
 export class WaitError extends Error {
-  reason: "budget" | "paused";
-  constructor(reason: "budget" | "paused", msg: string) {
+  reason: "budget" | "paused" | "usage";
+  constructor(reason: "budget" | "paused" | "usage", msg: string) {
     super(msg);
     this.reason = reason;
   }

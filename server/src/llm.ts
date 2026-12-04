@@ -25,7 +25,7 @@ export function llmAvailable(): boolean {
 }
 
 // ---- Claude subscription via the Claude Code CLI ----
-const cliPath = () => getSetting("claudeCliPath") || process.env.CLAUDE_CLI || (process.platform === "win32" ? "claude.exe" : "claude");
+export const cliPath = () => getSetting("claudeCliPath") || process.env.CLAUDE_CLI || (process.platform === "win32" ? "claude.exe" : "claude");
 let running = 0;
 const waiters: (() => void)[] = [];
 async function slot<T>(fn: () => Promise<T>): Promise<T> {
