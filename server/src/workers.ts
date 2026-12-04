@@ -167,6 +167,7 @@ export function startWorkers() {
   void import("./answers.ts").then((m) => m.startAnswerWorkers()); // Facebook Page comments + website re-reads for automatic answers
   void import("./autopilot.ts").then((m) => m.startAutopilot()); // weekly content autopilot
   void import("./pinterest.ts").then((m) => m.startPinterestWorker()); // Pinterest pin queue
+  void import("./company/routes.ts").then((m) => m.startCompanyWorkers()); // the agent team, approval emails, GitHub clone counts
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands
   void import("./dailyjobs.ts").then((m) => m.startDailyJobs()); // daily feed drafts + pre-approved recurring series
   // weekly trend report + daily growth & plan email (each brand's own day/time; checked every 10 minutes)

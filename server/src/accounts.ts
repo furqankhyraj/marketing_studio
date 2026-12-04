@@ -152,6 +152,7 @@ const OWNER_ONLY: [string, RegExp][] = [
   ["PATCH", /^\/api\/settings$/],
   ["POST", /^\/api\/settings\//],
   ["*", /^\/api\/storage/],
+  ["*", /^\/api\/company/i],
   ["*", /^\/api\/users/],
   ["*", /^\/api\/mcp\/config$/],
   ["PUT", /^\/api\/meta-ads\/setup$/], // the Studio-wide business portfolio / app ids

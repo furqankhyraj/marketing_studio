@@ -19,6 +19,7 @@ import InstagramPage from "./pages/InstagramPage";
 import MetaAdsPage from "./pages/MetaAdsPage";
 import SettingsPage from "./pages/SettingsPage";
 import UseInClaude from "./pages/UseInClaude";
+import CompanyPage from "./pages/Company"; // work board, agent team, approvals
 import AssistantPage from "./pages/Assistant";
 import AutopilotPage from "./pages/Autopilot";
 import ClipsPage from "./pages/Clips"; // long video → short clips
@@ -42,6 +43,7 @@ export function App() {
               <Route path="etsy" element={<EtsyPage />} />
               <Route path="pinterest" element={<PinterestPage />} />
               <Route path="research" element={<ResearchPage />} />
+              <Route path="company/:tab?" element={<CompanyPage />} />
               <Route path="approve" element={<ApprovePage />} />
               <Route path="library" element={<LibraryPage />} />
               <Route path="calendar" element={<CalendarPage />} />

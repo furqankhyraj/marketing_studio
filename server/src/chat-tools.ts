@@ -491,6 +491,7 @@ export async function applyPostEdits(postId: string, e: PostEdits, note: string)
 export function approvePost(postId: string, scheduledAt?: string): Post {
   const x = postOrThrow(postId);
   if (["posted", "publishing"].includes(x.status)) throw new ChatError(409, `Post is already ${x.status}`);
+  if (x.companyTaskId) throw new ChatError(403, "This post was made by the agent team. Approve it in Company → Approvals");
   const b = brandOrThrow(x.brandId);
   const t = scheduledAt ? Date.parse(scheduledAt) : NaN;
   const sched = !isNaN(t) ? new Date(t).toISOString() : x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b);

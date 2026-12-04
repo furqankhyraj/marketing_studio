@@ -280,6 +280,19 @@ Not hosted yet, still PC-only: HTML template reels, stock search, cover re-rende
 </details>
 
 <details>
+<summary><b>Company portal</b></summary>
+
+**Company** in the dashboard shows what an agent team is doing and what needs you. A researcher, strategist, copywriter, designer and reviewer plan and make posts for a brand, handing the work to each other. Nothing publishes until you approve that exact post; editing it clears the approval.
+
+- **Cost:** agents use your Anthropic API key, never a Claude subscription. They run only when there is work, stop at a daily limit ($3 by default) and have a pause button.
+- **Email:** set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` (or `RESEND_API_KEY` and `MAIL_FROM`) on the server to get each approval by email.
+- **GitHub clones:** GitHub keeps 14 days of clone counts. Studio saves every day, using a fine-grained token with "Administration: read".
+- **Other parts of Studio** can add approvals with `registerApprovalSource` in `server/src/approvals.ts`.
+- **Try it without a key:** `server/test/standin-api.ts` answers with test data.
+
+</details>
+
+<details>
 <summary><b>Main MCP tools</b></summary>
 
 | Domain | Tools |

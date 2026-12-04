@@ -156,6 +156,7 @@ export function updateBrand(id: string, fn: (b: Brand) => void): Brand | undefin
 }
 export function deleteBrand(id: string) {
   if (!canSeeBrand(id)) throw denied();
+  for (const t of ["company_tasks", "company_docs"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }
   brandOwners.delete(id);
   for (const t of ["assets", "audits", "posts", "automations", "comment_log"]) db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id);
   for (const t of ["pins", "etsy_listings"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }

@@ -1,0 +1,131 @@
+// The company portal: work board, agent team, approvals inbox and GitHub clone history (server/src/company/*).
+export type TaskStatus = "todo" | "working" | "waiting" | "failed" | "done" | "cancelled"; // waiting = needs the owner
+export const DEPARTMENTS = ["social", "support", "sales", "qa", "development", "finance", "hr", "operations", "general"] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+export type RoleId = "researcher" | "strategist" | "copywriter" | "designer" | "reviewer" | "analyst";
+
+export interface CalendarEntry {
+  key: string;                  // p1, p2… stable through copy, design and review
+  date: string;                 // YYYY-MM-DD (Studio timezone)
+  time: string;                 // HH:MM
+  pillar: string;
+  idea: string;
+  goal: string;
+  cta: string;
+}
+export interface PostCopy {
+  hook: string;
+  caption: string;
+  hashtags: string[];
+  imageHeadline: string;
+  imageText: string;
+  sources: string;              // where the facts come from
+}
+export interface PostDesign {
+  layout: "statement" | "split" | "photo";
+  tone: "brand" | "dark" | "light";
+  photoAssetId?: string;
+  altText: string;
+  assetId: string;
+  imageUrl: string;
+}
+/** copy/design/review = which agent has it; approval = waiting for the owner; held = couldn't pass review. */
+export type TeamPostState = "copy" | "design" | "review" | "approval" | "scheduled" | "held" | "dropped";
+export interface TeamPost {
+  key: string;
+  plan: CalendarEntry;
+  state: TeamPostState;
+  fixes: number;                // times the reviewer sent it back
+  note?: string;                // what to change (from the reviewer or the owner)
+  copy?: PostCopy;
+  design?: PostDesign;
+  review?: string;
+  postId?: string;              // the Studio post, made once review passes
+}
+
+export interface CompanyTask {
+  id: string;
+  title: string;
+  detail: string;
+  brandId?: string;
+  department: Department;
+  status: TaskStatus;
+  kind: "task" | "social";      // social = the social team works through it
+  agent?: RoleId;               // who has it now; undefined = the owner or nobody
+  nextStep: string;
+  postCount?: number;
+  posts?: TeamPost[];
+  repeat?: boolean;             // start the next plan when this one is finished
+  planHash?: string;            // the strategy and calendar the owner approved
+  ref?: string;                 // imported task code
+  createdAt: string;
+  updatedAt: string;
+}
+export interface CompanyEvent { id: number; taskId?: string; at: string; actor: string; text: string; kind: "info" | "done" | "handoff" | "approval" | "failed" }
+export interface CompanyDoc { id: string; taskId?: string; brandId: string; kind: string; version: number; text: string; by: string; at: string }
+export interface CompanyRun {
+  id: string;
+  taskId: string;
+  role: RoleId;
+  status: "running" | "done" | "failed" | "stopped";
+  model: string;
+  startedAt: string;
+  endedAt?: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  summary?: string;
+  error?: string;
+}
+export interface CompanyRole { id: RoleId; name: string; does: string; department: Department; status: "idle" | "working" | "queued"; taskTitle?: string }
+
+export interface ApprovalItem {
+  source: string;
+  id: string;
+  brandId?: string;
+  brandName?: string;
+  kind: "publish" | "spend" | "message" | "delete" | "deploy" | "plan";
+  title: string;
+  text: string;                 // exactly what gets approved
+  imageUrls: string[];
+  when?: string;                // ISO: when it would happen
+  warning?: string;
+  contentHash: string;
+  createdAt: string;
+  detailUrl: string;
+  canSendBack: boolean;
+}
+
+export interface CompanyState {
+  tasks: CompanyTask[];
+  events: CompanyEvent[];
+  roles: CompanyRole[];
+  approvals: number;
+  paused: boolean;
+  blocked?: string;             // why agents can't run
+  spentToday: number;
+  dailyLimit: number;
+  queue: number;
+}
+export interface CompanySettings {
+  paused: boolean;
+  dailyLimit: number;
+  email: string;
+  emailReady: boolean;
+  emailMissing: string[];
+  emailError?: string;
+  apiKeySet: boolean;
+  githubRepo: string;
+  githubTokenSet: boolean;
+  model: string;
+  timezone: string;
+}
+export interface CloneHistory { repo: string; tokenSet: boolean; lastSyncAt?: string; lastError?: string; days: { day: string; count: number; uniques: number }[] }
+export interface ImportPreview { tasks: { ref?: string; title: string; detail: string; section: string; exists: boolean }[]; skipped: { reason: string; count: number }[] }
+
+declare module "./types.ts" {
+  interface Post {
+    companyTaskId?: string;     // made by the agent team: only publishes with the owner's approval of this exact version
+    ownerApproval?: { hash: string; by: string; at: string };
+  }
+}

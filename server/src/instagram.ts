@@ -15,6 +15,7 @@ import {
 import { heuristicAltText } from "./alttext.ts";
 import { cleanupAfterPublish } from "./cleanup.ts";
 import { crossPostToPage } from "./fbpage.ts";
+import { blockedReason } from "./company/guard.ts";
 import {
   type IgAuthMode, normalizeMode, graphBase, buildState, fbLoginDialogUrl, fbCodeExchangeUrl, appSecretProof,
   accountsFromAssigned, accountsFromPages, pickIgAccount, expiryIso, type IgAccountRef,
@@ -425,6 +426,11 @@ export async function publishPost(postId: string): Promise<Post> {
   const p0 = getPost(postId);
   if (!p0) throw new IgError("Post not found");
   if (!p0.mediaUrls.length) throw new IgError("Post has no rendered media yet — render it first");
+  const notApproved = blockedReason(p0);
+  if (notApproved) {
+    if (p0.status === "approved" && !/scheduled time/.test(notApproved)) updatePost(postId, (x) => Object.assign(x, { status: "ready", error: notApproved }));
+    throw new IgError(notApproved);
+  }
   const { ctx, igUserId } = creds(p0.brandId);
   updatePost(postId, (x) => {
     x.status = "publishing";

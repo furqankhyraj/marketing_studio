@@ -1,0 +1,152 @@
+// Storage for the company portal: tasks, their history, the agents' documents, the job queue and what each run cost.
+import { nanoid } from "nanoid";
+import type { CompanyDoc, CompanyEvent, CompanyRun, CompanyTask, Department, RoleId } from "../../../shared/company.ts";
+import { nowIso } from "../config.ts";
+import * as db from "../db.ts";
+import { localDate } from "../dailyjobs-core.ts";
+
+const sql = db.db;
+sql.exec(`
+CREATE TABLE IF NOT EXISTS company_tasks (id TEXT PRIMARY KEY, brand_id TEXT, status TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS company_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, at TEXT NOT NULL, actor TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS company_docs (id TEXT PRIMARY KEY, task_id TEXT, brand_id TEXT NOT NULL, kind TEXT NOT NULL, version INTEGER NOT NULL, text TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS company_jobs (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, run_after TEXT NOT NULL, reason TEXT, lease TEXT, lease_until TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS company_runs (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, started_at TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS company_spend (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, day TEXT NOT NULL, usd REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS company_approvals (source TEXT NOT NULL, item_id TEXT NOT NULL, seen TEXT NOT NULL, emailed_at TEXT NOT NULL, PRIMARY KEY (source, item_id));
+CREATE INDEX IF NOT EXISTS idx_company_events_task ON company_events(task_id);
+CREATE INDEX IF NOT EXISTS idx_company_jobs ON company_jobs(status, run_after);
+CREATE INDEX IF NOT EXISTS idx_company_docs ON company_docs(brand_id, kind);
+CREATE INDEX IF NOT EXISTS idx_company_spend ON company_spend(day);
+`);
+export const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
+
+// ---------- tasks ----------
+// A task with a brand follows that brand's visibility; one without belongs to the owner (the routes are owner-only).
+const visible = (t: CompanyTask) => !t.brandId || db.canSeeBrand(t.brandId);
+export function listTasks(): CompanyTask[] {
+  return (sql.prepare("SELECT data FROM company_tasks ORDER BY created_at DESC").all() as any[]).map((r) => JSON.parse(r.data) as CompanyTask).filter(visible);
+}
+export function getTask(id: string): CompanyTask {
+  const r = sql.prepare("SELECT data FROM company_tasks WHERE id = ?").get(id) as any;
+  const t = r && (JSON.parse(r.data) as CompanyTask);
+  if (!t || !visible(t)) throw httpErr(404, "Task not found");
+  return t;
+}
+export function createTask(x: { title: string; detail?: string; brandId?: string; department?: Department; kind?: CompanyTask["kind"]; nextStep?: string; status?: CompanyTask["status"]; ref?: string; postCount?: number }): CompanyTask {
+  const at = nowIso();
+  const t: CompanyTask = { id: nanoid(12), title: x.title.slice(0, 200), detail: x.detail ?? "", brandId: x.brandId, department: x.department ?? "general", status: x.status ?? "todo", kind: x.kind ?? "task", nextStep: x.nextStep ?? "", ref: x.ref, postCount: x.postCount, createdAt: at, updatedAt: at };
+  sql.prepare("INSERT INTO company_tasks(id, brand_id, status, data, created_at) VALUES(?, ?, ?, ?, ?)").run(t.id, t.brandId ?? null, t.status, JSON.stringify(t), at);
+  return t;
+}
+export function updateTask(id: string, fn: (t: CompanyTask) => void): CompanyTask {
+  const t = getTask(id);
+  fn(t);
+  t.updatedAt = nowIso();
+  sql.prepare("UPDATE company_tasks SET brand_id = ?, status = ?, data = ? WHERE id = ?").run(t.brandId ?? null, t.status, JSON.stringify(t), id);
+  return t;
+}
+
+// ---------- history ----------
+export function say(taskId: string | undefined, actor: string, text: string, kind: CompanyEvent["kind"] = "info") {
+  sql.prepare("INSERT INTO company_events(task_id, at, actor, text, kind) VALUES(?, ?, ?, ?, ?)").run(taskId ?? null, nowIso(), actor, text.slice(0, 2000), kind);
+}
+export function events(taskId?: string, limit = 60): CompanyEvent[] {
+  const rows = taskId ? sql.prepare("SELECT * FROM company_events WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(taskId, limit) : sql.prepare("SELECT * FROM company_events ORDER BY id DESC LIMIT ?").all(limit);
+  return (rows as any[]).map((r) => ({ id: r.id, taskId: r.task_id ?? undefined, at: r.at, actor: r.actor, text: r.text, kind: r.kind }));
+}
+
+// ---------- documents (versioned: nothing is overwritten) ----------
+const toDoc = (r: any): CompanyDoc => ({ id: r.id, taskId: r.task_id ?? undefined, brandId: r.brand_id, kind: r.kind, version: r.version, text: r.text, by: r.by, at: r.at });
+export function saveDoc(x: { taskId?: string; brandId: string; kind: string; text: string; by: string }): CompanyDoc {
+  const last = latestDoc(x);
+  const d: CompanyDoc = { id: nanoid(12), ...x, version: (last?.version ?? 0) + 1, at: nowIso() };
+  sql.prepare("INSERT INTO company_docs(id, task_id, brand_id, kind, version, text, by, at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)").run(d.id, d.taskId ?? null, d.brandId, d.kind, d.version, d.text, d.by, d.at);
+  return d;
+}
+export function latestDoc(x: { taskId?: string; brandId: string; kind: string }): CompanyDoc | undefined {
+  const r = sql.prepare("SELECT * FROM company_docs WHERE brand_id = ? AND kind = ? AND task_id IS ? ORDER BY version DESC LIMIT 1").get(x.brandId, x.kind, x.taskId ?? null);
+  return r ? toDoc(r) : undefined;
+}
+export function taskDocs(taskId: string): CompanyDoc[] {
+  return (sql.prepare("SELECT * FROM company_docs WHERE task_id = ? ORDER BY at, version").all(taskId) as any[]).map(toDoc);
+}
+
+// ---------- runs and spending ----------
+export function saveRun(r: CompanyRun) {
+  sql.prepare("INSERT INTO company_runs(id, task_id, started_at, data) VALUES(?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data").run(r.id, r.taskId, r.startedAt, JSON.stringify(r));
+}
+export function listRuns(taskId?: string, limit = 100): CompanyRun[] {
+  const rows = taskId ? sql.prepare("SELECT data FROM company_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?").all(taskId, limit) : sql.prepare("SELECT data FROM company_runs ORDER BY started_at DESC LIMIT ?").all(limit);
+  return (rows as any[]).map((r) => JSON.parse(r.data));
+}
+export const today = () => localDate(new Date(), db.getSettings().timezone);
+export const spentOn = (day = today()): number => (sql.prepare("SELECT COALESCE(SUM(usd), 0) AS s FROM company_spend WHERE day = ?").get(day) as any).s;
+export const paused = () => db.getSetting("companyPaused") === "true";
+export const dailyLimit = () => {
+  const n = Number(db.getSetting("companyDailyLimit") ?? 3);
+  return Number.isFinite(n) && n >= 0 ? n : 3;
+};
+
+/** The limit is used up, or the owner paused the agents: the job waits, it hasn't failed. */
+export class WaitError extends Error {
+  reason: "budget" | "paused";
+  constructor(reason: "budget" | "paused", msg: string) {
+    super(msg);
+    this.reason = reason;
+  }
+}
+/** Hold the most a call could cost before making it, so parallel runs can't overspend together. Returns the hold's id. */
+export function reserve(runId: string, usd: number): string {
+  if (paused()) throw new WaitError("paused", "Agents are paused");
+  const limit = dailyLimit();
+  const spent = spentOn();
+  if (usd > limit) throw httpErr(400, `One step may cost up to $${usd.toFixed(2)}, more than the $${limit.toFixed(2)} daily limit. Raise the limit, then retry`);
+  if (spent + usd > limit) throw new WaitError("budget", `Daily limit reached: $${spent.toFixed(2)} of $${limit.toFixed(2)} used, and the next step may cost up to $${usd.toFixed(2)}`);
+  const id = nanoid(12);
+  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd) VALUES(?, ?, ?, ?)").run(id, runId, today(), usd);
+  return id;
+}
+export const settle = (holdId: string, usd: number) => void sql.prepare("UPDATE company_spend SET usd = ? WHERE id = ?").run(usd, holdId);
+export const runCost = (runId: string): number => (sql.prepare("SELECT COALESCE(SUM(usd), 0) AS s FROM company_spend WHERE run_id = ?").get(runId) as any).s;
+
+// ---------- job queue ----------
+export interface Job { id: string; taskId: string; role: RoleId; attempts: number; lease: string }
+const LEASE_MS = 20 * 60_000; // renewed before every model call
+let wake = () => {};
+export const onWork = (fn: () => void) => void (wake = fn);
+export const wakeQueue = () => wake();
+
+export function enqueue(taskId: string, role: RoleId, runAfter = new Date()) {
+  const open = sql.prepare("SELECT id FROM company_jobs WHERE task_id = ? AND role = ? AND status IN ('queued','running')").get(taskId, role);
+  if (open) return;
+  sql.prepare("INSERT INTO company_jobs(id, task_id, role, status, run_after, created_at) VALUES(?, ?, ?, 'queued', ?, ?)").run(nanoid(12), taskId, role, runAfter.toISOString(), nowIso());
+  wake();
+}
+/** Take the next due job. One statement, so two workers can't take the same one. */
+export function claimJob(): Job | undefined {
+  const lease = nanoid(12);
+  const r = sql
+    .prepare(
+      `UPDATE company_jobs SET status = 'running', attempts = attempts + 1, lease = ?, lease_until = ?, reason = NULL
+       WHERE id = (SELECT id FROM company_jobs WHERE status = 'queued' AND run_after <= ? ORDER BY run_after, rowid LIMIT 1) RETURNING *`,
+    )
+    .get(lease, new Date(Date.now() + LEASE_MS).toISOString(), nowIso()) as any;
+  return r ? { id: r.id, taskId: r.task_id, role: r.role, attempts: r.attempts, lease } : undefined;
+}
+/** Still ours? False when the job was cancelled or given to another worker after a restart. */
+export const renewLease = (j: Job): boolean =>
+  sql.prepare("UPDATE company_jobs SET lease_until = ? WHERE id = ? AND lease = ? AND status = 'running'").run(new Date(Date.now() + LEASE_MS).toISOString(), j.id, j.lease).changes > 0;
+export const endJob = (j: Job, status: "done" | "failed"): boolean => sql.prepare("UPDATE company_jobs SET status = ? WHERE id = ? AND lease = ? AND status = 'running'").run(status, j.id, j.lease).changes > 0;
+export const requeueJob = (j: Job, at: Date, reason: string, sameAttempt = false) =>
+  void sql.prepare("UPDATE company_jobs SET status = 'queued', run_after = ?, reason = ?, attempts = attempts - ? WHERE id = ? AND lease = ?").run(at.toISOString(), reason, sameAttempt ? 1 : 0, j.id, j.lease);
+export const cancelJobs = (taskId: string) => void sql.prepare("UPDATE company_jobs SET status = 'cancelled' WHERE task_id = ? AND status IN ('queued','running')").run(taskId);
+export const releaseBudgetWaits = () => {
+  sql.prepare("UPDATE company_jobs SET run_after = ? WHERE status = 'queued' AND reason = 'budget'").run(nowIso());
+  wake();
+};
+/** Jobs whose worker died (the server restarted, or a run hung). */
+export function staleJobs(all = false): Job[] {
+  return (sql.prepare(`SELECT * FROM company_jobs WHERE status = 'running' ${all ? "" : "AND lease_until < ?"}`).all(...(all ? [] : [nowIso()])) as any[]).map((r) => ({ id: r.id, taskId: r.task_id, role: r.role, attempts: r.attempts, lease: r.lease }));
+}
+export const openJobs = () => sql.prepare("SELECT task_id AS taskId, role, status, run_after AS runAfter, reason FROM company_jobs WHERE status IN ('queued','running')").all() as unknown as { taskId: string; role: RoleId; status: string; runAfter: string; reason?: string }[];

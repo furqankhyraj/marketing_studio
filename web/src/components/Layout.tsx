@@ -4,6 +4,7 @@ import {
   Bot, Brain, CalendarDays, Check, ChevronDown, ClipboardCheck, Heart, Home, LayoutGrid, Megaphone, Menu, MessageSquareReply, Moon,
   Palette, Pin, Plus, Radar, Rocket, Scissors, Settings, Sparkles, Store, Sun, Wand2, X, Zap,
 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { Instagram } from "./icons";
 import { api, mockEnabled } from "../lib/api";
 import { cx } from "../lib/format";
@@ -17,6 +18,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: "Create",
     items: [
       { to: "/", label: "Home", icon: <Home className="size-4" /> },
+      { to: "/company", label: "Company", icon: <Building2 className="size-4" /> },
       { to: "/assistant", label: "Assistant", icon: <Sparkles className="size-4" /> },
       { to: "/brain", label: "Brand Brain", icon: <Brain className="size-4" /> },
       { to: "/audit", label: "Audit", icon: <ClipboardCheck className="size-4" /> },
@@ -55,6 +57,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
 ];
 const MOBILE_TABS: NavItem[] = [
   { to: "/", label: "Home", icon: <Home className="size-5" /> },
+  { to: "/company", label: "Company", icon: <Building2 className="size-5" /> },
   { to: "/approve", label: "Approve", icon: <Heart className="size-5" /> },
   { to: "/library", label: "Library", icon: <LayoutGrid className="size-5" /> },
   { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-5" /> },
@@ -289,7 +292,7 @@ export function Layout() {
 
       {/* Mobile bottom tabs */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95">
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {MOBILE_TABS.map((t) => (
             <NavLink
               key={t.to}

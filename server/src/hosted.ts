@@ -112,7 +112,9 @@ function recordFail(key: string) {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const loginPage = (msg = "", login = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+/** Where to go after signing in: a page of this dashboard only (links in emails open on a signed-out phone). */
+export const safeNext = (v: unknown): string => (typeof v === "string" && v.length < 500 && /^\/(?![/\\])[\w\-./?=&%~]*$/.test(v) && !/^\/(api|mcp|files|log(in|out))(\W|$)/.test(v) ? v : "/");
+const loginPage = (msg = "", login = "", next = "/") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Social MCP Studio</title><style>
 :root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#0e1116;color:#f4f6fa}
 form{width:min(360px,calc(100vw - 32px));background:#171b22;border:1px solid #2a303b;border-radius:16px;padding:28px;box-sizing:border-box}
@@ -120,7 +122,7 @@ h1{font-size:20px;margin:0 0 4px}p{margin:0 0 20px;color:#9aa4b2;font-size:14px}
 input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid #2a303b;background:#0e1116;color:inherit;font:inherit}
 input:focus{outline:2px solid #25d366;outline-offset:1px}button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:10px;background:#25d366;color:#0e1116;font:inherit;font-weight:700;cursor:pointer}
 .err{margin:14px 0 0;color:#ff8a80;font-size:14px}</style></head><body>
-<form method="post" action="/login"><h1>Social MCP Studio</h1><p>Sign in to your workspace.</p>
+<form method="post" action="/login"><input type="hidden" name="next" value="${esc(next)}"><h1>Social MCP Studio</h1><p>Sign in to your workspace.</p>
 <label for="l">Sign-in name</label><input id="l" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(login)}" ${login ? "" : "autofocus "}required>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" ${login ? "autofocus " : ""}required>
 <button type="submit">Sign in</button>${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ""}</form></body></html>`;
@@ -142,27 +144,29 @@ export function installAuth(app: Express) {
   });
   app.get("/robots.txt", (_req, res) => void res.type("text/plain").send("User-agent: *\nDisallow: /\n"));
   app.get("/login", (req, res) => {
-    if (callerOf(req)?.kind === "session") return res.redirect("/");
+    const next = safeNext(req.query.next);
+    if (callerOf(req)?.kind === "session") return res.redirect(next);
     res.setHeader("Cache-Control", "no-store");
-    res.type("html").send(loginPage());
+    res.type("html").send(loginPage("", "", next));
   });
   app.post("/login", express.urlencoded({ extended: false, limit: "2kb" }), (req, res) => {
     const ip = `ip:${req.ip ?? "?"}`;
     const login = typeof req.body?.login === "string" ? req.body.login.trim().slice(0, 120) : "";
     const name = `login:${login.toLowerCase()}`;
+    const next = safeNext(req.body?.next);
     res.setHeader("Cache-Control", "no-store");
-    if (throttled(ip) || throttled(name)) return void res.status(429).type("html").send(loginPage("Too many attempts. Try again in 15 minutes.", login));
+    if (throttled(ip) || throttled(name)) return void res.status(429).type("html").send(loginPage("Too many attempts. Try again in 15 minutes.", login, next));
     const u = verifyLogin(login, req.body?.password);
     if (!u) {
       recordFail(ip);
       recordFail(name);
       console.warn(`[hosted] failed sign-in from ${req.ip}`);
-      return void res.status(401).type("html").send(loginPage("Wrong sign-in name or password.", login));
+      return void res.status(401).type("html").send(loginPage("Wrong sign-in name or password.", login, next));
     }
     fails.delete(ip);
     fails.delete(name);
     res.setHeader("Set-Cookie", `${COOKIE}=${newSession(u)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}; Secure`);
-    res.redirect("/");
+    res.redirect(next);
   });
   app.all("/logout", (_req, res) => {
     res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure`);
@@ -172,7 +176,7 @@ export function installAuth(app: Express) {
     if (isPublic(req)) return next();
     const who = callerOf(req);
     const wantsJson = req.path.startsWith("/api") || req.path.startsWith("/mcp");
-    if (!who) return wantsJson ? void res.status(401).json({ error: "Sign in required" }) : res.redirect("/login");
+    if (!who) return wantsJson ? void res.status(401).json({ error: "Sign in required" }) : res.redirect(safeNext(req.originalUrl) === "/" ? "/login" : `/login?next=${encodeURIComponent(safeNext(req.originalUrl))}`);
     // a render machine's token opens only the render queue
     if (who.kind === "worker") {
       if (!req.path.startsWith("/api/worker/")) return void res.status(403).json({ error: "This token only works for the render queue" });

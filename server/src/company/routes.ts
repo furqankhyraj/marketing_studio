@@ -1,0 +1,179 @@
+// /api/company: owner only (accounts.ts). Reading and adding tasks also works with the owner's API token; approvals,
+// settings, secrets and anything that starts spending need the signed-in dashboard.
+import type { Express, Request } from "express";
+import { DEPARTMENTS, type CompanySettings, type CompanyState, type CompanyTask } from "../../../shared/company.ts";
+import * as db from "../db.ts";
+import { dashboardOnly } from "../engage.ts";
+import { mailProvider } from "../digest-email.ts";
+import { alertOwner, approvalEmailTick, approve, emailProblem, ownerEmail, pendingApprovals, reject, setOwnerEmail } from "../approvals.ts";
+import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
+import { workerMode } from "../cloud-config.ts";
+import { importTasks, parseTasks } from "./import.ts";
+import { blocked, onFailure, pump, startCompany } from "./queue.ts";
+import { ROLES } from "./roles.ts";
+import { advance, briefSaved, startSocial } from "./social.ts";
+import * as s from "./store.ts";
+
+const id = (req: Request) => String(req.params.id);
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const brandId = (v: unknown): string | undefined => {
+  if (!v) return undefined;
+  const b = db.getBrand(String(v));
+  if (!b) throw s.httpErr(404, "Brand not found");
+  return b.id;
+};
+const department = (v: unknown): CompanyTask["department"] => {
+  if (!DEPARTMENTS.includes(v as any)) throw s.httpErr(400, "Unknown department");
+  return v as CompanyTask["department"];
+};
+const owner = (req: Request) => (dashboardOnly(req), "You");
+
+async function state(): Promise<CompanyState> {
+  const tasks = s.listTasks();
+  const jobs = s.openJobs();
+  const mine = new Set(tasks.map((t) => t.id));
+  return {
+    tasks,
+    events: s.events(undefined, 80).filter((e) => !e.taskId || mine.has(e.taskId)),
+    roles: ROLES.map((r) => {
+      const j = jobs.find((x) => x.role === r.id && x.status === "running") ?? jobs.find((x) => x.role === r.id && x.runAfter <= new Date().toISOString());
+      return { ...r, status: j ? (j.status === "running" ? "working" : "queued") : "idle", taskTitle: tasks.find((t) => t.id === j?.taskId)?.title };
+    }),
+    approvals: (await pendingApprovals()).length,
+    paused: s.paused(),
+    blocked: blocked(),
+    spentToday: s.spentOn(),
+    dailyLimit: s.dailyLimit(),
+    queue: jobs.filter((j) => j.status === "queued").length,
+  };
+}
+const settings = (): CompanySettings => ({
+  paused: s.paused(), dailyLimit: s.dailyLimit(), email: ownerEmail(), emailReady: !emailProblem(), emailMissing: mailProvider().missing, emailError: db.getSetting("companyEmailError"),
+  apiKeySet: !!db.anthropicKey(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.getSettings().timezone,
+});
+
+export function registerCompanyRoutes(app: Express) {
+  app.get("/api/company", async (_req, res) => res.json(await state()));
+
+  // ----- tasks -----
+  app.post("/api/company/tasks", async (req, res) => {
+    const b = req.body ?? {};
+    const title = text(b.title, 200);
+    if (!title) throw s.httpErr(400, "Write what needs doing");
+    if (b.team) dashboardOnly(req); // agents cost money
+    if (b.team && !b.brandId) throw s.httpErr(400, "Choose a brand for the social team");
+    let t = s.createTask({ title, detail: text(b.detail, 8000), brandId: brandId(b.brandId), department: b.team ? "social" : department(b.department ?? "general"), postCount: Math.round(Number(b.postCount)) || 3 });
+    if (b.repeat === true) t = s.updateTask(t.id, (x) => void (x.repeat = true));
+    s.say(t.id, "You", "Added this task");
+    if (b.team) await startSocial(t.id, "You");
+    res.status(201).json(s.getTask(t.id));
+  });
+  app.get("/api/company/tasks/:id", (req, res) => {
+    const t = s.getTask(id(req));
+    res.json({ task: t, events: s.events(t.id, 200), runs: s.listRuns(t.id), docs: s.taskDocs(t.id) });
+  });
+  app.patch("/api/company/tasks/:id", (req, res) => {
+    const by = owner(req);
+    const b = req.body ?? {};
+    const cur = s.getTask(id(req));
+    const t = s.updateTask(cur.id, (x) => {
+      if (b.title !== undefined) x.title = text(b.title, 200) || x.title;
+      if (b.detail !== undefined) x.detail = text(b.detail, 8000);
+      if (b.department !== undefined) x.department = department(b.department);
+      if (b.brandId !== undefined) {
+        if (x.kind === "social") throw s.httpErr(409, "The team has started, so the brand can't change");
+        x.brandId = brandId(b.brandId);
+      }
+      if (b.repeat !== undefined) x.repeat = b.repeat === true;
+      if (["todo", "waiting", "done", "cancelled"].includes(b.status)) Object.assign(x, { status: b.status, agent: undefined, nextStep: "" });
+    });
+    if (["done", "cancelled"].includes(b.status)) {
+      s.cancelJobs(t.id);
+      s.say(t.id, by, b.status === "done" ? "Marked as done" : "Cancelled", b.status === "done" ? "done" : "info");
+    }
+    res.json(t);
+  });
+  app.post("/api/company/tasks/:id/start", async (req, res) => {
+    const by = owner(req);
+    await startSocial(id(req), by);
+    res.json(s.getTask(id(req)));
+  });
+
+  // ----- briefs and imports (private server data) -----
+  app.get("/api/company/briefs/:id", (req, res) => {
+    const b = brandId(id(req))!;
+    res.json(s.latestDoc({ brandId: b, kind: "brief" }) ?? null);
+  });
+  app.put("/api/company/briefs/:id", async (req, res) => {
+    const by = owner(req);
+    const b = brandId(id(req))!;
+    const t = text(req.body?.text, 40_000);
+    if (t.length < 40) throw s.httpErr(400, "Write a few sentences about the business, its audience and what to avoid");
+    const d = s.saveDoc({ brandId: b, kind: "brief", text: t, by });
+    await briefSaved(b);
+    res.json(d);
+  });
+  app.post("/api/company/import", (req, res) => {
+    const by = owner(req);
+    const t = text(req.body?.text, 400_000);
+    res.json(req.body?.confirm === true ? { imported: importTasks(t, by) } : parseTasks(t));
+  });
+
+  // ----- approvals -----
+  app.get("/api/company/approvals", async (_req, res) => res.json(await pendingApprovals()));
+  app.post("/api/company/approvals/:source/:id/approve", async (req, res) => {
+    const by = dashboardOnly(req);
+    await approve(String(req.params.source), id(req), req.body?.contentHash, by);
+    await follow();
+    res.json(await pendingApprovals());
+  });
+  app.post("/api/company/approvals/:source/:id/reject", async (req, res) => {
+    const by = owner(req);
+    await reject(String(req.params.source), id(req), by, text(req.body?.note, 2000) || undefined);
+    await follow();
+    res.json(await pendingApprovals());
+  });
+  const follow = async () => {
+    for (const t of s.listTasks()) if (t.status === "waiting" && t.planHash) await advance(t.id);
+  };
+
+  // ----- agents, settings, GitHub -----
+  app.get("/api/company/runs", (_req, res) => {
+    const mine = new Map(s.listTasks().map((t) => [t.id, t.title]));
+    res.json(s.listRuns().filter((r) => mine.has(r.taskId)).map((r) => ({ ...r, taskTitle: mine.get(r.taskId) })));
+  });
+  app.get("/api/company/settings", (_req, res) => res.json(settings()));
+  app.patch("/api/company/settings", (req, res) => {
+    const b = req.body ?? {};
+    if (!(b.paused === true && Object.keys(b).length === 1)) dashboardOnly(req); // anyone with the owner's token may stop the agents
+    if (b.dailyLimit !== undefined) {
+      const n = Number(b.dailyLimit);
+      if (!Number.isFinite(n) || n < 0 || n > 200) throw s.httpErr(400, "Choose a daily limit from $0 to $200");
+      db.setSetting("companyDailyLimit", String(n));
+      s.releaseBudgetWaits();
+    }
+    if (b.email !== undefined) setOwnerEmail(b.email);
+    if (b.githubRepo !== undefined) setGithubRepo(b.githubRepo);
+    if (typeof b.githubToken === "string") db.setSetting("githubTrafficToken", b.githubToken.trim());
+    if (typeof b.paused === "boolean" && b.paused !== s.paused()) {
+      db.setSetting("companyPaused", String(b.paused));
+      s.say(undefined, "You", b.paused ? "Paused all agents" : "Resumed the agents");
+      pump();
+    }
+    res.json(settings());
+  });
+  app.get("/api/company/clones", (_req, res) => res.json(cloneHistory()));
+  app.post("/api/company/clones/sync", async (req, res) => {
+    dashboardOnly(req);
+    res.json(await syncClones());
+  });
+}
+
+export function startCompanyWorkers() {
+  if (workerMode()) return;
+  onFailure((subject, t) => void alertOwner(subject, t));
+  startCompany();
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick()]).catch((e) => console.warn("[company]", e?.message ?? e));
+  setTimeout(tick, 20_000).unref?.();
+  setInterval(tick, 60_000).unref?.();
+}

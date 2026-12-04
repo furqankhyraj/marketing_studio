@@ -513,6 +513,7 @@ app.post("/api/posts/:id/render", (req, res) => {
 app.post("/api/posts/:id/approve", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (["posted", "publishing"].includes(x.status)) throw new HttpError(409, `Post is already ${x.status}`);
+  if (x.companyTaskId) throw new HttpError(403, "This post was made by the agent team. Approve it in Company → Approvals"); // there the approval covers the exact version
   const b = brandOr404(x.brandId);
   const sched = validIso(req.body?.scheduledAt) ?? (x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b));
   db.logEvent({ postId: x.id, brandId: x.brandId, action: "approved", detail: { scheduledAt: sched, revision: x.revision, title: x.title } });
@@ -693,6 +694,7 @@ registerGrowthRoutes(app); // growth: hooks, alt text, covers, trial/collab/audi
 (await import("./meta-ads/routes.ts")).registerMetaAdsRoutes(app); // Meta (Facebook/Instagram) Ads per brand: accounts, performance, campaigns/ad sets/ads, creatives
 (await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
+(await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones
 (await import("./autopost-routes.ts")).registerAutopostRoutes(app); // image posts, autopilot, occasions
 
 // ---------- mcp config ----------
