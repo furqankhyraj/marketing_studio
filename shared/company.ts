@@ -177,6 +177,7 @@ export interface Lead {
   offer: string;
   jobs: string;
   want?: boolean;               // the owner asked for a draft
+  hook?: Hook;                  // the subject's style, while it is as drafted
   tries?: number;
   subject?: string;
   body?: string;
@@ -188,6 +189,7 @@ export interface Lead {
   messageId?: string;
   reply?: { at: string; from: string; text: string };
 }
+export type Hook = "question" | "idea" | "local" | "customer";
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings { address: string; dailyLimit: number }
 export interface OutreachView {
@@ -195,6 +197,7 @@ export interface OutreachView {
   total: number;                // that match the filters
   counts: Partial<Record<LeadState, number>>;
   noEmail: number;
+  hooks: { hook: Hook; sent: number; replied: number }[]; // replied leaves out those who opted out
   countries: string[];
   trades: string[];
   settings: OutreachSettings;

@@ -7,7 +7,7 @@ import { request } from "../lib/api";
 import { fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import type { LeadDetail, LeadState, OutreachSettings, OutreachView } from "../../../shared/company.ts";
+import type { Hook, LeadDetail, LeadState, OutreachSettings, OutreachView } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -19,6 +19,7 @@ const STATE: Record<LeadState, { label: string; tone: Tone }> = {
   replied: { label: "Replied", tone: "green" },
   out: { label: "Opted out", tone: "red" },
 };
+const HOOK: Record<Hook, string> = { question: "Question", idea: "Idea", local: "Local", customer: "Customer's view" };
 const FILTERS = ["q", "state", "country", "trade", "email"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
 
@@ -90,6 +91,13 @@ export function Outreach({ onChange }: { onChange: () => void }) {
             {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
             {picker("email", "Any email", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
           </div>
+          {v.hooks.some((h) => h.sent) && (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Replies by subject style</summary>
+              <ul className="mt-2 space-y-1">{v.hooks.map((h) => <li key={h.hook}>{HOOK[h.hook]}: {h.sent} sent, {h.replied} replied</li>)}</ul>
+              <p className="mt-2 text-zinc-500">Leaves out replies that asked not to be emailed, and emails whose subject you rewrote.</p>
+            </details>
+          )}
           <p className="text-sm text-zinc-500">{v.total} {v.total === 1 ? "lead" : "leads"}</p>
           {!!v.leads.length && (
             <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">

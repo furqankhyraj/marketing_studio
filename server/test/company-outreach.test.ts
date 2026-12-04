@@ -219,3 +219,37 @@ test("drafts never count branches, claim anyone looked, or use another company's
   assert.match(prompt, /Name: Sample Group/);
   assert.doesNotMatch(prompt, /branches on the map|Job page/);
 });
+
+test("subject styles take turns, and replies are counted for each", async () => {
+  O.importLeads(`Name,Country,Type,City,Email\n${[1, 2, 3, 4].map((i) => `Turn ${i},US,dentist,Testville,t${i}@turn.example`).join("\n")}\nTurn 5,US,,,t5@turn.example`);
+  const draft = async (n: string) => {
+    await call("POST", "/outreach/draft", { ids: [of(n).id] });
+    await until(() => of(n).state === "drafted");
+    return of(n).hook;
+  };
+  const before = O.leads({}).hooks.length;
+  const got = [];
+  api.mail = () => ({ subject: "Online booking for dentists?", email: "Hi,\n\nWould online booking help your patients?" });
+  for (const i of [1, 2, 3, 4]) got.push(await draft(`Turn ${i}`));
+  assert.equal(new Set(got).size, before, "each style once");
+  assert.match(JSON.stringify(api.requests.at(-1).messages), /Subject style: /);
+  assert.notEqual(await draft("Turn 5"), "local", "no city or trade");
+
+  const l = of("Turn 1");
+  await call("PATCH", `/outreach/${l.id}`, { subject: l.subject, body: "Hi,\n\nWould it help?" });
+  assert.equal(of("Turn 1").hook, l.hook, "the subject is the same");
+  await call("PATCH", `/outreach/${of("Turn 2").id}`, { subject: "My own subject" });
+  assert.equal(of("Turn 2").hook, undefined);
+  const was = O.leads({}).hooks.find((h) => h.hook === l.hook)!;
+  await approve("Turn 1");
+  await tick();
+  assert.equal(of("Turn 1").state, "sent");
+  server.add(mail({ from: "t1@turn.example", subject: "Re: booking", text: "Yes, tell me more" }));
+  await checkMail();
+  assert.deepEqual(O.leads({}).hooks.find((h) => h.hook === l.hook), { ...was, sent: was.sent + 1, replied: was.replied + 1 });
+  M.barAddress("t1@turn.example", "Test");
+  assert.equal(O.leads({}).hooks.find((h) => h.hook === l.hook)!.replied, was.replied, "opted out");
+
+  for (const s of ["Last chance for booking", "Your appointment on Monday", "Booking enquiry", "Booking question for Sample", "Book now!", "x".repeat(51), " "]) assert.ok(O.hookProblem(s), s);
+  for (const s of ["Online booking for Sample Dental?", "When a patient wants to book online", "Online booking for dentists in Testville"]) assert.equal(O.hookProblem(s), undefined, s);
+});

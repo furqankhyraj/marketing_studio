@@ -2,7 +2,7 @@
 // - An email goes out only if the owner approved exactly that text, and every rule in blocked() is checked again just before.
 // - Each lead gets one email. Nothing is followed up by itself.
 import { nanoid } from "nanoid";
-import type { CompanyRun, Lead, LeadDetail, LeadState, Mail, OutreachSettings, OutreachView } from "../../../shared/company.ts";
+import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachSettings, OutreachView } from "../../../shared/company.ts";
 import { registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -154,7 +154,7 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, ...l }) => l),
-    total: match.length, counts, noEmail: every.filter((l) => !l.email).length, countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem(),
+    total: match.length, counts, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem(),
   };
 }
 export function lead(id: string): LeadDetail {
@@ -185,7 +185,7 @@ export function changeLead(id: string, b: any): LeadDetail {
     x.subject = String(b.subject ?? l.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
     x.body = String(b.body ?? l.body ?? "").trim().slice(0, 5000);
     if (!x.subject || !x.body) throw httpErr(400, "Write the subject and the email");
-    Object.assign(x, { state: "drafted", want: false, warning: undefined });
+    Object.assign(x, { state: "drafted", want: false, warning: undefined, hook: x.subject === l.subject ? l.hook : undefined });
   }
   change(id, x);
   return lead(id);
@@ -209,7 +209,34 @@ The email:
 - Nobody has looked at this business. Never say or suggest that you visited, searched, read, noticed, saw or came across anything.
 - Simple words a busy owner understands at once. No jargon such as software names, no filler, no pressure. English as written in their country.
 - Plain text, no links, no sign-off or name at the end: those are added by themselves.
-The subject says honestly what the email is about, in at most 8 words. It never looks like a reply.`;
+- The first sentence after the greeting shows beside the subject in an inbox. Put the specific point there. Don't repeat the subject or introduce the agency.
+
+The subject should make the owner curious enough to open it:
+- 3 to 6 words, at most 50 characters, with the specific word first. Leave out the business name if it doesn't fit.
+- Written in the style you are given, about the same thing as the email.
+- Honest: no urgency, no tricks, and nothing that looks like a reply, an order, a booking or a message from a customer.`;
+/** Subject styles, used in turn so the owner can see which ones get replies. */
+const HOOKS: Record<Hook, { ask: string; fits?: (l: Lead) => boolean }> = {
+  question: { ask: 'A short question about the specific thing, like "Online booking for <business name>?"' },
+  idea: { ask: 'One concrete idea, like "Booking idea for <business name>"' },
+  local: { ask: 'What you offer, for their kind of business in their city, like "Online booking for <trade> in <city>"', fits: (l) => !!l.city && !!l.trade },
+  customer: { ask: 'The moment from their customer\'s side, like "When a patient wants to book online"' },
+};
+const hookStats = (list: Lead[]) => (Object.keys(HOOKS) as Hook[]).map((hook) => {
+  const sent = list.filter((l) => l.hook === hook && l.sentAt);
+  return { hook, sent: sent.length, replied: sent.filter((l) => l.reply && state(l) !== "out").length };
+});
+/** The style used least so far. */
+function nextHook(l: Lead): Hook {
+  const used = all().map((x) => x.hook);
+  const count = (h: Hook) => used.filter((x) => x === h).length;
+  return (Object.keys(HOOKS) as Hook[]).filter((h) => HOOKS[h].fits?.(l) ?? true).sort((a, b) => count(a) - count(b))[0];
+}
+/** What's wrong with a drafted subject, or undefined. */
+export function hookProblem(s: string): string | undefined {
+  if (!s.trim() || s.length > 50) return "Write a subject of at most 50 characters";
+  if (/!|\b(?:urgent|asap|last chance|act now|hurry|final|reminder|invoice|payment|following up|as discussed|enquiry|inquiry|(?:booking|order|appointment) (?:question|request)|your (?:order|booking|appointment|account|message))\b/i.test(s)) return "The subject must not sound urgent, or like an order, a booking or a message from a customer";
+}
 const SCHEMA = {
   type: "object", additionalProperties: false, required: ["subject", "email"],
   properties: { subject: { type: "string" }, email: { type: "string", description: "The email, from the greeting to the question" } },
@@ -241,20 +268,21 @@ export function claimProblem(text: string, name: string): string | undefined {
 const subjectProblem = (s: string) => (/^\s*(re|fw|fwd)\s*:/i.test(s) ? "The subject must not look like a reply" : undefined);
 async function draft(l: Lead) {
   const facts = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
+  const hook = nextHook(l);
   const tag = `lead-${nanoid(10)}`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<{ subject: string; email: string }>(run, {
     system: SYSTEM,
     schema: SCHEMA,
-    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above.`,
+    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.`,
     check: (x) => {
-      const bad = subjectProblem(x.subject) ?? (!x.subject.trim() || x.subject.length > 80 ? "Write a subject of at most 80 characters" : x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
+      const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
       if (bad) throw new Error(bad);
       return x;
     },
   }, () => true);
   const now = get(l.id); // the owner may have written one meanwhile
-  if (now.want && now.state === "new") put({ ...now, state: "drafted", want: false, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() });
+  if (now.want && now.state === "new") put({ ...now, state: "drafted", want: false, hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() });
 }
 
 // ---------- approving ----------
@@ -288,7 +316,7 @@ registerApprovalSource({
     const l = get(id);
     if (l.state === "approved") return put({ ...l, state: "drafted", approved: undefined });
     if (l.state !== "drafted") throw httpErr(409, "This email was already sent");
-    put({ ...l, state: "new", subject: undefined, body: undefined, warning: undefined });
+    put({ ...l, state: "new", hook: undefined, subject: undefined, body: undefined, warning: undefined });
   },
 });
 
