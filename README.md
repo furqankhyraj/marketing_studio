@@ -1,151 +1,109 @@
-<p align="center">
-  <img src="assets/readme/hero.png" alt="Social MCP Studio: your marketing team, running on your laptop" width="100%">
-</p>
+<picture>
+  <source media="(max-width: 600px)" srcset="assets/readme/hero-phone.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/hero.png">
+  <img src="assets/readme/hero.webp" alt="Social MCP Studio. Give it a website, get a week of posts. Short sample reels play beside the headline." width="100%">
+</picture>
 
-<h1 align="center">Social MCP Studio</h1>
+**Social MCP Studio** plans, writes, designs and schedules a brand's social posts. You approve them from a dashboard or your phone. It's open source, runs on your own computer or server, and any AI assistant that supports [MCP](https://modelcontextprotocol.io) can operate it.
 
-<p align="center"><b>A free, open-source, local-first marketing engine that AI agents drive through the Model Context Protocol (MCP).</b><br>
-Stop renting five SaaS tools. Run the whole pipeline on your own laptop: research → strategy → scripts → rendered reels, posts and pins → approval → publishing.</p>
+[**Get started**](#get-started) · [Use it from Claude](#use-it-from-claude) · [Run it on a server](#run-it-on-a-server) · [All features](#reference)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT">
-  <img src="https://img.shields.io/badge/MCP-78%20tools-6E56CF" alt="MCP tools">
-  <img src="https://img.shields.io/badge/runs-100%25%20local-success" alt="Local">
-  <img src="https://img.shields.io/badge/Node-24-339933?logo=node.js&logoColor=white" alt="Node 24">
-  <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
-  <img src="https://img.shields.io/badge/Remotion-4-0B84F3" alt="Remotion">
-  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
-</p>
+## How a post gets made
 
----
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/pipeline-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/readme/pipeline-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/pipeline-dark.png">
+  <img src="assets/readme/pipeline.png" alt="Six steps: paste a link, it learns the brand, it plans the week, it makes the posts, you approve, it publishes." width="100%">
+</picture>
 
-## Why this exists
+## What it looks like
 
-Most small brands don't lose because of bad ideas. They lose because consistency is expensive: a caption tool here, a design tool there, a video editor, a voiceover subscription, a scheduler, a research tool, and none of it talks to an AI agent properly. The bill is a few hundred dollars a month, and you still do the stitching by hand.
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/approve-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/readme/approve-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/approve-dark.png">
+  <img src="assets/readme/approve.png" alt="The Approve screen on a phone, with a finished reel waiting for a yes." width="100%">
+</picture>
 
-Social MCP Studio collapses that stack into **one engine you own**, with an **agent-native interface** so Claude can run it for you.
+**Approve from your phone.** Swipe through finished posts. Ask for a change in plain words and it makes the post again. An approval covers that exact version.
 
-| Instead of paying for… | You get, for free, on your machine |
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/library-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/readme/library-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/library-dark.png">
+  <img src="assets/readme/library.png" alt="The Library, with finished reels and image posts for one brand." width="100%">
+</picture>
+
+**Everything in your brand's style.** Reels and posts use your colours, voice and logo. Plan them on a calendar, or let the app use your best posting times.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/answers-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/readme/answers-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/answers-dark.png">
+  <img src="assets/readme/answers.png" alt="Automatic answers to comment questions, with one complaint left for a person." width="100%">
+</picture>
+
+**Answer questions with facts you approved.** Complaints, refunds and order problems always wait for a person.
+
+<sub>Every screen and post above was made in the app with sample data for a fictional brand, Demo Roastery.</sub>
+
+## What you can do with it
+
+| Area | What it does |
 |---|---|
-| A captions / voiceover subscription | Kokoro and Piper neural voices + whisper.cpp word-timed captions, offline |
-| A video template tool | 15 Remotion reel styles, 9 caption styles, 6 HTML motion templates, Persian/Islamic art design system |
-| A competitor-intelligence tool | A research engine that reads the Meta, Google and TikTok ad libraries and writes a 30-day strategy |
-| A scheduler + DM automation | Best-time scheduling, keyword comment → reply + DM, Pinterest queue |
-| A "chat with AI about marketing" add-on | 78 typed **MCP tools** so the agent *does* the work, with hard human-approval rails |
-| Your brand data on someone's server | SQLite in a folder you own; your own Claude key or subscription |
+| **Create** | Reels in 15 styles with voiceover and captions, carousels, stories, image posts and Pinterest pins. Or post your own designs unchanged. |
+| **Research** | Competitors, their ads, and a plan you can apply to the brand. |
+| **Publish** | Instagram and Facebook Pages on schedule. Pinterest through a publishing agent. |
+| **Reply** | Keyword comments to DMs, thank-you replies, and answers from approved facts. |
+| **Sell** | Product data from Shopify and Etsy, approved offers with tracked links, and Meta ads that start paused. |
+| **Languages** | English, Urdu, Roman Urdu and Arabic. |
 
-> The aim is simple: help people market their work well without paying third parties every month.
+## You stay in charge
 
----
+- Nothing is posted until you approve it, or approve the rule behind it (a fixed weekly series, a reply list).
+- Editing an approved post sends it back to you.
+- Ads are created paused. Turning one on or changing its budget needs your explicit yes.
+- The history shows who changed what.
 
-## How a post is born
+## Get started
 
-<p align="center"><img src="assets/readme/pipeline.png" alt="Pipeline: Brand Brain, Research, Plan, Render, Approve, Publish" width="100%"></p>
-
-1. **Brand Brain** — paste a website, Etsy shop or Play Store link. Claude builds a structured brand model: voice, colours, pillars, CTAs, keywords, competitors, claims to avoid, best posting times. Every writer in the system reads it.
-2. **Market research** — finds real competitors, pulls every ad they run (count, run-time, hooks, offers, CTAs, the longest-running "winners"), compares cadence, and writes a strategy: positioning, messaging, 30-day content plan, ad concepts, SEO keywords, quick wins, KPIs. One click applies it to the Brand Brain.
-3. **Plan** — Autopilot keeps the next 7 days full against your weekly target, rotating pillars, formats and occasions (Eid, Black Friday, Christmas…).
-4. **Render** — reels, image posts, carousels, stories and Pinterest pins with local voiceover, word-timed captions, music mastered to -14 LUFS and your brand design. English, Urdu (Nastaliq), Roman Urdu and Arabic (Naskh).
-5. **Approve** — swipe through finished posts; ask for changes in plain words ("shorter hook, warmer colours").
-6. **Publish & grow** — posts go out at best times; keyword comments get a reply and your link by DM; pins are published by an agent.
-
----
-
-## See it
-
-<table>
-  <tr>
-    <td width="50%"><img src="assets/readme/dashboard-home.png" alt="Home: today's digest per brand"><br><sub><b>Home</b> — a daily digest per brand: made today, waiting for your yes, scheduled, upcoming occasions.</sub></td>
-    <td width="50%"><img src="assets/readme/approve.png" alt="Approve: swipe through rendered posts"><br><sub><b>Approve</b> — swipe right to approve, left to request a change. Arrow keys work too.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="assets/readme/research.png" alt="Market research page"><br><sub><b>Market research</b> — competitors, their ads, and a strategy you can apply to the brand.</sub></td>
-    <td width="50%"><img src="assets/readme/brand-brain.png" alt="Brand Brain page"><br><sub><b>Brand Brain</b> — everything the AI knows about the brand, editable.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="assets/readme/calendar.png" alt="Calendar"><br><sub><b>Calendar</b> — drag a post to another day to reschedule it.</sub></td>
-    <td width="50%"><img src="assets/readme/sample-pins.jpg" alt="Pinterest pin designs"><br><sub><b>Pinterest pins</b> — fresh 2:3 designs generated from listings and reels.</sub></td>
-  </tr>
-</table>
-
-<p align="center">
-  <img src="assets/readme/sample-persian-reels.jpg" alt="Persian-art reel frames" width="100%"><br>
-  <sub>Reel frames in the <b>Persian Tile</b> style: Isfahan iwan, muqarnas, foil text, lanterns. Urdu and Arabic shown with the correct scripts.</sub>
-</p>
-
-<p align="center">
-  <img src="assets/readme/sample-feed-posts.jpg" alt="Image post designs" width="100%"><br>
-  <sub>4:5 image posts: tips, quotes, spotlights and offers in the brand's palette.</sub>
-</p>
-
----
-
-## Setup guide (no technical background needed)
-
-You need a Windows, Mac or Linux computer with about 4 GB of free disk space and an internet connection for the setup. No graphics card required. Budget 15–20 minutes the first time.
-
-### 1. Install Node.js
-
-Node.js is the free runtime the app runs on.
-
-1. Go to **https://nodejs.org** and click the big **Download Node.js (LTS)** button.
-2. Run the installer. Keep every default and click **Next** until it finishes.
-3. Close any terminal windows that were open before the install.
-
-### 2. Get the project
-
-**Easiest:** click the green **Code** button at the top of this page → **Download ZIP**. Unzip it somewhere easy to find, for example `Documents\marketing_studio`.
-
-**If you have Git:** `git clone https://github.com/furqankhyraj/marketing_studio.git`
-
-### 3. Open a terminal in that folder
-
-- **Windows:** open the folder in File Explorer, click the address bar at the top, type `cmd` and press **Enter**. A black window opens, already inside the folder.
-- **Mac:** right-click the folder in Finder → **New Terminal at Folder** (or open Terminal and type `cd ` then drag the folder in).
-
-### 4. Install everything (once)
-
-Type this and press Enter:
+You need [Node.js](https://nodejs.org) 24 or newer and about 4 GB of free disk space.
 
 ```bash
+git clone https://github.com/furqankhyraj/marketing_studio.git
+cd marketing_studio
 npm run setup
-```
-
-It installs all packages (a few minutes). Wait until you see `All packages installed`. This step only runs once. The voice and caption models (a few hundred MB) download by themselves the first time a post is rendered, so the very first render takes longer.
-
-### 5. Start the app
-
-```bash
 npm start
 ```
 
-Leave this window open while you use the app; it is the engine. Then open your browser at **http://localhost:5173**.
+Open **http://localhost:5173**, choose **New brand** and paste a link. Then connect Claude in **Settings**, so it can write and research. Without it, the app uses simpler built-in writing rules.
 
-To stop the app, go back to that window and press **Ctrl + C**. To start it again later, repeat step 3 and `npm start`.
+The app is free. You pay only for services you connect, such as Claude or ad spend. If other people use your Studio, or it does work for clients, connect an Anthropic API key and not a personal Claude subscription ([Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance)).
 
-### 6. Add your first brand
+<details>
+<summary><b>First time using a terminal?</b></summary>
 
-Click **New brand**, paste your website, Etsy shop or Play Store link, and wait a minute while the Brand Brain is built. Open **Brand Brain** and correct anything the AI got wrong; it's used for every post.
+1. Install Node.js from [nodejs.org](https://nodejs.org) with the default options.
+2. On this page choose **Code → Download ZIP** and unzip it.
+3. Open a terminal in that folder. Windows: click the folder's address bar, type `cmd`, press Enter. Mac: right-click the folder → **New Terminal at Folder**.
+4. Run `npm run setup` once, then `npm start`. Keep that window open while you use the app.
 
-### 7. Connect Claude (for writing and research)
+To update, download the ZIP again (or run `git pull`) and run `npm run setup` once more. Your data stays in the `data/` folder.
 
-Open **Settings** in the app. Pick one:
+| Symptom | Fix |
+|---|---|
+| `'npm' is not recognized` | Node.js isn't installed or the terminal was open before the install. Install Node, then open a **new** terminal. |
+| `npm run setup` stops with a red error | Check your internet connection and run it again; it resumes where it stopped. |
+| The page at localhost:5173 doesn't load | The `npm start` window must stay open. Look at it for a red error line. |
+| First render is very slow | Normal: the first render after a start warms up the engine (a 20 s reel takes 3–4 minutes on a laptop CPU afterwards). |
+| Windows SmartScreen / Defender prompt | Allow Node.js; it's the app's own engine listening on your computer only. |
+| Something else | Open an issue on this repository with the red text from the terminal. |
 
-- **Claude subscription (no extra cost if you already pay for Claude Pro/Max).** Install Claude Code once (`npm install -g @anthropic-ai/claude-code`), run `claude setup-token` in a terminal, copy the token it prints and paste it into *Settings → Claude subscription token*. Click **Test Claude**.
-- **Anthropic API key** (pay as you go) from https://console.anthropic.com, pasted into *Settings → Anthropic API key*.
+</details>
 
-Without either, the app still renders everything; it just uses simpler built-in rules instead of Claude for writing.
-
-### 8. Optional connections
-
-| What | Where | Why |
-|---|---|---|
-| Instagram | **Instagram** page → connect | publishing, comments → DMs, insights |
-| Etsy | Settings → Etsy (free seller app key) | import your whole shop |
-| Pexels / Pixabay | Settings → Media (free keys) | stock b-roll for brands without media |
-| Apify | Settings → Research (optional) | automates ad-library scraping; without it, Claude gathers the ads itself |
-
-#### Connecting Instagram: which method?
+<details>
+<summary><b>Connect Instagram</b></summary>
 
 Meta has two "API setup" tabs, and Studio supports both. You pick the method per brand on the **Instagram** page.
 
@@ -176,72 +134,23 @@ Meta has two "API setup" tabs, and Studio supports both. You pick the method per
 
 Once the App Secret is saved, Studio signs every graph.facebook.com call with `appsecret_proof`, so you can switch on "Require App Secret" in the app's advanced settings. System-user tokens set to *Never* don't need refreshing. Other Unified-login tokens can't be refreshed by Studio, so the server log warns 10 days before they expire. Meta doc links are in the header of `server/src/igauth.ts`. Server env equivalents: `FB_APP_ID`, `FB_APP_SECRET`, `FB_CONFIG_ID`.
 
-### 9. Let Claude drive it (optional)
+</details>
 
-- **Claude Desktop:** fully quit Claude (tray icon → Quit), run `npm run claude:add` in the terminal, reopen Claude. The Studio tools appear in every chat.
-- **Claude Code:** run `npm run mcp:config` and paste the printed command.
+## Use it from Claude
 
-Then just ask: *"Plan next week for my brand, 3 reels and 2 image posts, and show me when they're rendered."* Nothing is published until you approve it.
+The Studio comes with an MCP server of more than 120 tools, so an assistant can plan, create, check results and report back. It's told to ask you before anything is approved or posted.
 
-### If something goes wrong
+- **Claude Desktop:** quit Claude, run `npm run claude:add`, and open it again.
+- **Claude Code:** run `npm run mcp:config` and paste the command it prints.
 
-| Symptom | Fix |
-|---|---|
-| `'npm' is not recognized` | Node.js isn't installed or the terminal was open before the install. Install Node, then open a **new** terminal. |
-| `npm run setup` stops with a red error | Check your internet connection and run it again; it resumes where it stopped. |
-| The page at localhost:5173 doesn't load | The `npm start` window must stay open. Look at it for a red error line. |
-| First render is very slow | Normal: the first render after a start warms up the engine (a 20 s reel takes 3–4 minutes on a laptop CPU afterwards). |
-| Windows SmartScreen / Defender prompt | Allow Node.js; it's the app's own engine listening on your computer only. |
-| Something else | Open an issue on this repository with the red text from the terminal. |
+Then ask: *"Plan next week for my brand, three reels and two image posts, and show me when they're ready."*
 
-**Updating:** download the ZIP again (or `git pull`), then run `npm run setup` once more. Your data stays in the `data/` folder.
+## Run it on a server
 
----
+Host it and posts go out while your computer is off.
 
-## MCP: drive it from Claude
-
-The `mcp/` package is a **Model Context Protocol** server exposing 78 tools, guided prompts and resources. Claude reads the Brand Brain, plans, creates, waits for renders, inspects results, requests changes and reports back, while hard rules stop it from approving or publishing anything without your explicit say-so in the conversation.
-
-| Domain | Tools |
-|---|---|
-| Brand & strategy | `list_brands` `create_brand` `get_brand` `analyze_brand` `update_brand_brain` `run_audit` `get_latest_audit` `plan_content` `suggest_hooks` `apply_hook` `score_hook` `list_hook_formulas` `lint_copy` `list_occasions` |
-| Market research | `research_start` `research_status` `research_report` `research_add_findings` `research_rank_reels` `research_top_reels` `research_apply` |
-| Content creation | `create_reel` `create_html_reel` `create_reel_from_html_template` `create_image_post` `update_image_post` `create_carousel` `create_story` `render_cover` `request_change` `update_post` `wait_for_render` `get_post` `list_posts` `delete_post` |
-| Clips | `clips_start_job` `clips_job_status` `clips_make_custom` |
-| Media & audio | `list_assets` `upload_asset` `search_stock` `add_stock_asset` `list_styles` `list_html_templates` `list_voices` `list_music` `set_post_music` `generate_alt_text` |
-| Autopilot & calendar | `get_autopilot` `set_autopilot` `run_autopilot` `autopilot_digest` `get_calendar` |
-| Publishing & growth | `approve_post` `publish_now` `preview_publish` `connect_instagram_url` `instagram_insights` `set_growth_options` `create_automation` `list_automations` `delete_automation` `get_comment_log` |
-| Etsy & Play Store | `etsy_import` `etsy_list_listings` `etsy_add_listing` `etsy_create_posts` `playstore_import` `playstore_get` |
-| Pinterest | `pinterest_settings` `pinterest_status` `pinterest_generate` `pinterest_queue` `pinterest_update_pin` `pinterest_claim_next` `pinterest_mark_published` `pinterest_mark_failed` `pinterest_release` |
-
-Prompts: `pinterest_publisher`, course/academy and product-shop playbooks. Resources: `social-mcp://guides/reelspec`, `social-mcp://styles`, `social-mcp://guides/hyperframes`.
-
-**Safety rails baked into the server**
-
-- Nothing is approved, scheduled or published without a human decision; `publish_now` requires an explicit `userConfirmed` flag and the MCP instructions forbid calling it on the agent's own initiative.
-- **Approval is tied to the exact post.** It covers the words, media, account and time that were approved. Any edit after approval, by any tool or agent, sends the post back to "needs review"; a change request does the same after its re-render.
-- **Comment → DM automations need their own approval.** The MCP tool refuses to create one unless the user has seen the exact reply and DM wording and said yes.
-- **Visible action history.** Every state change (created, edited, approved, change requested, rescheduled, published, deleted, automation created) is recorded with who caused it: `dashboard`, `claude-mcp` or `system`. It's shown on each post and available at `GET /api/posts/:id/events` and `GET /api/brands/:id/events`.
-- No credentials pass through the agent: Instagram is connected via an OAuth URL the user opens; tokens live in the local SQLite only.
-- Competitor pages and ads enter the research step as quoted data; the strategy they produce only reaches the Brand Brain when a human clicks "apply".
-- Pins are handed out on a 30-minute lease and must be reported back (published / failed / released), so no item is lost between agents.
-
-### Multi-agent workflows
-
-| Agent | Role | Runs |
-|---|---|---|
-| **Daily content agent** | Reads the digest → runs autopilot → imports new listings → tops up pins → QA on new posts → morning summary | Scheduled, 08:00 |
-| **Pinterest publisher** | Claims due pins, publishes them in a browser, reports URLs | Scheduled, 5× daily |
-| **Research agent** | Runs or refreshes competitor research, browses the ad libraries, applies the strategy | Weekly / on demand |
-| **Human** | Approves, edits via chat, sets targets | Dashboard |
-
-All of them use the same tools; leases, revisions and approval states keep them from stepping on each other.
-
----
-
-## Run it on a server (hosted Studio + render PC)
-
-The Studio runs fine on one PC. Hosting it adds what a PC cannot give: posts publish while the PC is off, comment replies run all day, and Claude can reach the tools from any machine.
+<details>
+<summary><b>Server setup</b></summary>
 
 Rendering video is heavy, so the hosted Studio does none of it. It keeps posts, the schedule, publishing and the MCP endpoint. A PC with the render engines pulls render jobs from it, renders, and uploads the result. If the PC is off, jobs wait in the queue.
 
@@ -270,59 +179,22 @@ The server refuses to start without the password and tokens. Everything except `
 
 Not hosted yet, still PC-only: HTML template reels, stock search, cover re-renders, Pinterest pin images and clips cut from long videos.
 
-## Architecture
+</details>
 
-```mermaid
-flowchart LR
-  subgraph Agents["AI agents (MCP clients)"]
-    CD[Claude Desktop]
-    CC[Claude Code]
-    X[Any MCP client]
-  end
-  MCP["mcp/ · MCP server (stdio)\n73 tools · prompts · resources"]
-  API["server/ · Express 5 API :4300\nSQLite · workers · scheduler"]
-  WEB["web/ · React 19 dashboard :5173"]
-  R["renderer/ · Remotion 4\nreels · images · pins · clips"]
-  H["hyperframes/ · HTML+GSAP reels"]
-  V["voice/ · Kokoro · Piper · whisper.cpp"]
-  LLM["LLM · Anthropic API\nor Claude subscription (CLI)"]
-  EXT["Instagram Graph · Etsy v3 · Play Store\nMeta/Google/TikTok ad libraries · Apify (optional)"]
+## Reference
 
-  CD & CC & X --> MCP --> API
-  WEB --> API
-  API --> R & H & V & LLM & EXT
-```
-
-- **Agent-native by construction.** The dashboard and the MCP server consume the same HTTP API; nothing is UI-only. Anything a human can click, an agent can call.
-- **Typed contracts.** `shared/types.ts` is the single source of truth for every spec (ReelSpec, ImageSpec, PinImageSpec, ResearchReport…) shared by server, renderer, MCP and web.
-- **Queues and workers in-process.** Render, voice, research and publish workers run inside the server with priorities (clip jobs yield to normal reels), leases and retries.
-- **LLM abstraction.** One `askJson()` boundary, backed by the Anthropic API *or* your Claude Code subscription (the server spawns the `claude` CLI with an OAuth token). Selectable in Settings.
-- **Independent packages.** Each folder is its own npm package; the renderer and voice packages are reusable standalone.
-
-| Folder | Stack | Responsibility |
-|---|---|---|
-| `server/` | Express 5, `node:sqlite`, TypeScript | API, Brand Brain, planner, autopilot, research pipeline, render/voice/publish workers, scheduler, Instagram, Etsy, Play Store, Pinterest queue, chat agent |
-| `renderer/` | Remotion 4, React | Reels, image posts, pins, carousels, stories, clip reels, Persian art components |
-| `hyperframes/` | HTML + GSAP, Chromium | Template and free-form HTML reels |
-| `voice/` | Kokoro, Piper, whisper.cpp | TTS in four languages, word timings, stock search |
-| `web/` | Vite, React 19 | Dashboard: Home, Brand Brain, Plan, Approve, Calendar, Autopilot, Research, Clips, Etsy, Pinterest, Instagram, Automations, Library, Styles, Settings |
-| `mcp/` | `@modelcontextprotocol/sdk`, zod | 78 tools, prompts, resources |
-| `shared/` | TypeScript | Contracts shared by all packages |
-
----
-
-## Feature deep-dive
+<details>
+<summary><b>All features in detail</b></summary>
 
 **Market research & strategy engine.** Pipeline `intake → keywords → discover → profile → social → ads → analyze → strategy`. Discovery via LLM reasoning plus the Etsy API (weighted by real sales) and Play Store. Ads from the Meta Ad Library, Google Ads Transparency Center and TikTok Ad Library, either through Apify actors or through `research_add_findings`, where the agent browses the libraries itself and feeds back what it saw. Analysis: ad counts per platform, active vs inactive, longest-running creatives, hooks / offers / CTAs, posting cadence. Output: positioning, messaging, 30-day plan, ad concepts, SEO keywords, quick wins, KPIs; JSON or Markdown; one-call apply to the Brand Brain; optional weekly refresh.
 
-**Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. Noto Nastaliq for Urdu, Noto Naskh for Arabic, script auto-detection per text block.
+**Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. The script of each text block is detected automatically.
 
 **Attention engine (the first three seconds).** Built from studying reels that hold viewers:
 
-<p align="center"><img src="assets/readme/hook-openers.jpg" alt="Hook openers: scroll fake-out, the 33rd bead, stuck at 99%" width="720"></p>
 
 - **Hook openers.** Short scenes that play before scene 1, each built on one attention principle and designed in-house. *Scroll fake-out* is a pattern break: the reel scrolls itself away to the next post, then snaps back with "Not yet." *Stuck at 99%* is anticipation: a loading bar stalls until the missing piece (one word of yours) drops in and completes it. *The 33rd bead* is anticipation for dhikr content: the last tasbih beads cross one at a time and the final one hesitates. One field on `create_reel` (`opener`), or a dropdown in the post drawer. Two studies of other creators' reels (a countdown and a spill) ship as references only.
-- **Sound design, synthesized locally.** Whooshes on scene changes, a wooden click per bead and a soft chime on the 33rd, blips that fall silent when the bar stalls, a pop on the end card. No sample packs and no licences; mixed under the voice and loudness-normalized with the rest.
+- **Sound design.** Whooshes on scene changes, a wooden click per bead and a soft chime on the 33rd, blips that fall silent when the bar stalls, a pop on the end card. No sample packs and no licences; mixed under the voice and loudness-normalized with the rest.
 - **Hook scorer and 26 hook formulas.** Every hook is scored for curiosity, specificity and three-second clarity, and named by the formula it follows. "Hey guys, in this video…" scores 1.
 - **Machine-voice filter.** `lint_copy` flags the phrases that make a caption read as AI-written ("it's not X, it's Y", em dashes, "game-changer", "unlock"…) and the planner is told not to write them in the first place.
 - **Outlier ranking.** `research_rank_reels` measures each reel against its own account's median, so a 20x reel on a small account outranks a 1x reel on a huge one, and names the hook shape that did it. The planner reuses the shapes, never the wording.
@@ -353,7 +225,7 @@ flowchart LR
 - Hashtag search needs Meta's App Review for *Instagram Public Content Access*. Until then, that section reports the error.
 
 **Daily growth & plan email** (Autopilot page, or `set_daily_email` / `send_daily_email_test` from Claude), at 21:00 by default.
-- It covers: followers today vs yesterday vs 7 days ago; today's posts with reach, likes, comments, saves and shares; comments handled; approvals waiting; the next 7 days; occasions from a daily-card API, with Hijri dates by the Azkaar app's tabular method; the hadith pool; and warnings.
+- It covers: followers today vs yesterday vs 7 days ago; today's posts with reach, likes, comments, saves and shares; comments handled; approvals waiting; the next 7 days; occasions from a daily-card API, with Hijri dates; the hadith pool; and warnings.
 - It's plain HTML, with no images and no tracking.
 - Sending is configured in the server's environment, either SMTP or Resend:
 
@@ -405,11 +277,39 @@ flowchart LR
 
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.
 
----
+</details>
 
-## HTTP API
+<details>
+<summary><b>Main MCP tools</b></summary>
 
-Every feature is a JSON endpoint on `:4300`; the dashboard and MCP server are both thin clients. Highlights:
+| Domain | Tools |
+|---|---|
+| Brand & strategy | `list_brands` `create_brand` `get_brand` `analyze_brand` `update_brand_brain` `run_audit` `get_latest_audit` `plan_content` `suggest_hooks` `apply_hook` `score_hook` `list_hook_formulas` `lint_copy` `list_occasions` |
+| Market research | `research_start` `research_status` `research_report` `research_add_findings` `research_rank_reels` `research_top_reels` `research_apply` |
+| Content creation | `create_reel` `create_html_reel` `create_reel_from_html_template` `create_image_post` `update_image_post` `create_carousel` `create_story` `render_cover` `request_change` `update_post` `wait_for_render` `get_post` `list_posts` `delete_post` |
+| Clips | `clips_start_job` `clips_job_status` `clips_make_custom` |
+| Media & audio | `list_assets` `upload_asset` `search_stock` `add_stock_asset` `list_styles` `list_html_templates` `list_voices` `list_music` `set_post_music` `generate_alt_text` |
+| Autopilot & calendar | `get_autopilot` `set_autopilot` `run_autopilot` `autopilot_digest` `get_calendar` |
+| Publishing & growth | `approve_post` `publish_now` `preview_publish` `connect_instagram_url` `instagram_insights` `set_growth_options` `create_automation` `list_automations` `delete_automation` `get_comment_log` |
+| Etsy & Play Store | `etsy_import` `etsy_list_listings` `etsy_add_listing` `etsy_create_posts` `playstore_import` `playstore_get` |
+| Pinterest | `pinterest_settings` `pinterest_status` `pinterest_generate` `pinterest_queue` `pinterest_update_pin` `pinterest_claim_next` `pinterest_mark_published` `pinterest_mark_failed` `pinterest_release` |
+
+</details>
+
+<details>
+<summary><b>How the code is organised</b></summary>
+
+| Folder | Stack | Responsibility |
+|---|---|---|
+| `server/` | Express 5, `node:sqlite`, TypeScript | API, Brand Brain, planner, autopilot, research pipeline, render/voice/publish workers, scheduler, Instagram, Etsy, Play Store, Pinterest queue, chat agent |
+| `renderer/` | Remotion 4, React | Reels, image posts, pins, carousels, stories, clip reels, Persian art components |
+| `hyperframes/` | HTML + GSAP, Chromium | Template and free-form HTML reels |
+| `voice/` | Kokoro, Piper, whisper.cpp | TTS in four languages, word timings, stock search |
+| `web/` | Vite, React 19 | Dashboard: Home, Brand Brain, Plan, Approve, Calendar, Autopilot, Research, Clips, Etsy, Pinterest, Instagram, Automations, Library, Styles, Settings |
+| `mcp/` | `@modelcontextprotocol/sdk`, zod | Tools, prompts, resources |
+| `shared/` | TypeScript | Contracts shared by all packages |
+
+The dashboard and the MCP server use the same HTTP API on port 4300. Request and response types are in `shared/types.ts`.
 
 ```
 POST  /api/brands                          create a brand from a URL
@@ -428,52 +328,12 @@ POST  /api/pinterest/pins/:id/published    {pinUrl}
 POST  /api/brands/:id/playstore/import     {url}
 ```
 
-Request and response shapes live in `shared/types.ts`.
-
----
-
-## Integrations and keys
-
-| Integration | Needed for | Cost |
-|---|---|---|
-| **Anthropic API** or **Claude Code subscription token** | Brand analysis, planning, scripts, research strategy, chat | Your plan |
-| **Instagram API with Instagram Login** or **with Unified login** (Meta app; per brand) | Publishing, comments, DMs, insights | Free |
-| **Etsy Open API v3** (seller app) | Full shop import | Free |
-| **Pexels / Pixabay** | Stock b-roll | Free |
-| **Apify** | Automated ad-library / Instagram scraping in research | Optional (≈ $1 per run); agents can gather findings by hand instead |
-| **Kokoro, Piper, whisper.cpp, Remotion, HyperFrames** | Voice, captions, rendering | Free, local |
-
----
-
-## Design principles
-
-1. **Local-first, privacy-first.** Your data, models and renders stay on your disk. The only outbound calls are the ones you configure.
-2. **Agents do; humans decide.** Generation is unlimited, publication is gated. Every irreversible action has a human checkpoint.
-3. **Grounded generation.** Every word is written against a structured Brand Brain and real competitor data, never a blank prompt.
-4. **Composable engines.** Renderer, voice and research are independent packages behind typed contracts.
-5. **Zero marginal cost.** No fee per render, per voice minute or per transcription minute.
-
----
-
-## Roadmap
-
-- Native Pinterest API publishing (alongside the agent protocol)
-- TikTok and YouTube Shorts publishing
-- A/B hook testing with automatic winner promotion
-- Ad-creative generation straight from research "winners"
-- GPU render path and avatar presenters
-- Hosted multi-tenant mode
-
----
+</details>
 
 ## Work with me
 
-I build agentic marketing and content systems like this one for brands, agencies and SaaS teams: MCP servers and tool design, LLM pipelines grounded in real data, programmatic video (Remotion / HTML), multilingual TTS and captioning, Instagram / Pinterest / Etsy / Play Store integrations, and research automation over ad libraries.
-
-Want this adapted to your stack, extended with new channels, or a bespoke agent workflow built on top of it? Open an issue on this repository or reach out through my GitHub profile.
-
----
+I build marketing and content systems like this for brands, agencies and software teams. [Open an issue](https://github.com/furqankhyraj/marketing_studio/issues) or reach me through [my GitHub profile](https://github.com/furqankhyraj).
 
 ## License
 
-[MIT](LICENSE). Use it, change it, ship it. Third-party components keep their own licences (Remotion: free for individuals and teams of up to three; HyperFrames: Apache-2.0; Kokoro, Piper and whisper.cpp: see their repositories).
+[MIT](LICENSE). Other components keep their own licences. Remotion, which renders the videos, is free for individuals and companies of up to 3 people; larger companies [need a licence](https://www.remotion.dev/license).
