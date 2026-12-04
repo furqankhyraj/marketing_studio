@@ -8,10 +8,11 @@ import { cx, fmtDateTime, mediaUrl, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
+import { Ideas } from "./Ideas";
 import { Outreach } from "./Outreach";
 import type { ApprovalItem, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
-const TABS = [["", "Board"], ["approvals", "Approvals"], ["email", "Email"], ["outreach", "Outreach"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
+const TABS = [["", "Board"], ["approvals", "Approvals"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   waiting: { label: "Needs you", tone: "amber" },
   failed: { label: "Failed", tone: "red" },
@@ -75,6 +76,7 @@ export default function CompanyPage() {
       {s?.paused && <Notice>Agents are paused. Nothing runs until you resume them.</Notice>}
       {tab === "" && (s ? <Board s={s} reload={() => state.reload(true)} /> : !state.error && <Skeleton className="h-64" />)}
       {tab === "approvals" && <Approvals onChange={() => state.reload(true)} />}
+      {tab === "ideas" && <Ideas onChange={() => state.reload(true)} />}
       {tab === "email" && <Email onChange={() => state.reload(true)} />}
       {tab === "outreach" && <Outreach onChange={() => state.reload(true)} />}
       {tab === "team" && s && <Team s={s} />}
@@ -427,7 +429,7 @@ function Brief({ brandId, onSaved }: { brandId: string; onSaved?: () => void }) 
 }
 
 // ---------- approvals ----------
-const YES: Record<ApprovalItem["kind"], string> = { publish: "Approve and schedule", plan: "Approve plan", spend: "Approve spending", message: "Approve and send", delete: "Approve deletion", deploy: "Approve deploy" };
+const YES: Record<ApprovalItem["kind"], string> = { publish: "Approve and schedule", plan: "Approve plan", spend: "Approve spending", message: "Approve and send", delete: "Approve deletion", deploy: "Make it live" };
 function Approvals({ onChange, only }: { onChange: () => void; only?: string }) {
   const [params] = useSearchParams();
   const { data, setData, error, reload } = useApi(() => request<ApprovalItem[]>("GET", "/api/company/approvals"), [], { poll: () => 15000 });
@@ -488,15 +490,15 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
             </>
           ) : note === undefined ? (
             <>
-              <Button variant="success" size="lg" className="basis-full sm:flex-1 sm:basis-auto" loading={busy === "approve"} disabled={!!busy} onClick={() => send("approve", { contentHash: i.contentHash }, "Approved")}>{YES[i.kind]}</Button>
+              <Button variant="success" size="lg" className="basis-full sm:flex-1 sm:basis-auto" loading={busy === "approve"} disabled={!!busy} onClick={() => send("approve", { contentHash: i.contentHash }, i.source === "idea" ? "Your decision is saved. Nothing was deployed" : "Approved")}>{YES[i.kind]}</Button>
               {i.draft !== undefined && <Button size="lg" disabled={!!busy} onClick={() => setDraft(i.draft)}>Edit</Button>}
               {i.source === "outreach" && <Link to={i.detailUrl}><Button size="lg">Open and edit</Button></Link>}
               {i.canSendBack && <Button size="lg" disabled={!!busy} onClick={() => setNote("")}>Ask for changes</Button>}
-              {i.kind !== "plan" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.kind === "publish" ? "Won't be published. It's kept as a draft" : i.draft !== undefined ? "Skipped. No reply is sent" : "Declined")}>{i.kind === "publish" ? "Don't publish" : i.draft !== undefined ? "Skip" : "Decline"}</Button>}
+              {i.kind !== "plan" && i.source !== "idea" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.kind === "publish" ? "Won't be published. It's kept as a draft" : i.draft !== undefined ? "Skipped. No reply is sent" : "Declined")}>{i.kind === "publish" ? "Don't publish" : i.draft !== undefined ? "Skip" : "Decline"}</Button>}
             </>
           ) : (
             <>
-              <Button variant="primary" size="lg" loading={busy === "reject"} disabled={!note.trim()} onClick={() => send("reject", { note }, "Sent back to the team")}>Send back</Button>
+              <Button variant="primary" size="lg" loading={busy === "reject"} disabled={!note.trim()} onClick={() => send("reject", { note }, i.source === "idea" ? "Sent back to the developer" : "Sent back to the team")}>Send back</Button>
               <Button size="lg" variant="ghost" onClick={() => setNote(undefined)}>Cancel</Button>
             </>
           )}

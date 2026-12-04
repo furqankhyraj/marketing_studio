@@ -23,6 +23,7 @@ export async function buildServer(): Promise<McpServer> {
   (await import("./metaAdsTools.ts")).registerMetaAdsTools(server); // meta_ads_* (per-brand ad account: performance, campaigns, ad sets, ads, creatives; writes preview → confirm, PAUSED)
   (await import("./linkedinTools.ts")).registerLinkedInTools(server); // linkedin_* (status, notes, drafts; approving is dashboard-only)
   (await import("./webTools.ts")).registerWebTools(server); // news_search, news_trending, read_web_page
+  (await import("./ideaTools.ts")).registerIdeaTools(server); // ideas_list, ideas_take_next, ideas_report, studio_improvements
   registerPrompts(server);
   registerResources(server);
   return server;

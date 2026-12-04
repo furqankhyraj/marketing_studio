@@ -88,6 +88,24 @@ export interface CompanyRun {
   summary?: string;
   error?: string;
 }
+/** cant = can't be done. review = built, waiting for the owner, or approved but not live yet. */
+export type IdeaStatus = "new" | "building" | "review" | "live" | "cant";
+export interface Idea {
+  id: string;
+  text: string;
+  status: IdeaStatus;
+  own?: boolean;                // the developer job's own improvement
+  notes?: string[];             // the owner's answers and requested changes
+  result?: string;              // plain summary from the job
+  branch?: string;
+  commit?: string;
+  tested?: string;
+  question?: string;            // waits for the owner's answer
+  approved?: { commit: string; by: string; at: string }; // "make it live", for this commit only
+  readyAt?: string;
+  at: string;
+  updatedAt: string;
+}
 export interface CompanyRole { id: RoleId; name: string; does: string; department: Department; status: "idle" | "working" | "queued"; taskTitle?: string }
 
 export interface ApprovalItem {
