@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { AlertTriangle, Check, ExternalLink, ImagePlus, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, ExternalLink, ImagePlus, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { NeedBrand } from "../components/media";
 import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 import { api, request } from "../lib/api";
@@ -12,21 +12,48 @@ import { useToast } from "../state/toast";
 type View = {
   settings: LinkedInSettings; starterTopics: LinkedInTopic[]; appReady: boolean; redirectUri: string; scopes: string[];
   account: { name: string; expiresAt: string; daysLeft: number; expired: boolean } | null;
-  mailReady: boolean; notifyTo: string[]; llm: boolean; today: { attempts: number; done: boolean; error?: string } | null; notes: LinkedInNote[]; drafts: LinkedInDraft[];
+  mailReady: boolean; notifyTo: string[]; llm: boolean; today: { attempts: number; done: boolean; error?: string } | null; notes: LinkedInNote[]; objects: string[]; drafts: LinkedInDraft[];
 };
 const STATUS: Record<LinkedInDraft["status"], { label: string; tone: "amber" | "green" | "gray" | "red" | "blue" }> = {
-  pending: { label: "Waiting for you", tone: "amber" }, publishing: { label: "Posting", tone: "blue" }, posted: { label: "Posted", tone: "green" },
+  pending: { label: "Waiting for you", tone: "amber" }, scheduled: { label: "Scheduled", tone: "blue" }, publishing: { label: "Posting", tone: "blue" }, posted: { label: "Posted", tone: "green" },
   skipped: { label: "Skipped", tone: "gray" }, failed: { label: "Not posted", tone: "red" }, unknown: { label: "Check LinkedIn", tone: "red" },
 };
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const tomorrowAt9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return localInput(d); };
 const Notice = ({ children }: { children: ReactNode }) => (
   <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><div className="min-w-0 space-y-2">{children}</div></div>
 );
+
+const LAYOUTS: [LinkedInCard["layout"], string][] = [["number", "Giant number"], ["object", "Large object"], ["versus", "Before and after"], ["chart", "Chart"], ["quote", "Quote on paper"]];
+/** The words and objects on the picture; the server checks them and draws it again. */
+function CardEditor({ c, objects, onChange }: { c: LinkedInCard; objects: string[]; onChange: (c: LinkedInCard) => void }) {
+  const set = (p: Partial<LinkedInCard>) => onChange({ ...c, ...p });
+  const pick = (label: string, key: "object" | "object2") => (
+    <Field label={label}><Select value={c[key] ?? ""} onChange={(e) => set({ [key]: e.target.value || undefined })}><option value="">None</option>{objects.map((o) => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}</Select></Field>
+  );
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Picture"><Select value={c.layout} onChange={(e) => set({ layout: e.target.value as LinkedInCard["layout"] })}>{LAYOUTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
+      {c.layout === "number" && <Field label="Number"><Input value={c.number ?? ""} onChange={(e) => set({ number: e.target.value })} /></Field>}
+      {c.layout !== "versus" && <Field label="Headline"><Input value={c.headline} onChange={(e) => set({ headline: e.target.value })} /></Field>}
+      {c.layout !== "versus" && <Field label="Words to colour" hint="Copied exactly from the headline"><Input value={c.highlight ?? ""} onChange={(e) => set({ highlight: e.target.value })} /></Field>}
+      {c.layout === "versus" && ["Before", "After"].map((l, i) => <Field key={l} label={l}><Input value={c.points?.[i] ?? ""} onChange={(e) => set({ points: [0, 1].map((j) => (j === i ? e.target.value : c.points?.[j] ?? "")) })} /></Field>)}
+      {c.layout === "quote" && <Field label="Exact quote"><Input value={c.quote ?? ""} onChange={(e) => set({ quote: e.target.value })} /></Field>}
+      {c.layout === "quote" && <Field label="Where it's from"><Input value={c.source ?? ""} onChange={(e) => set({ source: e.target.value })} /></Field>}
+      {c.layout === "chart" && <Field label="Bars" hint="One per line: label = value"><Textarea className="min-h-20" defaultValue={(c.bars ?? []).map((b) => `${b.label} = ${b.value}`).join("\n")} onChange={(e) => set({ bars: e.target.value.split("\n").filter((l) => l.trim()).map((l) => { const [label, value] = l.split("="); return { label: label.trim(), value: (value ?? "").trim() }; }) })} /></Field>}
+      {pick(c.layout === "versus" ? "Object before" : "Object", "object")}
+      {c.layout === "versus" && pick("Object after", "object2")}
+    </div>
+  );
+}
 
 function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; base: string; brandId: string; onChange: () => Promise<void> }) {
   const { toast, fail } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ text: string; altText: string; card?: LinkedInCard } | null>(null);
+  const [time, setTime] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const url = `${base}/drafts/${d.id}`;
   const open = d.status === "pending" || d.status === "failed";
@@ -41,6 +68,10 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
       if (r.status !== "posted") throw new Error(r.error ?? "LinkedIn didn't take the post");
     }, "Posted to LinkedIn");
   };
+  const schedule = () => run("schedule", async () => {
+    await request("POST", `${url}/approve`, { contentHash: d.contentHash, scheduledAt: new Date(time!).toISOString() });
+    setTime(null);
+  }, "Scheduled");
   const saveEdit = () => run("save", async () => {
     const card = edit!.card && JSON.stringify(edit!.card) !== JSON.stringify(d.card) ? edit!.card : undefined;
     await request("PATCH", url, { text: edit!.text, altText: edit!.altText, card });
@@ -57,7 +88,7 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
       <div className="flex flex-wrap items-center gap-2 p-4 pb-3 text-sm">
         <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>
         {d.topicName && <span className="font-medium">{d.topicName}</span>}
-        <span className="text-zinc-500">{relTime(d.postedAt ?? d.createdAt)}</span>
+        <span className="text-zinc-500">{d.status === "scheduled" && d.scheduledAt ? when(d.scheduledAt) : relTime(d.postedAt ?? d.createdAt)}</span>
         {d.postUrl && <a className="ml-auto inline-flex items-center gap-1 text-violet-600 underline" href={d.postUrl} target="_blank" rel="noreferrer">View post <ExternalLink className="size-3.5" /></a>}
       </div>
       <div className="grid gap-5 p-4 pt-0 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
@@ -75,6 +106,7 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
           {!edit ? (
             <>
               <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{d.text}</div>
+              {d.trend && <p className="mt-4 text-sm text-zinc-500">Why this story: {d.trend.why}.{d.trend.discussion && <> <a className="text-violet-600 underline" href={d.trend.discussion} target="_blank" rel="noreferrer">See the discussion</a></>}</p>}
               {d.evidence.length > 0 && (
                 <details className="mt-4 text-sm">
                   <summary className="cursor-pointer font-medium">Facts and sources ({d.evidence.length})</summary>
@@ -87,14 +119,8 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
             </>
           ) : (
             <div className="space-y-3">
-              <Field label="Post" right={<span className={`text-xs ${edit.text.length > 3000 ? "text-red-600" : "text-zinc-500"}`}>{edit.text.length} / 3000</span>}><Textarea value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} className="min-h-72" /></Field>
-              {c && (
-                <>
-                  <Field label="Image headline"><Input value={c.headline} onChange={(e) => setEdit({ ...edit, card: { ...c, headline: e.target.value } })} /></Field>
-                  <Field label="Words to colour" hint="Copied exactly from the headline"><Input value={c.highlight ?? ""} onChange={(e) => setEdit({ ...edit, card: { ...c, highlight: e.target.value } })} /></Field>
-                  {c.points && <Field label="Image points (one per line)"><Textarea value={c.points.join("\n")} onChange={(e) => setEdit({ ...edit, card: { ...c, points: e.target.value.split("\n") } })} className="min-h-20" /></Field>}
-                </>
-              )}
+              <Field label="Post" right={<span className={`text-xs ${edit.text.length > 3000 ? "text-red-600" : "text-zinc-500"}`}>{edit.text.length} / 3000</span>}><Textarea value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} className="min-h-52" /></Field>
+              {c && <CardEditor c={c} objects={v.objects} onChange={(card) => setEdit({ ...edit, card })} />}
               <Field label="Image description for screen readers"><Input value={edit.altText} onChange={(e) => setEdit({ ...edit, altText: e.target.value })} /></Field>
             </div>
           )}
@@ -102,9 +128,17 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
       </div>
       {open && (
         <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200 p-4 dark:border-zinc-800">
-          {!edit ? (
+          {time !== null ? (
+            <>
+              <Input type="datetime-local" aria-label="When to post" className="w-full sm:w-auto" value={time} min={localInput(new Date())} onChange={(e) => setTime(e.target.value)} />
+              <Button variant="primary" icon={<CalendarClock className="size-4" />} loading={busy === "schedule"} disabled={!!busy || !time} onClick={schedule}>Approve for this time</Button>
+              <Button variant="ghost" disabled={!!busy} onClick={() => setTime(null)}>Cancel</Button>
+              <p className="w-full text-xs text-zinc-500">{Intl.DateTimeFormat().resolvedOptions().timeZone} time</p>
+            </>
+          ) : !edit ? (
             <>
               <Button variant="primary" className="w-full sm:w-auto" icon={<Send className="size-4" />} loading={busy === "approve"} disabled={!!busy || !v.account || v.account.expired} onClick={approve}>Approve and post</Button>
+              <Button icon={<CalendarClock className="size-4" />} disabled={!!busy || !v.account || v.account.expired} onClick={() => setTime(tomorrowAt9())}>Schedule</Button>
               <Button icon={<Pencil className="size-4" />} disabled={!!busy} onClick={() => setEdit({ text: d.text, altText: d.altText, card: d.card })}>Edit</Button>
               <Button variant="ghost" icon={<X className="size-4" />} loading={busy === "skip"} disabled={!!busy} onClick={() => run("skip", () => request("POST", `${url}/skip`), "Skipped")}>Skip</Button>
               {(!v.account || v.account.expired) && <p className="w-full text-sm text-zinc-500">{v.account ? "Reconnect" : "Connect"} LinkedIn below to post this.</p>}
@@ -115,6 +149,12 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
               <Button variant="ghost" disabled={!!busy} onClick={() => setEdit(null)}>Cancel</Button>
             </>
           )}
+        </div>
+      )}
+      {d.status === "scheduled" && (
+        <div className="border-t border-zinc-200 p-4 dark:border-zinc-800">
+          <Button icon={<X className="size-4" />} loading={busy === "unschedule"} disabled={!!busy} onClick={() => run("unschedule", () => request("POST", `${url}/unschedule`), "Not scheduled any more")}>Cancel schedule</Button>
+          <p className="mt-2 text-xs text-zinc-500">Cancel it to edit the post or change the time.</p>
         </div>
       )}
       {d.status === "unknown" && (
@@ -246,7 +286,7 @@ function Inner({ brandId }: { brandId: string }) {
   }, []);
   if (!v) return <Skeleton className="h-96" />;
   const wanted = params.get("draft");
-  const order = (d: LinkedInDraft) => (d.id === wanted ? 0 : d.status === "pending" || d.status === "failed" || d.status === "unknown" ? 1 : 2);
+  const order = (d: LinkedInDraft) => (d.id === wanted ? 0 : d.status === "pending" || d.status === "failed" || d.status === "unknown" ? 1 : d.status === "scheduled" ? 2 : 3);
   const drafts = [...v.drafts].sort((a, b) => order(a) - order(b));
   const write = async () => { setWriting(true); try { await request("POST", `${base}/drafts`, {}); } catch (e) { fail(e); } finally { await load(); setWriting(false); } };
   return (

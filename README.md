@@ -275,9 +275,11 @@ Not hosted yet, still PC-only: HTML template reels, stock search, cover re-rende
 
 **Meta Ads (per brand).** Read performance (account, campaigns, ad sets, ads) and creatives. Create campaigns, ad sets, creatives and ads, always PAUSED, with click-to-message destinations (Instagram Direct, WhatsApp, Messenger) and custom-audience targeting. Every write is previewed first (before → after) and only applied with the preview's `changeId`. Turning delivery on or changing a budget also needs `userConfirmed: true`, after the user explicitly approves that change. On the hosted Studio each brand uses its own Meta token: its Unified-login System User token, or a token saved in the dashboard; the shared `.env` token is never used there. `meta_ads_setup` checks for `ads_read` and `ads_management` and names exactly what's missing. Dashboard: Meta Ads page; MCP: `meta_ads_*`.
 
-**LinkedIn posts (personal profile).** The server writes one post a day, draws its image, emails you the full text and picture, and publishes after you approve it. No other computer has to be on.
-- Topics take turns by day. Facts come from public feeds you choose and from your own notes. Every claim carries an exact quote from its source, and a figure that isn't in a quote from news or your notes is rejected.
-- Approving covers exactly the version you saw; any edit clears it. API and MCP tokens can write drafts (`linkedin_*` tools) but can't approve or post.
+**LinkedIn posts (personal profile).** The server finds a story people are discussing, writes a short post (40 to 70 words), draws its image and publishes after you approve it. No other computer has to be on.
+- Topics take turns by day. Stories come from Hacker News and the public feeds you choose; facts come from those articles and your own notes. Every claim carries an exact quote from its source, and a figure that isn't in a quote from news or your notes is rejected.
+- Images use large type, 3D objects and your brand's colours: a giant number, an object, before and after, a chart or a quote on torn paper.
+- Post now or choose a time. Scheduled and posted LinkedIn posts appear in Calendar. Posts scheduled on LinkedIn itself can't be read, so they don't.
+- Approving covers exactly the version and time you saw; any edit clears it. API and MCP tokens can write drafts (`linkedin_*` tools) but can't approve, schedule or post.
 - If the connection drops while posting, Studio asks you to check LinkedIn instead of posting again.
 
 <details><summary><b>LinkedIn setup</b></summary>

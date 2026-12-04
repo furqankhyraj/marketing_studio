@@ -18,6 +18,7 @@ process.env.LINKEDIN_CLIENT_SECRET = "test-client-secret";
 const C = await import("../src/linkedin-core.ts");
 const L = await import("../src/linkedin.ts");
 const I = await import("../src/linkedin-image.ts");
+const T = await import("../src/linkedin-trends.ts");
 const { safeNext } = await import("../src/hosted.ts");
 const db = await import("../src/db.ts");
 const sharp = (await import("sharp")).default;
@@ -53,8 +54,8 @@ after(() => {
 const NOW = new Date();
 const ARTICLE = "The tax authority said on Monday that 4,200 companies must send structured invoices from July. Officials said paper copies will no longer be accepted for business sales after the switch, and that corrections must reference the original document.";
 const feed = (items: { url: string; daysAgo: number }[]) => `<rss><channel>${items.map((i) => `<item><title>Invoice rules</title><link>${i.url}</link><pubDate>${new Date(NOW.getTime() - i.daysAgo * 86400_000).toUTCString()}</pubDate><description>short</description></item>`).join("")}</channel></rss>`;
-const BODY = "Paper invoices are ending faster than most finance teams expect. The tax authority says 4,200 companies must send structured invoices from July. " + "That changes what an invoice is, because the document now has to be right before anyone pays it and every correction has to point back to the original record. ".repeat(3) + "\n\nLedgerly keeps quotes and invoices together.\n\nIf your team is planning this change, send me a message. #fintech";
-const good = () => ({ text: BODY, altText: "Card saying your invoice is now a tax record", hooks: ["Another opening"], card: { layout: "points", eyebrow: "Fintech", headline: "Your invoice is now a tax record", highlight: "a tax record", points: ["Right before it is sent", "Corrections leave a trail"] }, evidence: [{ claim: "4,200 companies", sourceId: "news1", quote: "4,200 companies must send structured invoices from July" }] });
+const BODY = "Paper invoices are ending faster than most finance teams expect.\n\nThe tax authority says 4,200 companies must send structured invoices from July, and paper copies stop counting.\n\nLedgerly lets you keep quotes and invoices together, so the switch is one job. #fintech";
+const good = () => ({ text: BODY, altText: "Card saying your invoice is now a tax record", hooks: ["Another opening"], card: { layout: "number", number: "4,200", headline: "companies lose the paper invoice", highlight: "paper invoice", object: "receipt" }, evidence: [{ claim: "4,200 companies", sourceId: "news1", quote: "4,200 companies must send structured invoices from July" }] });
 let answers: any[] = [];
 let prompts: string[] = [];
 let mails: { to: string[]; subject: string; html: string }[] = [];
@@ -65,8 +66,12 @@ beforeEach(() => {
   L.deps.available = () => true;
   L.deps.mailReady = () => true;
   L.deps.mail = async (to, subject, html) => { mails.push({ to, subject, html }); return "sent"; };
-  L.deps.read = async (url) => (url.includes("feed") ? feed([{ url: "https://news.example.test/invoices", daysAgo: 1 }]) : url.includes("ledgerly") ? "<main>Ledgerly keeps quotes and invoices together. Saves 15 minutes per quote.</main>" : `<article>${ARTICLE} ${"Background on how the change was prepared follows here. ".repeat(5)}</article>`);
-  L.deps.ask = async (_s, u) => { prompts.push(u); return answers.shift() ?? good(); };
+  L.deps.read = async (url) => (url.includes("algolia") ? JSON.stringify({ hits: [] }) : url.includes("feed") ? feed([{ url: "https://news.example.test/invoices", daysAgo: 1 }]) : url.includes("ledgerly") ? "<main>Ledgerly keeps quotes and invoices together. Saves 15 minutes per quote.</main>" : `<article>${ARTICLE} ${"Background on how the change was prepared follows here. ".repeat(5)}</article>`);
+  L.deps.ask = async (sys, u) => {
+    if (sys === T.RESEARCH_SYSTEM) return { picks: [{ id: "s1", why: "x" }] };
+    prompts.push(u);
+    return answers.shift() ?? good();
+  };
 });
 const TOPIC = { id: "fintech", name: "Fintech", brief: "Money operations", feeds: ["https://news.example.test/feed"], promote: { name: "Ledgerly", url: "https://ledgerly.example.test" } };
 function brand(id: string, settings: any = {}) {
@@ -83,9 +88,22 @@ test("topics take turns by day; feeds give recent unused articles only", () => {
   assert.notEqual(C.topicFor(two, "2026-12-04")!.id, C.topicFor(two, "2026-12-05")!.id);
   assert.equal(C.topicFor(two, "2026-12-04")!.id, C.topicFor(two, "2026-12-06")!.id);
   const items = C.parseFeed(feed([{ url: "https://a.test/1", daysAgo: 1 }, { url: "https://a.test/2", daysAgo: 2 }, { url: "https://a.test/old", daysAgo: 40 }]));
-  assert.deepEqual(C.pickItems([items], new Set(["https://a.test/1"]), NOW).map((i) => i.url), ["https://a.test/2"]);
+  assert.deepEqual(T.rankStories(items, new Set(["https://a.test/1"]), NOW).map((i) => i.url), ["https://a.test/2"]);
   const atom = C.parseFeed('<feed><entry><title>T</title><link rel="alternate" href="https://b.test/x"/><updated>2026-12-03T00:00:00Z</updated><summary>S</summary></entry></feed>');
   assert.equal(atom[0].url, "https://b.test/x");
+});
+
+test("trends: a story people discuss, or several outlets cover, comes first; the reason only states what was measured", () => {
+  const at = new Date(NOW.getTime() - 3600_000).toISOString();
+  const hn = T.parseHn(JSON.stringify({ hits: [{ title: "Bank fined for losing payroll records", url: "https://c.test/1", points: 300, num_comments: 120, created_at_i: Math.floor(Date.parse(at) / 1000), objectID: "77" }, { title: "Ask", url: null, points: 900, created_at_i: 1 }] }));
+  assert.equal(hn.length, 1);
+  const item = (title: string, url: string) => ({ title, url, summary: "Text", at });
+  const [first, second] = T.rankStories([item("Quiet product news", "https://a.test/q"), item("Regulator fined a bank over lost payroll records", "https://b.test/1"), ...hn], new Set(), NOW);
+  assert.equal(first.url, "https://b.test/1");
+  assert.deepEqual(first.also, ["https://c.test/1"]);
+  assert.equal(T.heat(first), "300 points and 120 comments on Hacker News, covered by 2 outlets");
+  assert.equal(T.heat(second), "new in this topic's feeds");
+  assert.equal(T.sameStory("Company opens office in Paris", "Company closes fund in London"), false);
 });
 
 test("checks: quotes must be word for word, figures must come from news or notes (never a product page), links from the sources", () => {
@@ -94,21 +112,41 @@ test("checks: quotes must be word for word, figures must come from news or notes
   assert.equal(run({}), "");
   assert.match(run({ text: BODY.replace("4,200", "9,000") }), /figures aren't in any quote.*9000/);
   assert.match(run({ evidence: [{ claim: "x", sourceId: "news1", quote: "9,000 companies must comply" }] }), /isn't in news1 word for word/);
-  assert.match(run({ text: `${BODY} It saves 15 minutes.`, evidence: [...good().evidence, { claim: "x", sourceId: "product", quote: "Saves 15 minutes per quote" }] }), /figures aren't in any quote.*15/);
-  assert.match(run({ card: { ...good().card, headline: "80% of invoices fail" } }), /80/);
+  assert.match(run({ text: BODY.replace("one job", "15 minutes"), evidence: [...good().evidence, { claim: "x", sourceId: "product", quote: "Saves 15 minutes per quote" }] }), /figures aren't in any quote.*15/);
+  assert.match(run({ card: { ...good().card, headline: "80% of companies fail" } }), /80/);
   assert.match(run({ text: `${BODY} See https://elsewhere.com/x` }), /links aren't from the sources/);
-  assert.match(run({ text: BODY.replace("Ledgerly", "It") }), /Name Ledgerly/);
-  assert.match(run({ card: { layout: "statement", headline: "قرض" } }), /Latin/);
+  assert.equal(run({ text: BODY.replace("Ledgerly", "It") }), "", "a product is only mentioned where it fits");
+  assert.match(run({ card: { layout: "object", object: "cash", headline: "قرض" } }), /Latin/);
   assert.match(run({ text: "Too short." }), /words/);
+  assert.match(run({ text: `${BODY}\n\n${"This goes on and on like a lecture. ".repeat(6)}` }), /write 40 to 70/);
+  assert.match(run({ text: BODY.replace("Ledgerly lets you", "Ledgerly says you can") }), /own product/);
+  assert.match(run({ text: BODY.replace("Ledgerly", "My position: Ledgerly") }), /My position/);
+  assert.match(run({ text: BODY.replace("\n\nLedgerly", "\n\n1. Ledgerly") }), /No lists/);
+  assert.equal(run({ altText: "A 3D receipt" }), "", "3D isn't a figure");
+  assert.match(run({ card: { layout: "object", headline: "A new rule", object: "unicorn" } }), /no "unicorn"/);
+  const quote = { layout: "quote", object: "phone", headline: "Read this twice", quote: "paper copies will no longer be accepted", source: "Anything" };
+  assert.equal(run({ card: quote }), "");
+  assert.equal(C.checkPost({ ...good(), card: quote }, { sources, topic: TOPIC }).post!.card.source, "news.example.test", "the source's own address, not the writer's wording");
+  assert.match(run({ card: { ...quote, quote: "paper copies are banned for good" } }), /quote isn't in a news source/);
+  assert.match(run({ card: { layout: "chart", headline: "Big jump", bars: [{ label: "Now", value: "4,200" }, { label: "Then", value: "900" }] } }), /900/);
+  assert.match(run({ card: { layout: "chart", headline: "Big jump", bars: [{ label: "Now", value: "40%" }, { label: "Then", value: "900" }] } }), /same unit/);
 });
 
 test("the image is drawn on the server: 1080×1350, readable colours whatever the brand's are", async () => {
-  const png = await I.renderCard(good().card as any, { signature: "Sample Owner", colors: { accent: "#101010", primary: "#ffffff" } });
-  const m = await sharp(png).metadata();
-  assert.deepEqual([m.width, m.height, m.format], [1080, 1350, "png"]);
-  for (const c of [undefined, { accent: "#111111" }, { accent: "#ffffff" }, { accent: "#ffee00", primary: "#0000ff" }]) {
+  const cards = [
+    good().card,
+    { layout: "object", headline: "Your invoice is now a tax record", object: "lock" },
+    { layout: "versus", headline: "x", points: ["Paper trail", "One ledger"], object: "paperwork", object2: "phone" },
+    { layout: "chart", headline: "It doubled", object: "coins", bars: [{ label: "Then", value: "1%" }, { label: "Now", value: "99%" }] },
+    { layout: "quote", object: "phone", headline: "Read this", quote: "paper copies will no longer be accepted", source: "news.example.test" },
+  ];
+  for (const c of cards) {
+    const m = await sharp(await I.renderCard(C.cleanCard(c), { signature: "Sample Owner", colors: { accent: "#101010", primary: "#ffffff" } })).metadata();
+    assert.deepEqual([m.width, m.height, m.format], [1080, 1350, "png"], c.layout);
+  }
+  for (const c of [undefined, { accent: "#111111" }, { accent: "#ffffff" }, { primary: "#ffee00", accent: "#0000ff" }, { primary: "#8b1a8b" }, { primary: "#00c2a8" }]) {
     const p = I.palette(c as any);
-    assert.ok(I.contrast(p.accent, p.bg) >= 4.5 && I.contrast(p.ink, p.bg) >= 12, JSON.stringify(c));
+    for (const x of [p, I.flipped(p)]) assert.ok(I.contrast(x.text, x.bg) >= 4.5 && I.contrast(x.hot, x.bg) >= 4.5, JSON.stringify([c, x]));
   }
 });
 
@@ -162,7 +200,7 @@ test("approval covers exactly the version seen: an edit clears it, and a stale a
   const e = await L.editDraft("a1", d.id, { text: `${d.text}\nOne more line.` });
   assert.notEqual(e.contentHash, d.contentHash);
   await assert.rejects(L.approveAndPost("a1", d.id, d.contentHash, "owner"), /changed since you opened it/);
-  const g = await L.editDraft("a1", d.id, { card: { layout: "statement", eyebrow: "New", headline: "A different image" } });
+  const g = await L.editDraft("a1", d.id, { card: { layout: "object", object: "clock", headline: "A different image" } });
   assert.notEqual(g.contentHash, e.contentHash, "changing the image needs a new approval too");
   assert.equal(posts().length, 0);
 
@@ -213,6 +251,52 @@ test("a refused post can be approved again; one that may have gone out waits for
   assert.equal(L.getDraft("f1", d.id).status, "unknown");
 });
 
+test("scheduling: the approval covers the time, the post goes out once when it comes, and nothing unapproved or late is posted", async () => {
+  brand("s1");
+  connect("s1", 30);
+  const d = await L.createDraft("s1", { origin: "manual" });
+  assert.equal(d.trend!.url, "https://news.example.test/invoices");
+  const inHours = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+  await assert.rejects(L.approveAndPost("s1", d.id, d.contentHash, "owner", inHours(-1)), /in the future/);
+  await assert.rejects(L.approveAndPost("s1", d.id, d.contentHash, "owner", "tomorrow"), /in the future/);
+  await assert.rejects(L.approveAndPost("s1", d.id, d.contentHash, "owner", inHours(24 * 40)), /connection ends/);
+  const at = inHours(24);
+  const s = await L.approveAndPost("s1", d.id, d.contentHash, "owner", at);
+  assert.equal(s.status, "scheduled");
+  assert.notEqual(s.contentHash, d.contentHash, "the time is part of what was approved");
+  assert.deepEqual(L.calendar("s1", inHours(0), inHours(48)).map((i) => [i.id, i.status, i.at]), [[d.id, "scheduled", at]]);
+  await assert.rejects(L.editDraft("s1", d.id, { text: "Changed" }), /can't be edited/);
+  assert.throws(() => L.skipDraft("s1", d.id), /can't be skipped/);
+  await L.publishDue(new Date(Date.parse(at) - 60_000));
+  assert.equal(posts().length, 0);
+
+  // cancelling needs a new approval, of the plain version again
+  const p = L.unschedule("s1", d.id);
+  assert.deepEqual([p.status, p.approval, p.scheduledAt, p.contentHash], ["pending", undefined, undefined, d.contentHash]);
+  await L.approveAndPost("s1", d.id, d.contentHash, "owner", at);
+  await Promise.all([L.publishDue(new Date(Date.parse(at) + 1000)), L.publishDue(new Date(Date.parse(at) + 1000))]);
+  assert.equal(posts().length, 1, "two processes, one post");
+  assert.equal(L.getDraft("s1", d.id).status, "posted");
+
+  // something changed the time behind the approval's back; Studio was off; LinkedIn refused
+  const again = async (id: string) => { brand(id); connect(id, 30); const x = await L.createDraft(id, { origin: "manual" }); return L.approveAndPost(id, x.id, x.contentHash, "owner", at); };
+  const t = await again("s2");
+  db.db.prepare("UPDATE linkedin_drafts SET data = json_set(data, '$.scheduledAt', ?) WHERE id = ?").run(new Date(Date.parse(at) - 3600_000).toISOString(), t.id);
+  const late = await again("s3");
+  mails = [];
+  await L.publishDue(new Date(Date.parse(at) - 3000_000));
+  assert.match(L.getDraft("s2", t.id).error!, /no longer matched/);
+  await L.publishDue(new Date(Date.parse(at) + 5 * 3600_000));
+  assert.match(L.getDraft("s3", late.id).error!, /was off/);
+  assert.equal(posts().length, 1);
+  const refused = await again("s4");
+  postReply = () => json({ message: "No" }, 403);
+  await L.publishDue(new Date(Date.parse(at) + 1000));
+  const f = L.getDraft("s4", refused.id);
+  assert.deepEqual([f.status, f.scheduledAt, f.approval], ["failed", undefined, undefined]);
+  assert.equal(mails.length, 3, "the owner hears about each one");
+});
+
 test("expiry notices: 10 days, 3 days and when it has ended, once each", async () => {
   db.db.prepare("DELETE FROM linkedin_accounts").run(); // earlier tests' connections
   brand("x1");
@@ -259,9 +343,9 @@ test("sign-in: one-use state, tied to the person who started it; tokens can't co
     assert.match((await hit("GET", `/api/linkedin/callback?code=c&state=${third}`)).headers.get("location")!, /error=.*Share/);
 
     const d = await L.createDraft("h1", { origin: "manual" });
-    for (const p of [`/api/brands/h1/linkedin/drafts/${d.id}/approve`, "/api/brands/h1/linkedin/connect"]) assert.equal((await hit("POST", p, { contentHash: d.contentHash }, "agent-token")).status, 403);
+    for (const p of [`/api/brands/h1/linkedin/drafts/${d.id}/approve`, `/api/brands/h1/linkedin/drafts/${d.id}/unschedule`, "/api/brands/h1/linkedin/connect"]) assert.equal((await hit("POST", p, { contentHash: d.contentHash }, "agent-token")).status, 403);
     assert.equal(posts().length, 0);
-    const own: any = await (await hit("POST", "/api/brands/h1/linkedin/drafts", { text: "Written by an assistant on another machine.", card: { layout: "statement", headline: "A short idea" } }, "agent-token")).json();
+    const own: any = await (await hit("POST", "/api/brands/h1/linkedin/drafts", { text: "Written by an assistant on another machine.", card: { layout: "object", object: "chip", headline: "A short idea" } }, "agent-token")).json();
     assert.equal(own.status, "pending");
     assert.equal(own.origin, "agent");
     assert.equal(mails.length, 1, "the owner is asked");

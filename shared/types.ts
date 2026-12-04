@@ -1571,10 +1571,23 @@ export interface LinkedInSettings {
 }
 /** Real material from the owner (recent work, figures they vouch for). Facts in notes may be used in posts. */
 export interface LinkedInNote { id: ID; text: string; topicId?: string; createdAt: string; expiresAt: string }
-/** The card the server draws. */
-export interface LinkedInCard { layout: "statement" | "points" | "contrast"; eyebrow: string; headline: string; highlight?: string; points?: string[] }
+/** The picture the server draws (server/src/linkedin-image.ts). */
+export interface LinkedInCard {
+  layout: "number" | "object" | "versus" | "chart" | "quote";
+  headline: string;             // the few words everyone reads
+  highlight?: string;           // words of the headline in the highlight colour, copied exactly
+  number?: string;              // number: the giant figure, as it's written ("4,200", "73%")
+  object?: string;              // a 3D object from server/assets/objects
+  object2?: string;             // versus: the second one
+  points?: string[];            // versus: before, then after
+  bars?: { label: string; value: string }[]; // chart
+  quote?: string;               // quote: exact words from a source…
+  source?: string;              // …and where they're from
+}
 export interface LinkedInSource { id: string; title: string; url?: string; kind: "news" | "note" | "product" }
 export interface LinkedInEvidence { claim: string; sourceId: string; quote: string }
+/** A scheduled or posted LinkedIn post, for the Calendar. */
+export interface LinkedInCalendarItem { id: ID; status: LinkedInDraft["status"]; at: string; title: string }
 export interface LinkedInDraft {
   id: ID;
   brandId: ID;
@@ -1591,8 +1604,10 @@ export interface LinkedInDraft {
   evidence: LinkedInEvidence[];
   warnings: string[];
   origin: "daily" | "manual" | "agent";
-  status: "pending" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // unknown: LinkedIn may have posted it, check there
-  approval?: TextApproval;      // of exactly this text, alt text and image
+  trend?: { title: string; url: string; why: string; discussion?: string }; // the story it's about and what shows people are discussing it
+  status: "pending" | "scheduled" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // unknown: LinkedIn may have posted it, check there
+  scheduledAt?: string;         // approved to go out at this time
+  approval?: TextApproval;      // of exactly this text, alt text, image and time
   contentHash: string;
   postUrn?: string;
   postUrl?: string;

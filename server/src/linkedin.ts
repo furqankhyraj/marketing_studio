@@ -1,10 +1,11 @@
 // LinkedIn posts for a brand's owner (a personal profile), drafted and published by the server so they work with every
 // other machine switched off.
-//  - Every day at the set time, one draft: topics alternate by day, facts come from public feeds and the owner's notes
-//    (linkedin-core.ts checks every quote and figure), and the server draws the image (linkedin-image.ts).
+//  - Every day at the set time, one short draft: topics alternate by day, a research step finds what people are discussing
+//    (linkedin-trends.ts), facts come from those articles and the owner's notes (linkedin-core.ts checks every quote and
+//    figure), and the server draws the image (linkedin-image.ts).
 //  - Approval: the owner gets an email with the full text and image and approves, edits or skips in the dashboard.
-//    Approving covers exactly that text, alt text and image (contentHash); any edit clears it. API and MCP tokens can
-//    draft and edit but never approve.
+//    Approving covers exactly that text, alt text, image and, when scheduled, time (contentHash); any edit clears it. API
+//    and MCP tokens can draft and edit but never approve or schedule, and can't change a scheduled post.
 //  - A post whose outcome is unknown (connection lost while posting) is never sent again on its own.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -13,7 +14,7 @@ import { nanoid } from "nanoid";
 import sharp from "sharp";
 import * as cheerio from "cheerio";
 import type { Express, Request } from "express";
-import type { Brand, LinkedInCard, LinkedInDraft, LinkedInNote, LinkedInSettings, LinkedInTopic } from "../../shared/types.ts";
+import type { Brand, LinkedInCalendarItem, LinkedInCard, LinkedInDraft, LinkedInNote, LinkedInSettings, LinkedInTopic } from "../../shared/types.ts";
 import { fileUrlFor, HOSTED, localPathForUrl, nowIso, SERVER_URL, UPLOADS_DIR, WEB_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
@@ -25,8 +26,9 @@ import { dailyEmailOf, mailProvider, sendMail } from "./digest-email.ts";
 import { fetchPublicText } from "./fetch-asset.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, LinkedInError, publishImagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
-import { buildPostPrompt, checkPost, cleanCard, cleanSettings, contentHash, defaultSettings, MAX_TEXT, parseFeed, pickItems, POST_SYSTEM, STARTER_TOPICS, topicFor, type SourceText, type WrittenPost } from "./linkedin-core.ts";
-import { renderCard } from "./linkedin-image.ts";
+import { buildPostPrompt, checkPost, cleanCard, cleanSettings, contentHash, defaultSettings, MAX_TEXT, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { OBJECTS, renderCard } from "./linkedin-image.ts";
+import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, type Story } from "./linkedin-trends.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -129,39 +131,58 @@ function pageText(html: string): string {
   const text = (sel: string) => htmlToText($(sel).first().html() ?? "").replace(/\s+/g, " ").trim();
   return text("article") || text("main") || text("body");
 }
-/** Today's material: recent articles from the topic's feeds, the owner's notes, and the promoted product's page. */
-export async function gatherSources(brandId: string, topic: LinkedInTopic, now = new Date()): Promise<SourceText[]> {
-  const used = new Set(listDrafts(brandId, 60).flatMap((d) => d.evidence.map((e) => d.sources.find((s) => s.id === e.sourceId)?.url ?? "")).filter(Boolean));
-  const feeds = await Promise.all(topic.feeds.map((f) => deps.read(f).then(parseFeed).catch((e) => (console.warn(`[linkedin] feed ${f}: ${e?.message ?? e}`), []))));
-  const items = pickItems(feeds, used, now);
-  const news = await Promise.all(
-    items.map(async (i, n): Promise<SourceText | undefined> => {
-      const page = await deps.read(i.url).then(pageText).catch(() => "");
-      const text = (page.length > i.summary.length ? page : i.summary).slice(0, 2800);
-      return text.length >= 400 ? { id: `news${n + 1}`, kind: "news", title: i.title, url: i.url, text: `${i.title}. ${text}` } : undefined;
-    }),
-  );
-  const notes = listNotes(brandId).filter((n) => !n.topicId || n.topicId === topic.id).slice(0, 8).map((n, i): SourceText => ({ id: `note${i + 1}`, kind: "note", title: `Owner's note, ${n.createdAt.slice(0, 10)}`, text: n.text }));
-  const out = [...notes, ...news.filter((x): x is SourceText => !!x)];
-  if (topic.promote) {
-    const text = await deps.read(topic.promote.url).then(pageText).catch(() => "");
-    if (text) out.push({ id: "product", kind: "product", title: topic.promote.name, url: topic.promote.url, text: text.slice(0, 4000) });
+const recentLines = (brandId: string) => listDrafts(brandId, 14).map((d) => `${d.text.split("\n")[0].slice(0, 160)}${d.card ? ` (picture: ${d.card.layout}${d.card.object ? `, ${d.card.object}` : ""})` : ""}`);
+/** What's being discussed now that fits the topic, strongest first. */
+export async function research(brandId: string, topic: LinkedInTopic, now = new Date(), productPage = ""): Promise<Story[]> {
+  const used = new Set(listDrafts(brandId, 60).flatMap((d) => [d.trend?.url ?? "", ...d.evidence.map((e) => d.sources.find((s) => s.id === e.sourceId)?.url ?? "")]).filter(Boolean));
+  const quiet = (what: string) => (e: any) => (console.warn(`[linkedin] ${what}: ${e?.message ?? e}`), []);
+  const lists = await Promise.all([...topic.feeds.map((f) => deps.read(f).then(parseFeed).catch(quiet(`feed ${f}`))), deps.read(hnUrl(now)).then(parseHn).catch(quiet("Hacker News"))]);
+  const stories = rankStories(lists.flat(), used, now);
+  if (!stories.length) return [];
+  const ask = researchPrompt({ topic: topic.name, brief: topic.brief, audience: settingsOf(brandId).audience, product: topic.promote && { name: topic.promote.name, about: topic.promote.about || productPage.slice(0, 400) }, recent: recentLines(brandId), stories });
+  const r = await deps.ask(RESEARCH_SYSTEM, ask).catch(quiet("research")) as any;
+  const picks = (Array.isArray(r?.picks) ? r.picks : []).map((p: any) => stories.find((s) => s.id === p?.id)).filter((s: Story | undefined): s is Story => !!s).slice(0, 4).sort((a: Story, b: Story) => Number(discussed(b)) - Number(discussed(a)));
+  // the topic's own feeds are the fallback: they're on subject even when nothing popular is
+  return picks.length > 1 ? picks : [...new Set<Story>([...picks, ...stories.filter((s) => s.summary).slice(0, 4)])];
+}
+export interface Material { sources: SourceText[]; stories: Map<string, Story> } // stories: by source id
+/** Today's material: the chosen stories' articles, the owner's notes, and the promoted product's page. */
+export async function gatherSources(brandId: string, topic: LinkedInTopic, now = new Date()): Promise<Material> {
+  const stories = new Map<string, Story>();
+  const news: SourceText[] = [];
+  const product = topic.promote ? (await deps.read(topic.promote.url).then(pageText).catch(() => "")).slice(0, 4000) : "";
+  for (const s of await research(brandId, topic, now, product)) {
+    if (stories.size >= 5) break;
+    const pages = await Promise.all([s.url, ...s.also.slice(0, 1)].map(async (url, i) => {
+      const page = await deps.read(url).then(pageText).catch(() => "");
+      const text = (page.length > s.summary.length || i ? page : s.summary).slice(0, 3500);
+      return text.length >= 400 ? { url, text } : undefined;
+    }));
+    for (const p of pages) {
+      if (!p) continue;
+      const id = `news${news.length + 1}`;
+      news.push({ id, kind: "news", title: s.title, url: p.url, text: `${s.title}. ${p.text}` });
+      stories.set(id, s);
+    }
   }
-  return out;
+  const notes = listNotes(brandId).filter((n) => !n.topicId || n.topicId === topic.id).slice(0, 8).map((n, i): SourceText => ({ id: `note${i + 1}`, kind: "note", title: `Owner's note, ${n.createdAt.slice(0, 10)}`, text: n.text }));
+  const sources = [...news, ...notes];
+  if (topic.promote && product) sources.push({ id: "product", kind: "product", title: topic.promote.name, url: topic.promote.url, text: product });
+  return { sources, stories };
 }
 
-export async function writePost(brandId: string, topic: LinkedInTopic, date: string, now = new Date()): Promise<{ post: WrittenPost; sources: SourceText[] }> {
+export async function writePost(brandId: string, topic: LinkedInTopic, date: string, now = new Date()): Promise<Material & { post: WrittenPost }> {
   if (!deps.available()) throw httpErr(409, "Connect Claude in Settings first");
   const s = settingsOf(brandId);
-  const sources = await gatherSources(brandId, topic, now);
-  if (!sources.some((x) => x.kind !== "product")) throw httpErr(409, `No fresh ${topic.name} material: none of its feeds had a readable article from the last 10 days, and there are no notes`);
+  const { sources, stories } = await gatherSources(brandId, topic, now);
+  if (!sources.some((x) => x.kind !== "product")) throw httpErr(409, `No fresh ${topic.name} material: none of its feeds had a readable article from the last 6 days, and there are no notes`);
   if (topic.promote && !sources.some((x) => x.kind === "product")) throw httpErr(409, `${topic.promote.url} couldn't be read, so ${topic.promote.name} can't be described from its own page`);
-  const recent = listDrafts(brandId, 14).map((d) => d.text.split("\n")[0].slice(0, 160));
+  const recent = recentLines(brandId);
   let problems: string[] = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     const raw = await deps.ask(POST_SYSTEM, buildPostPrompt({ topic, audience: s.audience, date, sources, recent, problems }));
     const r = checkPost(raw, { sources, topic });
-    if (r.post) return { post: r.post, sources };
+    if (r.post) return { post: r.post, sources, stories };
     problems = r.problems;
   }
   throw httpErr(502, `The post failed its fact and style checks: ${problems.slice(0, 4).join("; ")}`);
@@ -174,13 +195,14 @@ export async function createDraft(brandId: string, o: { origin: LinkedInDraft["o
   const date = localDate(now, s.timezone);
   const topic = o.topicId ? s.topics.find((t) => t.id === o.topicId) : topicFor(s.topics, date);
   if (!topic) throw httpErr(400, o.topicId ? "No such topic" : "Add at least one topic first");
-  const { post, sources } = await writePost(brandId, topic, date, now);
+  const { post, sources, stories } = await writePost(brandId, topic, date, now);
   const at = nowIso();
   const cited = new Set(post.evidence.map((e) => e.sourceId));
+  const story = post.evidence.map((e) => stories.get(e.sourceId)).find(Boolean);
   const d = save({
     id: nanoid(12), brandId, date, topicId: topic.id, topicName: topic.name, text: post.text, altText: post.altText, card: post.card, ...(await drawCard(b, post.card)), hooks: post.hooks,
-    sources: sources.filter((x) => cited.has(x.id)).map(({ text: _t, ...x }) => x), evidence: post.evidence, warnings: lintCopy(post.text).issues.map((i) => `"${i.phrase}": ${i.why}`),
-    origin: o.origin, status: "pending", contentHash: "", createdAt: at, updatedAt: at,
+    sources: sources.filter((x) => cited.has(x.id)).map(({ text: _t, ...x }) => x), evidence: post.evidence, warnings: [...lintCopy(post.text).issues.map((i) => `"${i.phrase}": ${i.why}`), ...(topic.promote && !post.text.toLowerCase().includes(topic.promote.name.toLowerCase()) ? [`${topic.promote.name} isn't mentioned: this story had no natural link to it`] : [])],
+    ...(story ? { trend: { title: story.title, url: story.url, why: heat(story), discussion: story.discussion } } : {}), origin: o.origin, status: "pending", contentHash: "", createdAt: at, updatedAt: at,
   });
   db.logEvent({ brandId, action: "linkedin_drafted", detail: { draftId: d.id, topic: topic.name, origin: o.origin } });
   return d;
@@ -239,37 +261,95 @@ export function skipDraft(brandId: string, id: string): LinkedInDraft {
   return save(d);
 }
 
-/** Approve exactly the version the owner was looking at, and post it. */
-export async function approveAndPost(brandId: string, id: string, seenHash: unknown, by: string): Promise<LinkedInDraft> {
+const MAX_AHEAD_DAYS = 60;
+const LATE_MS = 2 * 3600_000;
+const sameImage = (d: LinkedInDraft, image: Buffer) => crypto.createHash("sha256").update(image).digest("hex") === d.imageSha;
+/** Moves a post on only if nobody else did: one winner, even with two taps or two server processes. */
+const claim = (next: LinkedInDraft, from: LinkedInDraft) =>
+  !!db.db.prepare("UPDATE linkedin_drafts SET status = ?, data = ? WHERE id = ? AND status = ? AND json_extract(data, '$.contentHash') = ?").run(next.status, JSON.stringify(next), from.id, from.status, from.contentHash).changes;
+
+/** Approve exactly the version the owner was looking at: post it now, or at the time they chose. */
+export async function approveAndPost(brandId: string, id: string, seenHash: unknown, by: string, at?: unknown): Promise<LinkedInDraft> {
   const d = getDraft(brandId, id);
-  if (!OPEN.includes(d.status)) throw httpErr(409, d.status === "posted" ? "Already posted" : "This post can't be approved");
+  if (!OPEN.includes(d.status)) throw httpErr(409, d.status === "posted" ? "Already posted" : d.status === "scheduled" ? "Already scheduled" : "This post can't be approved");
   if (typeof seenHash !== "string" || seenHash !== d.contentHash) throw httpErr(409, "This post changed since you opened it. Read the new version, then approve");
   const a = accountOf(brandId);
   if (!a) throw httpErr(409, "Connect LinkedIn first");
   if (Date.parse(a.expiresAt) <= Date.now()) throw httpErr(409, "The LinkedIn connection has expired. Reconnect, then approve");
   const image = imageBytes(d);
-  if (crypto.createHash("sha256").update(image).digest("hex") !== d.imageSha || contentHash(d) !== seenHash) throw httpErr(409, "The image file doesn't match this post. Change the image text to draw it again");
-  const approved: LinkedInDraft = { ...d, status: "publishing", error: undefined, approval: { by, at: nowIso(), contentHash: seenHash }, updatedAt: nowIso() };
-  // one winner, even with two taps or two server processes
-  const won = db.db.prepare("UPDATE linkedin_drafts SET status = 'publishing', data = ? WHERE id = ? AND status = ? AND json_extract(data, '$.contentHash') = ?").run(JSON.stringify(approved), id, d.status, seenHash);
-  if (!won.changes) throw httpErr(409, "This post is already being handled");
-  db.logEvent({ brandId, action: "linkedin_approved", detail: { draftId: id, by, contentHash: seenHash } });
+  if (!sameImage(d, image) || contentHash(d) !== seenHash) throw httpErr(409, "The image file doesn't match this post. Change the image text to draw it again");
+  let scheduledAt: string | undefined;
+  if (at !== undefined && at !== null && at !== "") {
+    const t = typeof at === "string" ? Date.parse(at) : NaN;
+    if (!Number.isFinite(t) || t < Date.now() + 60_000) throw httpErr(400, "Choose a time in the future");
+    if (t > Date.now() + MAX_AHEAD_DAYS * DAY) throw httpErr(400, `Choose a time within ${MAX_AHEAD_DAYS} days`);
+    if (t >= Date.parse(a.expiresAt)) throw httpErr(409, `The LinkedIn connection ends on ${a.expiresAt.slice(0, 10)}, before that time. Reconnect first, then schedule`);
+    scheduledAt = new Date(t).toISOString();
+  }
+  const next: LinkedInDraft = { ...d, scheduledAt, error: undefined, updatedAt: nowIso() };
+  next.contentHash = contentHash(next); // with the time, when there is one
+  next.approval = { by, at: nowIso(), contentHash: next.contentHash };
+  next.status = scheduledAt ? "scheduled" : "publishing";
+  if (!claim(next, d)) throw httpErr(409, "This post is already being handled");
+  db.logEvent({ brandId, action: scheduledAt ? "linkedin_scheduled" : "linkedin_approved", detail: { draftId: id, by, contentHash: next.contentHash, scheduledAt } });
+  return scheduledAt ? next : publish(a, next, image);
+}
+/** Sends a post that this process has claimed ("publishing"). */
+async function publish(a: Account, d: LinkedInDraft, image: Buffer): Promise<LinkedInDraft> {
   try {
-    const urn = await publishImagePost(a, { text: approved.text, altText: approved.altText, image });
-    Object.assign(approved, { status: "posted", postedAt: nowIso(), postUrn: urn || undefined, postUrl: urn ? `https://www.linkedin.com/feed/update/${urn}/` : undefined });
-    db.logEvent({ brandId, action: "linkedin_posted", detail: { draftId: id, urn } });
+    const urn = await publishImagePost(a, { text: d.text, altText: d.altText, image });
+    Object.assign(d, { status: "posted", postedAt: nowIso(), postUrn: urn || undefined, postUrl: urn ? `https://www.linkedin.com/feed/update/${urn}/` : undefined });
+    db.logEvent({ brandId: d.brandId, action: "linkedin_posted", detail: { draftId: d.id, urn } });
   } catch (e: any) {
     const unsure = !(e instanceof LinkedInError) || e.unsure;
-    Object.assign(approved, { status: unsure ? "unknown" : "failed", approval: unsure ? approved.approval : undefined, error: `${e?.message ?? e}${unsure ? " It may have been posted: check your LinkedIn profile before trying again." : ""}`.slice(0, 500) });
-    db.logEvent({ brandId, action: "linkedin_post_failed", detail: { draftId: id, error: approved.error } });
+    Object.assign(d, { status: unsure ? "unknown" : "failed", ...(unsure ? {} : { approval: undefined, scheduledAt: undefined }), error: `${e?.message ?? e}${unsure ? " It may have been posted: check your LinkedIn profile before trying again." : ""}`.slice(0, 500) });
+    db.logEvent({ brandId: d.brandId, action: "linkedin_post_failed", detail: { draftId: d.id, error: d.error } });
   }
-  return save(approved);
+  return save(d);
+}
+/** Back to waiting; it needs a new approval to go out. */
+export function unschedule(brandId: string, id: string): LinkedInDraft {
+  const d = getDraft(brandId, id);
+  const next: LinkedInDraft = { ...d, status: "pending", scheduledAt: undefined, approval: undefined, updatedAt: nowIso() };
+  next.contentHash = contentHash(next);
+  if (d.status !== "scheduled" || !claim(next, d)) throw httpErr(409, "This post isn't scheduled any more");
+  db.logEvent({ brandId, action: "linkedin_unscheduled", detail: { draftId: id } });
+  return next;
+}
+/** Posts whose approved time has come. Anything that no longer matches its approval goes back to the owner instead. */
+export async function publishDue(now = new Date()) {
+  if (workerMode()) return;
+  for (const r of db.db.prepare("SELECT data FROM linkedin_drafts WHERE status = 'scheduled'").all() as any[]) {
+    const d = parseRow(r);
+    const late = now.getTime() - Date.parse(d.scheduledAt ?? "");
+    if (late < 0) continue;
+    const b = db.getBrand(d.brandId);
+    if (!b) continue;
+    const a = accountOf(d.brandId);
+    let image: Buffer | undefined;
+    try { image = imageBytes(d); } catch { /* reported below */ }
+    const why = !(late <= LATE_MS) ? "Studio was off at the scheduled time, so it wasn't posted late."
+      : !a || Date.parse(a.expiresAt) <= now.getTime() ? "LinkedIn wasn't connected at the scheduled time."
+      : !image || !sameImage(d, image) || contentHash(d) !== d.approval?.contentHash ? "It no longer matched the version you approved."
+      : "";
+    const next: LinkedInDraft = why ? { ...d, status: "failed", error: `${why} Approve it again to post it.`, scheduledAt: undefined, approval: undefined, updatedAt: nowIso() } : { ...d, status: "publishing", updatedAt: nowIso() };
+    if (!claim(next, d)) continue;
+    const done = why ? save(next) : await publish(a!, next, image!);
+    if (done.status !== "posted") await mailOwner(b, "A scheduled LinkedIn post needs you", `<p>${esc(done.error ?? "")}</p>${button(pageUrl(b.id, d.id), "Open the post")}`, `${done.error}\n\n${pageUrl(b.id, d.id)}`);
+  }
+}
+/** Scheduled and posted LinkedIn posts between two moments. */
+export function calendar(brandId: string, from: string, to: string): LinkedInCalendarItem[] {
+  return (db.db.prepare("SELECT data FROM linkedin_drafts WHERE brand_id = ? AND status IN ('scheduled', 'publishing', 'posted') ORDER BY created_at DESC LIMIT 500").all(brandId) as any[])
+    .map(parseRow)
+    .map((d) => ({ id: d.id, status: d.status, at: d.postedAt ?? d.scheduledAt ?? d.updatedAt, title: d.text.split("\n")[0].slice(0, 120) }))
+    .filter((i) => (!Date.parse(from) || Date.parse(i.at) >= Date.parse(from)) && (!Date.parse(to) || Date.parse(i.at) <= Date.parse(to)));
 }
 /** After checking LinkedIn, the owner says what happened to a post with an unknown outcome. */
 export function resolveUnknown(brandId: string, id: string, posted: boolean): LinkedInDraft {
   const d = getDraft(brandId, id);
   if (d.status !== "unknown") throw httpErr(409, "Nothing to resolve");
-  Object.assign(d, posted ? { status: "posted", postedAt: d.approval?.at, error: undefined } : { status: "pending", approval: undefined, error: undefined });
+  Object.assign(d, posted ? { status: "posted", postedAt: d.approval?.at, error: undefined } : { status: "pending", approval: undefined, scheduledAt: undefined, error: undefined });
   return save(d);
 }
 
@@ -296,11 +376,12 @@ async function mailOwner(b: Brand, subject: string, html: string, text: string):
 export async function notifyDraft(d: LinkedInDraft): Promise<LinkedInDraft> {
   const b = brandOr404(d.brandId);
   const url = pageUrl(b.id, d.id);
+  const about = d.trend ? `<p style="color:#5b6470;font-size:14px">Why this story: ${esc(d.trend.why)}.</p>` : "";
   const src = d.sources.filter((s) => s.url).map((s) => `<li><a href="${esc(s.url!)}">${esc(s.title)}</a></li>`).join("");
   const err = await mailOwner(
     b,
     `Approve today's LinkedIn post: ${d.text.split("\n")[0].slice(0, 90)}`,
-    `<p>Your ${esc(d.topicName ?? "LinkedIn")} post is ready. It isn't posted until you approve it.</p>${button(url, "Approve, edit or skip")}<img src="${esc(d.imageUrl)}" alt="${esc(d.altText)}" width="560" style="width:100%;height:auto;border-radius:8px"><div style="white-space:pre-wrap;margin-top:20px">${esc(d.text)}</div>${src ? `<p style="margin-top:24px"><b>Sources</b></p><ul>${src}</ul>` : ""}${button(url, "Approve, edit or skip")}`,
+    `<p>Your ${esc(d.topicName ?? "LinkedIn")} post is ready. It isn't posted until you approve it.</p>${button(url, "Approve, edit or skip")}<img src="${esc(d.imageUrl)}" alt="${esc(d.altText)}" width="560" style="width:100%;height:auto;border-radius:8px"><div style="white-space:pre-wrap;margin-top:20px">${esc(d.text)}</div>${about}${src ? `<p style="margin-top:24px"><b>Sources</b></p><ul>${src}</ul>` : ""}${button(url, "Approve, edit or skip")}`,
     `Your LinkedIn post is ready. It isn't posted until you approve it.\n\nApprove, edit or skip: ${url}\n\nImage: ${d.imageUrl}\n\n${d.text}\n\nSources:\n${d.sources.map((s) => `- ${s.title} ${s.url ?? ""}`).join("\n")}`,
   );
   const cur = getDraft(d.brandId, d.id);
@@ -362,6 +443,13 @@ export function startLinkedIn() {
     busy = true;
     void db.outsideUser(() => linkedinTick()).catch((e) => console.warn("[linkedin]", e?.message ?? e)).finally(() => (busy = false));
   };
+  let posting = false;
+  const due = () => {
+    if (posting) return;
+    posting = true;
+    void db.outsideUser(() => publishDue()).catch((e) => console.warn("[linkedin]", e?.message ?? e)).finally(() => (posting = false));
+  };
+  setInterval(due, 30_000).unref?.();
   setTimeout(tick, 60_000).unref?.();
   setInterval(tick, 5 * 60_000).unref?.();
 }
@@ -385,7 +473,8 @@ export function view(brandId: string) {
     llm: deps.available(),
     today: run ? { attempts: run.attempts, done: !!run.done, error: run.error ?? undefined } : null,
     notes: listNotes(brandId),
-    drafts: listDrafts(brandId),
+    objects: OBJECTS,
+    drafts: [...new Map([...listDrafts(brandId), ...(db.db.prepare("SELECT data FROM linkedin_drafts WHERE brand_id = ? AND status = 'scheduled'").all(brandId) as any[]).map(parseRow)].map((d) => [d.id, d])).values()],
   };
 }
 
@@ -457,7 +546,12 @@ export function registerLinkedInRoutes(e: Express) {
   });
   e.patch(`${base}/drafts/:draftId`, async (r, res) => res.json(await editDraft(bid(r), did(r), r.body ?? {})));
   e.post(`${base}/drafts/:draftId/skip`, (r, res) => res.json(skipDraft(bid(r), did(r))));
-  e.post(`${base}/drafts/:draftId/approve`, async (r, res) => res.json(await approveAndPost(bid(r), did(r), r.body?.contentHash, dashboardOnly(r))));
+  e.post(`${base}/drafts/:draftId/approve`, async (r, res) => res.json(await approveAndPost(bid(r), did(r), r.body?.contentHash, dashboardOnly(r), r.body?.scheduledAt)));
+  e.post(`${base}/drafts/:draftId/unschedule`, (r, res) => {
+    dashboardOnly(r);
+    res.json(unschedule(bid(r), did(r)));
+  });
+  e.get(`${base}/calendar`, (r, res) => res.json(calendar(bid(r), String(r.query.from ?? ""), String(r.query.to ?? ""))));
   e.post(`${base}/drafts/:draftId/resolve`, (r, res) => {
     dashboardOnly(r);
     res.json(resolveUnknown(bid(r), did(r), r.body?.posted === true));
