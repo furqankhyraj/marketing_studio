@@ -8,7 +8,7 @@ import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { startGate } from "./gate.mjs";
+import { blockList, startGate } from "./gate.mjs";
 
 const ask = (port, target) =>
   new Promise((ok) => {
@@ -20,12 +20,13 @@ test("the gate only lets the browser reach public addresses on port 443", async 
   const dialled = [];
   const site = net.createServer((s) => s.on("error", () => {})).listen(0, "127.0.0.1");
   const gate = await startGate({
-    lookup: async (h) => ({ "ok.test": [{ address: "93.184.216.34" }], "inside.test": [{ address: "10.0.0.5" }], "mixed.test": [{ address: "93.184.216.34" }, { address: "127.0.0.1" }] })[h] ?? [],
+    lookup: async (h) => ({ "ok.test": [{ address: "93.184.216.34" }], "inside.test": [{ address: "10.0.0.5" }], "own.test": [{ address: "203.0.114.5" }], "own6.test": [{ address: "2600:1:2:3::9" }], "mixed.test": [{ address: "93.184.216.34" }, { address: "127.0.0.1" }] })[h] ?? [],
+    blocked: blockList("203.0.114.5, 2600:1:2:3::/64"),
     connect: (o) => (dialled.push(o.host), net.connect(site.address().port, "127.0.0.1")),
   });
   try {
     assert.equal(await ask(gate.port, "ok.test:443"), 200);
-    for (const t of ["inside.test:443", "mixed.test:443", "ok.test:80", "ok.test:5432", "127.0.0.1:443", "169.254.169.254:443", "[::1]:443", "[::ffff:7f00:1]:443", "nowhere.test:443", "localhost:443"]) assert.equal(await ask(gate.port, t), 403, t);
+    for (const t of ["inside.test:443", "mixed.test:443", "own.test:443", "203.0.114.5:443", "own6.test:443", "[2600:1:2:3:0:0:0:9]:443", "ok.test:80", "ok.test:5432", "127.0.0.1:443", "169.254.169.254:443", "[::1]:443", "[::ffff:7f00:1]:443", "nowhere.test:443", "localhost:443"]) assert.equal(await ask(gate.port, t), 403, t);
     assert.deepEqual(dialled, ["93.184.216.34"], "it connects to the address it checked");
     await assert.rejects(fetch(`http://127.0.0.1:${gate.port}/`));
   } finally {

@@ -10,6 +10,8 @@ services:
   door:
     <<: *tight
     command: ["node", "door.mjs"]
+    environment:
+      BLOCK: ${BLOCK:?this server's own public addresses (IPv4 and IPv6), so pages can't lead back to it}
     security_opt: ["no-new-privileges:true"]
     networks: [closed, studio]
     mem_limit: 128m

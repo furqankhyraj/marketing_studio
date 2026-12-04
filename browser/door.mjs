@@ -1,9 +1,10 @@
 // The only thing that touches both the internet and the browser's closed network: it passes Studio's requests in to the
 // browser, and the browser's page loads out through the gate. It never looks at page content.
 import net from "node:net";
-import { startGate } from "./gate.mjs";
+import { blockList, startGate } from "./gate.mjs";
 
-await startGate({ host: "0.0.0.0", port: 4401 });
+if (!process.env.BLOCK?.trim()) throw new Error("BLOCK must list this server's own public addresses");
+await startGate({ blocked: blockList(process.env.BLOCK), host: "0.0.0.0", port: 4401 });
 net
   .createServer((studio) => {
     const browser = net.connect(4400, process.env.BROWSER_HOST || "browser");
