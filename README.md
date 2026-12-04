@@ -11,19 +11,19 @@
 ## How a post gets made
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/pipeline-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="assets/readme/pipeline-phone.png">
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/pipeline-dark.png">
-  <img src="assets/readme/pipeline.png" alt="Six steps: paste a link, it learns the brand, it plans the week, it makes the posts, you approve, it publishes." width="100%">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/steps-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/readme/steps-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/steps-dark.png">
+  <img src="assets/readme/steps.png" alt="Six steps: paste a link, it learns the brand, it plans the week, it makes the posts, you approve, it publishes." width="100%">
 </picture>
 
 ## What it looks like
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/approve-phone-dark.png">
-  <source media="(max-width: 600px)" srcset="assets/readme/approve-phone.png">
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/approve-dark.png">
-  <img src="assets/readme/approve.png" alt="The Approve screen on a phone, with a finished reel waiting for a yes." width="100%">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/approval-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="assets/readme/approval-phone.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/approval-dark.png">
+  <img src="assets/readme/approval.png" alt="The Approve screen on a phone, with a finished reel waiting for a yes." width="100%">
 </picture>
 
 **Approve from your phone.** Swipe through finished posts. Ask for a change in plain words and it makes the post again. An approval covers that exact version.
