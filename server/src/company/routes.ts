@@ -10,6 +10,7 @@ import { llmMode } from "../llm.ts";
 import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
 import { workerMode } from "../cloud-config.ts";
 import { reportSettings, reportTick, setReport } from "./daily-report.ts";
+import { addIdea, changeIdea, deleteIdea, ideas, improvements, orderIdeas, reportIdea, takeIdea } from "./ideas.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
@@ -152,6 +153,32 @@ export function registerCompanyRoutes(app: Express) {
   const follow = async () => {
     for (const t of s.listTasks()) if (t.status === "waiting" && t.planHash) await advance(t.id);
   };
+
+  // ----- ideas: the developer job reads, takes and reports with the owner's token; everything else needs the dashboard -----
+  app.get("/api/company/ideas", (_req, res) => res.json(ideas()));
+  app.post("/api/company/ideas/next", (_req, res) => res.json({ idea: takeIdea() }));
+  app.post("/api/company/ideas/report", (req, res) => res.json(reportIdea(req.body ?? {})));
+  app.get("/api/company/improvements", (req, res) => res.json(improvements(Math.min(90, Math.max(1, Number(req.query.days) || 14)))));
+  app.post("/api/company/ideas", (req, res) => {
+    owner(req);
+    addIdea(req.body?.text);
+    res.status(201).json(ideas());
+  });
+  app.put("/api/company/ideas/order", (req, res) => {
+    owner(req);
+    orderIdeas(req.body?.ids);
+    res.json(ideas());
+  });
+  app.patch("/api/company/ideas/:id", (req, res) => {
+    owner(req);
+    changeIdea(id(req), req.body ?? {});
+    res.json(ideas());
+  });
+  app.delete("/api/company/ideas/:id", (req, res) => {
+    owner(req);
+    deleteIdea(id(req));
+    res.json(ideas());
+  });
 
   // ----- agents, settings, GitHub -----
   app.get("/api/company/runs", (_req, res) => {

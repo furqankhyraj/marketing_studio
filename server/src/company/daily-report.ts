@@ -7,6 +7,7 @@ import { nowIso } from "../config.ts";
 import { addDays, atLocal, localDate, parseHm } from "../dailyjobs-core.ts";
 import * as db from "../db.ts";
 import { sendMail } from "../digest-email.ts";
+import { ideas } from "./ideas.ts";
 import { dailyLimit, httpErr, listRuns, listTasks, openJobs, paused, say, spentOn } from "./store.ts";
 
 const WHO = "Daily email";
@@ -70,13 +71,16 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
     const posted = db.listPosts({ status: "posted" }).filter((p) => recent(p.postedAt));
     count(r.done, "Posts publish hui", posted.length, names(posted.map((p) => p.title)));
   });
-  let replies = 0;
+  part(r.done, "Ideas", () => {
+    const built = ideas().filter((i) => recent(i.readyAt));
+    count(r.done, "Studio ke ideas ban gaye", built.length, names(built.map((i) => i.text.split("\n")[0])));
+    for (const i of ideas().filter((x) => x.question).slice(0, 3)) r.trouble.push({ text: `Aapse sawal: ${short(i.question!)}`, url: `${portalUrl}/company/ideas` });
+  });
   part(r.done, "Emails", () => {
     const leads = rows<Lead>("company_leads");
     const mail = rows<Mail>("company_mail");
     count(r.done, "Emails bheji gayin", leads.filter((l) => recent(l.sentAt)).length + mail.filter((m) => recent(m.sentAt)).length);
-    replies = leads.filter((l) => recent(l.reply?.at)).length;
-    count(r.done, "Leads ke jawab aaye", replies);
+    count(r.done, "Leads ke jawab aaye", leads.filter((l) => recent(l.reply?.at)).length);
     count(r.done, "Naye leads", leads.filter((l) => recent(l.at)).length);
   });
 
