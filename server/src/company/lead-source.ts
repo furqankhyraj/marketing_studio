@@ -1,0 +1,72 @@
+// New businesses to look at, from Overture Maps Places: open data, published for download (overturemaps.org, CDLA Permissive 2.0,
+// some of it CC0). Records with a Foursquare source have other terms and are left out.
+// The files are huge, so only small random parts of them are read.
+import { zstdDecompressSync } from "node:zlib";
+import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
+
+export interface Place { name: string; website: string; city: string; region?: string; country: "UK" | "US"; trade: string }
+const CATALOG = "https://stac.overturemaps.org";
+const HOSTS = /^https:\/\/(?:stac\.overturemaps\.org|overturemapswestus2\.blob\.core\.windows\.net|overturemaps-us-west-2\.s3\.(?:us-west-2\.)?amazonaws\.com)\//;
+const BOX = { UK: [-8.2, 49.8, 1.8, 59], US: [-124, 25, -67, 49] };
+const CODE = { UK: "GB", US: "US" };
+/** Their kinds of business, and the words an imported list uses for them. */
+const KINDS: [RegExp, RegExp][] = [
+  [/^(?:eyewear_store|optometry|optometrist|optician)$/, /optic|optom|eye/], [/^(?:dental_clinic|.*_dentistry|dentist|orthodontist)$/, /dent/], [/^chiropract/, /chiro/], [/^(?:physical_therapy|physiotherap\w*)$/, /physio|physical/],
+  [/^podiatr/, /podiat|chiropod/], [/^(?:audiolog|hearing)/, /audio|hearing/], [/^dermatolog/, /derma/],
+];
+export const tradeOf = (kind: string, trades: string[]) => trades.find((t) => t.toLowerCase().replace(/\s+/g, "_") === kind || KINDS.some(([theirs, ours]) => theirs.test(kind) && ours.test(t.toLowerCase())));
+
+async function get(url: string, range?: string): Promise<ArrayBuffer> {
+  if (!HOSTS.test(url)) throw new Error("The open places data moved to an address Studio doesn't know");
+  const res = await fetch(url, { headers: range ? { Range: range } : {}, redirect: "error", signal: AbortSignal.timeout(180_000) });
+  if (res.status !== (range ? 206 : 200)) throw new Error(`The open places data couldn't be read (HTTP ${res.status})`);
+  return res.arrayBuffer();
+}
+const json = async (url: string): Promise<any> => JSON.parse(Buffer.from(await get(url)).toString());
+const any = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+
+/** Which row becomes a business to look at, or undefined. */
+export function toPlace(r: any, country: "UK" | "US", trades: string[]): Place | undefined {
+  const a = r.addresses?.[0];
+  const trade = tradeOf(r.taxonomy?.primary ?? "", trades);
+  const website = r.websites?.[0];
+  if (!trade || !website || !r.names?.primary || a?.country !== CODE[country] || /closed/.test(r.operating_status ?? "") || r.confidence < 0.6) return;
+  if (r.brand?.names?.primary || r.brand?.wikidata || (r.sources ?? []).some((s: any) => /foursquare/i.test(s.dataset) || !/^(?:CDLA-Permissive-2\.0|CC0-1\.0)$/i.test(s.license ?? ""))) return;
+  return { name: String(r.names.primary).slice(0, 300), website: String(website).slice(0, 500), city: String(a.locality ?? "").slice(0, 100), region: country === "US" ? /^US-([A-Z]{2})$/.exec(a.region ?? "")?.[1] : undefined, country, trade };
+}
+/** Businesses in these trades from a random part of the country. */
+async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
+  const root = await json(`${CATALOG}/catalog.json`);
+  const base = `${CATALOG}/${root.latest}/places/place/`;
+  const links = (await json(`${base}collection.json`)).links.filter((l: any) => l.rel === "item");
+  const [w, s, e, n] = BOX[country];
+  const items = (await Promise.all(links.map((l: any) => json(new URL(l.href, `${base}collection.json`).href)))).filter((i: any) => i.bbox[0] < e && i.bbox[2] > w && i.bbox[1] < n && i.bbox[3] > s);
+  for (let left = 4; items.length && left; left--) {
+    const item: any = items.splice(Math.floor(Math.random() * items.length), 1)[0];
+    const url: string = (item.assets.azure ?? item.assets.aws).href;
+    const head = await fetchSize(url);
+    const file = { byteLength: head, slice: (a: number, b = head) => get(url, `bytes=${a}-${b - 1}`) };
+    const metadata = await parquetMetadataAsync(file, { initialFetchSize: 3_400_000 });
+    let at = 0;
+    const groups = metadata.row_groups.map((g) => {
+      const c = g.columns.find((x) => x.meta_data?.path_in_schema.join(".") === "addresses.list.element.country")?.meta_data?.statistics;
+      const start = at;
+      at += Number(g.num_rows);
+      return { start, end: at, only: c?.min_value === CODE[country] && c?.max_value === CODE[country] };
+    }).filter((g) => g.only);
+    const g = any(groups);
+    if (!g) continue;
+    const rows = await parquetReadObjects({ file, metadata, rowStart: g.start, rowEnd: g.end, columns: ["names", "taxonomy", "websites", "addresses", "operating_status", "sources", "brand", "confidence"], compressors: { ZSTD: (x) => new Uint8Array(zstdDecompressSync(x)) } });
+    return rows.map((r) => toPlace(r, country, trades)).filter((p) => !!p);
+  }
+  return [];
+}
+async function fetchSize(url: string): Promise<number> {
+  if (!HOSTS.test(url)) throw new Error("The open places data moved to an address Studio doesn't know");
+  const res = await fetch(url, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(60_000) });
+  const n = Number(res.headers.get("content-length"));
+  if (!res.ok || !n) throw new Error(`The open places data couldn't be read (HTTP ${res.status})`);
+  return n;
+}
+/** Swappable in tests. */
+export const places = { read };

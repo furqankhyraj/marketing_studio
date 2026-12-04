@@ -2,7 +2,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Settings2, Upload, Users } from "lucide-react";
-import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea } from "../components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 import { request } from "../lib/api";
 import { fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
@@ -80,8 +80,22 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
       </div>
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
+      {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
+      {!!v.replies.length && (
+        <section>
+          <h2 className="font-semibold">Replies waiting for you</h2>
+          <Card className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
+            {v.replies.map((r) => (
+              <button key={r.id} className="block w-full px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => set("lead", r.id)}>
+                <b dir="auto" className="content-text">{r.name}</b> <span className="text-zinc-500">{relTime(r.at)}</span>
+                <span dir="auto" className="content-text block break-words">{r.text}</span>
+              </button>
+            ))}
+          </Card>
+        </section>
+      )}
       {!total ? (
-        <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email.</EmptyState>
+        <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email or switch on automatic sending.</EmptyState>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
@@ -91,6 +105,18 @@ export function Outreach({ onChange }: { onChange: () => void }) {
             {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
             {picker("email", "Any email", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
           </div>
+          {v.days.some((d) => d.found || d.sent || d.held || d.replies) && (
+            <details className="text-sm" open={v.settings.auto}>
+              <summary className="cursor-pointer font-medium">Last 7 days</summary>
+              <div className="mt-2 overflow-x-auto">
+                <table className="text-start tabular-nums">
+                  <thead className="text-zinc-500"><tr>{["Day", "Leads found", "Sent", "Held for you", "Replies"].map((h) => <th key={h} className="whitespace-nowrap py-1 pe-5 text-start font-normal">{h}</th>)}</tr></thead>
+                  <tbody>{v.days.map((d) => <tr key={d.day}><td className="whitespace-nowrap py-1 pe-5">{new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</td>{[d.found, d.sent, d.held, d.replies].map((n, i) => <td key={i} className="py-1 pe-5">{n}</td>)}</tr>)}</tbody>
+                </table>
+              </div>
+              {v.days.some((d) => d.found) && <p className="mt-2 text-zinc-500">New leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>}
+            </details>
+          )}
           {v.hooks.some((h) => h.sent) && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Replies by subject style</summary>
@@ -109,6 +135,22 @@ export function Outreach({ onChange }: { onChange: () => void }) {
       )}
       {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} onClose={() => set("lead", "")} changed={refresh} />}
       {settings && <Sending s={v.settings} onClose={() => setSettings(false)} saved={refresh} />}
+    </div>
+  );
+}
+/** Automatic sending: on or off, and one click to stop it. */
+function Auto({ v, busy, open, off }: { v: OutreachView; busy: string; open: () => void; off: () => void }) {
+  const s = v.settings;
+  if (!s.auto)
+    return s.stopped ? (
+      <Note>Automatic sending stopped: {s.stopped}. <button className="font-medium underline" onClick={open}>Open sending</button></Note>
+    ) : (
+      <p className="text-sm text-zinc-500">Automatic sending is off. Every email waits for your approval.</p>
+    );
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
+      <span><b>Automatic sending is on.</b> Up to {s.autoLimit} first emails a day, {v.usable} {v.usable === 1 ? "lead" : "leads"} ready.</span>
+      <Button loading={busy === "auto"} disabled={!!busy} onClick={off}>Turn off</Button>
     </div>
   );
 }
@@ -206,11 +248,14 @@ function Sending({ s, onClose, saved }: { s: OutreachSettings; onClose: () => vo
   const { toast, fail } = useToast();
   const [address, setAddress] = useState(s.address);
   const [limit, setLimit] = useState(String(s.dailyLimit));
+  const [was] = useState(s.auto); // it may stop by itself while this window is open
+  const [auto, setAuto] = useState(was);
+  const [autoLimit, setAutoLimit] = useState(String(s.autoLimit));
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, ...(auto !== was ? { auto } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -220,10 +265,18 @@ function Sending({ s, onClose, saved }: { s: OutreachSettings; onClose: () => vo
     setBusy(false);
   };
   return (
-    <Modal open onClose={onClose} title="Sending" footer={<Button variant="primary" loading={busy} disabled={!limit} onClick={save}>Save</Button>}>
+    <Modal open onClose={onClose} title="Sending" footer={<Button variant="primary" loading={busy} disabled={!limit || !autoLimit} onClick={save}>Save</Button>}>
       <div className="space-y-5">
         <Field label="Your postal address" hint="Goes under every email, with a line on how to opt out"><Textarea dir="auto" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Your postal address" /></Field>
         <Field label="Emails a day" hint="Approved emails go out one at a time, at least 5 minutes apart. More than 20 a day can get your mailbox marked as spam"><Input type="number" min={0} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium">Send automatically: {auto ? "on" : "off"}</p>
+            <p className="mt-1 text-sm text-zinc-500">Studio writes and sends first emails without asking you. Each one is checked against the lead's own website first. If anything can't be confirmed, it waits for your approval.</p>
+          </div>
+          <Toggle checked={auto} onChange={setAuto} label="Send automatically" />
+        </div>
+        {auto && <Field label="Automatic emails a day" hint={`Up to ${limit || 0}. They go out Monday to Friday, 9:00 to 16:00 where the lead is`}><Input type="number" min={1} max={Number(limit) || 1} value={autoLimit} onChange={(e) => setAutoLimit(e.target.value)} aria-label="Automatic emails a day" /></Field>}
       </div>
     </Modal>
   );

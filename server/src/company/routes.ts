@@ -14,6 +14,7 @@ import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
+import { autoTick } from "./outreach-auto.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
 
@@ -235,7 +236,7 @@ export function startCompanyWorkers() {
   startCompany();
   recoverMail();
   recoverOutreach();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
 }

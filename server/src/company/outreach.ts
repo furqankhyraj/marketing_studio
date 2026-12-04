@@ -1,9 +1,10 @@
 // Outreach: leads from a CSV, one drafted first email each, and sending from the connected mailbox a few a day.
 // - An email goes out only if the owner approved exactly that text, and every rule in blocked() is checked again just before.
+//   The one exception is automatic sending (outreach-auto.ts), which the owner switches on.
 // - Each lead gets one email. Nothing is followed up by itself.
 import { nanoid } from "nanoid";
-import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachSettings, OutreachView } from "../../../shared/company.ts";
-import { registerApprovalSource } from "../approvals.ts";
+import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView } from "../../../shared/company.ts";
+import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { localDate } from "../dailyjobs-core.ts";
@@ -11,8 +12,8 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
-import { draftProblem, GAP, ownWords } from "./mail-text.ts";
-import { barAddress, barred, mailSettings, onNewMail, sendFirst } from "./mailbox.ts";
+import { complains, draftProblem, GAP, ownWords, refuses, URL_RE } from "./mail-text.ts";
+import { barAddress, barred, mailSettings, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
@@ -23,31 +24,50 @@ const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, re
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
 
 db.db.exec("CREATE TABLE IF NOT EXISTS company_leads (id TEXT PRIMARY KEY, state TEXT NOT NULL, data TEXT NOT NULL)");
-const put = (l: Lead) => void db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l));
-const all = (state?: LeadState): Lead[] => (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
-function get(id: string): Lead {
+export const put = (l: Lead) => void db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l));
+export const all = (state?: LeadState): Lead[] => (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
+export function get(id: string): Lead {
   const r = db.db.prepare("SELECT data FROM company_leads WHERE id = ?").get(id) as any;
   if (!r) throw httpErr(404, "Lead not found");
   return JSON.parse(r.data);
 }
-const change = (id: string, x: Partial<Lead>): Lead => {
+export const change = (id: string, x: Partial<Lead>): Lead => {
   const l = { ...get(id), ...x };
   put(l);
   return l;
 };
 
 // ---------- settings ----------
-export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
+export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, auto: false, autoLimit: 10, ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
 export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
   if (typeof b.address === "string") s.address = b.address.trim().slice(0, 300);
   if (b.dailyLimit !== undefined) s.dailyLimit = Number(b.dailyLimit);
   if (!Number.isInteger(s.dailyLimit) || s.dailyLimit < 0 || s.dailyLimit > MAX_A_DAY) throw httpErr(400, `Choose a daily limit from 0 to ${MAX_A_DAY}`);
+  if (b.autoLimit !== undefined) s.autoLimit = Number(b.autoLimit);
+  if (!Number.isInteger(s.autoLimit) || s.autoLimit < 1) throw httpErr(400, "Choose at least 1 automatic email a day");
+  s.autoLimit = Math.min(s.autoLimit, Math.max(1, s.dailyLimit));
+  const was = s.auto;
+  if (typeof b.auto === "boolean") s.auto = b.auto;
+  if (s.auto && !was) {
+    const bad = !mailSettings().passwordSet ? "Connect your mailbox in Company → Settings first" : !s.address ? "Add your postal address first: it must be under every email" : undefined;
+    if (bad) throw httpErr(409, bad);
+    s.stopped = undefined;
+  }
   db.setSetting("companyOutreach", JSON.stringify(s));
+  if (s.auto !== was) say(undefined, "You", s.auto ? "Switched automatic outreach on" : "Switched automatic outreach off");
   return s;
 }
+/** Something went wrong that the owner must look at before more goes out by itself. */
+export function stopAuto(reason: string) {
+  const s = outreachSettings();
+  if (!s.auto) return;
+  db.setSetting("companyOutreach", JSON.stringify({ ...s, auto: false, stopped: reason }));
+  say(undefined, WHO, `Automatic outreach stopped: ${reason}`, "failed");
+  void alertOwner("Automatic outreach has stopped", `${reason}.\n\nNothing more is sent by itself until you switch it on again in Company → Outreach → Sending.`);
+}
 let error: string | undefined; // the sending server's last refusal
-function problem(): string | undefined {
+export function problem(): string | undefined {
   if (!mailSettings().passwordSet) return "Connect your mailbox in Company → Settings first";
   if (!outreachSettings().address) return "Add your postal address: it must be under every email";
   if (error) return `The mailbox couldn't send: ${error}. Studio tries again every 5 minutes`;
@@ -55,13 +75,13 @@ function problem(): string | undefined {
 
 // ---------- who may be emailed ----------
 /** Why this lead may not get a first email, or undefined when it may. */
-function blocked(l: Lead): string | undefined {
+export function blocked(l: Lead): string | undefined {
   if (!l.email) return "No email address";
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.country === "UK" && !l.company) return "Not marked as a company. UK sole traders must agree before you email them";
   if (l.country !== "UK" && l.country !== "US") return "Only UK and US leads can be emailed: the rules for other countries aren't set up";
 }
-const state = (l: Lead): LeadState => (l.email && barred(l.email) ? "out" : l.state);
+export const state = (l: Lead): LeadState => (l.email && barred(l.email) ? "out" : l.state);
 
 // ---------- import ----------
 function rows(csv: string): string[][] {
@@ -86,10 +106,10 @@ function rows(csv: string): string[][] {
 }
 const COLUMNS: Record<string, RegExp> = {
   name: /^(business |company )?name$|^business$/, country: /^country$/, trade: /^(type|trade|industry|category)$/, city: /^(city|town)$/, website: /^(website|site|url)$/, email: /^e-?mail( address)?$/,
-  phone: /^(phone|telephone)( number)?$/, company: /^company( \(uk\)| number)?$/, found: /^what we found/, offer: /^what we could offer|^offer$/, jobs: /^job page$/, score: /^score$/, status: /^status$/,
+  phone: /^(phone|telephone)( number)?$/, company: /^company( \(uk\)| number)?$/, found: /^what we found/, offer: /^what we could offer|^offer$/, jobs: /^job page$/, score: /^score$/, region: /^state$/, status: /^status$/,
 };
 const country = (s: string) => (/^(uk|gb|gbr|united kingdom|great britain|england|scotland|wales|northern ireland)$/i.test(s) ? "UK" : /^(us|usa|united states( of america)?)$/i.test(s) ? "US" : s);
-const companyMark = (s: string) => (/^(no|n|false|0|-|\?|n\/a|none|unknown|partnership|sole.?trader.*|not .*)$/i.test(s) ? "" : s);
+export const companyMark = (s: string) => (/^(no|n|false|0|-|\?|n\/a|none|unknown|partnership|sole.?trader.*|not .*)$/i.test(s) ? "" : s);
 const site = (u: string) => u.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
 const webUrl = (u: string) => (!u ? "" : /^https?:\/\//i.test(u) ? u : /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(u) ? "" : `https://${u}`);
 const keys = (l: Pick<Lead, "email" | "website" | "name" | "city" | "country">) => {
@@ -100,7 +120,8 @@ export function importLeads(csv: string): { added: number; duplicates: number; n
   const [head, ...data] = rows(csv);
   const at = Object.fromEntries(Object.entries(COLUMNS).map(([k, re]) => [k, (head ?? []).findIndex((h) => re.test(h.toLowerCase()))]));
   if (at.name < 0 || at.country < 0 || at.email < 0) throw httpErr(400, "The first row must name the columns, with at least Name, Country and Email");
-  const seen = new Set(all().flatMap(keys));
+  const known = all();
+  const seen = new Set(known.flatMap(keys));
   const r = { added: 0, duplicates: 0, noEmail: 0, unreadable: 0 };
   db.db.exec("BEGIN");
   try {
@@ -109,7 +130,7 @@ export function importLeads(csv: string): { added: number; duplicates: number; n
       const email = v("email").toLowerCase();
       const l: Lead = {
         id: nanoid(12), state: "new", at: nowIso(), score: Number(v("score")) || 0, country: country(v("country")), trade: v("trade"), name: v("name"), city: v("city"), website: webUrl(v("website", 500)),
-        email: ADDRESS.test(email) ? email : "", phone: v("phone"), company: companyMark(v("company")), found: v("found", 1000), offer: v("offer", 1000), jobs: webUrl(v("jobs", 500)),
+        email: ADDRESS.test(email) ? email : "", phone: v("phone"), company: companyMark(v("company")), found: v("found", 1000), offer: v("offer", 1000), jobs: webUrl(v("jobs", 500)), region: /^[a-z]{2}$/i.test(v("region")) ? v("region").toUpperCase() : undefined,
       };
       if (!l.name) {
         r.unreadable++;
@@ -118,6 +139,8 @@ export function importLeads(csv: string): { added: number; duplicates: number; n
       const k = keys(l);
       if (k.some((x) => seen.has(x))) {
         r.duplicates++;
+        const old = l.region && known.find((o) => !o.region && o.name === l.name && keys(o).some((x) => k.includes(x)));
+        if (old) change(old.id, { region: l.region }); // lists imported before the state was kept
         continue;
       }
       k.forEach((x) => seen.add(x));
@@ -154,8 +177,30 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, ...l }) => l),
-    total: match.length, counts, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem(),
+    total: match.length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, counts, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
+}
+/** Set by outreach-auto.ts. */
+export const usable: { is: (l: Lead) => boolean } = { is: () => false };
+function waitingReplies(every: Lead[]) {
+  const open = openReplies();
+  return every.filter((l) => l.state === "replied" && l.reply && open.has(l.email)).map((l) => ({ id: l.id, name: l.name, text: l.reply!.text.slice(0, 200), at: l.reply!.at })).sort((a, b) => b.at.localeCompare(a.at));
+}
+export const dayOf = (iso: string) => localDate(new Date(iso), db.getSettings().timezone);
+/** What happened on each of the last 7 days. */
+function days(every: Lead[]): OutreachDay[] {
+  const out = new Map(Array.from({ length: 7 }, (_, i) => dayOf(new Date(Date.now() - i * 86400_000).toISOString())).map((day) => [day, { day, found: 0, sent: 0, held: 0, replies: 0 }]));
+  const add = (iso: string | undefined, k: "found" | "sent" | "held" | "replies") => {
+    const d = iso && out.get(dayOf(iso));
+    if (d) d[k]++;
+  };
+  for (const l of every) {
+    if (l.source === "research") add(l.at, "found");
+    add(l.sentAt, "sent");
+    add(l.heldAt, "held");
+    add(l.reply?.at, "replies");
+  }
+  return [...out.values()];
 }
 export function lead(id: string): LeadDetail {
   const l = get(id);
@@ -266,23 +311,29 @@ export function claimProblem(text: string, name: string): string | undefined {
   if (LOOKED.test(t)) return "Don't say or suggest that anyone looked at, visited, searched for or noticed anything";
 }
 const subjectProblem = (s: string) => (/^\s*(re|fw|fwd)\s*:/i.test(s) ? "The subject must not look like a reply" : undefined);
-async function draft(l: Lead) {
-  const facts = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
+/** Writes the email. With the text of their website, what it says about the business must come from there. */
+export async function compose(l: Lead, site?: string): Promise<{ hook: Hook; subject: string; body: string }> {
+  const known = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
+  const facts = site ? `${known}\n\nTheir website today:\n${site.slice(0, 12_000)}` : known;
   const hook = nextHook(l);
   const tag = `lead-${nanoid(10)}`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<{ subject: string; email: string }>(run, {
     system: SYSTEM,
     schema: SCHEMA,
-    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.`,
+    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.${site ? " Everything you say about the business must be stated word for word or plainly in the text of their website: leave out the automatic check, and anything the website doesn't mention. Offer only what \"We could offer\" lists. Offer one thing their website doesn't show they already have, in a sentence that starts with \"We can\" and assumes nothing about them, such as busy staff or missed calls. No prices, links or contact details." : ""}`,
     check: (x) => {
-      const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
+      const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : site && new RegExp(URL_RE, "i").test(x.email) || site && /[@$£€]/.test(x.email) ? "Leave out prices, links and contact details" : claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
       if (bad) throw new Error(bad);
       return x;
     },
   }, () => true);
+  return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() };
+}
+async function draft(l: Lead) {
+  const w = await compose(l);
   const now = get(l.id); // the owner may have written one meanwhile
-  if (now.want && now.state === "new") put({ ...now, state: "drafted", want: false, hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() });
+  if (now.want && now.state === "new") put({ ...now, ...w, state: "drafted", want: false });
 }
 
 // ---------- approving ----------
@@ -293,7 +344,7 @@ function text(l: Lead): string {
   return [l.body, flat(signature).includes(flat(address)) ? signature : `${signature}\n${address}`, OPT_OUT].join("\n\n");
 }
 const shown = (l: Lead) => `From: ${mailSettings().address}\nTo: ${l.email}\nSubject: ${l.subject}\n\n${text(l)}`;
-const hash = (l: Lead) => sha([l.id, shown(l)]);
+export const hash = (l: Lead) => sha([l.id, shown(l)]);
 const checkFirst = (l: Lead) => (l.found ? "The finding about their website comes from an automatic check. Look at the website before you approve" : undefined);
 registerApprovalSource({
   id: "outreach",
@@ -309,14 +360,14 @@ registerApprovalSource({
     if (hash(l) !== seen) throw httpErr(409, "This email changed since you opened it. Read the new version, then approve");
     const bad = blocked(l) ?? (mailSettings().passwordSet && outreachSettings().address ? undefined : problem()) ?? subjectProblem(l.subject ?? "") ?? (GAP.test(shown(l)) ? "Fill in the parts in [[double brackets]] first" : undefined);
     if (bad) throw httpErr(409, bad);
-    put({ ...l, state: "approved", approved: seen, warning: undefined });
+    put({ ...l, state: "approved", approved: seen, auto: undefined, warning: undefined });
   },
   // Taken back before it was sent, or not wanted at all.
   reject: (id) => {
     const l = get(id);
-    if (l.state === "approved") return put({ ...l, state: "drafted", approved: undefined });
+    if (l.state === "approved") return put({ ...l, state: "drafted", auto: undefined, approved: undefined });
     if (l.state !== "drafted") throw httpErr(409, "This email was already sent");
-    put({ ...l, state: "new", hook: undefined, subject: undefined, body: undefined, warning: undefined });
+    put({ ...l, state: "new", hook: undefined, subject: undefined, body: undefined, warning: undefined, ...(l.heldAt ? { skip: "You didn't want the email" } : {}) });
   },
 });
 
@@ -325,16 +376,22 @@ const tried = () => all().filter((l) => l.triedAt);
 const sentToday = () => tried().filter((l) => localDate(new Date(l.triedAt!), db.getSettings().timezone) === today()).length;
 let sending = false;
 let nextTry = 0;
-async function sendNext(now: number) {
-  if (sending || now < nextTry) return;
+/** Is it time for another email? */
+export function myTurn(now: number): boolean {
   const last = Math.max(0, ...tried().map((l) => Date.parse(l.triedAt!)));
-  if (now - last < GAP_MS || sentToday() >= outreachSettings().dailyLimit) return;
+  return !sending && now >= nextTry && now - last >= GAP_MS && sentToday() < outreachSettings().dailyLimit;
+}
+/** `auto`: the lead that just passed the automatic check. Any other automatic one was interrupted, so the owner decides. */
+export async function sendNext(now: number, auto?: { id: string; stop: () => string | undefined }) {
+  if (!myTurn(now)) return;
   sending = true;
   try {
     for (const l of all("approved")) {
-      const bad = blocked(l) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
+      const mine = auto?.id === l.id ? auto : undefined;
+      if (auto && !mine) continue;
+      const bad = blocked(l) ?? (l.auto ? (mine ? mine.stop() : "Automatic sending was interrupted") : undefined) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
       if (bad) {
-        put({ ...l, state: "drafted", approved: undefined, warning: bad });
+        put({ ...l, state: "drafted", approved: undefined, auto: undefined, heldAt: l.auto ? nowIso() : l.heldAt, warning: bad });
         continue;
       }
       const messageId = `<${nanoid(20)}@${mailSettings().address.split("@")[1]}>`;
@@ -342,7 +399,7 @@ async function sendNext(now: number) {
       let started = false;
       try {
         await sendFirst({ to: l.email, subject: l.subject!, text: text(l), messageId }, () => {
-          const bad = get(l.id).state !== "approved" || blocked(get(l.id)); // taken back or opted out in the last seconds
+          const bad = get(l.id).state !== "approved" || blocked(get(l.id)) || mine?.stop(); // taken back or opted out in the last seconds
           if (bad) throw new Error("changed");
           started = true;
           change(l.id, { state: "sending", triedAt: nowIso(), messageId }); // saved first, so a crash can't lead to a second email
@@ -351,13 +408,14 @@ async function sendNext(now: number) {
         change(l.id, { state: "sent", sentAt: nowIso(), sentText, approved: undefined });
       } catch (e: any) {
         if (started) {
-          change(l.id, { state: "drafted", approved: undefined, warning: `It may not have gone out: ${e?.message ?? e}. Look in your Sent folder before approving it again` });
+          change(l.id, { state: "drafted", approved: undefined, auto: undefined, warning: `It may not have gone out: ${e?.message ?? e}. Look in your Sent folder before approving it again` });
           say(undefined, WHO, `The email to ${l.name} may not have gone out: ${e?.message ?? e}`, "failed");
         } else if (e?.message !== "changed") {
           if (!error) say(undefined, WHO, `Couldn't send from the mailbox: ${e?.message ?? e}`, "failed");
           error = String(e?.message ?? e);
           nextTry = now + GAP_MS;
         }
+        if (started || e?.refused) stopAuto(`The mail server refused an email: ${e?.message ?? e}`);
       }
       return;
     }
@@ -393,21 +451,27 @@ export async function outreachTick(now = Date.now()) {
   await Promise.all([sendNext(now), draftAll()]);
 }
 export function recoverOutreach() {
-  for (const l of all("sending")) put({ ...l, state: "drafted", approved: undefined, warning: "Studio restarted while sending this. Look in your Sent folder before approving it again" });
+  for (const l of all("sending")) put({ ...l, state: "drafted", approved: undefined, auto: undefined, warning: "Studio restarted while sending this. Look in your Sent folder before approving it again" });
 }
 
 // ---------- replies ----------
 onNewMail((m: Mail) => {
   const sent = all().filter((l) => l.messageId);
+  if (/feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? m.text : ""}`)) stopAuto("Someone reported an email as spam");
   if (/^(mailer-daemon|postmaster)@/.test(m.from)) {
     const l = sent.find((x) => x.email && m.text.toLowerCase().includes(x.email));
-    if (l) change(l.id, { warning: "The email came back: this address may not work" });
+    if (!l) return;
+    change(l.id, { bouncedAt: nowIso(), warning: "The email came back: this address may not work" });
+    if (/\b5\.7\.\d|black ?list|block ?list|blocked|reputation|\bspam\b/i.test(m.text)) stopAuto(`${l.name}'s mail server refused the email as unwanted`);
+    else if (all().filter((x) => x.bouncedAt && Date.now() - Date.parse(x.bouncedAt) < 7 * 86400_000).length >= 3) stopAuto("3 emails came back in a week");
     return;
   }
   const ids = [m.inReplyTo, ...m.references];
   const l = sent.find((x) => ids.includes(x.messageId)) ?? sent.find((x) => x.email === m.from);
   if (!l || m.state === "info") return; // an automatic "I'm away" isn't an answer
   change(l.id, { state: "replied", reply: { at: m.date, from: m.from, text: ownWords(m.text).slice(0, 3000) }, warning: undefined });
+  if (complains(m.text)) stopAuto(`${l.name} complained about your email`);
+  if (refuses(m.text, m.subject)) return { email: l.email, name: l.name }; // the mailbox puts them on the list
   say(undefined, WHO, `${l.name} replied to your first email`, "approval");
   return { email: l.email, name: l.name };
 });

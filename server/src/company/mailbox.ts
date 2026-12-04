@@ -17,7 +17,7 @@ import { llmMode } from "../llm.ts";
 import { seal, unseal } from "../vault.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
-import { draftProblem, GAP, offeredNo, ownWords, replyHtml, saysNo } from "./mail-text.ts";
+import { draftProblem, GAP, offeredNo, ownWords, refuses, replyHtml, saysNo } from "./mail-text.ts";
 import { httpErr, paused, say, WaitError } from "./store.ts";
 
 const EVERY_MS = 5 * 60_000;
@@ -133,10 +133,11 @@ function bar(m: Mail, reason: string) {
   void alertOwner(`${m.from} doesn't want more emails`, `They replied to “${m.subject}”:\n\n${ownWords(m.text).slice(0, 500)}\n\nThey are on your do-not-email list now, and no reply was sent.`);
 }
 export const unbar = (address: string) => void db.db.prepare("DELETE FROM company_no_email WHERE address = ?").run(address.toLowerCase());
+export const noEmailList = () => db.db.prepare("SELECT address, reason, at FROM company_no_email ORDER BY at DESC").all() as unknown as MailView["noEmail"];
 export const mailView = (): MailView => ({
   settings: mailSettings(),
   mail: list().map((m) => ({ ...m, text: m.text.slice(0, 5000) })),
-  noEmail: db.db.prepare("SELECT address, reason, at FROM company_no_email ORDER BY at DESC").all() as unknown as MailView["noEmail"],
+  noEmail: noEmailList(),
 });
 /** Look at the unread email that was there before the mailbox was connected. */
 export function sortOlder(): MailSettings {
@@ -205,7 +206,7 @@ async function fetchNew(c: Config) {
       lock.release();
     }
     for (const x of got) {
-      if (x.state !== "new" || !saysNo(x.text)) continue;
+      if (x.lead ? !refuses(x.text, x.subject) : x.state !== "new" || !saysNo(x.text)) continue;
       if (x.lead || offeredNo(x.text) || (x.inReplyTo && offeredNo(await parent(box, x.inReplyTo)))) {
         put({ ...x, state: "stop", why: "Asked not to be emailed again" });
         bar(x, "Replied no to an outreach email");
@@ -341,12 +342,30 @@ const file = (c: Config, message: Buffer, what: string) =>
     const sent = (await box.list()).find((f) => f.specialUse === "\\Sent")?.path;
     if (sent) await box.append(sent, message, ["\\Seen"]);
   }).catch((e) => say(undefined, WHO, `${what} was sent, but isn't in your Sent folder: ${why(e)}`, "info"));
+/** Whether there is email to or from this address (or "@domain") already. */
+export const wroteBefore = (who: string): Promise<boolean> =>
+  withInbox(config(), async (box) => {
+    const sent = (await box.list()).find((f) => f.specialUse === "\\Sent")?.path;
+    for (const [path, query] of [[sent, { to: who }], ["INBOX", { from: who }]] as const) {
+      if (!path) continue;
+      const lock = await box.getMailboxLock(path, { readOnly: true });
+      try {
+        if (((await box.search(query, { uid: true })) || []).length) return true;
+      } finally {
+        lock.release();
+      }
+    }
+    return false;
+  });
+/** The leads whose reply still waits for the owner. */
+export const openReplies = () => new Set([...list("reply"), ...list("new"), ...list("failed")].map((m) => m.lead?.email));
 /** A first email to someone new. `starting` runs once the server is ready, just before the email goes out. */
 export async function sendFirst(x: { to: string; subject: string; text: string; messageId: string }, starting: () => void) {
   const c = config();
   if (!c.password) throw httpErr(409, "The mailbox isn't connected");
+  const refused = (e: any) => !!e?.responseCode || e?.code === "EAUTH"; // the server said no, as opposed to not answering
   await smtp(c).verify().catch((e) => {
-    throw httpErr(502, why(e));
+    throw Object.assign(httpErr(502, why(e)), { refused: refused(e) });
   });
   const message = await compose(c, { ...x, html: replyHtml(x.text) });
   starting();

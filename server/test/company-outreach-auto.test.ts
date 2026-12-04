@@ -1,0 +1,264 @@
+// Automatic outreach: who is next, the fact check, sending, stopping and finding leads. Made-up test data; websites, mail server and Claude are local stand-ins.
+import { test, after, mock } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startStandIn } from "./standin-api.ts";
+import { mail, startMail } from "./mail-standin.ts";
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "company-auto-test-"));
+process.env.ANTHROPIC_API_KEY = "test-key";
+const api = await startStandIn();
+process.env.ANTHROPIC_BASE_URL = api.url;
+for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "RESEND_API_KEY", "SMTP_HOST", "MAIL_FROM"]) delete process.env[k];
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-02T15:30:00Z") }); // a Wednesday: 15:30 in London, 10:30 in New York
+const server = await startMail("owner@example.test", "test-password");
+const db = await import("../src/db.ts");
+const M = await import("../src/company/mailbox.ts");
+const O = await import("../src/company/outreach.ts");
+const A = await import("../src/company/outreach-auto.ts");
+const S = await import("../src/company/lead-site.ts");
+const P = await import("../src/company/lead-source.ts");
+const { net } = await import("../src/web/read.ts");
+const { pendingApprovals } = await import("../src/approvals.ts");
+after(() => {
+  api.close();
+  server.close();
+  setTimeout(() => process.exit(), 200).unref();
+});
+
+// ----- made-up websites -----
+const FILL = "This is a made-up website for a test. ".repeat(12);
+const sites: Record<string, string | number> = {};
+const visited: string[] = [];
+net.gapMs = 0;
+net.get = async (url, o) => {
+  const u = new URL(url);
+  if (u.pathname !== "/robots.txt") await o?.onHop?.(u);
+  const key = u.pathname === "/" ? u.host : u.host + u.pathname;
+  if (u.pathname !== "/robots.txt") visited.push(key);
+  const page = sites[key] ?? 404;
+  return { url, type: "text/html", status: typeof page === "number" ? page : 200, body: typeof page === "number" ? "" : page };
+};
+const page = (name: string, more = "") => `<html><body><h1>${name}</h1><p>We offer children’s eye tests every Saturday.</p><p>${FILL}</p><footer>${more}</footer></body></html>`;
+
+const add = (x: object) => {
+  const l = { id: `t${O.all().length}`, state: "new" as const, at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "optical", city: "Testville", phone: "", company: "", found: "", offer: "Website chat", jobs: "", name: "", website: "", email: "", ...x };
+  O.put(l);
+  return l.id;
+};
+const lead = (name: string, x: object = {}) => {
+  const d = `${name.split(" ")[0].toLowerCase()}.example`;
+  sites[d] ??= page(name);
+  return add({ name, website: `https://${d}`, email: `info@${d}`, ...x });
+};
+/** A little later: the mailbox is checked again, then the next one may go. */
+const go = async (minutes = 6) => {
+  mock.timers.tick(minutes * 60_000);
+  await M.mailTick();
+  await O.outreachTick();
+  await A.autoNext();
+};
+const GOOD = "Hi NAME team,\n\nYour children's eye tests run every Saturday. We can add a website chat for questions from parents. Would that help?";
+const write = (email = GOOD) => (api.mail = (p) => ({ subject: "Chat for parents", email: email.replace("NAME", /^Name: (.*)$/m.exec(p)![1]) }));
+const facts = (change: object = {}, n = 0) =>
+  (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
+const on = (x: object = {}) => O.saveOutreach({ auto: true, ...x });
+write();
+facts();
+
+test("it's off until the owner switches it on, and needs a mailbox and an address", async () => {
+  assert.equal(O.outreachSettings().auto, false);
+  assert.throws(() => on(), /Connect your mailbox/);
+  await M.saveMailSettings({ address: "owner@example.test", name: "Test Owner", password: "test-password", imapHost: "127.0.0.1", imapPort: server.imapPort, smtpHost: "127.0.0.1", smtpPort: server.smtpPort, signature: "Test Owner" });
+  assert.throws(() => on(), /postal address/);
+  O.saveOutreach({ address: "1 Test Street, Testford" });
+  lead("Alpha Eyes");
+  await go();
+  assert.equal(server.delivered.length, 0);
+  assert.equal(api.requests.length, 0);
+});
+
+test("a checked email goes out by itself; drafts that were waiting still need the owner", async () => {
+  const old = lead("Waiting Eyes", { state: "drafted", subject: "Test data", body: "Test data" });
+  on();
+  await go();
+  assert.equal(server.delivered.length, 1);
+  assert.equal(server.delivered[0].to, "info@alpha.example");
+  const l = O.get("t0");
+  assert.deepEqual([l.state, l.auto, l.triedAt!.slice(0, 10)], ["sent", true, "2026-12-02"]);
+  assert.match(l.sentText!, /1 Test Street/);
+  assert.equal(O.get(old).state, "drafted");
+  assert.ok((await pendingApprovals()).some((a) => a.id === old));
+  const check = api.requests.at(-1);
+  assert.match(check.system, /did not write it/);
+  assert.deepEqual(check.tools.map((t: any) => t.name), ["save_work"]);
+  await go(); // the one email this business gets
+  assert.equal(server.delivered.length, 1);
+});
+
+test("an email with an unproved claim, or a website that can't be read, waits for the owner", async () => {
+  const held = async (name: string, why: RegExp, x: object = {}) => {
+    const id = lead(name, x);
+    await go();
+    const l = O.get(id);
+    assert.equal(l.state, "drafted", `${name}: ${JSON.stringify(l)}`);
+    assert.match(l.warning!, why);
+    assert.ok(l.heldAt && l.body && (await pendingApprovals()).some((a) => a.id === id));
+  };
+  facts({ quote: "We open on Sundays too" }, 3);
+  await held("Bravo Eyes", /isn't on their website/);
+  facts({ aboutThem: "no", quote: "" }, 3); // the checker may not wave through a sentence that starts with "Your"
+  await held("Charlie Eyes", /isn't on their website/);
+  facts({ offered: "no" }, 4);
+  await held("Delta Eyes", /isn't on your list/);
+  facts({ haveIt: "yes" }, 4);
+  await held("Echo Eyes", /already have/);
+  facts();
+  write(GOOD.replace("NAME", "Other Shop"));
+  await held("Yankee Eyes", /different business/);
+  write();
+  sites["foxtrot.example"] = 403;
+  await held("Foxtrot Eyes", /refused this reader/);
+  sites["golf.example"] = page("Golf Eyes");
+  sites["golf.example/robots.txt"] = "User-agent: *\nDisallow: /";
+  await held("Golf Eyes", /robots\.txt/);
+  assert.ok(!visited.includes("golf.example"));
+  sites["hotel.example"] = page("Another Shop");
+  await held("Hotel Eyes", /doesn't mention/);
+  assert.equal(server.delivered.length, 1);
+});
+
+test("UK businesses need to show they're a company at that moment; office hours are the lead's own", async () => {
+  const n = server.delivered.length;
+  sites["india.example"] = page("India Eyes");
+  const india = lead("India Eyes", { country: "UK", region: undefined, company: "India Eyes Ltd" });
+  mock.timers.setTime(Date.parse("2026-12-03T08:40:00Z"));
+  await go(); // 8:46 in London
+  assert.equal(O.get(india).autoAt, undefined);
+  await go(20);
+  assert.match(O.get(india).warning!, /registered company/);
+  sites["juliet.example"] = page("Juliet Eyes", "Juliet Eyes Limited. Registered in England no. 00000000");
+  const juliet = lead("Juliet Eyes", { country: "UK", region: undefined, company: "Juliet Eyes Ltd" });
+  const kilo = lead("Kilo Eyes"); // 4 in the morning in Ohio
+  await go();
+  assert.equal(O.get(juliet).state, "sent");
+  await go();
+  assert.equal(O.get(kilo).state, "new");
+  assert.equal(server.delivered.length, n + 1);
+  mock.timers.setTime(Date.parse("2026-12-05T15:00:00Z")); // Saturday
+  await go();
+  assert.equal(O.get(kilo).state, "new");
+  mock.timers.setTime(Date.parse("2026-12-07T15:00:00Z"));
+  await go();
+  assert.equal(O.get(kilo).state, "sent");
+});
+
+test("never twice to one business, nor to anyone written to before or who opted out", async () => {
+  const n = server.delivered.length;
+  const branch = add({ name: "Alpha North", website: "https://north.alpha.example", email: "north@alpha.example" });
+  const same = add({ name: "Kilo Eyes LLC", website: "https://kilo-two.example", email: "info@kilo-two.example" });
+  M.barAddress("someone@lima.example", "Test data");
+  const lima = lead("Lima Eyes");
+  await go();
+  for (const id of [branch, same, lima]) assert.equal(O.get(id).autoAt, undefined);
+  server.sentBox.push("From: owner@example.test\r\nTo: Sample <reception@mike.example>\r\nSubject: Test\r\n\r\nTest");
+  const mike = lead("Mike Eyes");
+  await go();
+  assert.match(O.get(mike).skip!, /in your mailbox already/);
+  sites["november.example"] = page("November Eyes", "No unsolicited sales emails please.");
+  const november = lead("November Eyes");
+  await go();
+  assert.match(O.get(november).skip!, /no sales emails/);
+  assert.equal(server.delivered.length, n);
+});
+
+test("at least 5 minutes apart, at most the chosen number a day, and one click stops it", async () => {
+  mock.timers.setTime(Date.parse("2026-12-08T15:00:00Z"));
+  on({ autoLimit: 2 });
+  const n = server.delivered.length;
+  for (const x of ["Oscar Eyes", "Papa Eyes", "Quebec Eyes"]) lead(x);
+  await go();
+  await go(3);
+  assert.equal(server.delivered.length, n + 1);
+  await go(3);
+  await go();
+  assert.equal(server.delivered.length, n + 2);
+  mock.timers.setTime(Date.parse("2026-12-09T15:00:00Z"));
+  api.facts = ((old) => (p: string) => (O.saveOutreach({ auto: false }), old!(p)))(api.facts); // switched off while the last check runs
+  await go();
+  facts();
+  assert.equal(server.delivered.length, n + 2);
+  assert.equal(O.all("new").filter((l) => l.name === "Quebec Eyes").length, 1);
+  await go();
+  assert.equal(server.delivered.length, n + 2);
+  assert.equal(O.saveOutreach({ autoLimit: 50 }).autoLimit, 20); // never above the limit for all emails
+});
+
+test("bounces, complaints and refusals stop it, and a no opts the lead out at once", async () => {
+  const arrives = async (x: Parameters<typeof mail>[0]) => {
+    server.add(mail(x));
+    mock.timers.tick(6 * 60_000);
+    await M.mailTick();
+  };
+  const bounce = (to: string) => arrives({ from: "mailer-daemon@example.test", subject: `Undelivered ${to}`, text: `550 no such user: ${to}` });
+  on();
+  await bounce("info@alpha.example");
+  await bounce("info@juliet.example");
+  assert.equal(O.outreachSettings().auto, true);
+  await bounce("info@kilo.example");
+  assert.match(O.outreachSettings().stopped!, /3 emails came back/);
+  assert.equal(O.outreachSettings().auto, false);
+  on();
+  assert.equal(O.outreachSettings().stopped, undefined);
+  await arrives({ from: "info@oscar.example", subject: "Re: Chat for parents", text: "This is spam. Remove us from your list." });
+  assert.match(O.outreachSettings().stopped!, /complained/);
+  assert.ok(M.barred("info@oscar.example"));
+  on();
+  api.mail = undefined;
+  await arrives({ from: "info@papa.example", subject: "Re: Chat for parents", text: "Sounds good. What does it cost?" });
+  write();
+  assert.equal(O.outreachSettings().auto, true);
+  const v = O.leads({});
+  assert.deepEqual(v.replies.map((r) => r.name), ["Papa Eyes"]);
+  assert.equal(v.days.reduce((n, d) => n + d.replies, 0), 2);
+  assert.ok(v.days.some((d) => d.held) && v.days.some((d) => d.sent));
+});
+
+test("research completes known leads and adds similar businesses from open data, only with what their own site says", async () => {
+  mock.timers.setTime(Date.parse("2026-12-10T15:00:00Z"));
+  await M.mailTick();
+  const old = add({ name: "Romeo Eyes", country: "UK", website: "https://romeo.example" });
+  sites["romeo.example"] = page("Romeo Eyes", `<a href="/contact">Contact</a> Website by Other Studio Ltd`);
+  sites["romeo.example/contact"] = page("Romeo Eyes", `<a href="mailto:hello@romeo.example">Write to us</a> jane.sample@romeo.example. Company number 00000001`);
+  const row = (name: string, x: object = {}) => ({ names: { primary: name }, taxonomy: { primary: "optometry" }, websites: [`http://${name.split(" ")[0].toLowerCase()}.example`], addresses: [{ country: "US", region: "US-NY", locality: "Testville" }], operating_status: "open", sources: [{ dataset: "meta", license: "CDLA-Permissive-2.0" }], confidence: 0.9, ...x });
+  const site = (d: string, name: string, more = `info@${d}`) => (sites[d] = page(name, more));
+  site("sierra.example", "Sierra Eyes");
+  site("tango.example", "Tango Eyes", "jane.sample@tango.example"); // only a person's address
+  site("alpha.example", "Alpha Eyes");
+  const rows = [row("Sierra Eyes"), row("Tango Eyes"), row("Alpha Eyes"), row("Uniform Eyes", { sources: [{ dataset: "Foursquare", license: "Apache-2.0" }] }), row("Victor Eyes", { operating_status: "permanently_closed" }), row("Whiskey Eyes", { brand: { names: { primary: "Big Chain" } } }), row("Xray Food", { taxonomy: { primary: "restaurant" } })];
+  P.places.read = async (country, trades) => rows.map((r) => P.toPlace(r, country, trades)).filter((p) => !!p);
+  await A.research();
+  assert.deepEqual([O.get(old).email, O.get(old).company], ["hello@romeo.example", "Company no. 00000001 (on their website)"]);
+  const found = O.all().filter((l) => l.source === "research");
+  assert.deepEqual(found.map((l) => [l.name, l.email, l.region, l.offer]), [["Sierra Eyes", "info@sierra.example", "NY", "Website chat"]]);
+  assert.equal(O.leads({}).days[0].found, 1);
+  const n = visited.length;
+  await A.research(); // once a day
+  assert.equal(visited.length, n);
+});
+
+test("rules: companies, domains and time zones", () => {
+  assert.equal(S.companyOnSite("Site by Other Studio Ltd. VAT 123456789", "Sample Eyes"), undefined);
+  assert.match(S.companyOnSite("© 2026 Sample Vision Ltd. All rights reserved", "Sample Eyes")!, /Sample Vision Ltd/);
+  assert.match(S.companyOnSite("Registered in Scotland, company number SC000000", "Any")!, /SC000000/);
+  assert.equal(S.domainOf("https://www.shop.sample.co.uk/x"), "sample.co.uk");
+  assert.equal(S.ownDomain("https://www.facebook.com/sample"), "");
+  assert.equal(S.mailDomain("sample@gmail.com"), "");
+  const at = (t: string, country: string, region?: string) => S.officeHours(Date.parse(t), S.zonesOf({ country, region }));
+  assert.equal(at("2026-12-02T14:30:00Z", "US", "FL"), false); // 9:30 in Miami, 8:30 in Pensacola
+  assert.equal(at("2026-12-02T15:30:00Z", "US", "FL"), true);
+  assert.equal(at("2026-12-02T15:30:00Z", "US"), false); // state not known
+  assert.equal(at("2026-12-02T16:00:00Z", "UK"), false);
+});

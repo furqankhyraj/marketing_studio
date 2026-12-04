@@ -1,0 +1,141 @@
+// What a lead's own website says: enough text to check an email against, an address for business email, and whether it's a
+// registered company. Read politely (web/read.ts): robots.txt and refusals are respected.
+import * as cheerio from "cheerio";
+import { htmlToText } from "../answer-core.ts";
+import { politeGet } from "../web/read.ts";
+
+export interface Site { text: string; emails: string[]; noSales: boolean }
+const PAGES = 3;
+const SHARED = /(?:^|\.)(?:facebook|instagram|linkedin|twitter|x|yell|yelp|linktr|google|wixsite|weebly|blogspot|wordpress|squarespace|godaddysites|business|nhs|tripadvisor|booksy|fresha)\.(?:com|ee|site|uk|co\.uk)$/;
+const FREE = /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|btinternet|btconnect|sky|talktalk|virginmedia|ntlworld|protonmail|proton|gmx|comcast|att|sbcglobal|verizon|cox|bellsouth|charter)\./;
+
+/** "london.brand.co.uk" -> "brand.co.uk" */
+export function domainOf(host: string): string {
+  const p = host.toLowerCase().replace(/^https?:\/\//, "").split(/[/?#:]/)[0].split(".").filter(Boolean);
+  return p.slice(p.at(-1)?.length === 2 && /^(?:co|org|me|ltd|plc|net|ac|gov|nhs|sch|com)$/.test(p.at(-2) ?? "") ? -3 : -2).join(".");
+}
+/** The domain, unless many businesses share it. */
+export const ownDomain = (website: string) => (!website || SHARED.test(website.toLowerCase().replace(/^https?:\/\//, "").split(/[/?#:]/)[0]) ? "" : domainOf(website));
+export const mailDomain = (email: string) => {
+  const d = domainOf(email.split("@")[1] ?? "");
+  return FREE.test(d) ? "" : d;
+};
+
+/** Addresses meant for anyone who writes to the business, never a named person's. */
+const ROLE = /^(?:info|hello|hi|contact|contactus|enquir(?:y|ies)|inquir(?:y|ies)|office|reception|frontdesk|admin|mail|email|team|practice|clinic|surgery|shop|store|sales|support|help|customerservices?|appointments?|bookings?|optical|opticians?|dental|smile)\d*$/;
+export async function readSite(website: string): Promise<Site> {
+  const domain = ownDomain(website);
+  if (!domain) throw new Error("This lead has no website of its own");
+  const start = website.replace(/^http:/i, "https:");
+  const texts: string[] = [];
+  const emails = new Set<string>();
+  const todo = [start];
+  const seen = new Set<string>();
+  for (let n = 0; todo.length && n < PAGES; n++) {
+    const url = todo.shift()!;
+    seen.add(url);
+    let r;
+    try {
+      r = await politeGet(url, { patient: true });
+    } catch (e) {
+      if (!n) throw e; // the first page decides; a missing contact page doesn't
+      continue;
+    }
+    if (domainOf(new URL(r.url).hostname) !== domain) {
+      if (!n) throw new Error(`The website now leads to ${new URL(r.url).hostname}`);
+      continue;
+    }
+    if (!/html/i.test(r.type || "text/html")) continue;
+    const $ = cheerio.load(r.body);
+    $("script,style,noscript,svg,template").remove();
+    for (const a of $("a[href]").toArray()) {
+      const href = ($(a).attr("href") ?? "").trim();
+      if (/^mailto:/i.test(href)) emails.add(safeDecode(href.slice(7).split("?")[0]).trim().toLowerCase());
+      else if (!n && /contact|about|opening|hours|visit|legal|terms|privacy|impressum/i.test(`${href} ${$(a).text()}`)) {
+        const u = URL.canParse(href, r.url) && new URL(href, r.url);
+        if (u && u.protocol === "https:" && domainOf(u.hostname) === domain && !/\.(?:pdf|jpe?g|png|docx?)$/i.test(u.pathname)) {
+          u.hash = "";
+          if (!seen.has(u.href) && u.href !== r.url && !todo.includes(u.href)) todo.push(u.href);
+        }
+      }
+    }
+    // the contact page usually has the hours and address, the legal pages the company number: one of each
+    if (!n) todo.sort((a, b) => Number(/contact|opening|hours/i.test(b)) - Number(/contact|opening|hours/i.test(a))).splice(1, Infinity, ...todo.filter((u, i) => i > 0 && /terms|privacy|legal|about/i.test(u)).slice(0, 1));
+    const text = htmlToText($("body").html() ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+    texts.push(text);
+    for (const m of text.toLowerCase().match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []) emails.add(m.replace(/\.$/, ""));
+  }
+  const text = texts.join("\n\n").slice(0, 40_000);
+  if (text.length < 300) throw new Error("The website shows too little text to check");
+  return {
+    text,
+    emails: [...emails].filter((e) => ROLE.test(e.split("@")[0]) && mailDomain(e) === domain),
+    noSales: /\bunsolicited (?:sales |marketing |commercial )?(?:e-?mails?|mail|contact|approaches|calls)|\bno (?:sales|marketing|cold)[ -](?:e-?mails?|calls)|(?:do not|don['’]t) (?:send|accept) (?:us )?(?:sales|marketing)/i.test(text),
+  };
+}
+const safeDecode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+const COMMON = /^(?:the|and|of|for|at|in|by|on|st|dr|mr|co|dds|md|od|ltd|limited|llp|uk|opticians?|optical|optometrists?|eye|eyes|eyecare|eyewear|care|vision|dental|dentist|dentists|practice|clinic|clinics|centre|center|surgery|health|healthcare|physio|physiotherapy|chiropractic|hearing|group|company|services|studio|shop|london)$/;
+const words = (s: string) => s.toLowerCase().replace(/&/g, " ").match(/[\p{L}\p{N}]{2,}/gu)?.filter((w) => !COMMON.test(w)) ?? [];
+/** Is this website about this business at all? */
+export const mentions = (text: string, name: string) => {
+  const w = words(name);
+  return w.length ? w.some((x) => text.toLowerCase().includes(x)) : flat(text).includes(flat(name));
+};
+/** The same business under another address or branch has a key in common. */
+export const businessKeys = (l: { name: string; website: string; email: string; company: string }) =>
+  [ownDomain(l.website), mailDomain(l.email), l.name.toLowerCase().replace(/\b(?:ltd|limited|llp|inc|llc|pllc|pc)\b|[^\p{L}\p{N}]/gu, ""), /\b(?:[A-Z]{2}\d{6}|\d{8})\b/.exec(l.company)?.[0] ?? ""].filter(Boolean);
+
+/** How the website shows it belongs to a UK registered company, or undefined. Someone else's "Ltd" (the web designer's) doesn't count. */
+export function companyOnSite(text: string, name: string): string | undefined {
+  const t = text.replace(/\s+/g, " ");
+  const no = /\b(?:company|registered in (?:england|wales|scotland|northern ireland|great britain|the uk|the united kingdom))\b(?:(?!\bvat\b|\bcharity\b|\bsole\b)[^.;|]){0,70}?\b((?:SC|NI|OC|SO|NC)\d{6}|\d{8})\b/i.exec(t);
+  if (no) return `Company no. ${no[1].toUpperCase()} (on their website)`;
+  const mine = new Set(words(name));
+  for (const m of text.matchAll(/((?:[\p{Lu}&][\p{L}\p{N}&'’.-]* +){1,6})(?:Ltd|Limited|LTD|LIMITED|LLP)\b/gu)) if (words(m[1]).some((w) => mine.has(w))) return `${m[0].replace(/\s+/g, " ").trim()} (on their website)`;
+}
+
+// ---------- when a business is open for email ----------
+const ET = "America/New_York", CT = "America/Chicago", MT = "America/Denver", PT = "America/Los_Angeles";
+const STATES: [string, string[]][] = [
+  ["CT DE DC GA ME MD MA NH NJ NY NC OH PA RI SC VT VA WV", [ET]], ["FL IN KY MI TN", [ET, CT]], ["AL AR IL IA LA MN MS MO OK WI", [CT]], ["KS NE ND SD TX", [CT, MT]],
+  ["CO MT NM UT WY", [MT]], ["ID OR", [MT, PT]], ["AZ", ["America/Phoenix"]], ["CA NV WA", [PT]], ["AK", ["America/Anchorage"]], ["HI", ["Pacific/Honolulu"]],
+];
+/** Every time zone the business may be in. A state with two zones, or an unknown state, has to suit all of them. */
+export const zonesOf = (l: { country: string; region?: string }): string[] =>
+  l.country === "UK" ? ["Europe/London"] : STATES.find(([s]) => l.region && s.split(" ").includes(l.region))?.[1] ?? [ET, PT, "America/Anchorage", "Pacific/Honolulu"];
+/** Monday to Friday, 9:00 to 16:00 there. */
+export const officeHours = (now: number, zones: string[]) =>
+  zones.every((timeZone) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(now).map((x) => [x.type, x.value]));
+    return !/^S/.test(p.weekday) && Number(p.hour) >= 9 && Number(p.hour) < 16;
+  });
+
+// ---------- is every claim true? ----------
+const flat = (s: string) => s.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
+export const sentences = (subject: string, body: string) => [subject, ...body.split(/(?<=[.!?])\s+|\n+/)].map((s) => s.trim()).filter(Boolean);
+export interface Checked { n: number; aboutThem: "yes" | "no"; quote: string; offer: "yes" | "no"; offered: "yes" | "no"; haveIt: "yes" | "no" }
+/** Judges the checker's answers: its quotes must really be on the website. Returns why the email must wait, or undefined. */
+export function unproved(list: string[], got: Checked[], site: string, name: string): string | undefined {
+  const page = flat(site);
+  for (const [i, s] of list.entries()) {
+    const c = got.find((x) => x.n === i + 1);
+    if (!c) return `“${s}” wasn't checked`;
+    const digits = s.replaceAll(name, "").match(/\d+/g) ?? [];
+    const states = /^(?:your|you(?:['’]re)?|they|their)\b/i.test(s) && !/\?$/.test(s); // says something about them, whatever the checker thinks
+    if (c.aboutThem === "yes" || states) {
+      const q = flat(c.quote);
+      if (q.length < 8 || !page.includes(q)) return `“${s}” isn't on their website`;
+      const n = digits.find((d) => !q.includes(d));
+      if (n) return `“${s}” says ${n}, which isn't on their website`;
+    } else if (digits.length) return `“${s}” has a number that isn't from their website`;
+    if (c.offer === "yes" && c.offered !== "yes") return `“${s}” offers something that isn't on your list for this lead`;
+    if (c.offer === "yes" && c.haveIt === "yes") return `“${s}” offers something their website shows they already have`;
+  }
+}
