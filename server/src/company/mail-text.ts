@@ -1,5 +1,5 @@
 // Rules for the mailbox that need no network: what a drafted reply may say, who asked not to be emailed, how a reply looks.
-const URL_RE = /\bhttps?:\/\/[^\s)<>"']+|\bwww\.[^\s)<>"']+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|dev|ai|pk|uk|shop|store|link|me)(?:\/[^\s)<>"']*)?/gi;
+export const URL_RE = /\bhttps?:\/\/[^\s)<>"']+|\bwww\.[^\s)<>"']+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|dev|ai|pk|uk|shop|store|link|me)(?:\/[^\s)<>"']*)?/gi;
 const numbers = (s: string) => (s.replace(/(\d)[,\s](?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? []).map((d) => d.replace(/\.0+$/, ""));
 const url = (u: string) => u.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/.,!?]+$/, "").toLowerCase();
 const MONEY = /(?:[$£€₨]|\b(?:rs\.?|pkr|usd|gbp|eur|aed)\s?)\s?\d[\d,.]*|\d[\d,.]*\s?(?:dollars?|rupees?|pkr|usd|gbp|eur|aed)\b/gi;
@@ -31,6 +31,11 @@ export function ownWords(text: string): string {
 }
 /** "no" (or the like) and little else. */
 export const saysNo = (text: string) => /^(?:no|nope|no,? thanks?(?: you)?|not interested|stop|unsubscribe|remove me)\b[\s.!,]*(?:thanks?(?: you)?|please)?[\s.!]*(?:$|\n)/i.test(ownWords(text));
+/** Calls our email spam. "It was in my spam folder" doesn't. */
+export const complains = (text: string) => /\b(?:(?:this|it)(?:['’]s| is) spam|spamming|stop spam|unsolicited|report(?:ed|ing) (?:you|this))\b/i.test(ownWords(text));
+/** The same, for someone answering a first email we sent: any request to stop counts, wherever it stands. */
+export const refuses = (text: string, subject = "") =>
+  saysNo(text) || complains(text) || /\b(?:unsubscribe|opt(?:ed|ing)?[ -]?out|not interested|no,? thank|(?:remove|delete) (?:me|us|this|our|my)|take (?:me|us) off|stop (?:e-?mailing|contacting|sending|messaging|writing)|(?:do not|don['’]?t|never) (?:e-?mail|contact|message|write to)|no more e-?mails?)\b/i.test(`${subject}\n${ownWords(text)}`);
 /** Our own outreach email, which promises not to write again after a "no". */
 export const offeredNo = (text: string) => /reply\s+(?:with\s+)?["'“”‘’]?no["'“”‘’]?[\s>]+and[\s>]+I/i.test(text);
 

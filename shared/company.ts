@@ -173,15 +173,23 @@ export interface Lead {
   email: string;
   phone: string;
   company: string;              // UK: how we know it's a registered company. Empty = not known, so not emailed
+  region?: string;              // US state, like "OH": decides the time zone
   found: string;
   offer: string;
   jobs: string;
+  source?: "research";          // found by Studio
+  readAt?: string;              // when research last read their website
   want?: boolean;               // the owner asked for a draft
   hook?: Hook;                  // the subject's style, while it is as drafted
   tries?: number;
   subject?: string;
   body?: string;
-  approved?: string;            // hash of the exact email the owner approved
+  approved?: string;            // hash of the exact email the owner approved, or that passed the automatic check
+  auto?: boolean;               // drafted, checked and sent without the owner
+  autoAt?: string;              // when automatic sending took this lead
+  heldAt?: string;              // the check kept it back for the owner
+  skip?: string;                // why it is never emailed automatically
+  bouncedAt?: string;
   warning?: string;
   triedAt?: string;             // when sending last started
   sentAt?: string;
@@ -191,12 +199,22 @@ export interface Lead {
 }
 export type Hook = "question" | "idea" | "local" | "customer";
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
-export interface OutreachSettings { address: string; dailyLimit: number }
+export interface OutreachSettings {
+  address: string;
+  dailyLimit: number;
+  auto: boolean;                // first emails go out without the owner's approval
+  autoLimit: number;            // of those, a day
+  stopped?: string;             // why it switched itself off
+}
+export interface OutreachDay { day: string; found: number; sent: number; held: number; replies: number }
 export interface OutreachView {
   leads: (Lead & { blocked?: string })[];
   total: number;                // that match the filters
   counts: Partial<Record<LeadState, number>>;
   noEmail: number;
+  replies: { id: string; name: string; text: string; at: string }[]; // waiting for the owner's answer
+  days: OutreachDay[];
+  usable: number;               // left for automatic sending
   hooks: { hook: Hook; sent: number; replied: number }[]; // replied leaves out those who opted out
   countries: string[];
   trades: string[];

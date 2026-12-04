@@ -30,7 +30,8 @@ export async function startMail(user: string, pass: string, ports = [0, 0]): Pro
       if (/^UID SEARCH/i.test(cmd)) {
         const from = Number(/UID (\d+):\*/i.exec(cmd.slice(10))?.[1] ?? 0);
         const id = /message-id"? "?(<[^>]+>)/i.exec(cmd)?.[1];
-        const hit = box.filter((m, i) => (id ? m.raw.includes(id) : /UNSEEN/i.test(cmd) ? !m.seen : m.uid >= from || i === box.length - 1)); // * always matches the last one
+        const who = /(TO|FROM) "?([^" ]+)"?/.exec(cmd.slice(10));
+        const hit = box.filter((m, i) => (who ? new RegExp(`^${who[1]}:.*${who[2].replace(/[.+]/g, "\\$&")}`, "im").test(m.raw) : id ? m.raw.includes(id) : /UNSEEN/i.test(cmd) ? !m.seen : m.uid >= from || i === box.length - 1)); // * always matches the last one
         say(`* SEARCH ${hit.map((m) => m.uid).join(" ")}`);
       }
       if (/^UID FETCH/i.test(cmd)) {
