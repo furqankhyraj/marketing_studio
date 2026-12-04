@@ -11,6 +11,7 @@ import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clone
 import { workerMode } from "../cloud-config.ts";
 import { reportSettings, reportTick, setReport } from "./daily-report.ts";
 import { addEbook, deleteEbook, ebookFile, ebooks, editEbook, recoverEbooks, rewriteEbook, sampleFile } from "./ebooks.ts";
+import { orderTick } from "./ebook-orders.ts";
 import { addIdea, changeIdea, deleteIdea, ideas, improvements, orderIdeas, reportIdea, takeIdea } from "./ideas.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
@@ -296,7 +297,7 @@ export function startCompanyWorkers() {
   recoverMail();
   recoverOutreach();
   recoverEbooks();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(async () => orderTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
 }

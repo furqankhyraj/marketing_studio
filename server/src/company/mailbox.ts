@@ -147,6 +147,9 @@ export function sortOlder(): MailSettings {
 }
 
 // ---------- reading ----------
+let ordered: (m: Mail) => void = () => {};
+/** A lead told us to go ahead with their e-book. */
+export const onOrder = (fn: typeof ordered) => void (ordered = fn);
 let leadOf: (m: Mail) => Mail["lead"] = () => undefined;
 /** Outreach looks at each new email first, to see whether it answers one of ours. */
 export const onNewMail = (fn: typeof leadOf) => void (leadOf = fn);
@@ -233,11 +236,12 @@ The reply:
 - No sign-off or name at the end: the signature is added by itself. Plain text, no Markdown.`;
 const str = (description: string) => ({ type: "string", description });
 const SCHEMA = {
-  type: "object", additionalProperties: false, required: ["sort", "why", "stop", "reply"],
+  type: "object", additionalProperties: false, required: ["sort", "why", "stop", "order", "reply"],
   properties: {
     sort: { type: "string", enum: ["reply", "info", "junk"] },
     why: str("What the email is about or wants, in one short sentence"),
     stop: { type: "string", enum: ["yes", "no"], description: "yes only if the sender asks not to be emailed again" },
+    order: { type: "string", enum: ["yes", "no"], description: "yes only if the sender clearly tells us to go ahead and make an e-book for them. Asking for a sample, a price or more details is no, and so is a short yes that may only answer such an offer" },
     reply: str("The drafted reply, or empty unless sort is reply"),
   },
 };
@@ -274,6 +278,7 @@ async function draft(c: Config, m: Mail) {
     return bar(m, w.why);
   }
   put({ ...m, cost, state: w.sort, why: w.why, draft: w.sort === "reply" ? w.reply.trim() : undefined });
+  if (m.lead && w.order === "yes" && w.sort !== "junk") ordered(m);
   if (w.sort === "reply") say(undefined, WHO, `A reply to ${m.name} is ready: ${m.subject}`, "approval");
 }
 
@@ -361,8 +366,8 @@ export const wroteBefore = (who: string): Promise<boolean> =>
   });
 /** The leads whose reply still waits for the owner. */
 export const openReplies = () => new Set([...list("reply"), ...list("new"), ...list("failed")].map((m) => m.lead?.email));
-/** A first email to someone new. `starting` runs once the server is ready, just before the email goes out. */
-export async function sendFirst(x: { to: string; subject: string; text: string; messageId: string }, starting: () => void) {
+/** A first email to someone new, or one with an e-book. `starting` runs once the server is ready, just before the email goes out. */
+export async function sendFirst(x: { to: string; subject: string; text: string; messageId: string; inReplyTo?: string; references?: string[]; attachments?: { filename: string; content: Buffer; contentType: string }[] }, starting: () => void) {
   const c = config();
   if (!c.password) throw httpErr(409, "The mailbox isn't connected");
   const refused = (e: any) => !!e?.responseCode || e?.code === "EAUTH"; // the server said no, as opposed to not answering

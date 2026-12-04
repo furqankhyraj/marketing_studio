@@ -99,7 +99,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-            <Input type="search" className="col-span-2 sm:!w-64" placeholder="Search leads" value={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} aria-label="Search leads" />
+            <Input type="search" className="col-span-2 sm:!w-64" placeholder="Search leads" defaultValue={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} aria-label="Search leads" />
             {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`]))}
             {picker("country", "Any country", v.countries.map((c) => [c, c]))}
             {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}

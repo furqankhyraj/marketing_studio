@@ -32,7 +32,7 @@ Simple words, American English. No numbers unless they are in the quote.`;
 /** What the emails say about a sample: the owner's sentence, or Studio's own sample once it's finished. */
 function sampleLine(): string {
   const b = sampleBook();
-  return outreachSettings().sample || (b ? `We've made a ${b.pages.length + (b.sources.length ? 4 : 3)}-page sample called "${b.title}".` : "");
+  return outreachSettings().sample || (b ? `We've made a sample called "${b.title}", with ${b.pages.length + (b.sources.length ? 4 : 3)} pages.` : "");
 }
 moreFacts.push(() => {
   const b = sampleBook();

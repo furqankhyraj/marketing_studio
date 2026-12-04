@@ -248,6 +248,7 @@ export interface Ebook {
   step?: string;                // what is happening while it's being written
   error?: string;
   sample?: boolean;             // Studio's own, sent to coaches who ask
+  order?: { lead: string; name: string; to: string; subject: string; messageId?: string; references: string[]; tries: number; triedOn?: string; attemptAt?: string; sentAt?: string; declined?: boolean }; // a coach said yes to it by email
   website: string;              // the coach's
   topic: string;
   colors: { main: string; accent: string };

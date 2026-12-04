@@ -1,5 +1,6 @@
 // E-books for business coaches: Studio writes one, the owner checks, edits and downloads it.
 import { useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, Download, ExternalLink, Plus } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Field, Input, SectionTitle, Select, Skeleton, Spinner, Textarea } from "../components/ui";
 import { request } from "../lib/api";
@@ -20,7 +21,8 @@ const Note = ({ children }: { children: ReactNode }) => <div className="rounded-
 export function Ebooks() {
   const { toast, fail } = useToast();
   const { data: list, setData, error, reload } = useApi(() => request<Ebook[]>("GET", API), [], { poll: () => 10000 });
-  const [view, setView] = useState("");
+  const [params] = useSearchParams();
+  const [view, setView] = useState(params.get("book") ?? "");
   const [busy, setBusy] = useState("");
   const act: Act = async (what, method, path, body, ok) => {
     setBusy(what);
@@ -54,6 +56,7 @@ export function Ebooks() {
               {b.status === "writing" && <div className="mt-2 flex items-center gap-2"><Spinner className="size-4" />{b.step}. This takes a while.</div>}
               {b.status === "failed" && <div className="mt-2 space-y-2"><p className="text-rose-600 dark:text-rose-400">{b.error}</p><Button disabled={!!busy} onClick={() => act("retry", "POST", `/${b.id}/retry`)}>Try again</Button></div>}
               {b.status === "ready" && !!b.check.length && <Badge tone="amber" className="mt-2">{b.check.length} to check</Badge>}
+              {b.order?.sentAt && <div className="mt-1 text-zinc-500">Sent {relTime(b.order.sentAt)}</div>}
             </div>
             <div className="flex shrink-0 gap-2">{b.status === "ready" ? <Button onClick={() => setView(b.id)}>Open</Button> : <Delete busy={!!busy} go={() => act("delete", "DELETE", `/${b.id}`, undefined, "Deleted")} />}</div>
           </div>

@@ -8,6 +8,7 @@ import * as db from "../db.ts";
 import { readPage } from "../web/read.ts";
 import { runAgent } from "./agent.ts";
 import { OBJECTS, PLACES } from "./ebook-art.ts";
+import { clientDetails } from "./ebook-client.ts";
 import { ebookPdf } from "./ebook-pdf.ts";
 import { readSite } from "./lead-site.ts";
 import { httpErr, say, today, WaitError } from "./store.ts";
@@ -20,7 +21,7 @@ export function ebook(id: string): Ebook {
   if (!b) throw httpErr(404, "E-book not found");
   return b;
 }
-const change = (id: string, x: Partial<Ebook>): Ebook => {
+export const changeEbook = (id: string, x: Partial<Ebook>): Ebook => {
   const b = { ...ebook(id), ...x };
   db.db.prepare("UPDATE company_ebooks SET data = ? WHERE id = ?").run(JSON.stringify(b), id);
   return b;
@@ -148,28 +149,33 @@ async function accept(b: Ebook, w: Work): Promise<Work> {
 }
 const mine = (id: string) => () => find(id)?.status === "writing";
 async function write(id: string) {
-  const b = ebook(id);
-  change(id, { step: "Reading the website" });
+  let b = ebook(id);
+  changeEbook(id, { step: "Reading the website" });
   const check: string[] = [];
   const site = b.sample ? undefined : await readSite(b.website).catch((e) => void check.push(`Their website couldn't be read (${String(e?.message ?? e).slice(0, 120)}), so the book follows only the topic`));
+  if (b.order) {
+    const d = await clientDetails(b, site?.text);
+    check.push(...d.check);
+    b = changeEbook(id, { colors: d.colors, coach: d.coach });
+  }
   const brief = `Topic: ${b.topic}\n\n${site ? boxed("website", site.text.slice(0, 12_000)) : "There is no website to read."}\n\nUse the website only to understand who the coach helps.`;
   const job = (prompt: string) => runAgent<Work>(run(), { system: WRITER, prompt, schema: WORK, web: { searches: 6, fetches: 8 }, check: (w) => accept(b, w) }, mine(id));
   const review = async (w: Work) => {
     const r = await runAgent<{ problems: { page: number; problem: string }[] }>(run(), { system: CHECKER, prompt: boxed("book", asText(w)), schema: schema({ problems: list(schema({ page: { type: "integer" }, problem: text })) }), check: (x) => x }, mine(id));
     return r.problems.map((p) => `${p.page > 0 ? `Page ${p.page}: ` : ""}${p.problem.trim().slice(0, 300)}`).slice(0, 12);
   };
-  change(id, { step: "Researching and writing" });
+  changeEbook(id, { step: "Researching and writing" });
   let w = await job(brief);
-  change(id, { ...w, step: "Checking the facts" });
+  changeEbook(id, { ...w, step: "Checking the facts" });
   let open = await review(w);
   if (open.length) {
-    change(id, { step: "Fixing what the check found" });
+    changeEbook(id, { step: "Fixing what the check found" });
     w = await job(`${brief}\n\nYour last version had these problems:\n${open.map((o) => `- ${o}`).join("\n")}\n\nFix them, keep everything else, and hand in the whole book again.\n\n${boxed("book", asText(w))}`);
-    change(id, { ...w, step: "Checking the facts again" });
+    changeEbook(id, { ...w, step: "Checking the facts again" });
     open = await review(w);
   }
   if (!mine(id)()) return;
-  change(id, { ...w, status: "ready", step: undefined, error: undefined, readAt: nowIso(), check: [...check, ...open] });
+  changeEbook(id, { ...w, status: "ready", step: undefined, error: undefined, readAt: nowIso(), check: [...check, ...open] });
   say(undefined, "Writer", `Finished the e-book “${w.title}”`, "done");
 }
 let line = Promise.resolve();
@@ -180,7 +186,7 @@ function queue(id: string) {
     try {
       await write(id);
     } catch (e: any) {
-      if (mine(id)()) change(id, { status: "failed", step: undefined, error: `${String(e?.message ?? e).slice(0, 500)}${e instanceof WaitError ? ". Try again later" : ""}` });
+      if (mine(id)()) changeEbook(id, { status: "failed", step: undefined, error: `${String(e?.message ?? e).slice(0, 500)}${e instanceof WaitError ? ". Try again later" : ""}` });
     }
   }));
 }
@@ -188,10 +194,10 @@ function queue(id: string) {
 export const written = () => line;
 /** Writing that a restart cut off. */
 export function recoverEbooks() {
-  for (const b of ebooks()) if (b.status === "writing") change(b.id, { status: "failed", step: undefined, error: "Studio restarted while this was being written" });
+  for (const b of ebooks()) if (b.status === "writing") changeEbook(b.id, { status: "failed", step: undefined, error: "Studio restarted while this was being written" });
 }
 
-function start(x: Pick<Ebook, "website" | "topic" | "colors" | "coach" | "sample">): Ebook {
+export function startEbook(x: Pick<Ebook, "website" | "topic" | "colors" | "coach" | "sample" | "order">): Ebook {
   const b: Ebook = { ...x, id: nanoid(12), at: nowIso(), status: "writing", step: "Waiting to start", title: "", subtitle: "", place: "shop", ending: "", pages: [], sources: [], check: [] };
   db.db.prepare("INSERT INTO company_ebooks(id, data) VALUES(?, ?)").run(b.id, JSON.stringify(b));
   queue(b.id);
@@ -209,7 +215,7 @@ export function ensureSample() {
   if (db.getSetting("companySampleDay") === today()) return;
   db.setSetting("companySampleDay", today());
   if (b) return rewriteEbook(b.id);
-  start({ sample: true, website: "", topic: "How the owner of a small US business can take two weeks off while the team runs it", colors: { main: "#15304a", accent: "#e0a43f" }, coach: { name: "", business: "", place: "", about: "", link: "" } });
+  startEbook({ sample: true, website: "", topic: "How the owner of a small US business can take two weeks off while the team runs it", colors: { main: "#15304a", accent: "#e0a43f" }, coach: { name: "", business: "", place: "", about: "", link: "" } });
 }
 let drawn: { key: string; pdf: Promise<Buffer> } | undefined; // anyone with the link may open it, so it's drawn once
 export function sampleFile(id: string): Promise<Buffer> {
@@ -228,11 +234,11 @@ export function sampleFile(id: string): Promise<Buffer> {
 export async function addEbook(x: any): Promise<Ebook> {
   const topic = str(x.topic, 1000);
   if (!topic) throw httpErr(400, "Write what the e-book is about");
-  return start({ website: website(x.website), topic, colors: { main: colour(x.colors?.main, "main"), accent: colour(x.colors?.accent, "second") }, coach: await coach(x.coach) });
+  return startEbook({ website: website(x.website), topic, colors: { main: colour(x.colors?.main, "main"), accent: colour(x.colors?.accent, "second") }, coach: await coach(x.coach) });
 }
 export function rewriteEbook(id: string) {
   if (ebook(id).status !== "failed") throw httpErr(409, "This e-book isn't waiting to be tried again");
-  change(id, { status: "writing", step: "Waiting to start", error: undefined });
+  changeEbook(id, { status: "writing", step: "Waiting to start", error: undefined });
   queue(id);
 }
 export const deleteEbook = (id: string) => void db.db.prepare("DELETE FROM company_ebooks WHERE id = ?").run(ebook(id).id);
@@ -255,10 +261,11 @@ export async function editEbook(id: string, x: any): Promise<Ebook> {
   const old = unsourced(b), now = unsourced(next);
   const kept = (Array.isArray(x.check) ? b.check.filter((c) => x.check.includes(c)) : b.check).filter((c) => !old.includes(c) || now.includes(c)); // without what was just fixed
   if (ebook(id).status !== "ready") throw httpErr(409, "This e-book isn't ready to edit");
-  return change(id, { ...next, check: [...new Set([...kept, ...now.filter((c) => !old.includes(c)), ...fresh])] });
+  return changeEbook(id, { ...next, order: ebook(id).order, check: [...new Set([...kept, ...now.filter((c) => !old.includes(c)), ...fresh])] });
 }
+export const ebookName = (b: Ebook) => `${b.title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "e-book"}.pdf`;
 export async function ebookFile(id: string): Promise<{ name: string; pdf: Buffer }> {
   const b = ebook(id);
   if (b.status !== "ready") throw httpErr(409, "This e-book isn't ready yet");
-  return { name: `${b.title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "e-book"}.pdf`, pdf: await ebookPdf(b) };
+  return { name: ebookName(b), pdf: await ebookPdf(b) };
 }
