@@ -4,9 +4,11 @@
   <img src="assets/readme/hero.webp" alt="Social MCP Studio. Give it a website, get a week of posts. Short sample reels play beside the headline." width="100%">
 </picture>
 
-**Social MCP Studio** plans, writes, designs and schedules a brand's social posts. You approve them from a dashboard or your phone. It's open source, runs on your own computer or server, and any AI assistant that supports [MCP](https://modelcontextprotocol.io) can operate it.
+# Open-source AI social media scheduler and marketing studio
 
-[**Get started**](#get-started) · [Use it from Claude](#use-it-from-claude) · [Run it on a server](#run-it-on-a-server) · [All features](#reference)
+**Social MCP Studio** plans, writes, designs and schedules posts for Instagram, Facebook Pages and LinkedIn. You approve them from a dashboard or your phone. It's free, self-hosted on your own computer or server, and includes an [MCP](https://modelcontextprotocol.io) server, so AI assistants such as Claude can operate it.
+
+[**Get started**](#get-started) · [Use it from Claude](#use-it-from-claude-mcp-server) · [Self-host it](#self-host-it-on-a-server) · [All features](#reference)
 
 ## How a post gets made
 
@@ -48,14 +50,14 @@
 
 <sub>Every screen and post above was made in the app with sample data for a fictional brand, Demo Roastery.</sub>
 
-## What you can do with it
+## Social media automation features
 
 | Area | What it does |
 |---|---|
 | **Create** | Reels in 15 styles with voiceover and captions, carousels, stories, image posts and Pinterest pins. Or post your own designs unchanged. |
 | **Research** | Competitors, their ads, and a plan you can apply to the brand. |
-| **Publish** | Instagram and Facebook Pages on schedule. Pinterest through a publishing agent. |
-| **Reply** | Keyword comments to DMs, thank-you replies, and answers from approved facts. |
+| **Publish** | Instagram, Facebook Pages and LinkedIn profiles on schedule. Pinterest through a publishing agent. |
+| **Reply** | Instagram comment-to-DM automation, thank-you replies, and answers from approved facts. |
 | **Sell** | Product data from Shopify and Etsy, approved offers with tracked links, and Meta ads that start paused. |
 | **Languages** | English, Urdu, Roman Urdu and Arabic. |
 
@@ -136,7 +138,7 @@ Once the App Secret is saved, Studio signs every graph.facebook.com call with `a
 
 </details>
 
-## Use it from Claude
+## Use it from Claude (MCP server)
 
 The Studio comes with an MCP server of more than 120 tools, so an assistant can plan, create, check results and report back. It's told to ask you before anything is approved or posted.
 
@@ -145,7 +147,7 @@ The Studio comes with an MCP server of more than 120 tools, so an assistant can 
 
 Then ask: *"Plan next week for my brand, three reels and two image posts, and show me when they're ready."*
 
-## Run it on a server
+## Self-host it on a server
 
 Host it and posts go out while your computer is off.
 
@@ -387,6 +389,16 @@ POST  /api/brands/:id/playstore/import     {url}
 ```
 
 </details>
+
+## Common questions
+
+**Is it free?** Yes, the app is free and MIT licensed. You pay only for services you connect, such as Claude or ad spend.
+
+**Which social networks does it post to?** Instagram, Facebook Pages and LinkedIn personal profiles. Pinterest pins are queued for a publishing agent.
+
+**Can it post without asking me?** Only when you have approved the post, or the rule behind it.
+
+**Does my computer have to stay on?** No. Host it on a server and finished posts go out while your computer is off. Rendering new reels and designs needs a computer that is on.
 
 ## Work with me
 
