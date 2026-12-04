@@ -180,6 +180,7 @@ const TITLE = { all: HEAD, lead: 1.06 };
 const BAD = /[^\n\x20-\x7e -ÿ‘’“”–—…•€™]/u; // the fonts have no other characters
 
 export async function ebookPdf(b: Ebook): Promise<Buffer> {
+  b = { ...b, pages: b.pages.map((x) => ({ ...x, title: x.title.replace(/^(?:part|chapter) \w+[:.] */i, "") })) }; // the page itself says which part it is
   const p = palette(b.colors);
   const L = looks(p);
   const place = (PLACES as readonly string[]).includes(b.place) ? (b.place as Place) : "office";
