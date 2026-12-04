@@ -79,8 +79,8 @@ const go = async (minutes = 6) => {
   await O.outreachTick();
   await A.autoNext();
 };
-const GOOD = "Hi NAME team,\n\nYour children's eye tests run every Saturday. We can add a website chat for questions from parents. Would that help?";
-const write = (email = GOOD) => (api.mail = (p) => ({ subject: "Chat for parents", email: email.replace("NAME", /^Name: (.*)$/m.exec(p)![1]) }));
+const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", offer: "Website chat", line: "We can add a website chat that answers common questions.", subject: "Chat for parents" };
+const write = (x: object = {}) => (api.mail = (p) => (/^You draft|Draft the first email/m.test(p) ? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would a website chat help?" } : { ...GOOD, ...x }));
 const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
 const on = (x: object = {}) => O.saveOutreach({ auto: true, ...x });
@@ -126,20 +126,20 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
     assert.match(l.warning!, why);
     assert.ok(l.heldAt && l.body && (await pendingApprovals()).some((a) => a.id === id));
   };
-  facts({ quote: "We open on Sundays too" }, 2);
+  facts({ quote: "We open on Sundays too" }, 1);
   await held("Bravo Eyes", /isn't on their website/);
-  facts({ aboutThem: "no", quote: "" }, 2); // the checker may not wave through a sentence that starts with "Your"
+  facts({ aboutThem: "no", quote: "" }, 1); // the checker may not wave through a sentence that starts with "Your"
   await held("Charlie Eyes", /isn't on their website/);
-  facts({ offered: "no" }, 3);
-  await held("Delta Eyes", /isn't on your list/);
+  facts({ haveIt: "yes" }, 2);
+  await held("Delta Eyes", /already have/);
   facts({ haveIt: "yes" }, 3);
   await held("Echo Eyes", /already have/);
   facts();
-  write(GOOD.replace("questions from parents", "your patients")); // the offer may not say anything about them
+  write({ quote: "We open on Sundays too" }); // the writer may not make up its proof
   const n = api.requests.length;
   const id = lead("Busy Eyes");
   await go();
-  assert.match(O.get(id).warning!, /may only say what we do/);
+  assert.match(O.get(id).warning!, /isn't on their website word for word/);
   assert.equal(api.requests.length, n + 1); // refused before the fact check
   O.change(id, { skip: "Test data", tries: 0 });
   mock.timers.tick(11 * 60_000);
@@ -320,10 +320,46 @@ test("with enough leads ready, research still completes known ones, up to 500 we
   assert.equal(looked, 0);
 });
 
+test("our own words never hold an email: a refused subject or offer sentence is replaced by the service on the list", async () => {
+  mock.timers.setTime(Date.parse("2026-12-18T15:00:00Z"));
+  on({ autoLimit: 20 });
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  const sent = async (name: string) => {
+    const id = lead(name, { offer: "Online booking; Website chat" });
+    await go();
+    assert.equal(O.get(id).state, "sent", O.get(id).warning);
+    return O.get(id);
+  };
+  const good = await sent("Amber Eyes");
+  assert.equal(good.subject, "Chat for parents");
+  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\.\n\nWe can add a website chat that answers common questions\.\n\nWould you like to hear more\?$/);
+  assert.match(good.proof!, /every Saturday/);
+  facts({ aboutThem: "yes", quote: "" }, 3); // the checker takes our sentence for a claim about them
+  assert.match((await sent("Beryl Eyes")).body!, /\n\nHere's something we do: website chat\.\n\n/);
+  facts({ aboutThem: "yes", quote: "" }, 4);
+  assert.match((await sent("Coral Eyes")).subject!, /^(Website chat\?|Idea: website chat)$/);
+  facts();
+  write({ line: "We can answer your patients.", subject: "URGENT: your booking" });
+  const l = await sent("Denim Eyes");
+  assert.match(l.body!, /something we do: website chat\./);
+  assert.match(l.subject!, /ebsite chat/);
+  write({ offer: "Free glasses" }); // never anything that isn't on the list
+  const id = lead("Ebony Eyes");
+  await go();
+  assert.match(O.get(id).warning!, /Copy the offer exactly/);
+  O.change(id, { skip: "Test data", tries: 0 });
+  mock.timers.tick(11 * 60_000);
+  write();
+});
+
 test("rules: companies, domains and time zones", () => {
   assert.equal(S.companyOnSite("Site by Other Studio Ltd. VAT 123456789", "Sample Eyes"), undefined);
   assert.match(S.companyOnSite("© 2026 Sample Vision Ltd. All rights reserved", "Sample Eyes")!, /Sample Vision Ltd/);
   assert.match(S.companyOnSite("Registered in Scotland, company number SC000000", "Any")!, /SC000000/);
+  assert.match(S.companyOnSite("© Sample Eyes. Company No: 1234567", "Any")!, /01234567/); // the first 0 left out
+  assert.match(S.companyOnSite("Other Name Ltd, 00000001. Menu", "Any")!, /00000001/);
+  assert.match(S.companyOnSite("Sample Eyes - Registered No: SC000000.", "Any")!, /SC000000/);
+  for (const t of ["Website by Other Studio Ltd, 00000001", "Call 01234567", "Registered charity number 1234567", "Design by Other Studio, company number 00000001"]) assert.equal(S.companyOnSite(t, "Sample Eyes"), undefined, t);
   assert.equal(S.domainOf("https://www.shop.sample.co.uk/x"), "sample.co.uk");
   assert.equal(S.ownDomain("https://www.facebook.com/sample"), "");
   assert.equal(S.mailDomain("sample@gmail.com"), "");
@@ -339,14 +375,13 @@ test("an email that fails the check is written again with the reason, at most tw
   on({ autoLimit: 20 });
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
   const asked: string[] = [];
-  write(GOOD.replace("NAME", "Other Shop"));
   api.mail = ((old) => (p: string) => (asked.push(p), old!(p)))(api.mail);
   facts();
   const pass = api.facts!;
   let checks = 0;
   const check = (n: number) => {
     asked.length = checks = 0;
-    const bad = (facts({ quote: "We open on Sundays too" }, 2), api.facts!);
+    const bad = (facts({ quote: "We open on Sundays too" }, 1), api.facts!);
     api.facts = (p) => (checks++ < n ? bad(p) : pass(p));
   };
   sites["zebra.example"] = page("Zebra Eyes & Co");

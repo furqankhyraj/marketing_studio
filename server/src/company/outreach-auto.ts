@@ -10,12 +10,13 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { places } from "./lead-source.ts";
-import { businessKeys, companyOnSite, mailDomain, mentions, officeHours, ownDomain, readSite, sentences, unproved, zonesOf, type Checked, type Site } from "./lead-site.ts";
+import { businessKeys, companyOnSite, mailDomain, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
+import { claims, email, judge, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
@@ -65,16 +66,16 @@ const SCHEMA = {
   type: "object", additionalProperties: false, required: ["sentences"],
   properties: { sentences: { type: "array", items: { type: "object", additionalProperties: false, required: ["n", "aboutThem", "quote", "offer", "offered", "haveIt"], properties: { n: { type: "integer" }, aboutThem: yesNo, quote: { type: "string" }, offer: yesNo, offered: yesNo, haveIt: yesNo } } } },
 };
-async function factCheck(l: Lead, list: string[], site: string): Promise<string | undefined> {
+async function check(l: Lead, list: string[], site: string): Promise<Checked[]> {
   const id = nanoid(10);
   const part = (tag: string, text: string) => `<${tag}-${id}>\n${text}\n</${tag}-${id}>`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "reviewer", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
-  const got = await runAgent<Checked[]>(run, {
+  return runAgent<Checked[]>(run, {
     system: CHECKER, schema: SCHEMA, check: (x) => x.sentences,
     prompt: `${part("website", site)}\n\n${part("offers", l.offer)}\n\n${part("email", list.map((s, i) => `${i + 1}. ${s}`).join("\n"))}\n\nCheck all ${list.length} sentences.`,
   }, () => !off());
-  return unproved(list, got, site, l.name);
 }
+const factCheck = async (l: Lead, list: string[], site: string) => faults(list, await check(l, list, site), site, l.name).find(Boolean);
 
 // ---------- one email ----------
 let busy = false;
@@ -128,14 +129,14 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
     return { w, why: await factCheck(l, claims, text!) };
   }
   if (why) return { w: await compose(l), why };
-  let w = await compose(l, text);
-  const check = () => factCheck(l, sentences(w.subject, w.body.split("\n").slice(1).join("\n")), text!); // without the greeting: its name was found on their website
-  const first = (why = await check());
-  for (let n = 0; why && n < REWRITES; n++) {
-    w = await compose(l, text, { ...w, why });
-    why = await check();
+  let first: string | undefined;
+  for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
+    const p = await writeParts(l, text!, last);
+    const r = judge(p, await check(l, claims(p), text!), text!, l.name);
+    if (!n) first = r.why;
+    if (!r.why || n === REWRITES) return { w: email(r.parts, l.name, text!), why: r.why, first };
+    last = { ...p, why: r.why };
   }
-  return { w, why, first };
 }
 async function handle(l: Lead, now: number) {
   change(l.id, { autoAt: nowIso(), warning: undefined });

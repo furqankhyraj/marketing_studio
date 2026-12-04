@@ -5,7 +5,7 @@ import { htmlToText } from "../answer-core.ts";
 import { politeGet } from "../web/read.ts";
 
 export interface Site { text: string; emails: string[]; noSales: boolean }
-const PAGES = 3;
+const PAGES = 4;
 const SHARED = /(?:^|\.)(?:facebook|instagram|linkedin|twitter|x|yell|yelp|linktr|google|wixsite|weebly|blogspot|wordpress|squarespace|godaddysites|business|nhs|tripadvisor|booksy|fresha)\.(?:com|ee|site|uk|co\.uk)$/;
 const FREE = /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|btinternet|btconnect|sky|talktalk|virginmedia|ntlworld|protonmail|proton|gmx|comcast|att|sbcglobal|verizon|cox|bellsouth|charter)\./;
 
@@ -51,7 +51,7 @@ export async function readSite(website: string): Promise<Site> {
     for (const a of $("a[href]").toArray()) {
       const href = ($(a).attr("href") ?? "").trim();
       if (/^mailto:/i.test(href)) emails.add(safeDecode(href.slice(7).split("?")[0]).trim().toLowerCase());
-      else if (!n && /contact|about|opening|hours|visit|legal|terms|privacy|impressum/i.test(`${href} ${$(a).text()}`)) {
+      else if (!n && !/contact[-_ ]?lens/i.test(`${href} ${$(a).text()}`) && /contact|about|opening|hours|visit|legal|terms|privacy|impressum/i.test(`${href} ${$(a).text()}`)) {
         const u = URL.canParse(href, r.url) && new URL(href, r.url);
         if (u && u.protocol === "https:" && domainOf(u.hostname) === domain && !/\.(?:pdf|jpe?g|png|docx?)$/i.test(u.pathname)) {
           u.hash = "";
@@ -59,8 +59,12 @@ export async function readSite(website: string): Promise<Site> {
         }
       }
     }
-    // the contact page usually has the hours and address, the legal pages the company number: one of each
-    if (!n) todo.sort((a, b) => Number(/contact|opening|hours/i.test(b)) - Number(/contact|opening|hours/i.test(a))).splice(1, Infinity, ...todo.filter((u, i) => i > 0 && /terms|privacy|legal|about/i.test(u)).slice(0, 1));
+    // the contact page usually has the hours and address, the legal pages the company number: one of each, and one about them
+    if (!n) {
+      const one = (re: RegExp) => todo.find((u) => re.test(new URL(u).pathname));
+      const pick = [one(/contact/i) ?? one(/opening|hours|visit/i), one(/terms|legal|impressum/i) ?? one(/privacy/i), one(/about/i)];
+      todo.splice(0, Infinity, ...new Set(pick.filter((u) => u !== undefined)));
+    }
     const text = htmlToText($("body").html() ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
     texts.push(text);
     for (const m of text.toLowerCase().match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []) emails.add(m.replace(/\.$/, ""));
@@ -94,9 +98,12 @@ export const businessKeys = (l: { name: string; website: string; email: string; 
 
 /** How the website shows it belongs to a UK registered company, or undefined. Someone else's "Ltd" (the web designer's) doesn't count. */
 export function companyOnSite(text: string, name: string): string | undefined {
-  const t = text.replace(/\s+/g, " ");
-  const no = /\b(?:company|registered in (?:england|wales|scotland|northern ireland|great britain|the uk|the united kingdom))\b(?:(?!\bvat\b|\bcharity\b|\bsole\b)[^.;|]){0,70}?\b((?:SC|NI|OC|SO|NC)\d{6}|\d{8})\b/i.exec(t);
-  if (no) return `Company no. ${no[1].toUpperCase()} (on their website)`;
+  const t = text.replace(/\s+/g, " ").replace(/\b(?:website|site|design(?:ed)?|built|developed|created|powered|hosted|maintained) by [^.|•]{0,100}/gi, " ");
+  const no =
+    /\b(?:company|registered in (?:england|wales|scotland|northern ireland|great britain|the uk|the united kingdom))\b(?:(?!\bvat\b|\bcharity\b|\bsole\b)[^.;|]){0,70}?\b((?:SC|NI|OC|SO|NC)\d{6}|\d{8})\b/i.exec(t) ??
+    /\b(?:company|registered) (?:registration )?(?:number|no)\b[.: ]{0,3}((?:SC|NI|OC|SO|NC)\d{6}|\d{7,8})\b/i.exec(t) ?? // many leave out the first 0
+    /\b(?:Ltd|Limited|LLP)[,.( ]{1,3}(\d{8})\b/.exec(t);
+  if (no) return `Company no. ${no[1].toUpperCase().padStart(8, "0")} (on their website)`;
   const mine = new Set(words(name));
   for (const m of text.matchAll(/((?:[\p{Lu}&][\p{L}\p{N}&'’.-]* +){1,6})(?:Ltd|Limited|LTD|LIMITED|LLP)\b/gu)) if (words(m[1]).some((w) => mine.has(w))) return `${m[0].replace(/\s+/g, " ").trim()} (on their website)`;
 }
@@ -119,15 +126,15 @@ export const officeHours = (now: number, zones: string[]) =>
   });
 
 // ---------- is every claim true? ----------
-const flat = (s: string) => s.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
-export const sentences = (subject: string, body: string) => [subject, ...body.split(/(?<!\b(?:Dr|Drs|Mr|Mrs|Ms|St)\.)(?<=[.!?])\s+|\n+/)].map((s) => s.trim()).filter(Boolean);
+export const flat = (s: string) => s.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
 export interface Checked { n: number; aboutThem: "yes" | "no"; quote: string; offer: "yes" | "no"; offered: "yes" | "no"; haveIt: "yes" | "no" }
-/** Judges the checker's answers: its quotes must really be on the website. Returns why the email must wait, or undefined. */
-export function unproved(list: string[], got: Checked[], site: string, name: string): string | undefined {
+/** Judges the checker's answers: its quotes must really be on the website. Says what is wrong with each sentence, if anything. `ours`: a sentence of our own that claims nothing. */
+export function faults(list: string[], got: Checked[], site: string, name: string, ours = -1): (string | undefined)[] {
   const page = flat(site);
-  for (const [i, s] of list.entries()) {
+  return list.map((s, i) => {
     const c = got.find((x) => x.n === i + 1);
     if (!c) return `“${s}” wasn't checked`;
+    if (i === ours) return c.haveIt === "yes" ? `“${s}” offers something their website shows they already have` : undefined;
     const digits = s.replaceAll(name, "").match(/\d+/g) ?? [];
     const states = /^(?:your|you(?:['’]re)?|they|their)\b/i.test(s) && !/\?$/.test(s); // says something about them, whatever the checker thinks
     if (c.aboutThem === "yes" || states) {
@@ -138,5 +145,5 @@ export function unproved(list: string[], got: Checked[], site: string, name: str
     } else if (digits.length) return `“${s}” has a number that isn't from their website`;
     if (c.offer === "yes" && c.offered !== "yes") return `“${s}” offers something that isn't on your list for this lead`;
     if (c.offer === "yes" && c.haveIt === "yes") return `“${s}” offers something their website shows they already have`;
-  }
+  });
 }
