@@ -220,7 +220,7 @@ test("the owner can turn an old card into a question; unclear ones and unsafe li
 
 test("agents only get save_work and web reading, and the model settings the API accepts", () => {
   const names = new Set(api.requests.flatMap((r) => r.tools.map((t: any) => t.name)));
-  assert.deepEqual([...names].sort(), ["save_work", "web_fetch", "web_search"]);
+  assert.deepEqual([...names].sort(), ["read_page", "save_work", "search_news", "trending_news", "web_fetch", "web_search"]);
   for (const r of api.requests) {
     assert.equal(r.tool_choice, undefined);
     assert.equal(r.temperature, undefined);

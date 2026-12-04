@@ -20,6 +20,7 @@ const L = await import("../src/linkedin.ts");
 const I = await import("../src/linkedin-image.ts");
 const T = await import("../src/linkedin-trends.ts");
 const A = await import("../src/linkedin-team.ts");
+const R = await import("../src/web/read.ts");
 const { safeNext } = await import("../src/hosted.ts");
 const db = await import("../src/db.ts");
 const sharp = (await import("sharp")).default;
@@ -71,6 +72,8 @@ beforeEach(() => {
   L.deps.mailReady = () => true;
   L.deps.mail = async (to, subject, html) => { mails.push({ to, subject, html }); return "sent"; };
   L.deps.read = async (url) => (url.includes("algolia") ? JSON.stringify({ hits: [] }) : url.includes("feed") ? feed([{ url: "https://news.example.test/invoices", daysAgo: 1 }]) : url.includes("ledgerly") ? "<main>Ledgerly keeps quotes and invoices together. Saves 15 minutes per quote.</main>" : `<article>${ARTICLE} ${"Background on how the change was prepared follows here. ".repeat(5)}</article>`);
+  L.deps.page = async (url) => R.pageText(await L.deps.read(url));
+  L.deps.news = () => [];
   L.deps.agent = (async (role: string, job: any) => {
     if (role === "researcher" && !research) throw new Error("no web here");
     if (research?.searchWorks !== false) job.onSearch?.();

@@ -693,6 +693,7 @@ registerGrowthRoutes(app); // growth: hooks, alt text, covers, trial/collab/audi
 (await import("./dailyjobs.ts")).registerDailyJobRoutes(app); // daily feed drafts + pre-approved recurring series
 (await import("./meta-ads/routes.ts")).registerMetaAdsRoutes(app); // Meta (Facebook/Instagram) Ads per brand: accounts, performance, campaigns/ad sets/ads, creatives
 (await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base
+(await import("./web/routes.ts")).registerWebRoutes(app); // Studio's own news search and page reader
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones
@@ -766,6 +767,7 @@ migrateBaseUrl();
 resumeRenderQueue();
 startWorkers();
 void import("./cleanup.ts").then((m) => m.startCleanupWorker()); // daily: delete videos of posts published long ago
+void import("./web/news.ts").then((m) => m.startNewsWorker()); // collects news for the agents
 startRenderWorker(); // PC side of the split setup (idle until a hosted Studio is configured)
 
 process.on("unhandledRejection", (e: any) => console.error("[unhandledRejection]", e?.message ?? e));

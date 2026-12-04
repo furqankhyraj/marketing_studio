@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { anthropicKey, getSettings } from "../db.ts";
 import type { CompanyRun } from "../../../shared/company.ts";
 import { llmMode } from "../llm.ts";
+import { webTools } from "../web/tools.ts";
 import { runInClaudeCode } from "./harness.ts";
 import { httpErr, reserve, runCost, settle } from "./store.ts";
 
@@ -27,6 +28,7 @@ export const NO_ACCESS = "Add your Claude subscription token or an Anthropic API
 const MAX_TOKENS = 20_000;
 const FETCH_TOKENS = 6_000;
 const MAX_TURNS = 8;
+const WEB_TURNS = 10; // more for an agent that searches and reads
 
 export interface AgentJob<T> {
   system: string;
@@ -68,13 +70,15 @@ export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: 
   const content: Anthropic.ContentBlockParam[] = [{ type: "text", text: job.prompt }];
   for (const i of job.images ?? []) content.push({ type: "text", text: i.label }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: i.jpeg.toString("base64") } });
   const messages: Anthropic.MessageParam[] = [{ role: "user", content }];
+  const own = job.web ? webTools(job.onSearch) : {};
+  for (const [name, t] of Object.entries(own)) tools.push({ name, description: t.description, input_schema: t.inputSchema });
   if (job.web) {
     tools.push({ type: "web_search_20260209", name: "web_search", max_uses: job.web.searches });
     tools.push({ type: "web_fetch_20260209", name: "web_fetch", max_uses: job.web.fetches, max_content_tokens: FETCH_TOKENS });
   }
   let container: string | undefined;
   let misses = 0;
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  for (let turn = 0; turn < MAX_TURNS + (job.web ? WEB_TURNS : 0); turn++) {
     if (!stillMine()) throw httpErr(409, "This run was cancelled");
     const hold = reserve(run.id, worstCase(model, messages, job.system, job.web, job.images?.length ?? 0));
     let res: Anthropic.Message;
@@ -115,6 +119,11 @@ export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: 
     }
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const c of calls) {
+      if (Object.hasOwn(own, c.name)) {
+        const r = await own[c.name].run(c.input).then((t) => ({ content: t }), (e: any) => ({ content: String(e?.message ?? e).slice(0, 500), is_error: true }));
+        results.push({ type: "tool_result", tool_use_id: c.id, ...r });
+        continue;
+      }
       try {
         if (c.name !== "save_work") throw new Error("Unknown tool");
         return await job.check(c.input);

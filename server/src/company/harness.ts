@@ -1,7 +1,7 @@
 // One agent run in Claude Code (`claude -p`), on the owner's own Claude subscription. Claude Code runs the loop: the agent
 // plans, searches, reads pages, tries its work, fixes what is refused and hands it in.
 // Its only tools are web search and the ones served here. It has no shell, no files, and nothing that publishes,
-// approves, messages or spends. Pages are read through fetchPublicText, which can't reach private addresses.
+// approves, messages or spends. Pages are read through web/read.ts, which can't reach private addresses.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import http from "node:http";
@@ -9,17 +9,14 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import sharp from "sharp";
 import type { CompanyRun } from "../../../shared/company.ts";
-import { htmlToText } from "../answer-core.ts";
 import { getSettings, secrets } from "../db.ts";
-import { fetchPublicText } from "../fetch-asset.ts";
 import { cliPath } from "../llm.ts";
+import { webTools } from "../web/tools.ts";
 import type { AgentJob } from "./agent.ts";
 import { httpErr, paused, reserve, runCost, settle, WaitError } from "./store.ts";
 
 const RUN_USD = 1; // most one run may use, counted at API prices
 const RUN_MS = 30 * 60_000;
-const PAGE_CHARS = 24_000;
-const PAGES = 15;
 const KEEP_ENV = /^(PATH|HOME|USER|LANG|LC_ALL|TZ|TMPDIR|TEMP|TMP|SYSTEMROOT|USERPROFILE|APPDATA|LOCALAPPDATA|HTTPS?_PROXY|NO_PROXY|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|ANTHROPIC_BASE_URL|DISABLE_AUTOUPDATER|CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC)$/i;
 
 /** The first thing that doesn't fit the schema, or undefined. Covers the keywords the roles' schemas use. */
@@ -75,7 +72,6 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
   run.model = model;
   let done: { work: T } | undefined;
   let refused = "";
-  let pages = 0;
   const check = async (input: any): Promise<T> => {
     try {
       const bad = mismatch(job.schema, input);
@@ -97,15 +93,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
       },
     },
   };
-  if (job.web)
-    tools.read_page = {
-      description: "Read a public web page (https) as text.",
-      inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
-      run: async ({ url }) => {
-        if (++pages > PAGES) throw new Error(`You've read ${PAGES} pages, the most for one run. Finish with what you have.`);
-        return text(htmlToText(await fetchPublicText(String(url))).slice(0, PAGE_CHARS) || "The page has no readable text.");
-      },
-    };
+  if (job.web) for (const [name, t] of Object.entries(webTools(job.onSearch))) tools[name] = { ...t, run: async (input) => text(await t.run(input)) };
   if (job.preview)
     tools.preview_images = {
       description: "Draw the images for this work without handing it in, so you can look at them. Takes the same input as save_work.",

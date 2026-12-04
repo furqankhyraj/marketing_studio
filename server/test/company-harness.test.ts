@@ -56,9 +56,9 @@ const go = (prompt: string, run = newRun(prompt), mine = () => true) => runAgent
 test("an agent gets web search and Studio's tools only, is told what's wrong, and its cost counts", async () => {
   const run = newRun("r1");
   const r = JSON.parse((await go("work", run)).document);
-  assert.deepEqual(r.tools, ["save_work", "read_page"]);
+  assert.deepEqual(r.tools, ["save_work", "search_news", "trending_news", "read_page"]);
   assert.equal(r.builtIn, "WebSearch");
-  assert.equal(r.allowed, "mcp__studio__save_work,mcp__studio__read_page,WebSearch");
+  assert.equal(r.allowed, "mcp__studio__save_work,mcp__studio__search_news,mcp__studio__trending_news,mcp__studio__read_page,WebSearch");
   assert.match(r.bad.content[0].text, /Not accepted: work.document must be text/);
   assert.match(r.page.content[0].text, /isn't on the public internet/);
   assert.ok(!r.env.includes("SMTP_PASS"), "server secrets stay out of the agent's process");
@@ -125,7 +125,7 @@ test("the real Claude Code CLI finds the tools and hands in work", { skip: !proc
     const w = await runAgent<any>(run, { system: "Test", prompt: "Write it", images: [{ label: "Photo", jpeg }], web: { searches: 1, fetches: 1 }, schema, check: (x) => { if (x.document.length < 8) throw new Error("too short"); return x; } }, () => true);
     assert.equal(w.document, "long enough");
     assert.ok(run.costUsd > 0 && seen.some((s) => s.auth === "Bearer test-token" && s.images));
-    assert.deepEqual([...seen.find((s) => s.tools.length).tools].sort(), ["WebSearch", "mcp__studio__read_page", "mcp__studio__save_work"]);
+    assert.deepEqual([...seen.find((s) => s.tools.length).tools].sort(), ["WebSearch", "mcp__studio__read_page", "mcp__studio__save_work", "mcp__studio__search_news", "mcp__studio__trending_news"]);
   } finally {
     api.close();
     api.closeAllConnections();
