@@ -19,7 +19,7 @@ import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
 import { autoTick } from "./outreach-auto.ts";
-import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, saveOutreach, wantDrafts } from "./outreach.ts";
+import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
 
 const id = (req: Request) => String(req.params.id);
@@ -184,7 +184,10 @@ export function registerCompanyRoutes(app: Express) {
   });
 
   // ----- e-books -----
-  app.get("/files/ebooks/:id.pdf", async (req, res) => void res.type("application/pdf").set("Cache-Control", "public, max-age=300").send(await sampleFile(id(req)))); // public, for the sample only
+  app.get("/files/ebooks/:id.pdf", async (req, res) => {
+    const pdf = await sampleFile(id(req));
+    res.type("application/pdf").set("Cache-Control", "public, max-age=300").send(pdf);
+  }); // public, for the sample only
   app.get("/api/company/ebooks", (_req, res) => res.json(ebooks()));
   app.get("/api/company/ebooks/:id/pdf", async (req, res) => {
     const f = await ebookFile(id(req));
@@ -277,6 +280,10 @@ export function registerCompanyRoutes(app: Express) {
     owner(req);
     res.json({ drafting: wantDrafts(req.body?.ids) });
     db.outsideUser(() => outreachTick()).catch((e) => console.warn("[outreach]", e?.message ?? e));
+  });
+  app.post("/api/company/outreach/redo", (req, res) => {
+    owner(req);
+    res.json({ count: redoDrafts() });
   });
   app.patch("/api/company/outreach/:id", (req, res) => {
     owner(req);

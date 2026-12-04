@@ -200,6 +200,7 @@ export interface Lead {
   source?: "research";          // found by Studio
   readAt?: string;              // when research last read their website
   want?: boolean;               // the owner asked for a draft
+  edited?: boolean;             // the owner changed the email
   hook?: Hook;                  // the subject's style, while it is as drafted
   tries?: number;
   subject?: string;
@@ -271,6 +272,7 @@ export interface OutreachView {
   replies: { id: string; name: string; text: string; at: string }[]; // waiting for the owner's answer
   days: OutreachDay[];
   usable: number;               // left for automatic sending
+  redo: number;                 // waiting drafts it could write again
   hooks: { hook: Hook; sent: number; replied: number }[]; // replied leaves out those who opted out
   countries: string[];
   trades: string[];

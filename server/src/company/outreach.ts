@@ -183,7 +183,7 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, ...l }) => l),
-    total: match.length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, counts, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, counts, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
 /** Set by outreach-auto.ts. */
@@ -238,7 +238,7 @@ export function changeLead(id: string, b: any): LeadDetail {
     x.subject = String(b.subject ?? l.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
     x.body = String(b.body ?? l.body ?? "").trim().slice(0, 5000);
     if (!x.subject || !x.body) throw httpErr(400, "Write the subject and the email");
-    Object.assign(x, { state: "drafted", want: false, warning: undefined, hook: x.subject === l.subject ? l.hook : undefined });
+    Object.assign(x, { state: "drafted", edited: true, want: false, warning: undefined, hook: x.subject === l.subject ? l.hook : undefined });
   }
   change(id, x);
   return lead(id);
@@ -249,6 +249,17 @@ export function wantDrafts(ids: unknown): number {
   const list = (Array.isArray(ids) ? ids : []).slice(0, 20).map((i) => get(String(i))).filter((l) => l.state === "new" && !blocked(l));
   if (!list.length) throw httpErr(409, "None of these leads can get a draft");
   for (const l of list) put({ ...l, want: true, tries: 0, warning: undefined });
+  return list.length;
+}
+/** First emails that wait for the owner and can be written again by automatic sending. Not the ones the owner worked on. */
+const redoable = (l: Lead) => l.state === "drafted" && !l.follow && !l.edited && !l.triedAt && !bookIdea(l) && outreachSettings().autoTrades.includes(l.trade) && !blocked(l);
+/** Puts them back with the new leads: each is written again from their website and checked before it goes out. */
+export function redoDrafts(): number {
+  if (!outreachSettings().auto) throw httpErr(409, "Switch on automatic sending first");
+  const list = all("drafted").filter(redoable);
+  if (!list.length) throw httpErr(409, "No drafts are waiting");
+  for (const l of list) put({ ...l, state: "new", tries: 0, ...Object.fromEntries(["hook", "subject", "body", "warning", "heldAt", "autoAt", "skip", "proof", "auto", "approved"].map((k) => [k, undefined])) });
+  say(undefined, "You", `${list.length} waiting drafts will be written again`);
   return list.length;
 }
 const SYSTEM = `You draft one first email from a small agency to a business it has never contacted. You can't send anything: the owner reads, edits and sends.
@@ -326,24 +337,31 @@ function offerProblem(subject: string, email: string, name: string): string | un
   if (/\b(?:busy|swamped|overwhelmed|short-staffed)\b/i.test(email)) return "Don't assume that their staff are busy";
 }
 const subjectProblem = (s: string) => (/^\s*(re|fw|fwd)\s*:/i.test(s) ? "The subject must not look like a reply" : undefined);
-/** Writes the email. With the text of their website, what it says about the business must come from there. */
-export async function compose(l: Lead, site?: string): Promise<{ hook: Hook; subject: string; body: string }> {
+/** "Hi Sample Eyes team," only if their website has that name. */
+function greeting(name: string, site: string): string {
+  const short = name.replace(/[\s,]+(?:llc|l\.l\.c|inc|ltd|limited|llp|pllc|p\.?c|corp)\.?$/i, "").trim();
+  const flat = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return short && flat(site).includes(flat(short)) ? `Hi ${short} team,` : "Hello,";
+}
+const HELLO = /^(?:hi|hello|dear)\b[^\n]{0,150}\n+/i;
+/** Writes the email. With the text of their website, what it says about the business must come from there. `last`: the version that failed the fact check. */
+export async function compose(l: Lead, site?: string, last?: { hook: Hook; subject: string; body: string; why: string }): Promise<{ hook: Hook; subject: string; body: string }> {
   const known = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const facts = site ? `${known}\n\nTheir website today:\n${site.slice(0, 12_000)}` : known;
-  const hook = nextHook(l, !!site);
+  const hook = last?.hook ?? nextHook(l, !!site);
   const tag = `lead-${nanoid(10)}`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<{ subject: string; email: string }>(run, {
     system: SYSTEM,
     schema: SCHEMA,
-    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.${site ? " Everything you say about the business must be stated word for word or plainly in the text of their website: leave out the automatic check, and anything the website doesn't mention. One short sentence gives one fact a customer would care about, such as a service they are known for, in the website's own words, and ends there: never add what it may mean for their customers, callers or staff (no \", so patients may...\"). Offer only what \"We could offer\" lists. Offer one thing their website doesn't show they already have, in a sentence that starts with \"We can\" and says in plain words what we do and why it is useful, like \"We can set up online booking that works day and night\": no \"you\" or \"your\", nothing about their staff, website or customers. End with a question that only asks if they'd like to hear more. 25 to 60 words. Leave the business's name out of the subject, whatever the style's example shows. No prices, links or contact details." : ""}`,
+    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.${site ? " Everything you say about the business must be stated word for word or plainly in the text of their website: leave out the automatic check, and anything the website doesn't mention. One short sentence gives one fact a customer would care about, such as a service they are known for, in the website's own words, and ends there: never add what it may mean for their customers, callers or staff (no \", so patients may...\"). Offer only what \"We could offer\" lists. Offer one thing their website doesn't show they already have, in a sentence that starts with \"We can\" and says in plain words what we do and why it is useful, like \"We can set up online booking that works day and night\": no \"you\" or \"your\", nothing about their staff, website or customers. End with a question that only asks if they'd like to hear more. 25 to 60 words. Leave the business's name out of the subject, whatever the style's example shows. No prices, links or contact details. The greeting is a line of its own." : ""}${last ? `\n\nYour last version didn't pass the fact check. Write it again so that it does: change or leave out what was refused, and choose another fact if the website doesn't state that one plainly.\nRefused: ${last.why}\nSubject: ${last.subject}\n${last.body}` : ""}`,
     check: (x) => {
-      const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : site && new RegExp(URL_RE, "i").test(x.email) || site && /[@$£€]/.test(x.email) ? "Leave out prices, links and contact details" : (site ? offerProblem(x.subject, x.email, l.name) : undefined) ?? claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
+      const bad = subjectProblem(x.subject) ?? (site && !HELLO.test(x.email.trim()) ? "Start with a greeting on its own line" : undefined) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : site && new RegExp(URL_RE, "i").test(x.email) || site && /[@$£€]/.test(x.email) ? "Leave out prices, links and contact details" : (site ? offerProblem(x.subject, x.email, l.name) : undefined) ?? claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
       if (bad) throw new Error(bad);
       return x;
     },
   }, () => true);
-  return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() };
+  return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: site ? w.email.trim().replace(HELLO, `${greeting(l.name, site)}\n\n`) : w.email.trim() };
 }
 async function draft(l: Lead) {
   const { claims, ...w } = bookIdea(l) ? await composeBook(l) : { ...(await compose(l)), claims: [] };

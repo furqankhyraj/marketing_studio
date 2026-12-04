@@ -80,7 +80,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
       </div>
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
-      {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
+      {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} redo={() => act("redo", async () => `${(await request<{ count: number }>("POST", `${API}/redo`)).count} drafts will be written again`)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
       {!!v.replies.length && (
         <section>
           <h2 className="font-semibold">Replies waiting for you</h2>
@@ -139,7 +139,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
   );
 }
 /** Automatic sending: on or off, and one click to stop it. */
-function Auto({ v, busy, open, off }: { v: OutreachView; busy: string; open: () => void; off: () => void }) {
+function Auto({ v, busy, open, redo, off }: { v: OutreachView; busy: string; open: () => void; redo: () => void; off: () => void }) {
   const s = v.settings;
   if (!s.auto)
     return s.stopped ? (
@@ -151,6 +151,12 @@ function Auto({ v, busy, open, off }: { v: OutreachView; busy: string; open: () 
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
       <span><b>Automatic sending is on.</b> Up to {s.autoLimit} first emails a day, {v.usable} {v.usable === 1 ? "lead" : "leads"} ready.</span>
       <Button loading={busy === "auto"} disabled={!!busy} onClick={off}>Turn off</Button>
+      {!!v.redo && (
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-emerald-200 pt-3 dark:border-emerald-900/60">
+          <span>{v.redo} {v.redo === 1 ? "draft waits" : "drafts wait"} for you. Studio can write them again, check them and send the ones that pass.</span>
+          <Button loading={busy === "redo"} disabled={!!busy} onClick={redo}>Write again and send</Button>
+        </div>
+      )}
     </div>
   );
 }

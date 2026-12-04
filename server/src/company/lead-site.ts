@@ -120,7 +120,7 @@ export const officeHours = (now: number, zones: string[]) =>
 
 // ---------- is every claim true? ----------
 const flat = (s: string) => s.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
-export const sentences = (subject: string, body: string) => [subject, ...body.split(/(?<=[.!?])\s+|\n+/)].map((s) => s.trim()).filter(Boolean);
+export const sentences = (subject: string, body: string) => [subject, ...body.split(/(?<!\b(?:Dr|Drs|Mr|Mrs|Ms|St)\.)(?<=[.!?])\s+|\n+/)].map((s) => s.trim()).filter(Boolean);
 export interface Checked { n: number; aboutThem: "yes" | "no"; quote: string; offer: "yes" | "no"; offered: "yes" | "no"; haveIt: "yes" | "no" }
 /** Judges the checker's answers: its quotes must really be on the website. Returns why the email must wait, or undefined. */
 export function unproved(list: string[], got: Checked[], site: string, name: string): string | undefined {

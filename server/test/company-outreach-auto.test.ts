@@ -126,17 +126,15 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
     assert.match(l.warning!, why);
     assert.ok(l.heldAt && l.body && (await pendingApprovals()).some((a) => a.id === id));
   };
-  facts({ quote: "We open on Sundays too" }, 3);
+  facts({ quote: "We open on Sundays too" }, 2);
   await held("Bravo Eyes", /isn't on their website/);
-  facts({ aboutThem: "no", quote: "" }, 3); // the checker may not wave through a sentence that starts with "Your"
+  facts({ aboutThem: "no", quote: "" }, 2); // the checker may not wave through a sentence that starts with "Your"
   await held("Charlie Eyes", /isn't on their website/);
-  facts({ offered: "no" }, 4);
+  facts({ offered: "no" }, 3);
   await held("Delta Eyes", /isn't on your list/);
-  facts({ haveIt: "yes" }, 4);
+  facts({ haveIt: "yes" }, 3);
   await held("Echo Eyes", /already have/);
   facts();
-  write(GOOD.replace("NAME", "Other Shop"));
-  await held("Yankee Eyes", /different business/);
   write(GOOD.replace("questions from parents", "your patients")); // the offer may not say anything about them
   const n = api.requests.length;
   const id = lead("Busy Eyes");
@@ -302,23 +300,23 @@ test("an error shows on the lead at once, the owner hears about several in a row
   O.saveOutreach({ auto: false });
 });
 
-test("with enough leads ready, research still completes known ones, up to 150 websites a day, but adds no new ones", async () => {
+test("with enough leads ready, research still completes known ones, up to 500 websites a day, but adds no new ones", async () => {
   mock.timers.setTime(Date.parse("2026-12-16T15:00:00Z"));
   on();
   await M.mailTick();
   for (let i = 0; i < 50; i++) lead(`Ready${i} Eyes`);
-  for (let i = 0; i < 160; i++) lead(`Gap${i} Eyes`, { email: "" });
+  for (let i = 0; i < 510; i++) lead(`Gap${i} Eyes`, { email: "" });
   sites["gap0.example"] = page("Gap0 Eyes", "info@gap0.example");
   let looked = 0;
   P.places.read = async () => (looked++, []);
   const gaps = () => O.all().filter((l) => l.name.startsWith("Gap"));
   await A.research();
   assert.equal(gaps().find((l) => l.name === "Gap0 Eyes")!.email, "info@gap0.example");
-  assert.equal(gaps().filter((l) => l.readAt).length, 150);
+  assert.equal(gaps().filter((l) => l.readAt).length, 500);
   mock.timers.setTime(Date.parse("2026-12-17T15:00:00Z"));
   await M.mailTick();
   await A.research();
-  assert.equal(gaps().filter((l) => l.readAt).length, 160);
+  assert.equal(gaps().filter((l) => l.readAt).length, 510);
   assert.equal(looked, 0);
 });
 
@@ -334,4 +332,48 @@ test("rules: companies, domains and time zones", () => {
   assert.equal(at("2026-12-02T15:30:00Z", "US", "FL"), true);
   assert.equal(at("2026-12-02T15:30:00Z", "US"), false); // state not known
   assert.equal(at("2026-12-02T16:00:00Z", "UK"), false);
+});
+
+test("an email that fails the check is written again with the reason, at most twice; waiting drafts can go back in the queue", async () => {
+  mock.timers.setTime(Date.parse("2026-12-21T15:00:00Z"));
+  on({ autoLimit: 20 });
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  const asked: string[] = [];
+  write(GOOD.replace("NAME", "Other Shop"));
+  api.mail = ((old) => (p: string) => (asked.push(p), old!(p)))(api.mail);
+  facts();
+  const pass = api.facts!;
+  let checks = 0;
+  const check = (n: number) => {
+    asked.length = checks = 0;
+    const bad = (facts({ quote: "We open on Sundays too" }, 2), api.facts!);
+    api.facts = (p) => (checks++ < n ? bad(p) : pass(p));
+  };
+  sites["zebra.example"] = page("Zebra Eyes & Co");
+  const id = lead("Zebra Eyes and Co, LLC.", { website: "https://zebra.example", email: "info@zebra.example" });
+  check(1);
+  await go();
+  assert.equal(O.get(id).state, "sent", O.get(id).warning);
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /Refused: “Your children's eye tests run every Saturday\.” isn't on their website/);
+  assert.match(O.get(id).sentText!, /\n\nHi Zebra Eyes and Co team,\n\nYour children's/); // whatever name the writer used
+
+  sites["yeti.example"] = page("Yeti Vision");
+  const held = lead("Yeti Eyes", { website: "https://yeti.example", email: "info@yeti.example" });
+  check(99);
+  await go();
+  assert.equal(O.get(held).state, "drafted");
+  assert.equal(asked.length, 3);
+  const edited = lead("Edited Eyes");
+  O.changeLead(edited, { subject: "Test data", body: "Test data" });
+  const n = O.redoDrafts();
+  assert.ok(n >= 1);
+  assert.equal(O.get(edited).state, "drafted"); // the owner's own words stay
+  assert.deepEqual([O.get(held).state, O.get(held).body, O.get(held).heldAt], ["new", undefined, undefined]);
+  for (const l of O.all("new")) if (l.id !== held) O.change(l.id, { skip: "Test data" });
+  mock.timers.setTime(Date.parse("2026-12-22T15:00:00Z"));
+  check(0);
+  await go();
+  assert.equal(O.get(held).state, "sent", O.get(held).warning);
+  assert.match(O.get(held).sentText!, /\n\nHello,\n\nYour children's/); // their website has another name
 });

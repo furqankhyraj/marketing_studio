@@ -20,7 +20,8 @@ import { paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
 const FEW = 50; // fewer usable leads than this: look for more
-const VISITS = 150; // websites a day, for research
+const VISITS = 500; // websites a day, for research
+const REWRITES = 2; // after the first version fails the fact check
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
@@ -107,15 +108,13 @@ export async function autoNext(now = Date.now()) {
     busy = false;
   }
 }
-async function handle(l: Lead, now: number) {
-  change(l.id, { autoAt: nowIso(), warning: undefined });
-  const domain = mailDomain(l.email);
-  if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
+/** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
+export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string }> {
   let site: Site | undefined;
   let why: string | undefined;
   try {
     site = await readSite(l.website);
-    if (site.noSales) return void change(l.id, { skip: "Their website says no sales emails" });
+    if (site.noSales) return { skip: "Their website says no sales emails" };
     const company = l.country === "UK" ? companyOnSite(site.text, l.name) : "";
     if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
     else if (company === undefined) why = "Their website doesn't show that they're a registered company";
@@ -123,17 +122,32 @@ async function handle(l: Lead, now: number) {
     why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
   }
   const text = site?.text.slice(0, TEXT);
-  if (why && bookIdea(l)) return void change(l.id, { skip: why }); // without their website there is nothing true to write
-  const { claims, ...w } = bookIdea(l) ? await composeBook(l, { ...site!, text: text! }) : { ...(await compose(l, why ? undefined : text)), claims: undefined };
-  if (!why && !claims && !mentions(w.body.split("\n")[0], l.name)) why = "The email greets a different business: it may have a new name";
-  if (!why) {
-    why = await factCheck(l, claims ?? sentences(w.subject, w.body), text!);
-    failed = 0;
+  if (bookIdea(l)) {
+    if (why) return { skip: why }; // without their website there is nothing true to write
+    const { claims, ...w } = await composeBook(l, { ...site!, text: text! });
+    return { w, why: await factCheck(l, claims, text!) };
   }
+  if (why) return { w: await compose(l), why };
+  let w = await compose(l, text);
+  const check = () => factCheck(l, sentences(w.subject, w.body.split("\n").slice(1).join("\n")), text!); // without the greeting: its name was found on their website
+  const first = (why = await check());
+  for (let n = 0; why && n < REWRITES; n++) {
+    w = await compose(l, text, { ...w, why });
+    why = await check();
+  }
+  return { w, why, first };
+}
+async function handle(l: Lead, now: number) {
+  change(l.id, { autoAt: nowIso(), warning: undefined });
+  const domain = mailDomain(l.email);
+  if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
+  const r = await prepare(l);
+  if ("skip" in r) return void change(l.id, { skip: r.skip });
+  failed = 0;
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || blocked(fresh) || off()) return;
-  await release({ ...fresh, ...w, warning: undefined }, why, now);
+  await release({ ...fresh, ...r.w, warning: undefined }, r.why, now);
 }
 /** The one follow-up to an e-book idea. Their answer, if any, is in the mailbox by now: off() checks that it was read. */
 async function followUp(l: Lead, now: number) {
