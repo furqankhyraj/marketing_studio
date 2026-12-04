@@ -18,13 +18,14 @@ export function parseHn(json: string): (FeedItem & { points: number; comments: n
 }
 
 const SMALL = new Set("a an and are as at be by for from has have how in into is it its new of on or says that the their this to was what when why will with you your after over more than now says".split(" "));
-const words = (t: string) => new Set(t.toLowerCase().replace(/['’]s\b/g, "").match(/[a-z0-9]{2,}/g)?.filter((w) => !SMALL.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")) ?? []);
+export const titleWords = (t: string) => new Set(t.toLowerCase().replace(/['’]s\b/g, "").match(/[a-z0-9]{2,}/g)?.filter((w) => !SMALL.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")) ?? []);
 /** Two headlines about the same event: they share most of their meaningful words. */
-export function sameStory(a: string, b: string): boolean {
-  const x = words(a), y = words(b);
-  const shared = [...x].filter((w) => y.has(w)).length;
-  return shared >= 3 && shared / Math.min(x.size, y.size) >= 0.5;
+export function sameTitle(x: Set<string>, y: Set<string>, share = 0.5): boolean {
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared >= 3 && shared / Math.min(x.size, y.size) >= share;
 }
+export const sameStory = (a: string, b: string) => sameTitle(titleWords(a), titleWords(b));
 const host = (u: string) => new URL(u).hostname.replace(/^www\./, "");
 const cleanUrl = (u: string) => u.replace(/[?#].*$/, "").replace(/\/$/, "");
 

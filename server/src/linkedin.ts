@@ -12,18 +12,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
-import * as cheerio from "cheerio";
 import type { Express, Request } from "express";
 import type { Brand, LinkedInCalendarItem, LinkedInCard, LinkedInDraft, LinkedInNote, LinkedInSettings, LinkedInTopic } from "../../shared/types.ts";
 import { fileUrlFor, HOSTED, localPathForUrl, nowIso, SERVER_URL, UPLOADS_DIR, WEB_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
-import { htmlToText } from "./answer-core.ts";
 import { lintCopy } from "./copy.ts";
 import { atLocal, localDate, parseHm } from "./dailyjobs-core.ts";
 import { dashboardOnly } from "./engage.ts";
 import { dailyEmailOf, mailProvider, sendMail } from "./digest-email.ts";
 import { fetchPublicText } from "./fetch-asset.ts";
+import { moreSources, search } from "./web/news.ts";
+import { politeGet, readPage as openPage } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, LinkedInError, publishImagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
 import { buildPostPrompt, checkPost, cleanCard, cleanSettings, contentHash, defaultSettings, MAX_TEXT, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, type SourceText, type WrittenPost } from "./linkedin-core.ts";
@@ -39,7 +39,9 @@ export const deps = {
   ask: (system: string, user: string) => askJson(system, user, 16_000),
   agent: runRole,
   available: () => llmAvailable(),
-  read: (url: string) => fetchPublicText(url),
+  read: (url: string) => (url.startsWith("https://hn.algolia.com/api/") ? fetchPublicText(url) : politeGet(url).then((r) => r.body)), // feeds, and Hacker News' public API
+  page: (url: string) => openPage(url).then((p) => p.text),
+  news: search,
   mail: (to: string[], subject: string, html: string, text: string) => sendMail(to, subject, html, text),
   mailReady: () => mailProvider().kind !== "none" && !mailProvider().missing.length,
 };
@@ -52,6 +54,8 @@ CREATE TABLE IF NOT EXISTS linkedin_notes (id TEXT PRIMARY KEY, brand_id TEXT NO
 CREATE TABLE IF NOT EXISTS linkedin_drafts (id TEXT PRIMARY KEY, brand_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS linkedin_runs (brand_id TEXT NOT NULL, date TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (brand_id, date));
 `);
+
+moreSources.push(() => (db.db.prepare("SELECT data FROM linkedin_settings").all() as any[]).flatMap((r) => (JSON.parse(r.data).topics ?? []).flatMap((t: LinkedInTopic) => t.feeds ?? [])));
 
 // ---------- store ----------
 const brandOr404 = (id: string): Brand => {
@@ -126,22 +130,17 @@ function imageBytes(d: LinkedInDraft): Buffer {
 }
 
 // ---------- writing ----------
-function pageText(html: string): string {
-  const $ = cheerio.load(html);
-  $("script,style,noscript,nav,header,footer,aside,form,svg").remove();
-  // through HTML, not .text(): that glues neighbouring elements together and breaks word-for-word quotes
-  const text = (sel: string) => htmlToText($(sel).first().html() ?? "").replace(/\s+/g, " ").trim();
-  return text("article") || text("main") || text("body");
-}
 const recentLines = (brandId: string) => listDrafts(brandId, 14).map((d) => `${d.text.split("\n")[0].slice(0, 160)}${d.card ? ` (picture: ${d.card.layout}${d.card.object ? `, ${d.card.object}` : ""})` : ""}`);
 const quiet = (what: string) => (e: any) => (console.warn(`[linkedin] ${what}: ${e?.message ?? e}`), []);
-const readPage = (url: string) => deps.read(url).then(pageText).catch(() => "");
+const readPage = (url: string) => deps.page(url).catch(() => "");
 export interface Research { stories: Story[]; findings?: Findings; missed?: string } // missed: why the web wasn't searched
 /** Current stories that fit the topic, strongest first. The researcher searches the web; if that can't run, the feeds are used alone. */
 export async function research(brandId: string, topic: LinkedInTopic, now = new Date(), productPage = ""): Promise<Research> {
   const s = settingsOf(brandId);
   const used = new Set(listDrafts(brandId, 60).flatMap((d) => [d.trend?.url ?? "", ...d.evidence.map((e) => d.sources.find((x) => x.id === e.sourceId)?.url ?? "")]).filter(Boolean));
   const lists = await Promise.all([...topic.feeds.map((f) => deps.read(f).then(parseFeed).catch(quiet(`feed ${f}`))), deps.read(hnUrl(now)).then(parseHn).catch(quiet("Hacker News"))]);
+  // Studio's own news index adds stories from outside this topic's feeds
+  lists.push(deps.news(`${topic.name} ${topic.brief}`, { days: 10, limit: 25, cover: 0.2 }).map((h) => ({ title: h.title, url: h.url, summary: h.snippet, at: h.at })));
   const stories = rankStories(lists.flat(), used, now);
   const recent = recentLines(brandId);
   let missed: string;

@@ -3,6 +3,7 @@ data
 docs
 assets
 renderer
+browser
 voice
 hyperframes
 web/dist

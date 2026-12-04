@@ -153,6 +153,7 @@ const OWNER_ONLY: [string, RegExp][] = [
   ["POST", /^\/api\/settings\//],
   ["*", /^\/api\/storage/],
   ["*", /^\/api\/company/i],
+  ["*", /^\/api\/web\//i], // the server reads web pages for the caller
   ["*", /^\/api\/users/],
   ["*", /^\/api\/mcp\/config$/],
   ["PUT", /^\/api\/linkedin\/app$/], // the Studio's LinkedIn app keys

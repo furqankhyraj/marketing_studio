@@ -1,0 +1,9 @@
+{
+  "name": "social-mcp-studio-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Opens one public web page at a time in Chromium and returns its HTML. Runs apart from Studio, with no access to its data.",
+  "scripts": { "start": "node server.mjs", "test": "node --test" },
+  "dependencies": { "playwright-core": "^1.50.0" }
+}
