@@ -118,6 +118,7 @@ test("checks: quotes must be word for word, figures must come from news or notes
   assert.equal(run({ text: BODY.replace("Ledgerly", "It") }), "", "a product is only mentioned where it fits");
   assert.match(run({ card: { layout: "object", object: "cash", headline: "قرض" } }), /Latin/);
   assert.match(run({ text: "Too short." }), /words/);
+  assert.deepEqual(C.cleanCard({ layout: "number", number: "$4.2", headline: "million stolen on cards", highlight: "million stolen", object: "card" }), { layout: "number", number: "$4.2M", headline: "stolen on cards", highlight: "stolen", object: "card" });
   assert.match(run({ text: `${BODY}\n\n${"This goes on and on like a lecture. ".repeat(6)}` }), /write 40 to 70/);
   assert.match(run({ text: BODY.replace("Ledgerly lets you", "Ledgerly says you can") }), /own product/);
   assert.match(run({ text: BODY.replace("Ledgerly", "My position: Ledgerly") }), /My position/);
