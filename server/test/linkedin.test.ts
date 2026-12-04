@@ -21,6 +21,7 @@ const I = await import("../src/linkedin-image.ts");
 const T = await import("../src/linkedin-trends.ts");
 const A = await import("../src/linkedin-team.ts");
 const R = await import("../src/web/read.ts");
+const { littleText } = await import("../src/linkedin-api.ts");
 const { safeNext } = await import("../src/hosted.ts");
 const db = await import("../src/db.ts");
 const sharp = (await import("sharp")).default;
@@ -43,7 +44,8 @@ before(() => {
     if (url.endsWith("/v2/userinfo")) return json({ sub: "abc123", name: "Sample Owner" });
     if (url.includes("registerUpload")) return json({ value: { asset: "urn:li:digitalmediaAsset:1", uploadMechanism: { "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest": { headers: {}, uploadUrl: "https://api.linkedin.com/mediaUpload/1" } } } });
     if (url.includes("/mediaUpload/")) return new Response("", { status: 201 });
-    if (url.endsWith("/v2/ugcPosts")) return postReply();
+    if (url.endsWith("/v2/ugcPosts") || url.endsWith("/rest/posts")) return postReply();
+    if (url.endsWith("/rest/images?action=initializeUpload")) return json({ value: { image: "urn:li:image:1", uploadUrl: "https://www.linkedin.com/dms-uploads/mediaUpload/1" } });
     return json({ message: `unhandled ${url}` }, 500);
   }) as typeof fetch;
 });
@@ -80,8 +82,8 @@ beforeEach(() => {
     return job.check(role === "researcher" ? research : reviews.shift() ?? { wrong: [], weak: [], checked: "Facts and picture" });
   }) as any;
   L.deps.ask = async (sys, u) => {
-    if (sys === A.STRATEGY_SYSTEM) return { ...plan, sourceId: u.match(/<source id="(\w+)"/)![1] };
-    if (sys === T.RESEARCH_SYSTEM) return { picks: [{ id: "s1", why: "x" }] };
+    if (sys.startsWith(A.STRATEGY_SYSTEM)) return { ...plan, sourceId: u.match(/<source id="(\w+)"/)![1] };
+    if (sys.startsWith(T.RESEARCH_SYSTEM)) return { picks: [{ id: "s1", why: "x" }] };
     prompts.push(u);
     return answers.shift() ?? good();
   };
@@ -382,6 +384,94 @@ test("expiry notices: 10 days, 3 days and when it has ended, once each", async (
   db.db.prepare("DELETE FROM linkedin_accounts").run();
 });
 
+// ---------- company page ----------
+const SITE = "We set up and upgrade trade finance systems for banks. Our team has finished projects in 6 countries. A letter of credit is refused when a name is written differently on the invoice. Client names stay private, and the work is done by certified consultants.";
+const pagePost = () => ({ ...good(), text: "One misspelled name can stop a payment.\n\nBanks refuse a letter of credit when a name is written differently on the invoice. We set up and upgrade the systems that check this for banks.\n\nRead the names aloud before you send the papers.", card: { layout: "object", headline: "One letter stopped the payment", object: "receipt" }, evidence: [{ claim: "refused", sourceId: "site1", quote: "refused when a name is written differently on the invoice" }] });
+function companyPage(id: string, settings: any = {}) {
+  brand(id);
+  L.deps.site = async () => SITE;
+  L.setSettings(L.pageOf(id), { page: { name: "Sample Company", url: "https://www.linkedin.com/company/1234567/admin/dashboard/" }, rules: "Countries may be named, banks never.", timezone: "Asia/Karachi", topics: [{ name: "Trade", brief: "Trade finance", feeds: [], pages: ["https://company.example.test/a", "https://company.example.test/b"] }], ...settings });
+  return L.pageOf(id);
+}
+
+test("company page: own topics, drafts and days; its posts come from the company's own pages and never repeat the profile's stories", async () => {
+  const p = companyPage("p1");
+  assert.deepEqual([L.settingsOf(p).days, L.settingsOf("p1").days.length, L.settingsOf("p1").topics[0].id], [[2, 4], 7, "fintech"]);
+  assert.throws(() => L.setSettings(p, { topics: [{ name: "X", feeds: [] }] }), /company's own website/);
+  const mine = await L.createDraft("p1", { origin: "manual" });
+  let told = "";
+  const ask = L.deps.ask;
+  L.deps.ask = async (sys, u) => { told += sys + u; return ask(sys, u); };
+  answers = [pagePost()];
+  const d = await L.createDraft(p, { origin: "manual" });
+  assert.ok(told.includes("COMPANY PAGE OF Sample Company") && told.includes("banks never"));
+  assert.ok(told.includes(mine.text.split("\n")[0]), "the profile's posts are listed as recent");
+  assert.ok(!told.includes(mine.trend!.url), "a story already told on the profile isn't offered again");
+  assert.deepEqual([d.sources.map((s) => s.kind), L.listDrafts("p1").length, L.listDrafts(p).length], [["site"], 1, 1]);
+  assert.throws(() => L.getDraft("p1", d.id), /not found/);
+  const check = (x: any) => C.checkPost({ ...pagePost(), ...x }, { sources: [{ id: "site1", kind: "site", title: "", text: SITE }, { id: "news1", kind: "news", title: "", text: ARTICLE }], topic: TOPIC, company: true }).problems.join();
+  assert.equal(check({}), "");
+  assert.match(check({ text: pagePost().text.replace("We set", "I set") }), /never "I"/);
+  assert.match(check({ evidence: good().evidence }), /quote from a site source/);
+
+  // the same picture design never comes twice in a row when there's another
+  const { card: same, ...words } = pagePost();
+  answers = [{ ...words, cards: [same, { layout: "paper", headline: "Who checked this?", title: "Invoice", rows: [{ label: "Name", value: "Wrong" }, { label: "Goods", value: "Right" }], blank: "Checked by", note: "Nobody." }] }];
+  const second = await L.createDraft(p, { origin: "manual" });
+  assert.equal(second.card!.layout, "paper");
+  L.skipDraft(p, second.id);
+
+  // twice a week: Tuesday and Thursday
+  L.setSettings(p, { enabled: true, time: "08:00" });
+  mails = [];
+  for (const date of ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]) { answers = [pagePost()]; await L.linkedinTick(new Date(`${date}T04:00:00Z`)); }
+  assert.equal(L.listDrafts(p).length, 4);
+  assert.ok(mails.every((m) => m.subject.startsWith("Approve the company page post") && m.html.includes("on=page")) && mails.length === 2);
+  assert.deepEqual(mails[0].to, ["owner@example.test"], "the profile's address is used when the page has none");
+  L.setSettings(p, { enabled: false });
+  const two = [TOPIC, { ...TOPIC, id: "b" }];
+  assert.notEqual(C.topicFor(two, "2026-12-08", [2, 4])!.id, C.topicFor(two, "2026-12-10", [2, 4])!.id);
+});
+
+test("company page without LinkedIn's approval: an approved post waits for the owner, with one reminder at its time", async () => {
+  const p = companyPage("p2");
+  connect("p2");
+  answers = [pagePost()];
+  const d = await L.createDraft(p, { origin: "manual" });
+  await assert.rejects(L.approveAndPost(p, d.id, "old", "owner"), /changed since/);
+  const at = new Date(Date.now() + 3600_000).toISOString();
+  assert.equal((await L.approveAndPost(p, d.id, d.contentHash, "owner", at)).status, "ready");
+  await assert.rejects(L.editDraft(p, d.id, { text: "Changed" }), /can't be edited/);
+  assert.deepEqual(L.calendar("p2", "", "").map((i) => [i.id, i.status, i.page]), [[d.id, "ready", true]]);
+  mails = [];
+  await L.publishDue();
+  assert.equal(mails.length, 0);
+  const due = new Date(Date.parse(at) + 5 * 3600_000);
+  await Promise.all([L.publishDue(due), L.publishDue(due)]);
+  await L.publishDue(due);
+  assert.deepEqual([mails.length, mails[0].subject.startsWith("Time to post on the company page")], [1, true]);
+  assert.equal(L.unschedule(p, d.id).remindedAt, undefined);
+  await L.approveAndPost(p, d.id, d.contentHash, "owner");
+  assert.equal(L.markPosted(p, d.id).status, "posted");
+  assert.throws(() => L.markPosted(p, d.id), /isn't waiting/);
+  assert.equal(calls.length, 0, "nothing was sent to LinkedIn");
+});
+
+test("company page once LinkedIn allows it: posts as the organization, and never through the profile's connection", async () => {
+  const p = companyPage("p3");
+  connect(p);
+  db.db.prepare("UPDATE linkedin_accounts SET member_id = '1234567' WHERE brand_id = ?").run(p);
+  answers = [pagePost()];
+  const d = await L.createDraft(p, { origin: "manual" });
+  assert.equal((await L.approveAndPost(p, d.id, d.contentHash, "owner")).status, "posted");
+  const sent = calls.find((c) => c.url.endsWith("/rest/posts"))!.body;
+  assert.deepEqual([sent.author, sent.content.media.id, sent.lifecycleState, posts().length], ["urn:li:organization:1234567", "urn:li:image:1", "PUBLISHED", 0]);
+  assert.ok(sent.commentary.endsWith("#Fintech #Invoicing #FinanceTeams"));
+  assert.equal(littleText("Pay (now) #Fintech a_b C# *x*"), "Pay \\(now\\) #Fintech a\\_b C\\# \\*x\\*");
+  db.deleteBrand("p3");
+  assert.equal(L.listDrafts(p).length, 0, "deleting the brand deletes its page posts");
+});
+
 // ---------- routes ----------
 test("sign-in: one-use state, tied to the person who started it; tokens can't connect or approve; secrets never come back", async () => {
   const prev = { actor: "dashboard", user: "u1" };
@@ -414,6 +504,18 @@ test("sign-in: one-use state, tied to the person who started it; tokens can't co
     scope = "openid,profile";
     const third = new URL(((await (await hit("POST", "/api/brands/h1/linkedin/connect")).json()) as any).url).searchParams.get("state")!;
     assert.match((await hit("GET", `/api/linkedin/callback?code=c&state=${third}`)).headers.get("location")!, /error=.*Share/);
+
+    // the page has its own app and permission, and an API token can't approve there either
+    companyPage("h2");
+    assert.equal((await hit("POST", "/api/brands/h2/linkedin-page/connect")).status, 409, "the profile's app isn't used");
+    assert.equal((await hit("PUT", "/api/linkedin/app", { clientId: "test-page-app", clientSecret: "test-page-secret", page: true })).status, 200);
+    const pageUrl = new URL(((await (await hit("POST", "/api/brands/h2/linkedin-page/connect")).json()) as any).url);
+    assert.deepEqual([pageUrl.searchParams.get("client_id"), pageUrl.searchParams.get("scope")], ["test-page-app", "w_organization_social"]);
+    scope = "w_organization_social";
+    assert.match((await hit("GET", `/api/linkedin/callback?code=c&state=${pageUrl.searchParams.get("state")}`)).headers.get("location")!, /on=page&connected=1/);
+    assert.equal((db.db.prepare("SELECT member_id FROM linkedin_accounts WHERE brand_id = 'h2:page'").get() as any).member_id, "1234567");
+    assert.equal((await hit("GET", "/api/brands/h2:page/linkedin")).status, 404);
+    for (const a of ["approve", "posted", "unschedule"]) assert.equal((await hit("POST", `/api/brands/h2/linkedin-page/drafts/x/${a}`, {}, "agent-token")).status, 403);
 
     const d = await L.createDraft("h1", { origin: "manual" });
     for (const p of [`/api/brands/h1/linkedin/drafts/${d.id}/approve`, `/api/brands/h1/linkedin/drafts/${d.id}/unschedule`, "/api/brands/h1/linkedin/connect"]) assert.equal((await hit("POST", p, { contentHash: d.contentHash }, "agent-token")).status, 403);

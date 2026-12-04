@@ -56,7 +56,7 @@
 |---|---|
 | **Create** | Reels in 15 styles with voiceover and captions, carousels, stories, image posts and Pinterest pins. Or post your own designs unchanged. |
 | **Research** | Competitors, their ads, and a plan you can apply to the brand. |
-| **Publish** | Instagram, Facebook Pages and LinkedIn profiles on schedule. Pinterest through a publishing agent. |
+| **Publish** | Instagram, Facebook Pages and LinkedIn profiles on schedule. LinkedIn company pages by hand until LinkedIn approves your app. Pinterest through a publishing agent. |
 | **Reply** | Instagram comment-to-DM automation, thank-you replies, and answers from approved facts. |
 | **Sell** | Product data from Shopify and Etsy, approved offers with tracked links, and Meta ads that start paused. |
 | **Languages** | English, Urdu, Roman Urdu and Arabic. |
@@ -302,7 +302,7 @@ Approval emails need the server's mail settings: `MAIL_FROM` plus either `RESEND
 
 #### 3. Daily draft
 
-LinkedIn belongs to a Studio brand, so make one for the profile first (its colours are used on the images). Then in Studio → LinkedIn → Daily draft:
+LinkedIn belongs to a Studio brand, so make one for the profile first (its colours are used on the images). Then in Studio → LinkedIn → My profile → Daily draft:
 
 Set the time, timezone, audience and topics. Each topic has its own news feeds, and can name one product of yours with its page.
 
@@ -318,6 +318,21 @@ The server can't read the repositories. Real work reaches posts as notes: add th
 - [Getting access](https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access)
 - [Authorization code flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow)
 - [Create an app for a LinkedIn Page](https://www.linkedin.com/help/linkedin/answer/a1667239)
+
+</details>
+
+**LinkedIn company page.** Studio → LinkedIn → Company page has its own topics, days (Tuesday and Thursday at first), rules and drafts. Its posts come from pages of your own website, tied to a news story when one fits, and don't repeat the stories on your profile. Until LinkedIn lets Studio post to the page, an approved post waits as "Ready to post" with its text, image and a link to the page. If you chose a time, you get an email then.
+
+<details><summary><b>Posting to a company page automatically</b></summary>
+
+This needs LinkedIn's Community Management API, which LinkedIn reviews and gives only to registered organizations ([requirements](https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review)).
+
+1. Create a second LinkedIn app for the company page. It can't have any other product, so the app for your profile won't do.
+2. A super admin of the page opens the app's verification link and approves it, within 30 days.
+3. Under **Products**, request the **Community Management API**. The form needs a verified business email, the organization's legal name and registered address, its website and its privacy policy. If LinkedIn refuses, a new request needs a new app.
+4. Under **Auth**, add the redirect address shown in Studio, then save the app's keys in Studio → LinkedIn → Company page → App keys.
+5. Save the page's address from its admin screen (it has the page's number), then press **Connect LinkedIn**.
+6. Development access is for building and testing, for up to 12 months. Standard access needs a second review, with a screen recording and a test login.
 
 </details>
 

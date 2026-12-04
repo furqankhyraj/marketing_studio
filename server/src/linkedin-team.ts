@@ -34,7 +34,7 @@ export const tagOf = (v: unknown) => {
 };
 
 /** `readable` says whether the server itself can read an article, because every fact is later checked against its text. */
-export function researchJob(o: { topic: LinkedInTopic; audience: string; date: string; recent: string[]; stories: Story[]; used: Set<string>; readable: (url: string) => Promise<boolean> }): AgentJob<Findings> {
+export function researchJob(o: { topic: LinkedInTopic; audience: string; date: string; recent: string[]; stories: Story[]; used: Set<string>; told?: (title: string) => boolean; readable: (url: string) => Promise<boolean>; extra?: string }): AgentJob<Findings> {
   const line = (s: Story) => `- ${s.at.slice(0, 10)} | ${s.title} | ${s.url} | ${heat(s)}`;
   const own = o.stories.filter((s) => s.summary).slice(0, 60);
   const wide = o.stories.filter((s) => !s.summary).slice(0, 25);
@@ -45,7 +45,7 @@ export function researchJob(o: { topic: LinkedInTopic; audience: string; date: s
 3. Keep the 3 to 5 stories a busy reader would repeat to a colleague at lunch: money, time, jobs, risk, a result nobody expected. Each needs one hard fact (a figure, a result, a decision). Leave out product announcements, funding rounds, press releases, sponsored articles, opinion, politics, tragedy, anything that needs technical knowledge to be interesting, and anything close to a recent post. Most should be this week's news. An original report or survey from this year (kind "report") is fine when its figure is more striking and the problem is in the news now.
 4. Find out which hashtags people in this field really use on LinkedIn now (search for it). Give 5 to 8: some broad, some specific to the field, some specific to the stories. Never a company's own slogan.
 Use only what you read. Never guess a date, a figure or a link. ${DATA}
-Hand in with save_work.`,
+Hand in with save_work.${o.extra ?? ""}`,
     prompt: [
       `TODAY: ${o.date}`,
       `TOPIC: ${o.topic.name}. ${o.topic.brief}`,
@@ -66,7 +66,7 @@ Hand in with save_work.`,
       const problem = async (l: Lead, i: number) => {
         if (!/^https:\/\/[^\s]+\.[^\s]+$/.test(l.url)) return "the link must be a full https address";
         if (all.findIndex((x) => x.url === l.url) !== i) return "the same article twice";
-        if (o.used.has(l.url)) return "used in an earlier post";
+        if (o.used.has(l.url) || o.told?.(l.title)) return "used in an earlier post";
         const age = (Date.parse(o.date) - Date.parse(l.published)) / 86400_000;
         if (!(age >= -1 && age <= MAX_AGE_DAYS[l.kind])) return `not published in the last ${MAX_AGE_DAYS[l.kind]} days`;
         return (await o.readable(l.url)) ? "" : "Studio can't read this page, so its facts can't be checked: find another article on the same story";
@@ -114,7 +114,7 @@ export function checkPlan(raw: any, sources: SourceText[], mustMention = false):
 
 // ---------- reviewer ----------
 export interface Verdict { best: number; misleading: number[]; reaction: string; wrong: string[]; weak: string[]; checked: string }
-export function reviewJob(o: { post: WrittenPost; tags: string[]; topic: LinkedInTopic; audience: string; sources: SourceText[]; images: Buffer[] }): AgentJob<Verdict> {
+export function reviewJob(o: { post: WrittenPost; tags: string[]; topic: LinkedInTopic; audience: string; sources: SourceText[]; images: Buffer[]; extra?: string }): AgentJob<Verdict> {
   const notes = (v: string[]) => v.map((x) => clip(x, 300)).filter(Boolean).slice(0, 5);
   const cited = new Set(o.post.evidence.map((e) => e.sourceId));
   const words = (c: LinkedInCard) => JSON.stringify(c);
@@ -126,7 +126,7 @@ Then write "reaction": what a busy founder really thinks in the second they see 
 Put in "weak" only what would make a busy reader scroll past: a first line that isn't surprising or isn't clear on its own, jargon, a lecturing tone, an ending that says nothing useful, a forced product mention, hashtags that don't fit, a picture that is hard to read on a phone, has text covered or cut off, or whose idea isn't clear in one second.
 For each, say exactly what to change, in one sentence. Don't ask for matters of taste: if the post is good, return both lists empty.
 The post must stay at 40 to 70 words, hashtags aside. The drawings are illustrations: an object, or the example lines on a drawn document, need no source. The figures and the headline do. ${DATA}
-Hand in with save_work.`,
+Hand in with save_work.${o.extra ?? ""}`,
     prompt: [
       `TOPIC: ${o.topic.name}`,
       `READERS: ${o.audience || "founders and technology leaders"}`,

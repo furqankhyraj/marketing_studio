@@ -46,10 +46,20 @@ const httpsUrl = (v: unknown, what: string) => {
   if (!/^https:\/\/[^\s]+\.[^\s]+$/.test(u)) throw bad(`${what} must be an https:// address`);
   return u;
 };
-export const defaultSettings = (tz: string): LinkedInSettings => ({ enabled: false, time: "08:00", timezone: tz, audience: "", signature: "", topics: [], notifyEmails: [] });
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+export const defaultSettings = (tz: string, page = false): LinkedInSettings => ({ enabled: false, days: page ? [2, 4] : EVERY_DAY, time: "08:00", timezone: tz, audience: "", signature: "", topics: [], notifyEmails: [] });
 
-export function cleanSettings(cur: LinkedInSettings, b: any): LinkedInSettings {
+export function cleanSettings(cur: LinkedInSettings, b: any, page = false): LinkedInSettings {
   const s = { ...cur };
+  if (b?.days !== undefined) {
+    s.days = EVERY_DAY.filter((d) => Array.isArray(b.days) && b.days.includes(d));
+    if (!s.days.length) throw bad("Choose at least one day");
+  }
+  if (page && b?.page !== undefined) {
+    s.page = { name: str(b.page?.name, 80), url: str(b.page?.url, 300) };
+    if (s.page.url && !companyPath(s.page.url)) throw bad("The page's address looks like https://www.linkedin.com/company/your-company");
+  }
+  if (page && b?.rules !== undefined) s.rules = str(b.rules, 2000);
   if (b?.time !== undefined) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time))) throw bad("time must be HH:MM (24-hour)");
     s.time = String(b.time);
@@ -76,8 +86,10 @@ export function cleanSettings(cur: LinkedInSettings, b: any): LinkedInSettings {
       if (seen.has(id)) throw bad(`Two topics are called "${name}"`);
       seen.add(id);
       const feeds = (Array.isArray(t?.feeds) ? t.feeds : []).filter((f: unknown) => str(f, 600)).slice(0, 10).map((f: unknown) => httpsUrl(f, `${name}: feed`));
+      const pages = page ? (Array.isArray(t?.pages) ? t.pages : []).filter((f: unknown) => str(f, 600)).slice(0, 12).map((f: unknown) => httpsUrl(f, `${name}: page`)) : [];
+      if (page && !pages.length) throw bad(`${name}: add at least one page of the company's own website`);
       const p = t?.promote;
-      return { id, name, brief: str(t?.brief, 600), feeds, ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}) };
+      return { id, name, brief: str(t?.brief, 600), feeds, ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
     });
   }
   if (typeof b?.enabled === "boolean") s.enabled = b.enabled;
@@ -85,10 +97,29 @@ export function cleanSettings(cur: LinkedInSettings, b: any): LinkedInSettings {
   return s;
 }
 
-/** Topics take turns by calendar day, so a missed day never repeats one. */
-export function topicFor(topics: LinkedInTopic[], date: string): LinkedInTopic | undefined {
-  return topics.length ? topics[Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400_000) % topics.length] : undefined;
+export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+/** Topics take turns by posting day, counted on the calendar, so a missed day never repeats one. */
+export function topicFor(topics: LinkedInTopic[], date: string, days = EVERY_DAY): LinkedInTopic | undefined {
+  const n = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400_000); // day 0 was a Thursday
+  const turn = Math.floor(n / 7) * days.length + days.filter((d) => (d + 3) % 7 < n % 7).length;
+  return topics.length ? topics[turn % topics.length] : undefined;
 }
+
+// ---------- company page ----------
+/** The part of a company page's address that identifies it. The API needs the number, which the page's admin screen shows. */
+export const companyPath = (url: string) => /^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/([\w%.-]+)/i.exec(url)?.[1];
+/** Added to every agent's instructions when the post is for a company page. */
+export const pageRules = (company: string, rules = "") => `
+
+THIS POST IS FOR THE COMPANY PAGE OF ${company}, not for a person's profile. Where these rules differ from the ones above, these win:
+- The company speaks: "we" and "our team", never "I" and never one person's name. Good work is the team's.
+- Every post teaches or offers something the company really knows or does, taken from a source of kind "site" (the company's own pages), with at least one exact quote from it in "evidence". Describe the company's work in that page's own words, and never make it bigger.
+- A current news story opens the post only when it is truly about the same problem. If none is, leave the news out and write from the site source alone: its most useful or surprising point comes first. Never imply the company worked on what happened in the news.
+- Figures may come from site sources too, but never from examples, sample data or screenshots.
+- The readers know their own field, so its everyday words are fine.
+- A plan's sourceId may be a site source.
+- Never the same picture layout as the last post: "paper" isn't required here, and fewer than 3 pictures are fine when a layout needs figures or a quote you don't have.
+- If the post comes from a guide or article on the company's site, its full https address may stand alone on the last line.${rules ? `\n- The owner's rules, which always win. Breaking one is a mistake, not a matter of style:\n${rules}` : ""}`;
 
 // ---------- sources ----------
 export interface FeedItem { title: string; url: string; summary: string; at?: string }
@@ -230,7 +261,7 @@ export function cleanCard(c: any): LinkedInCard {
 const proseWords = (t: string) => wordCount(t.replace(/(^|\s)#\w+/g, " ").replace(/https?:\/\/\S+/g, " "));
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type Checked = { post?: WrittenPost; problems: string[] };
-type CheckOptions = { sources: SourceText[]; topic: LinkedInTopic; mention?: boolean };
+type CheckOptions = { sources: SourceText[]; topic: LinkedInTopic; mention?: boolean; company?: boolean };
 /** Everything wrong with a written post; empty = it may be shown for approval. Pictures that don't pass are dropped, as long as one does. */
 export function checkPost(raw: any, o: CheckOptions): Checked {
   if (!Array.isArray(raw?.cards) || !raw.cards.length) return checkOne(raw, o);
@@ -273,6 +304,8 @@ function checkOne(raw: any, o: CheckOptions): Checked {
     if (!src) problems.push(`The picture's quote isn't in a news source word for word: "${card.quote}"`);
     else card.source = src.url ? new URL(src.url).hostname.replace(/^www\./, "") : undefined; // never the writer's wording
   }
+  if (o.company && !evidence.some((e) => byId.get(e.sourceId)!.kind === "site")) problems.push("Say something the company knows or does, with an exact quote from a site source");
+  if (o.company && /\bI(?:'|\b)/.test(text.replace(/’/g, "'"))) problems.push('The company speaks: write "we", never "I"');
   const factual = evidence.filter((e) => byId.get(e.sourceId)!.kind !== "product");
   if (!factual.length) problems.push("The post needs at least one fact from a news or note source, with its quote");
   const known = new Set(factual.flatMap((e) => figures(e.quote)));

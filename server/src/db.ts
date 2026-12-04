@@ -159,7 +159,7 @@ export function deleteBrand(id: string) {
   for (const t of ["company_tasks", "company_docs"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }
   brandOwners.delete(id);
   for (const t of ["assets", "audits", "posts", "automations", "comment_log"]) db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id);
-  for (const t of ["pins", "etsy_listings", "linkedin_accounts", "linkedin_settings", "linkedin_drafts", "linkedin_notes", "linkedin_runs"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id = ?`).run(id); } catch { /* table not created yet */ }
+  for (const t of ["pins", "etsy_listings", "linkedin_accounts", "linkedin_settings", "linkedin_drafts", "linkedin_notes", "linkedin_runs"]) try { db.prepare(`DELETE FROM ${t} WHERE brand_id IN (?, ?)`).run(id, `${id}:page`); } catch { /* table not created yet */ }
   db.prepare("DELETE FROM brands WHERE id = ?").run(id);
 }
 export interface IgCreds {

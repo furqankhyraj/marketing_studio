@@ -1559,15 +1559,19 @@ export interface LinkedInTopic {
   brief: string;                // what makes a good post on it
   feeds: string[];              // public https RSS/Atom feeds the facts come from
   promote?: { name: string; url: string; about?: string }; // product to name in the post; described only from its own page
+  pages?: string[];             // company page: the company's own pages its posts are about
 }
 export interface LinkedInSettings {
-  enabled: boolean;             // write a draft every day (nothing is ever posted without approval)
+  enabled: boolean;             // write drafts on the chosen days (nothing is ever posted without approval)
+  days: number[];               // weekdays to write on, 0 = Sunday
   time: string;                 // HH:MM local
   timezone: string;
   audience: string;
   signature: string;            // name shown on the image
   topics: LinkedInTopic[];
   notifyEmails: string[];       // who is asked to approve (default: the daily email's recipients)
+  page?: { name: string; url: string }; // company page: its name and its address on LinkedIn
+  rules?: string;               // company page: the owner's own rules for every post
 }
 /** Real material from the owner (recent work, figures they vouch for). Facts in notes may be used in posts. */
 export interface LinkedInNote { id: ID; text: string; topicId?: string; createdAt: string; expiresAt: string }
@@ -1589,10 +1593,10 @@ export interface LinkedInCard {
   quote?: string;               // quote: exact words from a source…
   source?: string;              // …and where they're from
 }
-export interface LinkedInSource { id: string; title: string; url?: string; kind: "news" | "note" | "product" }
+export interface LinkedInSource { id: string; title: string; url?: string; kind: "news" | "note" | "product" | "site" }
 export interface LinkedInEvidence { claim: string; sourceId: string; quote: string }
 /** A scheduled or posted LinkedIn post, for the Calendar. */
-export interface LinkedInCalendarItem { id: ID; status: LinkedInDraft["status"]; at: string; title: string }
+export interface LinkedInCalendarItem { id: ID; status: LinkedInDraft["status"]; at: string; title: string; page: boolean }
 /** How the agents made a post: what they looked at and decided. */
 export interface LinkedInTeamNotes {
   research?: string;            // absent when the web research couldn't run
@@ -1604,7 +1608,7 @@ export interface LinkedInTeamNotes {
 }
 export interface LinkedInDraft {
   id: ID;
-  brandId: ID;
+  brandId: ID;                  // "<brand>:page" for a post on the brand's company page
   date: string;                 // local YYYY-MM-DD it was written for
   topicId?: string;
   topicName?: string;
@@ -1621,8 +1625,9 @@ export interface LinkedInDraft {
   origin: "daily" | "manual" | "agent";
   trend?: { title: string; url: string; why: string; discussion?: string }; // the story it's about and what shows people are discussing it
   team?: LinkedInTeamNotes;
-  status: "pending" | "scheduled" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // unknown: LinkedIn may have posted it, check there
+  status: "pending" | "ready" | "scheduled" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // ready: approved, the owner posts it by hand. unknown: LinkedIn may have posted it, check there
   scheduledAt?: string;         // approved to go out at this time
+  remindedAt?: string;          // ready: the owner was told it's time to post it
   approval?: TextApproval;      // of exactly this text, alt text, image and time
   contentHash: string;
   postUrn?: string;

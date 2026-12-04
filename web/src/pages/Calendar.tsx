@@ -49,9 +49,9 @@ function Chip({ post, onOpen, compact }: { post: Post; onOpen: () => void; compa
 function LinkedInChip({ item, brandId, compact }: { item: LinkedInCalendarItem; brandId: string; compact?: boolean }) {
   return (
     <Link
-      to={`/linkedin?brand=${brandId}&draft=${item.id}`}
+      to={`/linkedin?brand=${brandId}${item.page ? "&on=page" : ""}&draft=${item.id}`}
       draggable={false}
-      title={`LinkedIn · ${item.title} · ${fmtTime(item.at)}`}
+      title={`LinkedIn${item.page ? " company page" : ""} · ${item.title} · ${fmtTime(item.at)}`}
       className={cx("flex w-full min-w-0 items-center gap-1.5 rounded-lg text-left font-medium shadow-sm transition hover:brightness-105", compact ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-1.5 text-xs", STATUS_CHIP[item.status === "posted" ? "posted" : "approved"])}
     >
       <span className="shrink-0 rounded bg-white/25 px-1 font-bold" aria-label="LinkedIn">in</span>
@@ -204,7 +204,7 @@ function CalendarInner({ brandId }: { brandId: string }) {
                   </div>
                   <div className="flex flex-wrap gap-0.5 sm:hidden">
                     {(byDay[dayKey(d)] ?? []).map((p) => <button key={p.id} onClick={() => setOpen(p)} className={cx("size-2 rounded-full", STATUS_CHIP[p.status])} aria-label={p.title} />)}
-                    {linkedIn.filter((i) => sameDay(new Date(i.at), d)).map((i) => <Link key={i.id} to={`/linkedin?brand=${brandId}&draft=${i.id}`} className={cx("size-2 rounded-full", STATUS_CHIP[i.status === "posted" ? "posted" : "approved"])} aria-label={`LinkedIn: ${i.title}`} />)}
+                    {linkedIn.filter((i) => sameDay(new Date(i.at), d)).map((i) => <Link key={i.id} to={`/linkedin?brand=${brandId}${i.page ? "&on=page" : ""}&draft=${i.id}`} className={cx("size-2 rounded-full", STATUS_CHIP[i.status === "posted" ? "posted" : "approved"])} aria-label={`LinkedIn: ${i.title}`} />)}
                   </div>
                 </div>
               );

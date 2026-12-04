@@ -56,12 +56,12 @@ export async function politeGet(url: string, o: { patient?: boolean; maxBytes?: 
 const WALL = /cf-chl-|challenge-platform|<title>\s*(just a moment|attention required|access denied|are you a robot)|captcha-delivery|px-captcha|_Incapsula_Resource|g-recaptcha|h-captcha|bm-verify|_abck/i;
 const PAID = /"isAccessibleForFree"\s*:\s*"?false/i;
 
-/** The readable part of a page. Through HTML, not .text(): that glues neighbouring elements together and breaks word-for-word quotes. */
-export function pageText(html: string, $ = cheerio.load(html)): string {
+/** The readable part of a page (`whole`: everything on it, not only its first article). Through HTML, not .text(): that glues neighbouring elements together and breaks word-for-word quotes. */
+export function pageText(html: string, $ = cheerio.load(html), whole = false): string {
   $("script,style,noscript,nav,header,footer,aside,form,svg,template,[role=dialog]").remove();
   $("[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i]").not("html,body,:has(h1,article,main)").not("article *,main *").remove(); // cookie banners
   const text = (sel: string) => htmlToText($(sel).first().html() ?? "").replace(/\s+/g, " ").trim();
-  return text("article") || text("main") || text("body");
+  return (!whole && text("article")) || text("main") || text("body");
 }
 /** Publishers mark the part that is for subscribers (schema.org). Only the free part is read. */
 function dropPaidPart(html: string, $: cheerio.CheerioAPI): boolean {
