@@ -340,6 +340,7 @@ The server can't read the repositories. Real work reaches posts as notes: add th
 - **Limits:** agents run only when there is work, stop at a daily limit ($3 by default, counted at API prices) and have a pause button.
 - **Questions:** when an agent needs something only you know, the board shows one plain question, the text it's about, and buttons that answer it. The agents use your answer from then on.
 - **Email:** set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` (or `RESEND_API_KEY` and `MAIL_FROM`) on the server to get each approval by email.
+- **Mailbox:** connect any IMAP mailbox in Company → Settings. Studio sorts new email and drafts replies from your own websites and approved answers. Each reply waits for your approval of its exact text. The password is stored encrypted, and links and attachments are never opened. Email text is sent to Anthropic for drafting.
 - **GitHub clones:** GitHub keeps 14 days of clone counts. Studio saves every day, using a fine-grained token with "Administration: read".
 - **Other parts of Studio** can add approvals with `registerApprovalSource` in `server/src/approvals.ts`.
 - **Try it without a key:** `server/test/standin-api.ts` answers with test data.

@@ -8,9 +8,9 @@ import { cx, fmtDateTime, mediaUrl, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
-import type { ApprovalItem, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, TaskStatus } from "../../../shared/company.ts";
+import type { ApprovalItem, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
-const TABS = [["", "Board"], ["approvals", "Approvals"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
+const TABS = [["", "Board"], ["approvals", "Approvals"], ["email", "Email"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   waiting: { label: "Needs you", tone: "amber" },
   failed: { label: "Failed", tone: "red" },
@@ -74,9 +74,10 @@ export default function CompanyPage() {
       {s?.paused && <Notice>Agents are paused. Nothing runs until you resume them.</Notice>}
       {tab === "" && (s ? <Board s={s} reload={() => state.reload(true)} /> : !state.error && <Skeleton className="h-64" />)}
       {tab === "approvals" && <Approvals onChange={() => state.reload(true)} />}
+      {tab === "email" && <Email onChange={() => state.reload(true)} />}
       {tab === "team" && s && <Team s={s} />}
       {tab === "github" && <GitHub />}
-      {tab === "settings" && <Settings onChange={() => state.reload(true)} />}
+      {tab === "settings" && <div className="space-y-8"><Settings onChange={() => state.reload(true)} /><Mailbox /></div>}
     </div>
   );
 }
@@ -425,17 +426,17 @@ function Brief({ brandId, onSaved }: { brandId: string; onSaved?: () => void }) 
 
 // ---------- approvals ----------
 const YES: Record<ApprovalItem["kind"], string> = { publish: "Approve and schedule", plan: "Approve plan", spend: "Approve spending", message: "Approve and send", delete: "Approve deletion", deploy: "Approve deploy" };
-function Approvals({ onChange }: { onChange: () => void }) {
+function Approvals({ onChange, only }: { onChange: () => void; only?: string }) {
   const [params] = useSearchParams();
   const { data, setData, error, reload } = useApi(() => request<ApprovalItem[]>("GET", "/api/company/approvals"), [], { poll: () => 15000 });
   const first = params.get("item");
-  const items = [...(data ?? [])].sort((a, b) => Number(`${b.source}:${b.id}` === first) - Number(`${a.source}:${a.id}` === first));
+  const items = (data ?? []).filter((i) => !only || i.source === only).sort((a, b) => Number(`${b.source}:${b.id}` === first) - Number(`${a.source}:${a.id}` === first));
   if (error && !data) return <p>{(error as Error).message}</p>;
   if (!data) return <Skeleton className="h-64" />;
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       {first && !data.some((i) => `${i.source}:${i.id}` === first) && <Notice>The item in that link isn't waiting any more. It was decided, or it changed.</Notice>}
-      {!items.length && <EmptyState icon={<Check className="size-6" />} title="Nothing needs your approval" />}
+      {!items.length && <EmptyState icon={<Check className="size-6" />} title={only ? "No email needs a reply" : "Nothing needs your approval"} />}
       {items.map((i) => <Approval key={`${i.source}:${i.id}`} i={i} done={(list) => { setData(list); onChange(); }} stale={() => void reload(true)} />)}
     </div>
   );
@@ -443,7 +444,18 @@ function Approvals({ onChange }: { onChange: () => void }) {
 function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[]) => void; stale: () => void }) {
   const { toast, fail } = useToast();
   const [note, setNote] = useState<string>();
+  const [draft, setDraft] = useState<string>();
   const [busy, setBusy] = useState("");
+  const saveDraft = async () => {
+    setBusy("draft");
+    try {
+      done(await request("PATCH", `/api/company/mail/${i.id}`, { draft }));
+      setDraft(undefined);
+    } catch (e) {
+      fail(e, "Couldn't save the reply");
+    }
+    setBusy("");
+  };
   const send = async (what: "approve" | "reject", body: object, ok: string) => {
     setBusy(what);
     try {
@@ -461,15 +473,23 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
       <div className="p-5">
         <div className="text-sm text-zinc-500">{[i.brandName, i.when && fmtDateTime(i.when)].filter(Boolean).join(" · ")}</div>
         <h2 dir="auto" className="content-text mt-1 text-lg font-semibold">{i.title}</h2>
-        {i.kind === "plan" ? <Doc>{i.text}</Doc> : <Text className="mt-3">{i.text}</Text>}
+        {i.about && <Text className="mt-3 max-h-72 overflow-y-auto border-s-2 border-zinc-300 ps-3 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">{i.about}</Text>}
+        {i.about && <div className="mt-5 text-sm font-semibold">Your reply</div>}
+        {i.kind === "plan" ? <Doc>{i.text}</Doc> : draft === undefined ? <Text className="mt-3">{i.text}</Text> : <Textarea autoFocus dir="auto" className="content-text mt-3 min-h-48" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Your reply, without the signature" />}
         {i.warning && <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">{i.warning}</p>}
         {note !== undefined && <Textarea autoFocus className="mt-4" placeholder="What should change?" value={note} onChange={(e) => setNote(e.target.value)} aria-label="What should change?" />}
         <div className="mt-4 flex flex-wrap gap-2">
-          {note === undefined ? (
+          {draft !== undefined ? (
+            <>
+              <Button variant="primary" size="lg" loading={busy === "draft"} disabled={!draft.trim()} onClick={saveDraft}>Save changes</Button>
+              <Button size="lg" variant="ghost" onClick={() => setDraft(undefined)}>Cancel</Button>
+            </>
+          ) : note === undefined ? (
             <>
               <Button variant="success" size="lg" className="basis-full sm:flex-1 sm:basis-auto" loading={busy === "approve"} disabled={!!busy} onClick={() => send("approve", { contentHash: i.contentHash }, "Approved")}>{YES[i.kind]}</Button>
+              {i.draft !== undefined && <Button size="lg" disabled={!!busy} onClick={() => setDraft(i.draft)}>Edit</Button>}
               {i.canSendBack && <Button size="lg" disabled={!!busy} onClick={() => setNote("")}>Ask for changes</Button>}
-              {i.kind !== "plan" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.kind === "publish" ? "Won't be published. It's kept as a draft" : "Declined")}>{i.kind === "publish" ? "Don't publish" : "Decline"}</Button>}
+              {i.kind !== "plan" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.kind === "publish" ? "Won't be published. It's kept as a draft" : i.draft !== undefined ? "Skipped. No reply is sent" : "Declined")}>{i.kind === "publish" ? "Don't publish" : i.draft !== undefined ? "Skip" : "Decline"}</Button>}
             </>
           ) : (
             <>
@@ -480,6 +500,121 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
         </div>
       </div>
     </Card>
+  );
+}
+
+// ---------- email ----------
+const MAIL_STATE: Partial<Record<MailState, string>> = { failed: "Couldn't be sorted", new: "Being sorted", info: "For information", junk: "Junk", sent: "Answered", skipped: "Skipped", stop: "Asked not to be emailed" };
+function Email({ onChange }: { onChange: () => void }) {
+  const { toast, fail } = useToast();
+  const { data: v, error, reload } = useApi(() => request<MailView>("GET", "/api/company/mail"), [], { poll: () => 15000 });
+  const [busy, setBusy] = useState("");
+  const act = async (key: string, method: "POST" | "PATCH" | "DELETE", path: string, body?: object, ok?: string) => {
+    setBusy(key);
+    try {
+      await request(method, `/api/company/mail/${path}`, body);
+      if (ok) toast("success", ok);
+    } catch (e) {
+      fail(e, "That didn't work");
+    }
+    await reload(true);
+    onChange();
+    setBusy("");
+  };
+  if (!v) return error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />;
+  const s = v.settings;
+  if (!s.passwordSet) return <EmptyState icon={<Inbox className="size-6" />} title="Connect your mailbox" action={<Link to="/company/settings#mailbox"><Button variant="primary">Open settings</Button></Link>}>Studio sorts new email and drafts replies. Nothing is sent until you approve it.</EmptyState>;
+  return (
+    <div className="space-y-8">
+      {s.error && <Notice>{s.error}. <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link></Notice>}
+      {!!s.older && <Notice>{s.older} unread {s.older === 1 ? "email was" : "emails were"} there before you connected. <button className="font-medium underline" disabled={!!busy} onClick={() => act("older", "POST", "older", {}, "They'll appear here as they are sorted")}>Sort {s.older === 1 ? "it" : "them"} too</button></Notice>}
+      <div>
+        <p className="mb-3 text-sm text-zinc-500">{s.checkedAt ? `Last checked ${relTime(s.checkedAt)}` : "Not checked yet"}. Studio looks every 5 minutes.</p>
+        <Approvals only="mail" onChange={onChange} />
+      </div>
+      {(Object.keys(MAIL_STATE) as MailState[]).map((st) => {
+        const list = v.mail.filter((m) => m.state === st);
+        return !!list.length && (
+          <section key={st}>
+            <SectionTitle right={<span className="text-sm text-zinc-500">{list.length}</span>}>{MAIL_STATE[st]}</SectionTitle>
+            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">{list.map((m) => <MailRow key={m.id} m={m} busy={busy === m.id} again={() => act(m.id, "PATCH", m.id, { retry: true })} />)}</Card>
+          </section>
+        );
+      })}
+      {!!v.noEmail.length && (
+        <section>
+          <SectionTitle>Do not email</SectionTitle>
+          <Card className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+            {v.noEmail.map((n) => (
+              <div key={n.address} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0"><b className="break-all">{n.address}</b><div className="text-zinc-500">{n.reason} · {relTime(n.at)}</div></div>
+                <Button variant="ghost" loading={busy === n.address} onClick={() => act(n.address, "DELETE", `no-email/${encodeURIComponent(n.address)}`)}>Remove</Button>
+              </div>
+            ))}
+          </Card>
+        </section>
+      )}
+    </div>
+  );
+}
+function MailRow({ m, busy, again }: { m: Mail; busy: boolean; again: () => void }) {
+  return (
+    <details className="px-4 py-3 text-sm">
+      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b> · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
+      <Text className="mt-3">{m.state === "sent" ? m.draft : m.text}</Text>
+      {["info", "junk", "skipped", "failed"].includes(m.state) && m.from && <Button className="mt-3" loading={busy} onClick={again}>{m.state === "failed" ? "Try again" : "Reply to this"}</Button>}
+    </details>
+  );
+}
+function Mailbox() {
+  const { toast, fail } = useToast();
+  const { brands } = useBrands();
+  const { data: v, reload } = useApi(() => request<MailView>("GET", "/api/company/mail"), []);
+  const [f, setF] = useState<Partial<Record<keyof MailSettings | "password", string>>>({});
+  const [busy, setBusy] = useState("");
+  const s = v?.settings;
+  useEffect(() => void (s && location.hash === "#mailbox" && document.getElementById("mailbox")?.scrollIntoView()), [!s]);
+  if (!s) return <Skeleton className="h-64" />;
+  const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(what);
+    try {
+      await fn();
+      setF({});
+      toast("success", ok);
+    } catch (e) {
+      fail(e, "Couldn't save");
+    }
+    await reload(true);
+    setBusy("");
+  };
+  const box = (k: keyof typeof f, label: string, hint?: string, type = "text") => (
+    <Field label={label} hint={hint}><Input type={type} autoComplete="off" value={f[k] ?? (k === "password" ? "" : String(s[k] ?? ""))} placeholder={k === "password" && s.passwordSet ? "Saved. Type a new one to replace it" : ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} aria-label={label} /></Field>
+  );
+  return (
+    <section id="mailbox" className="scroll-mt-24">
+      <SectionTitle>Mailbox</SectionTitle>
+      <Card className="max-w-2xl space-y-5 p-5">
+        <p className="text-sm">Studio checks this mailbox every 5 minutes, sorts new email and drafts replies. Nothing is sent until you approve it. The text of each email goes to Anthropic (Claude) to write the draft. Links and attachments are never opened.</p>
+        {s.error && <p className="text-sm text-rose-700 dark:text-rose-300">{s.error}</p>}
+        <div className="grid gap-5 sm:grid-cols-2">
+          {box("address", "Email address", undefined, "email")}
+          {box("password", "Mailbox password", "Stored encrypted. It is never shown again.", "password")}
+          {box("name", "Your name", "Shown as the sender")}
+          <div className="hidden sm:block" />
+          {box("imapHost", "Incoming server (IMAP)", "SiteGround: Site Tools → Email → Accounts → Mail Configuration → Manual Settings")}
+          {box("imapPort", "Incoming port", undefined, "number")}
+          {box("smtpHost", "Outgoing server (SMTP)")}
+          {box("smtpPort", "Outgoing port", undefined, "number")}
+        </div>
+        <Field label="Signature" hint="Goes under every reply, exactly as written here"><Textarea dir="auto" className="content-text min-h-28" value={f.signature ?? s.signature} onChange={(e) => setF({ ...f, signature: e.target.value })} aria-label="Signature" /></Field>
+        <Field label="Websites with your facts" hint="Drafts take facts only from these and the brand below. One per line, starting with https://"><Textarea value={f.sites ?? s.sites.join("\n")} onChange={(e) => setF({ ...f, sites: e.target.value })} aria-label="Websites with your facts" /></Field>
+        <Field label="Brand whose approved answers may be used"><Select value={f.brandId ?? s.brandId ?? ""} onChange={(e) => setF({ ...f, brandId: e.target.value })} aria-label="Brand whose approved answers may be used"><option value="">None</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" loading={busy === "save"} disabled={!Object.keys(f).length || !!busy} onClick={() => act("save", () => request("PUT", "/api/company/mail/settings", f), "Mailbox saved")}>{s.passwordSet ? "Save" : "Connect mailbox"}</Button>
+          {s.passwordSet && <Button variant="ghost" loading={busy === "off"} disabled={!!busy} onClick={() => act("off", () => request("DELETE", "/api/company/mail/settings"), "Disconnected. The password is deleted")}>Disconnect</Button>}
+        </div>
+      </Card>
+    </section>
   );
 }
 

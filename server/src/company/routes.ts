@@ -13,6 +13,7 @@ import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
+import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
 import * as s from "./store.ts";
 
 const id = (req: Request) => String(req.params.id);
@@ -175,6 +176,31 @@ export function registerCompanyRoutes(app: Express) {
     }
     res.json(settings());
   });
+  // ----- mailbox: reading (and the do-not-email list) works with the owner's token, everything else needs the dashboard -----
+  app.get("/api/company/mail", (_req, res) => res.json(mailView()));
+  app.put("/api/company/mail/settings", async (req, res) => {
+    owner(req);
+    res.json(await saveMailSettings(req.body ?? {}));
+  });
+  app.delete("/api/company/mail/settings", (req, res) => {
+    owner(req);
+    res.json(disconnectMail());
+  });
+  app.post("/api/company/mail/older", (req, res) => {
+    owner(req);
+    res.json(sortOlder());
+  });
+  app.patch("/api/company/mail/:id", async (req, res) => {
+    owner(req);
+    if (req.body?.retry === true) retryMail(id(req));
+    else editDraft(id(req), text(req.body?.draft, 10_000));
+    res.json(await pendingApprovals());
+  });
+  app.delete("/api/company/mail/no-email/:id", (req, res) => {
+    owner(req);
+    unbar(id(req));
+    res.json(mailView());
+  });
   app.get("/api/company/clones", (_req, res) => res.json(cloneHistory()));
   app.post("/api/company/clones/sync", async (req, res) => {
     dashboardOnly(req);
@@ -186,7 +212,8 @@ export function startCompanyWorkers() {
   if (workerMode()) return;
   onFailure((subject, t) => void alertOwner(subject, t));
   startCompany();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick()]).catch((e) => console.warn("[company]", e?.message ?? e));
+  recoverMail();
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
 }

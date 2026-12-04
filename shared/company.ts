@@ -105,6 +105,8 @@ export interface ApprovalItem {
   createdAt: string;
   detailUrl: string;
   canSendBack: boolean;
+  about?: string;               // what this answers (an email someone sent): untrusted text
+  draft?: string;               // the part of text the owner may edit first
 }
 
 export interface CompanyState {
@@ -132,6 +134,45 @@ export interface CompanySettings {
   model: string;
   timezone: string;
 }
+/** new = not sorted yet; reply = a draft waits for the owner; stop = asked not to be emailed again. */
+export type MailState = "new" | "reply" | "info" | "junk" | "stop" | "failed" | "sending" | "sent" | "skipped";
+export interface Mail {
+  id: string;
+  state: MailState;
+  at: string;
+  date: string;
+  from: string;
+  name: string;
+  replyTo?: string;             // only when it isn't the sender's own address
+  subject: string;
+  text: string;
+  files: string[];              // attachment names; never opened
+  messageId?: string;
+  inReplyTo?: string;
+  references: string[];
+  why: string;
+  tries: number;
+  draft?: string;
+  warning?: string;
+  sentAt?: string;
+  cost?: number;
+}
+export interface MailSettings {
+  address: string;
+  name: string;
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  signature: string;
+  sites: string[];              // websites the drafts may take facts from
+  brandId?: string;             // and this brand's approved knowledge base
+  passwordSet: boolean;
+  older: number;                // unread email from before connecting
+  checkedAt?: string;
+  error?: string;
+}
+export interface MailView { settings: MailSettings; mail: Mail[]; noEmail: { address: string; reason: string; at: string }[] }
 export interface CloneHistory { repo: string; tokenSet: boolean; lastSyncAt?: string; lastError?: string; days: { day: string; count: number; uniques: number }[] }
 export interface ImportPreview { tasks: { ref?: string; title: string; detail: string; section: string; exists: boolean }[]; skipped: { reason: string; count: number }[] }
 
