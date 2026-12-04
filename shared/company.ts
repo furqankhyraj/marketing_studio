@@ -43,6 +43,15 @@ export interface TeamPost {
   postId?: string;              // the Studio post, made once review passes
 }
 
+/** Something only the owner can answer. The card shows this question and its two answers. */
+export interface OwnerQuestion {
+  question: string;
+  about: string;                // the exact text the question is about
+  link: string;                 // where to see it (http/https), or empty
+  yes: string;                  // button labels
+  no: string;                   // opens a box for the correction
+  retry?: { taskId: string; key: string }; // a post the reviewer held back: yes = the team tries again, no = leave it out
+}
 export interface CompanyTask {
   id: string;
   title: string;
@@ -58,6 +67,8 @@ export interface CompanyTask {
   repeat?: boolean;             // start the next plan when this one is finished
   planHash?: string;            // the strategy and calendar the owner approved
   ref?: string;                 // imported task code
+  ask?: OwnerQuestion;
+  answer?: string;              // what the owner said; the brand's agents read it from then on
   createdAt: string;
   updatedAt: string;
 }

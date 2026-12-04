@@ -115,7 +115,13 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
               <section key={st}>
                 <SectionTitle right={<span className="text-sm text-zinc-500">{list.length}</span>}>{STATUS[st].label}</SectionTitle>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {list.map((t) => (
+                  {list.map((t) => t.ask && st === "waiting" ? (
+                    <Card key={t.id} className="p-4 sm:col-span-2">
+                      <div className="mb-1.5"><Badge>{brands.find((b) => b.id === t.brandId)?.name ?? DEPT[t.department]}</Badge></div>
+                      <div dir="auto" className="content-text text-lg font-semibold">{t.ask.question}</div>
+                      <Question t={t} done={reload} />
+                    </Card>
+                  ) : (
                     <button key={t.id} onClick={() => setParams({ task: t.id })} className="text-left">
                       <Card className="h-full p-4 transition hover:border-violet-400">
                         <div className="mb-1.5 flex flex-wrap gap-1.5">
@@ -141,6 +147,47 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
       {adding && <AddTask onClose={() => setAdding(false)} reload={reload} />}
       {importing && <ImportList onClose={() => setImporting(false)} reload={reload} />}
     </>
+  );
+}
+
+/** What the question is about, and the buttons that answer it. */
+function Question({ t, done }: { t: CompanyTask; done: () => void }) {
+  const { toast, fail } = useToast();
+  const [note, setNote] = useState<string>();
+  const [busy, setBusy] = useState("");
+  const q = t.ask!;
+  const send = async (what: string, method: "POST" | "PATCH", path: string, body: object, ok: string) => {
+    setBusy(what);
+    try {
+      await request(method, `/api/company/tasks/${t.id}${path}`, body);
+      toast("success", ok);
+    } catch (e) {
+      fail(e, "That didn't work");
+    }
+    setBusy("");
+    done();
+  };
+  const answer = (yes: boolean, text = "") => send(yes ? "yes" : "no", "POST", "/answer", { yes, note: text }, "Answer saved");
+  return (
+    <div className="mt-3">
+      {q.about && <Text className="max-h-60 overflow-y-auto border-s-2 border-violet-400 ps-3">{q.about}</Text>}
+      {q.link && <a href={q.link} target="_blank" rel="noreferrer" className="mt-2 inline-block break-all text-sm font-medium text-violet-700 underline dark:text-violet-300">{q.link}</a>}
+      {note !== undefined && <Textarea autoFocus dir="auto" className="content-text mt-3" placeholder="What should it be?" value={note} onChange={(e) => setNote(e.target.value)} aria-label="What should it be?" />}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {note === undefined ? (
+          <>
+            <Button variant="success" loading={busy === "yes"} disabled={!!busy} onClick={() => answer(true)}>{q.yes}</Button>
+            <Button loading={busy === "no"} disabled={!!busy} onClick={() => (q.retry ? answer(false) : setNote(""))}>{q.no}</Button>
+            {!q.retry && <Button variant="ghost" loading={busy === "skip"} disabled={!!busy} onClick={() => send("skip", "PATCH", "", { status: "cancelled" }, "Question removed")}>Not needed</Button>}
+          </>
+        ) : (
+          <>
+            <Button variant="primary" loading={busy === "no"} disabled={!!busy || !note.trim()} onClick={() => answer(false, note)}>Send correction</Button>
+            <Button variant="ghost" disabled={!!busy} onClick={() => setNote(undefined)}>Back</Button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -271,17 +318,18 @@ function TaskDrawer({ id, onClose, reload }: { id: string; onClose: () => void; 
   const patch = (b: object) => act(() => request("PATCH", `/api/company/tasks/${id}`, b));
   const start = () => act(() => request("POST", `/api/company/tasks/${id}/start`));
   const closed = t && ["done", "cancelled"].includes(t.status);
+  const asking = !!t?.ask;
   const needsBrief = t?.kind === "social" && t.status === "waiting" && /brief/i.test(t.nextStep);
   return (
     <Drawer
       open
       onClose={onClose}
       title={<span dir="auto" className="content-text">{t?.title ?? "Task"}</span>}
-      footer={t && (
+      footer={t && !asking && (
         <>
           {t.status === "waiting" && /^Approve/.test(t.nextStep) && <Link to="/company/approvals"><Button variant="primary">Open approvals</Button></Link>}
           {t.status === "failed" && <Button variant="primary" icon={<RotateCcw className="size-4" />} loading={busy} onClick={start}>Try again</Button>}
-          {t.kind === "task" && !closed && t.brandId && <Button loading={busy} onClick={start}>Give to the social team</Button>}
+          {t.kind === "task" && !closed && t.brandId && t.nextStep !== "Only you can do this" && <Button loading={busy} onClick={start}>Give to the social team</Button>}
           {!closed && t.kind === "task" && <Button variant="success" icon={<Check className="size-4" />} loading={busy} onClick={() => patch({ status: "done" })}>Mark as done</Button>}
           {!closed && <Button variant="ghost" loading={busy} onClick={() => patch({ status: "cancelled" })}>Cancel task</Button>}
         </>
@@ -296,10 +344,12 @@ function TaskDrawer({ id, onClose, reload }: { id: string; onClose: () => void; 
               {t.agent && <Badge tone="violet">{agentName(t.agent)}</Badge>}
               {!!d.runs.length && <Badge>{usd(d.runs.reduce((a, r) => a + r.costUsd, 0))} used</Badge>}
             </div>
-            {t.nextStep && <p className="mt-3 font-medium">{t.nextStep}</p>}
+            {t.nextStep && !asking && <p className="mt-3 font-medium">{t.nextStep}</p>}
+            {asking && t.status === "waiting" && <Question t={t} done={() => { void again(true); reload(); }} />}
+            {t.answer && <p dir="auto" className="content-text mt-3 font-medium">Your answer: {t.answer}</p>}
             {t.detail && <Text className="mt-3">{t.detail}</Text>}
           </div>
-          {t.kind === "task" && !closed && (
+          {t.kind === "task" && !closed && !asking && (
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Brand"><Select value={t.brandId ?? ""} onChange={(e) => patch({ brandId: e.target.value || null })} aria-label="Brand"><option value="">No brand</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
               <Field label="Department"><Select value={t.department} onChange={(e) => patch({ department: e.target.value })} aria-label="Department">{Object.entries(DEPT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>

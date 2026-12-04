@@ -5,7 +5,7 @@ import path from "node:path";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
 import type { Brand, Post } from "../../../shared/types.ts";
-import type { CompanyRun, CompanyTask, RoleId, TeamPost } from "../../../shared/company.ts";
+import type { CompanyRun, CompanyTask, OwnerQuestion, RoleId, TeamPost } from "../../../shared/company.ts";
 import { fileUrlFor, nowIso, UPLOADS_DIR } from "../config.ts";
 import * as db from "../db.ts";
 import { addDays, atLocal, localDate } from "../dailyjobs-core.ts";
@@ -17,6 +17,7 @@ import { roleName, SCHEMA, systemFor } from "./roles.ts";
 import { createTask, enqueue, getTask, httpErr, latestDoc, listTasks, openJobs, saveDoc, say, today, updateTask } from "./store.ts";
 
 const MAX_FIXES = 2;
+const OWNER_ONLY = "Only you can do this"; // owner cards made before they became questions
 const NEXT: Record<RoleId, string> = {
   researcher: "Researching the audience and competitors",
   strategist: "Planning the strategy and calendar",
@@ -48,6 +49,7 @@ function waitForOwner(taskId: string, nextStep: string) {
 /** Give a task to the social team (or carry on after a failure). */
 export async function startSocial(taskId: string, by: string) {
   const t = getTask(taskId);
+  if (t.ask || t.nextStep === OWNER_ONLY) throw httpErr(409, "Only you can answer this, so it can't go to the team");
   const brand = brandOf(t);
   if (openJobs().some((j) => j.taskId === t.id)) throw httpErr(409, "The team is already working on this");
   updateTask(t.id, (x) => Object.assign(x, { kind: "social", department: "social", postCount: Math.max(1, Math.min(10, x.postCount ?? 3)) }));
@@ -154,6 +156,10 @@ export async function sendBackPost(post: Post, by: string, note: string) {
 }
 
 // ---------- what each role is given, and what happens with its work ----------
+function askedBefore(brandId: string): string {
+  const list = listTasks().filter((x) => x.brandId === brandId && (x.ask || x.nextStep === OWNER_ONLY)).slice(0, 30);
+  return list.length ? `<asked_before>\n${list.map((x) => `- ${x.title} ${x.answer ? `The owner answered: ${x.answer}` : x.status === "cancelled" ? "(the owner said this isn't needed)" : "(waiting for the owner)"}`).join("\n")}\n</asked_before>` : "";
+}
 function brandContext(b: Brand, t: CompanyTask): string {
   const recent = db.listPosts({ brandId: b.id }).filter((p) => ["posted", "approved"].includes(p.status) && p.companyTaskId !== t.id).slice(0, 12);
   return [
@@ -161,6 +167,7 @@ function brandContext(b: Brand, t: CompanyTask): string {
     `<brand>\nName: ${b.name}\nWebsite: ${b.website ?? "unknown"}\nInstagram: ${b.instagramHandle ?? "unknown"}\n${b.brain ? JSON.stringify(b.brain) : "Brand details haven't been analysed in Studio"}\n</brand>`,
     `<brief>\n${docText(t, "brief")}\n</brief>`,
     `<task>\n${t.title}\n${t.detail}\n</task>`,
+    askedBefore(b.id),
     recent.length ? `<recent_posts>\n${recent.map((p) => `- ${p.scheduledAt?.slice(0, 10) ?? ""} ${p.hook || p.title}`).join("\n")}\n</recent_posts>` : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -285,6 +292,11 @@ export async function work(run: CompanyRun, stillMine: () => boolean): Promise<s
     finish(taskId, "None of the approved posts has been published, so there are no results to report");
     return "No published posts to report on";
   }
+  const { check } = job;
+  job.check = (x) => {
+    for (const q of x.questions) cleanQuestion(q); // the agent hears what's wrong and fixes it
+    return check(x);
+  };
   const w = await runAgent(run, job, stillMine);
   if (!stillMine()) throw httpErr(409, "This run was cancelled");
   t = getTask(taskId);
@@ -326,7 +338,7 @@ export async function work(run: CompanyRun, stillMine: () => boolean): Promise<s
     }
   }
   if (role === "reviewer") {
-    const held: string[] = [];
+    const held: { text: string; p: TeamPost }[] = [];
     updateTask(taskId, (x) => {
       for (const r of w.posts) {
         const p = post(r.key, x);
@@ -334,20 +346,23 @@ export async function work(run: CompanyRun, stillMine: () => boolean): Promise<s
         if (r.verdict === "pass") p.state = "approval";
         else if (p.fixes >= MAX_FIXES) {
           p.state = "held";
-          held.push(`${p.copy!.hook}: ${r.notes}`);
+          held.push({ text: `${p.copy!.hook}: ${r.notes}`, p });
         } else Object.assign(p, { state: r.fixBy === "designer" ? "design" : "copy", note: `The reviewer asked: ${r.notes}`, fixes: p.fixes + 1 });
       }
     });
     for (const h of held) {
-      say(taskId, name, `Held back after ${MAX_FIXES} fixes: ${h}`, "failed");
-      ownerTask(t, { title: `Decide on a post the Reviewer held back (${brandOf(t).name})`, why: h }, name);
+      say(taskId, name, `Held back after ${MAX_FIXES} fixes: ${h.text}`, "failed");
+      askOwner(t, {
+        question: `The Reviewer held back the post “${h.p.copy!.hook}”. Should the team try again?`.slice(0, 200),
+        about: `${h.p.copy!.caption}\n\nWhy it was held back: ${h.p.review}`, link: "", yes: "Yes, try again", no: "No, leave it out", retry: { taskId, key: h.p.key },
+      }, name);
     }
     save("review", w.posts.map((r: any) => `- **${r.key}: ${r.verdict}.** ${r.notes}`).join("\n"));
   }
   if (role === "analyst") save("report", w.document);
 
   say(taskId, name, w.summary, "done");
-  for (const o of w.ownerTasks.slice(0, 3)) ownerTask(t, o, name);
+  for (const q of w.questions.slice(0, 3)) askOwner(t, cleanQuestion(q), name);
   return w.summary;
 }
 
@@ -366,8 +381,38 @@ export async function afterWork(taskId: string, role: RoleId) {
   }
 }
 
-function ownerTask(from: CompanyTask, o: { title: string; why: string }, by: string) {
-  if (!o.title.trim() || listTasks().some((t) => t.title === o.title.slice(0, 200) && t.brandId === from.brandId && !["done", "cancelled"].includes(t.status))) return;
-  const t = createTask({ title: o.title, detail: `${o.why}\n\nFrom: ${from.title}`, brandId: from.brandId, department: "social", status: "waiting", nextStep: "Only you can do this" });
-  say(t.id, by, "Needs you", "approval");
+// ---------- questions only the owner can answer ----------
+export function cleanQuestion(q: any): OwnerQuestion {
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const c = { question: str(q?.question, 200), about: str(q?.about, 4000), link: str(q?.link, 500), yes: str(q?.yes, 40) || "Yes, that's right", no: str(q?.no, 40) || "No, change it" };
+  if (!c.question.endsWith("?")) throw httpErr(400, "Write the question as one plain question that ends with ?");
+  if (c.link && !/^https?:\/\/\S+$/i.test(c.link)) throw httpErr(400, "The question's link must be a full web address, or empty");
+  if (!c.about && !c.link) throw httpErr(400, "Quote the text the question is about, or give a link to it");
+  return c;
+}
+function askOwner(from: CompanyTask, ask: OwnerQuestion, by: string) {
+  if (listTasks().some((t) => t.brandId === from.brandId && t.title === ask.question && (t.status === "waiting" || !ask.retry))) return;
+  const t = createTask({ title: ask.question, detail: `From: ${from.title}`, brandId: from.brandId, department: "social", status: "waiting", nextStep: "Answer this question" });
+  updateTask(t.id, (x) => void (x.ask = ask));
+  say(t.id, by, "Asked you a question", "approval");
+}
+export async function answerQuestion(id: string, yes: boolean, note: string, by: string) {
+  const { ask, status } = getTask(id);
+  if (!ask || status !== "waiting") throw httpErr(409, "This question isn't waiting for an answer");
+  if (!yes && !note && !ask.retry) throw httpErr(400, "Write what it should be");
+  const answer = [yes ? ask.yes : ask.no, note].filter(Boolean).join(": ");
+  if (yes && ask.retry) {
+    const { taskId, key } = ask.retry;
+    const from = getTask(taskId);
+    const p = from.posts?.find((x) => x.key === key);
+    if (from.status === "cancelled" || p?.state !== "held") throw httpErr(409, "This post is no longer held back, so there is nothing to try again");
+    updateTask(taskId, (x) => {
+      Object.assign(x.posts!.find((y) => y.key === key)!, { state: "copy", fixes: 0, note: `The reviewer asked: ${p.review}` });
+      x.status = "working";
+    });
+  }
+  const t = updateTask(id, (x) => Object.assign(x, { answer, status: "done", nextStep: "" }));
+  say(id, by, answer, "done");
+  if (yes && ask.retry) await advance(ask.retry.taskId);
+  return t;
 }

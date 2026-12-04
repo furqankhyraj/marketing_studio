@@ -12,7 +12,7 @@ import { workerMode } from "../cloud-config.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
-import { advance, briefSaved, startSocial } from "./social.ts";
+import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import * as s from "./store.ts";
 
 const id = (req: Request) => String(req.params.id);
@@ -86,6 +86,11 @@ export function registerCompanyRoutes(app: Express) {
         if (x.kind === "social") throw s.httpErr(409, "The team has started, so the brand can't change");
         x.brandId = brandId(b.brandId);
       }
+      if (b.ask !== undefined) {
+        if (x.kind === "social") throw s.httpErr(409, "The team has this task, so it can't become a question");
+        x.ask = cleanQuestion(b.ask);
+        Object.assign(x, { title: x.ask.question, status: "waiting", nextStep: "Answer this question" });
+      }
       if (b.repeat !== undefined) x.repeat = b.repeat === true;
       if (["todo", "waiting", "done", "cancelled"].includes(b.status)) Object.assign(x, { status: b.status, agent: undefined, nextStep: "" });
     });
@@ -99,6 +104,12 @@ export function registerCompanyRoutes(app: Express) {
     const by = owner(req);
     await startSocial(id(req), by);
     res.json(s.getTask(id(req)));
+  });
+
+  app.post("/api/company/tasks/:id/answer", async (req, res) => {
+    const by = owner(req);
+    if (typeof req.body?.yes !== "boolean") throw s.httpErr(400, "Choose an answer");
+    res.json(await answerQuestion(id(req), req.body.yes, text(req.body.note, 2000), by));
   });
 
   // ----- briefs and imports (private server data) -----

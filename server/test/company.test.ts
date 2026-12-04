@@ -178,6 +178,46 @@ test("a failed run shows as failed, costs nothing when refused, and can be tried
   await call("PATCH", `/tasks/${t.id}`, { status: "cancelled" });
 });
 
+test("an agent's question gets a plain answer on its card, reaches the next agent and can't go to the team", async () => {
+  const q = { question: "Is the sample delivery charge 200?", about: "Delivery costs 200 (sample text)", link: "", yes: "Yes, that's right", no: "No, change it" };
+  api.ask = [q];
+  const { body: t } = await call("POST", "/tasks", { title: "Question test", brandId: "b1", team: true, postCount: 1 });
+  await until(() => S.getTask(t.id).status === "waiting", "planned");
+  const card = S.listTasks().find((x) => x.ask)!;
+  assert.deepEqual([card.title, card.status, card.ask], [q.question, "waiting", q]);
+  assert.match(JSON.stringify(api.requests.at(-1)), /Is the sample delivery charge 200\? \(waiting for the owner\)/);
+
+  assert.equal((await call("POST", `/tasks/${card.id}/start`)).status, 409, "only the owner can answer it");
+  assert.equal((await call("POST", `/tasks/${card.id}/answer`, { yes: true }, false)).status, 403);
+  assert.equal((await call("POST", `/tasks/${card.id}/answer`, { yes: false })).status, 400, "a no needs the correction");
+  assert.equal((await call("POST", `/tasks/${card.id}/answer`, { yes: false, note: "It is 250" })).body.status, "done");
+  assert.equal((await call("POST", `/tasks/${card.id}/answer`, { yes: true })).status, 409);
+
+  api.ask = [q]; // asked again: no second card
+  const { contentHash } = (await call("GET", "/approvals")).body.find((i: any) => i.id === t.id);
+  await call("POST", `/approvals/plan/${t.id}/approve`, { contentHash });
+  await until(() => S.getTask(t.id).nextStep === "Approve 1 post", "post ready");
+  assert.match(JSON.stringify(api.requests.at(-1)), /The owner answered: No, change it: It is 250/);
+  assert.equal(S.listTasks().filter((x) => x.ask).length, 1);
+
+  // a post the reviewer held back: yes sends it round again
+  const held = S.createTask({ title: "Held post", brandId: "b1", status: "waiting" });
+  S.updateTask(t.id, (x) => void Object.assign(x.posts![0], { state: "held", review: "Sample reason", postId: undefined }));
+  S.updateTask(held.id, (x) => void (x.ask = { ...q, retry: { taskId: t.id, key: "p1" } }));
+  assert.equal((await call("POST", `/tasks/${held.id}/answer`, { yes: true })).status, 200);
+  await until(() => S.getTask(t.id).posts![0].state === "approval" && S.getTask(t.id).status === "waiting", "tried again");
+  await call("PATCH", `/tasks/${t.id}`, { status: "cancelled" });
+});
+
+test("the owner can turn an old card into a question; unclear ones and unsafe links are refused", async () => {
+  const old = S.createTask({ title: "Confirm the sample price wording", brandId: "b1", status: "waiting", nextStep: "Only you can do this" });
+  assert.equal((await call("POST", `/tasks/${old.id}/start`)).status, 409);
+  const ask = { question: "Is 200 the sample price?", about: "Sample price: 200", link: "https://example.test/price" };
+  for (const bad of [{ question: "Confirm the price" }, { link: "javascript:alert(1)" }, { about: "", link: "" }]) assert.equal((await call("PATCH", `/tasks/${old.id}`, { ask: { ...ask, ...bad } })).status, 400);
+  assert.equal((await call("PATCH", `/tasks/${old.id}`, { ask })).body.title, ask.question);
+  assert.equal((await call("POST", `/tasks/${old.id}/answer`, { yes: true })).body.answer, "Yes, that's right");
+});
+
 test("agents only get save_work and web reading, and the model settings the API accepts", () => {
   const names = new Set(api.requests.flatMap((r) => r.tools.map((t: any) => t.name)));
   assert.deepEqual([...names].sort(), ["save_work", "web_fetch", "web_search"]);

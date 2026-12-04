@@ -332,6 +332,7 @@ The server can't read the repositories. Real work reaches posts as notes: add th
 
 - **Agents:** with a Claude subscription token (`claude setup-token`), each agent runs in Claude Code with web search and Studio's own tools, and no shell or file access. With an Anthropic API key it runs through the API instead. Use an API key if you run Studio as a service for others.
 - **Limits:** agents run only when there is work, stop at a daily limit ($3 by default, counted at API prices) and have a pause button.
+- **Questions:** when an agent needs something only you know, the board shows one plain question, the text it's about, and buttons that answer it. The agents use your answer from then on.
 - **Email:** set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` (or `RESEND_API_KEY` and `MAIL_FROM`) on the server to get each approval by email.
 - **GitHub clones:** GitHub keeps 14 days of clone counts. Studio saves every day, using a fine-grained token with "Administration: read".
 - **Other parts of Studio** can add approvals with `registerApprovalSource` in `server/src/approvals.ts`.
