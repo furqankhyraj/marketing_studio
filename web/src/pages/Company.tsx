@@ -733,7 +733,7 @@ function GitHub() {
 function Settings({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
   const { data: s, setData, error } = useApi(() => request<CompanySettings>("GET", "/api/company/settings"), []);
-  const [f, setF] = useState<{ dailyLimit?: string; email?: string; githubRepo?: string; githubToken?: string }>({});
+  const [f, setF] = useState<{ dailyLimit?: string; email?: string; githubRepo?: string; githubToken?: string; reportOn?: boolean; reportTime?: string }>({});
   const [busy, setBusy] = useState(false);
   if (!s) return error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />;
   const save = async () => {
@@ -757,6 +757,14 @@ function Settings({ onChange }: { onChange: () => void }) {
       <Field label="Email approvals to" hint={s.emailReady ? "Email is ready." : s.emailMissing.length ? `The server can't send email yet. It needs: ${s.emailMissing.join("; ")}` : undefined}>
         <Input type="email" value={f.email ?? s.email} onChange={(e) => setF({ ...f, email: e.target.value })} aria-label="Email approvals to" />
       </Field>
+      <div className="flex items-start justify-between gap-4">
+        <div className="text-sm">
+          <p className="font-medium">Daily progress email</p>
+          <p className="mt-1 text-zinc-500">What needs your approval, what got done and what went wrong, in Roman Urdu. Goes to the address above.</p>
+        </div>
+        <Toggle checked={f.reportOn ?? s.reportOn} onChange={(reportOn) => setF({ ...f, reportOn })} label="Daily progress email" />
+      </div>
+      {(f.reportOn ?? s.reportOn) && <Field label={`Send it at (${s.timezone})`}><Input type="time" className="sm:!w-40" value={f.reportTime ?? s.reportTime} onChange={(e) => setF({ ...f, reportTime: e.target.value })} aria-label="Daily email time" /></Field>}
       {s.emailError && <p className="text-sm text-rose-700 dark:text-rose-300">Last email failed: {s.emailError}</p>}
       <Field label="GitHub repository"><Input placeholder="owner/name" value={f.githubRepo ?? s.githubRepo} onChange={(e) => setF({ ...f, githubRepo: e.target.value })} aria-label="GitHub repository" /></Field>
       <Field label="GitHub token" hint="A fine-grained token for this repository only, with Administration: read. Nothing else.">
