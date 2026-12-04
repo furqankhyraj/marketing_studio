@@ -30,7 +30,7 @@ usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l
 /** Every business that was emailed, has an email waiting, or asked not to be emailed. */
 export function contacted(): Set<string> {
   const keys = new Set(noEmailList().map((n) => mailDomain(n.address)).filter(Boolean));
-  for (const l of all()) if (l.state !== "new" || l.triedAt || (l.email && barred(l.email))) businessKeys(l).forEach((k) => keys.add(k));
+  for (const l of all()) if (l.state !== "new" || l.triedAt || l.sale || (l.email && barred(l.email))) businessKeys(l).forEach((k) => keys.add(k));
   return keys;
 }
 function nextLead(now: number): Lead | undefined {

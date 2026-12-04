@@ -8,7 +8,7 @@ import { changeEbook, ebook, ebookFile, ebookName, ebooks, rewriteEbook, startEb
 import { sha } from "./guard.ts";
 import { barred, mailSettings, onOrder, onStanding, sendFirst } from "./mailbox.ts";
 import { bookIdea } from "./outreach-books.ts";
-import { all } from "./outreach.ts";
+import { all, change } from "./outreach.ts";
 import { httpErr, paused, say, today } from "./store.ts";
 
 onOrder((m) => {
@@ -85,6 +85,8 @@ registerApprovalSource({
         () => void mark({ attemptAt: nowIso() }), // saved first, so a crash can't lead to a second email unnoticed
       );
       mark({ sentAt: nowIso() });
+      const l = all().find((x) => x.id === b.order!.lead);
+      if (l && !l.sale) change(l.id, { sale: { at: nowIso(), paid: "" } }); // approved only once it's paid
       say(undefined, "You", `Sent the e-book “${b.title}” to ${b.order!.name}`, "done");
     } finally {
       sending.delete(id);

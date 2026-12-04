@@ -100,18 +100,18 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         <>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             <Input type="search" className="col-span-2 sm:!w-64" placeholder="Search leads" defaultValue={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} aria-label="Search leads" />
-            {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`]))}
+            {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`] as [string, string]).concat([["sale", `Sale (${v.sales})`]]))}
             {picker("country", "Any country", v.countries.map((c) => [c, c]))}
             {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
             {picker("email", "Any email", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
           </div>
-          {v.days.some((d) => d.found || d.sent || d.held || d.replies) && (
+          {v.days.some((d) => d.found || d.sent || d.held || d.replies || d.sales) && (
             <details className="text-sm" open={v.settings.auto}>
               <summary className="cursor-pointer font-medium">Last 7 days</summary>
               <div className="mt-2 overflow-x-auto">
                 <table className="text-start tabular-nums">
-                  <thead className="text-zinc-500"><tr>{["Day", "Leads found", "Sent", "Held for you", "Replies"].map((h) => <th key={h} className="whitespace-nowrap py-1 pe-5 text-start font-normal">{h}</th>)}</tr></thead>
-                  <tbody>{v.days.map((d) => <tr key={d.day}><td className="whitespace-nowrap py-1 pe-5">{new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</td>{[d.found, d.sent, d.held, d.replies].map((n, i) => <td key={i} className="py-1 pe-5">{n}</td>)}</tr>)}</tbody>
+                  <thead className="text-zinc-500"><tr>{["Day", "Found", "Sent", "Held", "Replies", "Sales"].map((h) => <th key={h} className="whitespace-nowrap py-1 pe-5 text-start font-normal">{h}</th>)}</tr></thead>
+                  <tbody>{v.days.map((d) => <tr key={d.day}><td className="whitespace-nowrap py-1 pe-5">{new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</td>{[d.found, d.sent, d.held, d.replies, d.sales].map((n, i) => <td key={i} className="py-1 pe-5">{n}</td>)}</tr>)}</tbody>
                 </table>
               </div>
               {v.days.some((d) => d.found) && <p className="mt-2 text-zinc-500">New leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>}
@@ -169,7 +169,7 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
         <span className="block break-words text-zinc-500">{[l.trade, l.city, l.country, l.email].filter(Boolean).join(" · ")}</span>
         {note && <span className="block text-amber-800 dark:text-amber-300">{note}</span>}
       </span>
-      <Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge>
+      <span className="flex shrink-0 gap-1">{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge></span>
     </button>
   );
 }
@@ -178,6 +178,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
   const { toast, fail } = useToast();
   const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.state === "approved" ? 5000 : false) });
   const [edit, setEdit] = useState<{ subject: string; body: string }>();
+  const [paid, setPaid] = useState<string>();
   const [info, setInfo] = useState<{ name?: string; email?: string; company?: string }>({});
   const [busy, setBusy] = useState("");
   const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
@@ -187,6 +188,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
       toast("success", ok);
       setEdit(undefined);
       setInfo({});
+      setPaid(undefined);
     } catch (e) {
       fail(e, "That didn't work");
     }
@@ -205,7 +207,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
     ["Job page", l.jobs && <a href={l.jobs} target="_blank" rel="noreferrer" className="break-all underline">{l.jobs}</a>],
   ];
   return (
-    <Drawer open onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><span dir="auto" className="content-text">{l.name}</span><Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge></span>}>
+    <Drawer open onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><span dir="auto" className="content-text">{l.name}</span>{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge></span>}>
       <div className="max-w-2xl space-y-6 text-sm">
         {l.warning && <Note>{l.warning}</Note>}
         {open && l.blocked && <Note>{l.blocked}</Note>}
@@ -245,6 +247,18 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
             {!!Object.keys(info).length && <Button loading={busy === "info"} disabled={!!busy} onClick={() => patch("info", info, "Saved")}>Save</Button>}
           </section>
         )}
+        {paid !== undefined ? (
+          <section className="space-y-4">
+            <Field label="What did they pay?" hint="Like “$350, e-book”. You can leave it empty"><Input autoFocus dir="auto" value={paid} maxLength={100} onChange={(e) => setPaid(e.target.value)} aria-label="What did they pay?" /></Field>
+            <div className="flex gap-2"><Button variant="primary" loading={busy === "sale"} disabled={!!busy} onClick={() => patch("sale", { sale: { paid } }, "Saved as a sale")}>Save</Button><Button variant="ghost" onClick={() => setPaid(undefined)}>Cancel</Button></div>
+          </section>
+        ) : l.sale ? (
+          <section>
+            <h3 className="font-semibold">Sale on {fmtDateTime(l.sale.at)}</h3>
+            {l.sale.paid && <p dir="auto" className="content-text">{l.sale.paid}</p>}
+            <div className="mt-2 flex gap-2"><Button disabled={!!busy} onClick={() => setPaid(l.sale!.paid)}>{l.sale.paid ? "Edit" : "Add the amount"}</Button><Button variant="ghost" loading={busy === "nosale"} disabled={!!busy} onClick={() => patch("nosale", { sale: false }, "Not a sale any more")}>Not a sale</Button></div>
+          </section>
+        ) : <Button disabled={!!busy} onClick={() => setPaid("")}>Mark as a sale</Button>}
         <dl className="grid gap-3 sm:grid-cols-2">{facts.filter(([, x]) => x).map(([k, x]) => <div key={k}><dt className="text-zinc-500">{k}</dt><dd dir="auto" className="content-text break-words">{x}</dd></div>)}</dl>
         {l.email && l.state !== "out" && <Button variant="ghost" loading={busy === "out"} disabled={!!busy} onClick={() => patch("out", { optOut: true }, "They won't be emailed")}>Don't email this business</Button>}
       </div>

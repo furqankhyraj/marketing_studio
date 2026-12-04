@@ -83,6 +83,7 @@ export function problem(): string | undefined {
 export function blocked(l: Lead): string | undefined {
   if (!l.email) return "No email address";
   if (barred(l.email)) return "Asked not to be emailed";
+  if (l.sale) return "Already bought from you";
   if (l.country === "UK" && !l.company) return "Not marked as a company. UK sole traders must agree before you email them";
   if (l.country !== "UK" && l.country !== "US") return "Only UK and US leads can be emailed: the rules for other countries aren't set up";
 }
@@ -173,7 +174,7 @@ export function leads(q: any): OutreachView {
   const words = String(q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const match = every.filter(
     (l) =>
-      (!q.country || l.country === q.country) && (!q.trade || l.trade === q.trade) && (!q.state || l.state === q.state || (q.state === "approved" && l.state === "sending")) &&
+      (!q.country || l.country === q.country) && (!q.trade || l.trade === q.trade) && (!q.state || l.state === q.state || (q.state === "sale" && !!l.sale) || (q.state === "approved" && l.state === "sending")) &&
       (!q.email || (q.email === "yes" ? !!l.email : q.email === "no" ? !l.email : !l.blocked)) &&
       words.every((w) => `${l.name} ${l.city} ${l.email} ${l.website} ${l.trade}`.toLowerCase().includes(w)),
   );
@@ -182,7 +183,7 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, ...l }) => l),
-    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, counts, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
 /** Set by outreach-auto.ts. */
@@ -194,8 +195,8 @@ function waitingReplies(every: Lead[]) {
 export const dayOf = (iso: string) => localDate(new Date(iso), db.getSettings().timezone);
 /** What happened on each of the last 7 days. */
 function days(every: Lead[]): OutreachDay[] {
-  const out = new Map(Array.from({ length: 7 }, (_, i) => dayOf(new Date(Date.now() - i * 86400_000).toISOString())).map((day) => [day, { day, found: 0, sent: 0, held: 0, replies: 0 }]));
-  const add = (iso: string | undefined, k: "found" | "sent" | "held" | "replies") => {
+  const out = new Map(Array.from({ length: 7 }, (_, i) => dayOf(new Date(Date.now() - i * 86400_000).toISOString())).map((day) => [day, { day, found: 0, sent: 0, held: 0, replies: 0, sales: 0 }]));
+  const add = (iso: string | undefined, k: Exclude<keyof OutreachDay, "day">) => {
     const d = iso && out.get(dayOf(iso));
     if (d) d[k]++;
   };
@@ -205,6 +206,7 @@ function days(every: Lead[]): OutreachDay[] {
     if (l.first?.sentAt !== l.sentAt) add(l.first?.sentAt, "sent");
     add(l.heldAt, "held");
     add(l.reply?.at, "replies");
+    add(l.sale?.at, "sales");
   }
   return [...out.values()];
 }
@@ -218,6 +220,11 @@ export function changeLead(id: string, b: any): LeadDetail {
   if (b.optOut === true) {
     if (!l.email) throw httpErr(400, "This lead has no email address");
     barAddress(l.email, "You marked this lead as opted out");
+    return lead(id);
+  }
+  if (b.sale !== undefined) {
+    if (b.sale !== false && typeof b.sale?.paid !== "string") throw httpErr(400, "Say what they paid, or leave it empty");
+    change(id, { sale: b.sale ? { at: l.sale?.at ?? nowIso(), paid: b.sale.paid.trim().slice(0, 100) } : undefined });
     return lead(id);
   }
   if (l.state !== "new" && l.state !== "drafted") throw httpErr(409, l.state === "approved" ? "This email is approved. Take it back first" : "This lead was already emailed");

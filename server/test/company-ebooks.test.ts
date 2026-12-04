@@ -316,6 +316,15 @@ test("a coach who says yes gets their book written, and it goes out only when th
   assert.equal(server.delivered.length, n + 1);
   assert.match(server.delivered.at(-1)!.raw, /application\/pdf; name=Better-Book\.pdf/);
   assert.equal(await item(), undefined);
+  // a paid book is a sale, which the owner can correct
+  const O2 = await import("../src/company/outreach.ts");
+  const sold = O2.all().find((l) => l.id === b.order!.lead)!;
+  assert.equal(sold.sale!.paid, "");
+  assert.deepEqual([O2.leads({ state: "sale" }).total, O2.leads({}).sales], [1, 1]);
+  assert.equal(O2.changeLead(sold.id, { sale: { paid: "$350, e-book" } }).sale!.paid, "$350, e-book");
+  assert.match(O2.blocked(O2.get(sold.id))!, /Already bought/);
+  assert.equal(O2.changeLead(sold.id, { sale: false }).sale, undefined);
+  assert.throws(() => O2.changeLead(sold.id, { sale: true }), /what they paid/);
   await assert.rejects(async () => approve("ebook", b.id, a.contentHash, "You"), /isn't waiting/);
 
   // the reply writer knows what both sides said and where the order stands, and a waiting draft follows the order

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router";
 import { Building2, Check, Inbox, Pause, Play, Plus, RotateCcw, Upload } from "lucide-react";
-import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, PageHeader, SectionTitle, Select, Skeleton, Spinner, Textarea, Toggle } from "../components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, Field, FilterChip, Input, Modal, PageHeader, SectionTitle, Select, Skeleton, Spinner, Textarea, Toggle } from "../components/ui";
 import { request } from "../lib/api";
 import { cx, fmtDateTime, mediaUrl, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
@@ -432,18 +432,43 @@ function Brief({ brandId, onSaved }: { brandId: string; onSaved?: () => void }) 
 
 // ---------- approvals ----------
 const YES: Record<ApprovalItem["kind"], string> = { publish: "Approve and schedule", plan: "Approve plan", spend: "Approve spending", message: "Approve and send", delete: "Approve deletion", deploy: "Make it live" };
+/** People who wait for an answer come first. */
+const GROUPS: [string, string][] = [["mail", "Email replies"], ["ebook", "E-books to deliver"], ["post", "Posts"], ["plan", "Plans"], ["idea", "Studio updates"], ["outreach", "Outreach emails"], ["", "Other"]];
+const groupOf = (i: ApprovalItem) => (GROUPS.some(([g]) => g === i.source) ? i.source : "");
+const A_FEW = 3; // of each group, when all are shown
 function Approvals({ onChange, only }: { onChange: () => void; only?: string }) {
   const [params] = useSearchParams();
+  const [picked, setPicked] = useState<string>();
   const { data, setData, error, reload } = useApi(() => request<ApprovalItem[]>("GET", "/api/company/approvals"), [], { poll: () => 15000 });
   const first = params.get("item");
-  const items = (data ?? []).filter((i) => !only || i.source === only).sort((a, b) => Number(`${b.source}:${b.id}` === first) - Number(`${a.source}:${a.id}` === first));
+  const items = (data ?? []).filter((i) => !only || i.source === only);
+  const linked = items.find((i) => `${i.source}:${i.id}` === first);
+  const groups = GROUPS.map(([id, label]) => ({ id, label, list: items.filter((i) => groupOf(i) === id) })).filter((g) => g.list.length);
+  const one = groups.find((g) => g.id === picked) ?? (groups.length === 1 ? groups[0] : undefined); // its last item may just have been decided
+  const card = (i: ApprovalItem) => <Approval key={`${i.source}:${i.id}`} i={i} done={(list) => { setData(list); onChange(); }} stale={() => void reload(true)} />;
   if (error && !data) return <p>{(error as Error).message}</p>;
   if (!data) return <Skeleton className="h-64" />;
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       {first && !data.some((i) => `${i.source}:${i.id}` === first) && <Notice>The item in that link isn't waiting any more. It was decided, or it changed.</Notice>}
       {!items.length && <EmptyState icon={<Check className="size-6" />} title={only ? "No email needs a reply" : "Nothing needs your approval"} />}
-      {items.map((i) => <Approval key={`${i.source}:${i.id}`} i={i} done={(list) => { setData(list); onChange(); }} stale={() => void reload(true)} />)}
+      {linked && card(linked)}
+      {groups.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          <FilterChip active={!one} onClick={() => setPicked(undefined)} count={items.length}>All</FilterChip>
+          {groups.map((g) => <FilterChip key={g.id} active={g === one} onClick={() => setPicked(g.id)} count={g.list.length}>{g.label}</FilterChip>)}
+        </div>
+      )}
+      {(one ? [one] : groups).map((g) => {
+        const list = g.list.filter((i) => i !== linked);
+        return !!list.length && (
+          <section key={g.id} className="space-y-4">
+            {groups.length > 1 && <h2 className="pt-2 font-semibold">{g.label} <span className="font-normal text-zinc-500">{g.list.length}</span></h2>}
+            {(one ? list : list.slice(0, A_FEW)).map(card)}
+            {!one && list.length > A_FEW && <Button onClick={() => { setPicked(g.id); window.scrollTo({ top: 0 }); }}>Show all {g.list.length}</Button>}
+          </section>
+        );
+      })}
     </div>
   );
 }

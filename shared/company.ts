@@ -222,6 +222,7 @@ export interface Lead {
   follow?: boolean;             // the one follow-up was written
   first?: { sentAt: string; sentText: string }; // the first email, once there is a follow-up
   reply?: { at: string; from: string; text: string };
+  sale?: { at: string; paid: string }; // they bought something. paid: what, in the owner's words
 }
 /** Leads of this type get an e-book idea. Ticked in Outreach → Sending, Studio also finds them itself. */
 export const COACHES = "Business coach";
@@ -265,12 +266,13 @@ export interface Ebook {
   readAt?: string;
   check: string[];              // what the last check was unsure about
 }
-export interface OutreachDay { day: string; found: number; sent: number; held: number; replies: number }
+export interface OutreachDay { day: string; found: number; sent: number; held: number; replies: number; sales: number }
 export interface OutreachView {
   leads: (Lead & { blocked?: string })[];
   total: number;                // that match the filters
   counts: Partial<Record<LeadState, number>>;
   noEmail: number;
+  sales: number;
   replies: { id: string; name: string; text: string; at: string }[]; // waiting for the owner's answer
   days: OutreachDay[];
   usable: number;               // left for automatic sending
