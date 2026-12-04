@@ -128,6 +128,8 @@ export interface CompanySettings {
   emailReady: boolean;
   emailMissing: string[];
   emailError?: string;
+  reportOn: boolean;            // the daily progress email
+  reportTime: string;           // HH:MM, Studio timezone
   runsOn?: "subscription" | "api"; // what pays for the agents
   githubRepo: string;
   githubTokenSet: boolean;

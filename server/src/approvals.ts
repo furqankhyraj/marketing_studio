@@ -27,13 +27,15 @@ const sourceOf = (id: string) => {
   return s;
 };
 
-export async function pendingApprovals(): Promise<ApprovalItem[]> {
+/** `broken` collects the sources that couldn't be read. */
+export async function pendingApprovals(broken?: string[]): Promise<ApprovalItem[]> {
   const all = await Promise.all(
     [...sources.values()].map(async (s) => {
       try {
         return await s.pending();
       } catch (e: any) {
         console.warn(`[approvals] ${s.id}:`, e?.message ?? e); // one broken source doesn't hide the others
+        broken?.push(s.id);
         return [];
       }
     }),
@@ -120,22 +122,22 @@ export function asOwner<T>(fn: () => T): T {
   const id = HOSTED ? db.getSetting("ownerUserId") : undefined;
   return id ? db.userStore.run({ id, role: "owner" }, fn) : fn();
 }
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const base = HOSTED ? SERVER_URL : WEB_URL;
-const link = (i: ApprovalItem) => `${base}/company/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`;
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+export const portalUrl = HOSTED ? SERVER_URL : WEB_URL;
+export const approvalLink = (i: ApprovalItem) => `${portalUrl}/company/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: db.getSettings().timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const KIND: Record<ApprovalItem["kind"], string> = { publish: "Publish", spend: "Spend money", message: "Send a message", delete: "Delete", deploy: "Deploy", plan: "Approve a plan" };
 
 export function approvalEmail(items: ApprovalItem[]) {
   const subject = items.length === 1 ? `Needs your approval: ${items[0].title}` : `${items.length} things need your approval`;
   const meta = (i: ApprovalItem) => [KIND[i.kind], i.brandName, when(i.when)].filter(Boolean).join(" · ");
-  const text = items.map((i) => `${i.title}\n${meta(i)}\n\n${i.text}${i.warning ? `\n\nNote: ${i.warning}` : ""}${i.imageUrls.map((u) => `\nImage: ${u}`).join("")}\n\nOpen: ${link(i)}`).join("\n\n----------\n\n");
+  const text = items.map((i) => `${i.title}\n${meta(i)}\n\n${i.text}${i.warning ? `\n\nNote: ${i.warning}` : ""}${i.imageUrls.map((u) => `\nImage: ${u}`).join("")}\n\nOpen: ${approvalLink(i)}`).join("\n\n----------\n\n");
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;color:#18181b">${items
     .map(
       (i) => `<div style="border:1px solid #e4e4e7;border-radius:12px;padding:20px;margin:0 0 16px"><div style="color:#71717a;font-size:14px">${esc(meta(i))}</div><h2 style="font-size:18px;margin:4px 0 12px">${esc(i.title)}</h2>${i.imageUrls
         .filter((u) => /\.(jpe?g|png|webp)(\?|$)/i.test(u))
         .map((u) => `<img src="${esc(u)}" alt="" style="max-width:100%;border-radius:8px;margin:0 0 12px">`)
-        .join("")}<div style="white-space:pre-wrap" dir="auto">${esc(i.text)}</div>${i.warning ? `<p style="color:#b45309">${esc(i.warning)}</p>` : ""}<p style="margin:16px 0 0"><a href="${esc(link(i))}" style="background:#18181b;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;display:inline-block">Open and decide</a></p></div>`,
+        .join("")}<div style="white-space:pre-wrap" dir="auto">${esc(i.text)}</div>${i.warning ? `<p style="color:#b45309">${esc(i.warning)}</p>` : ""}<p style="margin:16px 0 0"><a href="${esc(approvalLink(i))}" style="background:#18181b;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;display:inline-block">Open and decide</a></p></div>`,
     )
     .join("")}</div>`;
   return { subject, html, text };
@@ -166,5 +168,5 @@ export async function approvalEmailTick() {
 }
 export async function alertOwner(subject: string, text: string) {
   if (emailProblem()) return;
-  await sendMail([ownerEmail()], subject, `<div style="font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(text)}\n\n<a href="${base}/company">Open the portal</a></div>`, `${text}\n\n${base}/company`).catch((e) => db.setSetting("companyEmailError", String(e?.message ?? e).slice(0, 300)));
+  await sendMail([ownerEmail()], subject, `<div style="font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(text)}\n\n<a href="${portalUrl}/company">Open the portal</a></div>`, `${text}\n\n${portalUrl}/company`).catch((e) => db.setSetting("companyEmailError", String(e?.message ?? e).slice(0, 300)));
 }

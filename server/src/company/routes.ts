@@ -9,6 +9,7 @@ import { alertOwner, approvalEmailTick, approve, emailProblem, ownerEmail, pendi
 import { llmMode } from "../llm.ts";
 import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
 import { workerMode } from "../cloud-config.ts";
+import { reportSettings, reportTick, setReport } from "./daily-report.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
@@ -53,7 +54,7 @@ async function state(): Promise<CompanyState> {
 }
 const settings = (): CompanySettings => ({
   paused: s.paused(), dailyLimit: s.dailyLimit(), email: ownerEmail(), emailReady: !emailProblem(), emailMissing: mailProvider().missing, emailError: db.getSetting("companyEmailError"),
-  runsOn: llmMode(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.getSettings().timezone,
+  runsOn: llmMode(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.getSettings().timezone, ...reportSettings(),
 });
 
 export function registerCompanyRoutes(app: Express) {
@@ -168,6 +169,7 @@ export function registerCompanyRoutes(app: Express) {
       s.releaseBudgetWaits();
     }
     if (b.email !== undefined) setOwnerEmail(b.email);
+    setReport(b);
     if (b.githubRepo !== undefined) setGithubRepo(b.githubRepo);
     if (typeof b.githubToken === "string") db.setSetting("githubTrafficToken", b.githubToken.trim());
     if (typeof b.paused === "boolean" && b.paused !== s.paused()) {
@@ -232,6 +234,7 @@ export function registerCompanyRoutes(app: Express) {
 export function startCompanyWorkers() {
   if (workerMode()) return;
   onFailure((subject, t) => void alertOwner(subject, t));
+  setInterval(() => void reportTick().catch((e) => console.warn("[daily email]", e?.message ?? e)), 60_000).unref?.();
   startCompany();
   recoverMail();
   recoverOutreach();
