@@ -1,0 +1,35 @@
+# Two small containers. `browser` runs Chromium on a closed network: no internet, no host, no other apps.
+# `door` is its only neighbour and lets out page loads to public https addresses (gate.mjs).
+# Studio reaches the browser at http://door:4400 over the `studio` network, which only the door joins.
+x-tight: &tight
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  restart: unless-stopped
+services:
+  door:
+    <<: *tight
+    command: ["node", "door.mjs"]
+    security_opt: ["no-new-privileges:true"]
+    networks: [closed, studio]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 50
+    healthcheck: { disable: true }
+  browser:
+    <<: *tight
+    environment:
+      BROWSER_TOKEN: ${BROWSER_TOKEN:?24+ random characters, the same as in Studio}
+      GATE: door:4401
+    # Docker's usual rules stop Chromium from starting its own sandbox; these allow it and still block the dangerous calls
+    security_opt: ["no-new-privileges:true", "seccomp=./seccomp.json"]
+    tmpfs: ["/tmp:size=256m"]
+    networks: [closed]
+    mem_limit: 1g
+    cpus: 0.5
+    pids_limit: 300
+networks:
+  closed:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
+  studio: {}

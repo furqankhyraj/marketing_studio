@@ -22,8 +22,8 @@ import { atLocal, localDate, parseHm } from "./dailyjobs-core.ts";
 import { dashboardOnly } from "./engage.ts";
 import { dailyEmailOf, mailProvider, sendMail } from "./digest-email.ts";
 import { fetchPublicText } from "./fetch-asset.ts";
-import { moreSources, search } from "./web/news.ts";
-import { politeGet, readPage as openPage } from "./web/read.ts";
+import { moreSources, readStory, search } from "./web/news.ts";
+import { politeGet } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, LinkedInError, publishImagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
 import { buildPostPrompt, checkPost, cleanCard, cleanSettings, contentHash, defaultSettings, MAX_TEXT, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, type SourceText, type WrittenPost } from "./linkedin-core.ts";
@@ -40,7 +40,7 @@ export const deps = {
   agent: runRole,
   available: () => llmAvailable(),
   read: (url: string) => (url.startsWith("https://hn.algolia.com/api/") ? fetchPublicText(url) : politeGet(url).then((r) => r.body)), // feeds, and Hacker News' public API
-  page: (url: string) => openPage(url).then((p) => p.text),
+  page: (url: string) => readStory(url).then((p) => p.text),
   news: search,
   mail: (to: string[], subject: string, html: string, text: string) => sendMail(to, subject, html, text),
   mailReady: () => mailProvider().kind !== "none" && !mailProvider().missing.length,

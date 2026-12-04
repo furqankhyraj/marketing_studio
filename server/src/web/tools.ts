@@ -1,7 +1,6 @@
 // The agents' own way to the web: Studio's news index and page reader. They work without any search service; Claude's own
 // web search is an extra. Reading only: nothing here can post, log in or send a form.
-import { readPage } from "./read.ts";
-import { search, trending, type Hit } from "./news.ts";
+import { readStory, search, trending, type Hit } from "./news.ts";
 
 export interface AgentTool { description: string; inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[] }; run: (input: any) => Promise<string> }
 const PAGES = 15;
@@ -35,7 +34,7 @@ export function webTools(found?: () => void): Record<string, AgentTool> {
       inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
       run: async ({ url }) => {
         if (++pages > PAGES) throw new Error(`You've read ${PAGES} pages, the most for one run. Finish with what you have.`);
-        const p = await readPage(String(url));
+        const p = await readStory(String(url));
         return p.text ? `${p.title}\n${p.url}\n\n${p.text}`.slice(0, PAGE_CHARS) : "The page has no readable text.";
       },
     },

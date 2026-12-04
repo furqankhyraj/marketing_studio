@@ -21,7 +21,7 @@ export function isPrivateAddress(ip) {
 }
 
 /** `lookup` is swappable in tests. Returns the proxy's port. */
-export async function startGate({ lookup = (h) => dns.promises.lookup(h, { all: true }), connect = net.connect } = {}) {
+export async function startGate({ lookup = (h) => dns.promises.lookup(h, { all: true }), connect = net.connect, host: on = "127.0.0.1", port = 0 } = {}) {
   const refuse = (s) => s.end("HTTP/1.1 403 Forbidden\r\n\r\n");
   const gate = http.createServer((req) => req.socket.destroy()); // plain http gets no answer
   gate.on("connect", async (req, client, head) => {
@@ -48,6 +48,6 @@ export async function startGate({ lookup = (h) => dns.promises.lookup(h, { all: 
       refuse(client);
     }
   });
-  await new Promise((ok) => gate.listen(0, "127.0.0.1", ok));
+  await new Promise((ok) => gate.listen(port, on, ok));
   return { port: gate.address().port, close: () => gate.close() };
 }

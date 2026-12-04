@@ -7,7 +7,7 @@ import { DATA_DIR, HOSTED } from "../config.ts";
 import { parseFeed, type FeedItem } from "../linkedin-core.ts";
 import { hnUrl, parseHn, sameTitle, titleWords } from "../linkedin-trends.ts";
 import { fetchPublicText } from "../fetch-asset.ts";
-import { politeGet, readPage, robotsOf } from "./read.ts";
+import { politeGet, readPage, robotsOf, type Page } from "./read.ts";
 
 const DAY = 86400_000;
 const KEEP_DAYS = 60;
@@ -32,7 +32,8 @@ https://tearsheet.co/feed/ https://www.404media.co/rss/
 https://www.cfodive.com/feeds/topic/technology/ https://www.cfodive.com/feeds/topic/compliance/ https://www.cfodive.com/feeds/topic/risk-management/
 https://www.cfodive.com/feeds/topic/treasury/ https://www.ciodive.com/feeds/topic/ai/ https://www.ciodive.com/feeds/topic/security/ https://www.bankingdive.com/feeds/topic/fintech/
 https://www.bankingdive.com/feeds/topic/technology/ https://www.paymentsdive.com/feeds/topic/b2b/ https://www.paymentsdive.com/feeds/topic/technology/
-https://www.cybersecuritydive.com/feeds/topic/breaches/ https://www.cybersecuritydive.com/feeds/topic/threats/ https://knowledge.wharton.upenn.edu/feed/`.trim().split(/\s+/);
+https://www.cybersecuritydive.com/feeds/topic/breaches/ https://www.cybersecuritydive.com/feeds/topic/threats/ https://knowledge.wharton.upenn.edu/feed/
+https://www.hrdive.com/feeds/topic/compensation-benefits/ https://www.hrdive.com/feeds/topic/hr-management/`.trim().split(/\s+/);
 /** Other parts of Studio add the feeds their owners chose. */
 export const moreSources: (() => string[])[] = [];
 
@@ -160,6 +161,17 @@ export function startNewsWorker() {
   const tick = () => void collect().catch((e) => console.warn("[news]", e?.message ?? e));
   setTimeout(tick, 60_000).unref();
   setInterval(tick, 30 * 60_000).unref();
+}
+
+/** Reads a page. When the site refuses, the text it published in its own feed is used instead; the page isn't asked for again. */
+export async function readStory(url: string): Promise<Page> {
+  let failed: unknown;
+  const page = await readPage(url).catch((e) => void (failed = e));
+  if (page && page.text.length >= 400) return page;
+  const r = URL.canParse(url) && (db.prepare("SELECT title, url, body FROM story WHERE url = ?").get(cleanUrl(url)) as any);
+  if (r && r.body.length >= 400 && r.body.length > (page?.text.length ?? 0)) return { url: r.url, title: r.title, text: r.body, via: "feed" };
+  if (page) return page;
+  throw failed;
 }
 
 // ---------- searching ----------

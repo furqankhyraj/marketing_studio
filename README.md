@@ -323,8 +323,8 @@ The server can't read the repositories. Real work reaches posts as notes: add th
 
 **Its own web search and page reader.** The research agents find and read current stories with no search service or key. Claude's web search is an optional extra.
 - *Search index:* public news feeds and news sitemaps are read every 30 minutes on the hosted Studio and kept for 60 days in `news.sqlite`, a file you can delete at any time. Newer stories and stories several outlets cover rank higher. It finds only what those sources published, and it doesn't know synonyms. `NEWS_INDEX=on` runs it on a local Studio, `off` stops it.
-- *Page reader:* follows robots.txt, reads each site slowly, and skips logins, paywalls, blocks and human checks with the reason. It only opens public https addresses.
-- *Browser (optional):* pages that need JavaScript open in Chromium, a separate service in `browser/`. It has no logins, saved cookies, downloads or form submission. Run its `Dockerfile` in a container of its own, away from the database and other apps, and set `BROWSER_URL` and the same long random `BROWSER_TOKEN` on both.
+- *Page reader:* follows robots.txt, reads each site slowly, and skips logins, paywalls, blocks and human checks with the reason. If the site published the article's text in its own feed, that text is used instead. It only opens public https addresses.
+- *Browser (optional):* pages that need JavaScript open in Chromium, a separate service in `browser/`. It has no logins, saved cookies, downloads or form submission. `browser/compose.yaml` runs it on a closed network (Docker 28 or newer): it can't reach the server, the database or other apps, and pages load only through a small filter that allows public https addresses. Put Studio on its `studio` network, set `BROWSER_URL=http://door:4400`, and the same long random `BROWSER_TOKEN` on both.
 - *MCP tools:* `news_search`, `news_trending`, `read_web_page` (owner only).
 
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.

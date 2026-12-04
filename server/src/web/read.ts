@@ -6,7 +6,7 @@ import { htmlToText } from "../answer-core.ts";
 import { fetchPublic, type Fetched } from "../fetch-asset.ts";
 import { parseRobots, type Robots } from "./robots.ts";
 
-export interface Page { url: string; title: string; text: string; via: "page" | "browser" }
+export interface Page { url: string; title: string; text: string; via: "page" | "browser" | "feed" }
 /** Swappable in tests. */
 export const net = { get: fetchPublic as (url: string, o?: Parameters<typeof fetchPublic>[1]) => Promise<Fetched>, browse: askBrowser, gapMs: 2_000 };
 
