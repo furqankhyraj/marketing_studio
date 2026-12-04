@@ -136,6 +136,14 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
   facts();
   write(GOOD.replace("NAME", "Other Shop"));
   await held("Yankee Eyes", /different business/);
+  write(GOOD.replace("Would that help?", "It helps when staff are busy."));
+  const n = api.requests.length;
+  const id = lead("Busy Eyes");
+  await go();
+  assert.match(O.get(id).warning!, /staff are busy/);
+  assert.equal(api.requests.length, n + 1); // refused before the fact check
+  O.change(id, { skip: "Test data", tries: 0 });
+  mock.timers.tick(11 * 60_000);
   write();
   sites["foxtrot.example"] = 403;
   await held("Foxtrot Eyes", /refused this reader/);
