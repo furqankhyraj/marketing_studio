@@ -14,6 +14,7 @@ import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
+import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
 
 const id = (req: Request) => String(req.params.id);
@@ -201,6 +202,26 @@ export function registerCompanyRoutes(app: Express) {
     unbar(id(req));
     res.json(mailView());
   });
+  // ----- outreach: approving an email goes through the approvals above -----
+  app.get("/api/company/outreach", (req, res) => res.json(leads(req.query)));
+  app.get("/api/company/outreach/:id", (req, res) => res.json(lead(id(req))));
+  app.put("/api/company/outreach/settings", (req, res) => {
+    owner(req);
+    res.json(saveOutreach(req.body ?? {}));
+  });
+  app.post("/api/company/outreach/import", (req, res) => {
+    owner(req);
+    res.json(importLeads(text(req.body?.csv, 8_000_000)));
+  });
+  app.post("/api/company/outreach/draft", (req, res) => {
+    owner(req);
+    res.json({ drafting: wantDrafts(req.body?.ids) });
+    db.outsideUser(() => outreachTick()).catch((e) => console.warn("[outreach]", e?.message ?? e));
+  });
+  app.patch("/api/company/outreach/:id", (req, res) => {
+    owner(req);
+    res.json(changeLead(id(req), req.body ?? {}));
+  });
   app.get("/api/company/clones", (_req, res) => res.json(cloneHistory()));
   app.post("/api/company/clones/sync", async (req, res) => {
     dashboardOnly(req);
@@ -213,7 +234,8 @@ export function startCompanyWorkers() {
   onFailure((subject, t) => void alertOwner(subject, t));
   startCompany();
   recoverMail();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
+  recoverOutreach();
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
 }

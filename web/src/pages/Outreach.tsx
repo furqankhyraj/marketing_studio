@@ -1,0 +1,221 @@
+// Outreach: the businesses we may write to, one drafted first email each, and what came of it.
+import { useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
+import { Settings2, Upload, Users } from "lucide-react";
+import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea } from "../components/ui";
+import { request } from "../lib/api";
+import { fmtDateTime, relTime, type Tone } from "../lib/format";
+import { useApi } from "../lib/useApi";
+import { useToast } from "../state/toast";
+import type { LeadDetail, LeadState, OutreachSettings, OutreachView } from "../../../shared/company.ts";
+
+const API = "/api/company/outreach";
+const STATE: Record<LeadState, { label: string; tone: Tone }> = {
+  new: { label: "New", tone: "gray" },
+  drafted: { label: "Drafted", tone: "amber" },
+  approved: { label: "Approved", tone: "violet" },
+  sending: { label: "Sending", tone: "violet" },
+  sent: { label: "Sent", tone: "blue" },
+  replied: { label: "Replied", tone: "green" },
+  out: { label: "Opted out", tone: "red" },
+};
+const FILTERS = ["q", "state", "country", "trade", "email"] as const;
+const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
+
+export function Outreach({ onChange }: { onChange: () => void }) {
+  const { toast, fail } = useToast();
+  const [params, setParams] = useSearchParams();
+  const [limit, setLimit] = useState(100);
+  const [busy, setBusy] = useState("");
+  const [settings, setSettings] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const query = new URLSearchParams(FILTERS.flatMap((k) => (params.get(k) ? [[k, params.get(k)!]] : [])));
+  query.set("limit", String(limit));
+  const { data, error, reload } = useApi(() => request<OutreachView>("GET", `${API}?${query}`), [String(query)], { poll: () => 10000 });
+  const last = useRef<OutreachView>(undefined);
+  last.current = data ?? last.current; // the list stays while a new filter loads
+  const v = last.current;
+  const set = (k: string, value: string) =>
+    setParams((p) => {
+      if (value) p.set(k, value);
+      else p.delete(k);
+      return p;
+    }, { replace: true });
+  const refresh = async () => {
+    await reload(true);
+    onChange();
+  };
+  const act = async (what: string, fn: () => Promise<string>) => {
+    setBusy(what);
+    try {
+      toast("success", await fn());
+    } catch (e) {
+      fail(e, "That didn't work");
+    }
+    await refresh();
+    setBusy("");
+  };
+  const upload = (f?: File) =>
+    f && act("import", async () => {
+      const r = await request<{ added: number; duplicates: number; noEmail: number; unreadable: number }>("POST", `${API}/import`, { csv: await f.text() });
+      return [`${r.added} leads added`, r.noEmail && `${r.noEmail} without an email`, r.duplicates && `${r.duplicates} duplicates skipped`, r.unreadable && `${r.unreadable} rows without a name skipped`].filter(Boolean).join(", ");
+    });
+  if (!v) return error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />;
+  const total = Object.values(v.counts).reduce((a, b) => a + b, 0);
+  const next = v.leads.filter((l) => l.state === "new" && !l.blocked && !l.want).slice(0, 10);
+  const picker = (k: (typeof FILTERS)[number], label: string, options: [string, string][]) => (
+    <Select className="sm:!w-auto" value={params.get(k) ?? ""} onChange={(e) => set(k, e.target.value)} aria-label={label}>
+      <option value="">{label}</option>
+      {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+    </Select>
+  );
+  return (
+    <div className="space-y-4">
+      <input ref={file} type="file" accept=".csv,text/csv" className="hidden" aria-label="Leads file" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button icon={<Upload className="size-4" />} loading={busy === "import"} disabled={!!busy} onClick={() => file.current?.click()}>Import leads</Button>
+        <Button icon={<Settings2 className="size-4" />} onClick={() => setSettings(true)}>Sending</Button>
+        {!!next.length && <Button variant="primary" loading={busy === "draft"} disabled={!!busy} onClick={() => act("draft", async () => `Drafting ${(await request<{ drafting: number }>("POST", `${API}/draft`, { ids: next.map((l) => l.id) })).drafting} emails`)}>{next.length === 1 ? "Draft 1 email" : `Draft the next ${next.length} emails`}</Button>}
+        {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
+      </div>
+      {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
+      {!total ? (
+        <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email.</EmptyState>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <Input type="search" className="col-span-2 sm:!w-64" placeholder="Search leads" value={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} aria-label="Search leads" />
+            {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`]))}
+            {picker("country", "Any country", v.countries.map((c) => [c, c]))}
+            {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
+            {picker("email", "Any email", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
+          </div>
+          <p className="text-sm text-zinc-500">{v.total} {v.total === 1 ? "lead" : "leads"}</p>
+          {!!v.leads.length && (
+            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              {v.leads.map((l) => <Row key={l.id} l={l} open={() => set("lead", l.id)} />)}
+            </Card>
+          )}
+          {v.total > v.leads.length && <Button onClick={() => setLimit(limit + 200)}>Show more</Button>}
+        </>
+      )}
+      {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} onClose={() => set("lead", "")} changed={refresh} />}
+      {settings && <Sending s={v.settings} onClose={() => setSettings(false)} saved={refresh} />}
+    </div>
+  );
+}
+function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }) {
+  const note = l.warning ?? (l.state === "new" || l.state === "drafted" ? l.blocked : undefined);
+  return (
+    <button className="flex w-full items-start justify-between gap-3 px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={open}>
+      <span className="min-w-0">
+        <b dir="auto" className="content-text">{l.name}</b>
+        <span className="block break-words text-zinc-500">{[l.trade, l.city, l.country, l.email].filter(Boolean).join(" · ")}</span>
+        {note && <span className="block text-amber-800 dark:text-amber-300">{note}</span>}
+      </span>
+      <Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge>
+    </button>
+  );
+}
+
+function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void; changed: () => Promise<void> }) {
+  const { toast, fail } = useToast();
+  const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.state === "approved" ? 5000 : false) });
+  const [edit, setEdit] = useState<{ subject: string; body: string }>();
+  const [info, setInfo] = useState<{ email?: string; company?: string }>({});
+  const [busy, setBusy] = useState("");
+  const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(what);
+    try {
+      await fn();
+      toast("success", ok);
+      setEdit(undefined);
+      setInfo({});
+    } catch (e) {
+      fail(e, "That didn't work");
+    }
+    await reload(true);
+    await changed();
+    setBusy("");
+  };
+  const patch = (what: string, body: object, ok: string) => act(what, async () => setData(await request<LeadDetail>("PATCH", `${API}/${id}`, body)), ok);
+  const decide = (what: "approve" | "reject", ok: string) => act(what, () => request("POST", `/api/company/approvals/outreach/${id}/${what}`, { contentHash: l?.contentHash }), ok);
+  if (!l) return <Drawer open onClose={onClose} title="Lead">{error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />}</Drawer>;
+  const open = l.state === "new" || l.state === "drafted";
+  const facts: [string, ReactNode][] = [
+    ["Trade", l.trade], ["Place", [l.city, l.country].filter(Boolean).join(", ")], ["Phone", l.phone], ["Email", !open && l.email], ["Company", !open && l.company],
+    ["Found by an automatic check", l.found], ["We could offer", l.offer],
+    ["Website", l.website && <a href={l.website} target="_blank" rel="noreferrer" className="break-all underline">{l.website}</a>],
+    ["Job page", l.jobs && <a href={l.jobs} target="_blank" rel="noreferrer" className="break-all underline">{l.jobs}</a>],
+  ];
+  return (
+    <Drawer open onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><span dir="auto" className="content-text">{l.name}</span><Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge></span>}>
+      <div className="max-w-2xl space-y-6 text-sm">
+        {l.warning && <Note>{l.warning}</Note>}
+        {open && l.blocked && <Note>{l.blocked}</Note>}
+        {l.reply && <section><h3 className="font-semibold">Their reply</h3><p className="text-zinc-500">{l.reply.from} · {relTime(l.reply.at)}</p><Plain>{l.reply.text}</Plain><Link to="/company/email" className="mt-2 inline-block underline">Answer it in Email</Link></section>}
+        {edit ? (
+          <section className="space-y-4">
+            <Field label="Subject"><Input value={edit.subject} onChange={(e) => setEdit({ ...edit, subject: e.target.value })} aria-label="Subject" /></Field>
+            <Field label="Email" hint="Your signature, postal address and opt-out line are added under it"><Textarea dir="auto" className="content-text min-h-56" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} aria-label="Email" /></Field>
+            <div className="flex gap-2"><Button variant="primary" loading={busy === "save"} disabled={!edit.subject.trim() || !edit.body.trim() || !!busy} onClick={() => patch("save", edit, "Saved")}>Save changes</Button><Button variant="ghost" onClick={() => setEdit(undefined)}>Cancel</Button></div>
+          </section>
+        ) : l.text ? (
+          <section>
+            <h3 className="font-semibold">{l.state === "approved" ? "Approved: it goes out when its turn comes" : "First email"}</h3>
+            <Plain>{l.text}</Plain>
+            {l.state === "drafted" && l.found && <p className="mt-3 text-amber-800 dark:text-amber-300">The finding about their website comes from an automatic check. Look at the website before you approve.</p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {l.state === "drafted" && <Button variant="success" loading={busy === "approve"} disabled={!!busy || !!l.blocked} onClick={() => decide("approve", "Approved")}>Approve and send</Button>}
+              {l.state === "drafted" && <Button disabled={!!busy} onClick={() => setEdit({ subject: l.subject ?? "", body: l.body ?? "" })}>Edit</Button>}
+              {l.state === "drafted" && <Button variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject", "Draft deleted")}>Delete draft</Button>}
+              {l.state === "approved" && <Button loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject", "Taken back. It won't be sent")}>Take back</Button>}
+            </div>
+          </section>
+        ) : l.state === "new" && !l.blocked ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" loading={busy === "draft" || l.want} disabled={!!busy || l.want} onClick={() => act("draft", () => request("POST", `${API}/draft`, { ids: [id] }), "Drafting the email")}>Draft email</Button>
+            <Button disabled={!!busy || l.want} onClick={() => setEdit({ subject: "", body: "" })}>Write it yourself</Button>
+          </div>
+        ) : l.sentText && <section><h3 className="font-semibold">Sent {l.sentAt && fmtDateTime(l.sentAt)}</h3><Plain>{l.sentText}</Plain></section>}
+        {open && (
+          <section className="space-y-4">
+            <Field label="Email address"><Input type="email" value={info.email ?? l.email} onChange={(e) => setInfo({ ...info, email: e.target.value })} aria-label="Email address" /></Field>
+            {l.country === "UK" && <Field label="Company number or registered name" hint="Leave it empty for sole traders and partnerships. They must agree before you email them"><Input value={info.company ?? l.company} onChange={(e) => setInfo({ ...info, company: e.target.value })} aria-label="Company number or registered name" /></Field>}
+            {!!Object.keys(info).length && <Button loading={busy === "info"} disabled={!!busy} onClick={() => patch("info", info, "Saved")}>Save</Button>}
+          </section>
+        )}
+        <dl className="grid gap-3 sm:grid-cols-2">{facts.filter(([, x]) => x).map(([k, x]) => <div key={k}><dt className="text-zinc-500">{k}</dt><dd dir="auto" className="content-text break-words">{x}</dd></div>)}</dl>
+        {l.email && l.state !== "out" && <Button variant="ghost" loading={busy === "out"} disabled={!!busy} onClick={() => patch("out", { optOut: true }, "They won't be emailed")}>Don't email this business</Button>}
+      </div>
+    </Drawer>
+  );
+}
+const Plain = ({ children }: { children: string }) => <div dir="auto" className="content-text mt-2 whitespace-pre-wrap break-words rounded-xl bg-zinc-50 p-4 dark:bg-zinc-800/50">{children}</div>;
+
+function Sending({ s, onClose, saved }: { s: OutreachSettings; onClose: () => void; saved: () => Promise<void> }) {
+  const { toast, fail } = useToast();
+  const [address, setAddress] = useState(s.address);
+  const [limit, setLimit] = useState(String(s.dailyLimit));
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit });
+      toast("success", "Saved");
+      await saved();
+      onClose();
+    } catch (e) {
+      fail(e, "Couldn't save");
+    }
+    setBusy(false);
+  };
+  return (
+    <Modal open onClose={onClose} title="Sending" footer={<Button variant="primary" loading={busy} disabled={!limit} onClick={save}>Save</Button>}>
+      <div className="space-y-5">
+        <Field label="Your postal address" hint="Goes under every email, with a line on how to opt out"><Textarea dir="auto" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Your postal address" /></Field>
+        <Field label="Emails a day" hint="Approved emails go out one at a time, at least 5 minutes apart. More than 20 a day can get your mailbox marked as spam"><Input type="number" min={0} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
+      </div>
+    </Modal>
+  );
+}

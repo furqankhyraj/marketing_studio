@@ -8,9 +8,10 @@ import { cx, fmtDateTime, mediaUrl, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
+import { Outreach } from "./Outreach";
 import type { ApprovalItem, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
-const TABS = [["", "Board"], ["approvals", "Approvals"], ["email", "Email"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
+const TABS = [["", "Board"], ["approvals", "Approvals"], ["email", "Email"], ["outreach", "Outreach"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   waiting: { label: "Needs you", tone: "amber" },
   failed: { label: "Failed", tone: "red" },
@@ -75,6 +76,7 @@ export default function CompanyPage() {
       {tab === "" && (s ? <Board s={s} reload={() => state.reload(true)} /> : !state.error && <Skeleton className="h-64" />)}
       {tab === "approvals" && <Approvals onChange={() => state.reload(true)} />}
       {tab === "email" && <Email onChange={() => state.reload(true)} />}
+      {tab === "outreach" && <Outreach onChange={() => state.reload(true)} />}
       {tab === "team" && s && <Team s={s} />}
       {tab === "github" && <GitHub />}
       {tab === "settings" && <div className="space-y-8"><Settings onChange={() => state.reload(true)} /><Mailbox /></div>}
@@ -488,6 +490,7 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
             <>
               <Button variant="success" size="lg" className="basis-full sm:flex-1 sm:basis-auto" loading={busy === "approve"} disabled={!!busy} onClick={() => send("approve", { contentHash: i.contentHash }, "Approved")}>{YES[i.kind]}</Button>
               {i.draft !== undefined && <Button size="lg" disabled={!!busy} onClick={() => setDraft(i.draft)}>Edit</Button>}
+              {i.source === "outreach" && <Link to={i.detailUrl}><Button size="lg">Open and edit</Button></Link>}
               {i.canSendBack && <Button size="lg" disabled={!!busy} onClick={() => setNote("")}>Ask for changes</Button>}
               {i.kind !== "plan" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.kind === "publish" ? "Won't be published. It's kept as a draft" : i.draft !== undefined ? "Skipped. No reply is sent" : "Declined")}>{i.kind === "publish" ? "Don't publish" : i.draft !== undefined ? "Skip" : "Decline"}</Button>}
             </>
@@ -560,7 +563,7 @@ function Email({ onChange }: { onChange: () => void }) {
 function MailRow({ m, busy, again }: { m: Mail; busy: boolean; again: () => void }) {
   return (
     <details className="px-4 py-3 text-sm">
-      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b> · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
+      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b>{m.lead && <> · <Link to="/company/outreach?state=replied" className="underline">Lead: {m.lead.name}</Link></>} · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
       <Text className="mt-3">{m.state === "sent" ? m.draft : m.text}</Text>
       {["info", "junk", "skipped", "failed"].includes(m.state) && m.from && <Button className="mt-3" loading={busy} onClick={again}>{m.state === "failed" ? "Try again" : "Reply to this"}</Button>}
     </details>

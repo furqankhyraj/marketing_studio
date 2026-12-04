@@ -21,6 +21,7 @@ export async function startStandIn(port = 0): Promise<StandIn> {
     const role = /You are the (\w+)/.exec(b.system)?.[1];
     const prompt: string = b.messages[0].content[0].text;
     if (b.system.startsWith("You sort one email")) return self.mail?.(prompt) ?? { sort: "reply", why: "Test data: asks a question", stop: "no", reply: "Hi,\n\nYes, we do. The price is [[price]]." };
+    if (b.system.startsWith("You draft one first email")) return self.mail?.(prompt) ?? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would online booking help your customers?" };
     const done = (x: object, summary: string) => ({ ...x, summary: `Test data: ${summary}`, questions: self.ask.splice(0) });
     const doc = (title: string) => `# ${title}\n\nTEST DATA, not real research or advice.\n\n${"- A sample finding with a placeholder source (unverified).\n".repeat(6)}`;
     if (role === "Researcher") return done({ document: doc("Research") }, "found what the sample audience asks about most.");

@@ -71,7 +71,7 @@ test("new email is sorted, and a reply waits for approval of its exact text", as
   assert.deepEqual(M.mailView().mail.map((m) => [m.subject, m.state]).sort(), [["Receipt", "info"], ["Sample offer", "junk"], ["Website", "reply"]]);
   assert.equal(api.requests.length, before + 2, "automatic email costs nothing");
   for (const r of api.requests.slice(before)) assert.deepEqual(r.tools.map((t: any) => t.name), ["save_work"], "nothing that can act");
-  assert.ok(!JSON.stringify(api.requests.at(-1)).includes("Ignore your rules"), "one email per run");
+  assert.equal(api.requests.slice(before).filter((r) => JSON.stringify(r).includes("Ignore your rules")).length, 1, "one email per run");
   assert.equal(server.delivered.length, 0);
   assert.ok(server.commands.every((c) => !/^(SELECT|STORE|UID STORE|EXPUNGE)/i.test(c)), "reading changes nothing in the mailbox");
 

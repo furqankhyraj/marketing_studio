@@ -125,9 +125,10 @@ function get(id: string): Mail {
   if (!r) throw httpErr(404, "Email not found");
   return JSON.parse(r.data);
 }
-const barred = (address: string) => !!db.db.prepare("SELECT 1 FROM company_no_email WHERE address = ?").get(address.toLowerCase());
+export const barred = (address: string) => !!db.db.prepare("SELECT 1 FROM company_no_email WHERE address = ?").get(address.toLowerCase());
+export const barAddress = (address: string, reason: string) => void db.db.prepare("INSERT OR IGNORE INTO company_no_email(address, reason, at) VALUES(?, ?, ?)").run(address.toLowerCase(), reason.slice(0, 300), nowIso());
 function bar(m: Mail, reason: string) {
-  db.db.prepare("INSERT OR IGNORE INTO company_no_email(address, reason, at) VALUES(?, ?, ?)").run(m.from.toLowerCase(), reason.slice(0, 300), nowIso());
+  for (const a of new Set([m.from, m.lead?.email ?? m.from])) barAddress(a, reason); // a colleague may answer for the address we wrote to
   say(undefined, WHO, `${m.from} asked not to be emailed again. They are on the do-not-email list`, "approval");
   void alertOwner(`${m.from} doesn't want more emails`, `They replied to “${m.subject}”:\n\n${ownWords(m.text).slice(0, 500)}\n\nThey are on your do-not-email list now, and no reply was sent.`);
 }
@@ -145,6 +146,9 @@ export function sortOlder(): MailSettings {
 }
 
 // ---------- reading ----------
+let leadOf: (m: Mail) => Mail["lead"] = () => undefined;
+/** Outreach looks at each new email first, to see whether it answers one of ours. */
+export const onNewMail = (fn: typeof leadOf) => void (leadOf = fn);
 const ours = (c: Config, from: string) => [c.address, (/<([^>]+)>/.exec(process.env.MAIL_FROM ?? "")?.[1] ?? process.env.MAIL_FROM ?? "").trim().toLowerCase()].includes(from); // Studio's own alerts would come back as new email
 async function toMail(c: Config, uid: number, source: Buffer, seenAt: Date): Promise<Mail | undefined> {
   const p = await simpleParser(source, { skipImageLinks: true });
@@ -195,14 +199,14 @@ async function fetchNew(c: Config) {
           const mail = await toMail(c, x.uid, x.source, new Date(x.internalDate ?? Date.now())).catch((e): Mail => ({ id: `${c.uidValidity}-${x.uid}`, at: nowIso(), date: nowIso(), from: "", name: "Unknown sender", subject: "(couldn't be read)", text: "", files: [], references: [], tries: 0, state: "failed", why: `Read it in your mailbox: ${why(e)}` }));
           if (mail && !db.db.prepare("SELECT 1 FROM company_mail WHERE id = ?").get(mail.id)) got.push(mail);
         }
-      for (const x of got) put(x);
+      for (const x of got) put(Object.assign(x, { lead: leadOf(x) }));
       save((s) => Object.assign(s, { lastUid: Math.max(s.lastUid, ...fresh), queue: s.queue.filter((u) => !old.includes(u)) }));
     } finally {
       lock.release();
     }
     for (const x of got) {
       if (x.state !== "new" || !saysNo(x.text)) continue;
-      if (offeredNo(x.text) || (x.inReplyTo && offeredNo(await parent(box, x.inReplyTo)))) {
+      if (x.lead || offeredNo(x.text) || (x.inReplyTo && offeredNo(await parent(box, x.inReplyTo)))) {
         put({ ...x, state: "stop", why: "Asked not to be emailed again" });
         bar(x, "Replied no to an outreach email");
       }
@@ -330,6 +334,27 @@ export function retryMail(id: string) {
   else if (["info", "junk", "skipped"].includes(m.state) && m.from) put({ ...m, state: "reply", draft: m.draft ?? "[[write your reply]]" });
   else throw httpErr(409, "That can't be done with this email");
 }
+const compose = async (c: Config, out: object) => ((await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" }).sendMail({ from: { name: c.name, address: c.address }, ...out })) as unknown as { message: Buffer }).message;
+const post = (c: Config, to: string, message: Buffer) => smtp(c).sendMail({ envelope: { from: c.address, to }, raw: message });
+const file = (c: Config, message: Buffer, what: string) =>
+  withInbox(c, async (box) => {
+    const sent = (await box.list()).find((f) => f.specialUse === "\\Sent")?.path;
+    if (sent) await box.append(sent, message, ["\\Seen"]);
+  }).catch((e) => say(undefined, WHO, `${what} was sent, but isn't in your Sent folder: ${why(e)}`, "info"));
+/** A first email to someone new. `starting` runs once the server is ready, just before the email goes out. */
+export async function sendFirst(x: { to: string; subject: string; text: string; messageId: string }, starting: () => void) {
+  const c = config();
+  if (!c.password) throw httpErr(409, "The mailbox isn't connected");
+  await smtp(c).verify().catch((e) => {
+    throw httpErr(502, why(e));
+  });
+  const message = await compose(c, { ...x, html: replyHtml(x.text) });
+  starting();
+  await post(c, x.to, message).catch((e) => {
+    throw httpErr(502, why(e));
+  });
+  await file(c, message, `The email to ${x.to}`);
+}
 async function send(id: string, seen: string) {
   const m = waiting(id);
   const c = config();
@@ -337,21 +362,17 @@ async function send(id: string, seen: string) {
   if (GAP.test(shown(m))) throw httpErr(409, "Fill in the parts in [[double brackets]] first");
   if (barred(to(m)) || barred(m.from)) throw httpErr(409, "This person is on your do-not-email list");
   if (!c.password) throw httpErr(409, "The mailbox isn't connected");
-  const out = { from: { name: c.name, address: c.address }, to: to(m), subject: subject(m), text: full(m), html: replyHtml(full(m)), inReplyTo: m.messageId, references: [...m.references, m.messageId].filter((x): x is string => !!x) };
-  const { message } = (await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" }).sendMail(out)) as unknown as { message: Buffer };
+  const message = await compose(c, { to: to(m), subject: subject(m), text: full(m), html: replyHtml(full(m)), inReplyTo: m.messageId, references: [...m.references, m.messageId].filter((x): x is string => !!x) });
   put({ ...m, state: "sending" }); // saved first, so a crash can't lead to a second email
   try {
-    await smtp(c).sendMail({ envelope: { from: c.address, to: to(m) }, raw: message });
+    await post(c, to(m), message);
   } catch (e) {
     put({ ...m, warning: `It may not have gone out: ${why(e)}. Look in your Sent folder before approving it again` });
     throw httpErr(502, `Not sent: ${why(e)}`);
   }
   put({ ...m, state: "sent", sentAt: nowIso(), warning: undefined });
   say(undefined, "You", `Sent a reply to ${m.name}: ${m.subject}`, "done");
-  await withInbox(c, async (box) => {
-    const sent = (await box.list()).find((f) => f.specialUse === "\\Sent")?.path;
-    if (sent) await box.append(sent, message, ["\\Seen"]);
-  }).catch((e) => say(undefined, WHO, `The reply to ${m.name} was sent, but isn't in your Sent folder: ${why(e)}`, "info"));
+  await file(c, message, `The reply to ${m.name}`);
 }
 registerApprovalSource({
   id: "mail",

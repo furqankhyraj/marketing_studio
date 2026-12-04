@@ -156,6 +156,50 @@ export interface Mail {
   warning?: string;
   sentAt?: string;
   cost?: number;
+  lead?: { email: string; name: string }; // answers our first email to this lead
+}
+/** A business we may write to. approved = waits for its turn to be sent; out = on the do-not-email list. */
+export type LeadState = "new" | "drafted" | "approved" | "sending" | "sent" | "replied" | "out";
+export interface Lead {
+  id: string;
+  state: LeadState;
+  at: string;
+  score: number;
+  country: string;              // "UK" and "US" are the ones with rules
+  trade: string;
+  name: string;
+  city: string;
+  website: string;
+  email: string;
+  phone: string;
+  company: string;              // UK: how we know it's a registered company. Empty = not known, so not emailed
+  found: string;
+  offer: string;
+  jobs: string;
+  want?: boolean;               // the owner asked for a draft
+  tries?: number;
+  subject?: string;
+  body?: string;
+  approved?: string;            // hash of the exact email the owner approved
+  warning?: string;
+  triedAt?: string;             // when sending last started
+  sentAt?: string;
+  sentText?: string;
+  messageId?: string;
+  reply?: { at: string; from: string; text: string };
+}
+export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
+export interface OutreachSettings { address: string; dailyLimit: number }
+export interface OutreachView {
+  leads: (Lead & { blocked?: string })[];
+  total: number;                // that match the filters
+  counts: Partial<Record<LeadState, number>>;
+  noEmail: number;
+  countries: string[];
+  trades: string[];
+  settings: OutreachSettings;
+  sentToday: number;
+  problem?: string;             // why nothing can be sent
 }
 export interface MailSettings {
   address: string;
