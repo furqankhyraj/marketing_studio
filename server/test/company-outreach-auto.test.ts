@@ -136,11 +136,11 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
   facts();
   write(GOOD.replace("NAME", "Other Shop"));
   await held("Yankee Eyes", /different business/);
-  write(GOOD.replace("Would that help?", "It helps when staff are busy."));
+  write(GOOD.replace("questions from parents", "your patients")); // the offer may not say anything about them
   const n = api.requests.length;
   const id = lead("Busy Eyes");
   await go();
-  assert.match(O.get(id).warning!, /staff are busy/);
+  assert.match(O.get(id).warning!, /may only say what we do/);
   assert.equal(api.requests.length, n + 1); // refused before the fact check
   O.change(id, { skip: "Test data", tries: 0 });
   mock.timers.tick(11 * 60_000);

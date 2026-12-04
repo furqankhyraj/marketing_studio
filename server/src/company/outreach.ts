@@ -12,6 +12,7 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
+import { mentions, sentences } from "./lead-site.ts";
 import { complains, draftProblem, GAP, ownWords, refuses, URL_RE } from "./mail-text.ts";
 import { barAddress, barred, mailSettings, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
@@ -271,11 +272,11 @@ const hookStats = (list: Lead[]) => (Object.keys(HOOKS) as Hook[]).map((hook) =>
   const sent = list.filter((l) => l.hook === hook && l.sentAt);
   return { hook, sent: sent.length, replied: sent.filter((l) => l.reply && state(l) !== "out").length };
 });
-/** The style used least so far. */
-function nextHook(l: Lead): Hook {
+/** The style used least so far. An automatic email can't use "local": its subject says where they are. */
+function nextHook(l: Lead, auto: boolean): Hook {
   const used = all().map((x) => x.hook);
   const count = (h: Hook) => used.filter((x) => x === h).length;
-  return (Object.keys(HOOKS) as Hook[]).filter((h) => HOOKS[h].fits?.(l) ?? true).sort((a, b) => count(a) - count(b))[0];
+  return (Object.keys(HOOKS) as Hook[]).filter((h) => !(auto && h === "local") && (HOOKS[h].fits?.(l) ?? true)).sort((a, b) => count(a) - count(b))[0];
 }
 /** What's wrong with a drafted subject, or undefined. */
 export function hookProblem(s: string): string | undefined {
@@ -310,20 +311,27 @@ export function claimProblem(text: string, name: string): string | undefined {
   if (COUNT.test(t)) return "Don't say how many branches they have";
   if (LOOKED.test(t)) return "Don't say or suggest that anyone looked at, visited, searched for or noticed anything";
 }
+/** An automatic email may say one thing about them, which is checked against their website. The rest is only about what we do. */
+function offerProblem(subject: string, email: string, name: string): string | undefined {
+  if (mentions(subject, name)) return "Leave the business's name out of the subject";
+  const s = sentences("", email).find((x) => /^(?:we|it|this|that)\b/i.test(x) && !x.endsWith("?") && /\b(?:you|your|they|their|them|staff|team|practice|clinic|office|patients?|customers?|callers?)\b/i.test(x));
+  if (s) return `“${s}” may only say what we do: leave out "you", "your", their staff, website and customers`;
+  if (/\b(?:busy|swamped|overwhelmed|short-staffed)\b/i.test(email)) return "Don't assume that their staff are busy";
+}
 const subjectProblem = (s: string) => (/^\s*(re|fw|fwd)\s*:/i.test(s) ? "The subject must not look like a reply" : undefined);
 /** Writes the email. With the text of their website, what it says about the business must come from there. */
 export async function compose(l: Lead, site?: string): Promise<{ hook: Hook; subject: string; body: string }> {
   const known = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const facts = site ? `${known}\n\nTheir website today:\n${site.slice(0, 12_000)}` : known;
-  const hook = nextHook(l);
+  const hook = nextHook(l, !!site);
   const tag = `lead-${nanoid(10)}`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<{ subject: string; email: string }>(run, {
     system: SYSTEM,
     schema: SCHEMA,
-    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.${site ? " Everything you say about the business must be stated word for word or plainly in the text of their website: leave out the automatic check, and anything the website doesn't mention. One short sentence gives one fact, in the website's own words, and ends there: never add what it may mean for their customers, callers or staff (no \", so patients may...\"). Offer only what \"We could offer\" lists. Offer one thing their website doesn't show they already have, in a sentence that starts with \"We can\" and assumes nothing about them, such as busy staff or missed calls. No prices, links or contact details." : ""}`,
+    prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.${site ? " Everything you say about the business must be stated word for word or plainly in the text of their website: leave out the automatic check, and anything the website doesn't mention. One short sentence gives one fact a customer would care about, such as a service they are known for, in the website's own words, and ends there: never add what it may mean for their customers, callers or staff (no \", so patients may...\"). Offer only what \"We could offer\" lists. Offer one thing their website doesn't show they already have, in a sentence that starts with \"We can\" and says in plain words what we do and why it is useful, like \"We can set up online booking that works day and night\": no \"you\" or \"your\", nothing about their staff, website or customers. End with a question that only asks if they'd like to hear more. 25 to 60 words. Leave the business's name out of the subject, whatever the style's example shows. No prices, links or contact details." : ""}`,
     check: (x) => {
-      const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : site && new RegExp(URL_RE, "i").test(x.email) || site && /[@$£€]/.test(x.email) ? "Leave out prices, links and contact details" : site && /\b(?:busy|swamped|overwhelmed|short-staffed)\b/i.test(x.email) ? "Don't assume that their staff are busy" : claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
+      const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : site && new RegExp(URL_RE, "i").test(x.email) || site && /[@$£€]/.test(x.email) ? "Leave out prices, links and contact details" : (site ? offerProblem(x.subject, x.email, l.name) : undefined) ?? claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
       if (bad) throw new Error(bad);
       return x;
     },
