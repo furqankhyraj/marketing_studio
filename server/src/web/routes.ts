@@ -1,7 +1,7 @@
 // Studio's own web search for the owner's agents (MCP) and scripts. Owner only (accounts.ts).
 import type { Express } from "express";
-import { browserReady, readPage } from "./read.ts";
-import { search, status, trending } from "./news.ts";
+import { browserReady } from "./read.ts";
+import { readStory, search, status, trending } from "./news.ts";
 
 const num = (v: unknown) => (Number(v) > 0 ? Number(v) : undefined);
 export function registerWebRoutes(app: Express) {
@@ -10,7 +10,7 @@ export function registerWebRoutes(app: Express) {
   app.get("/api/web/status", (_req, res) => void res.json({ ...status(), browser: browserReady() }));
   app.post("/api/web/read", async (req, res) => {
     try {
-      const p = await readPage(String(req.body?.url ?? ""));
+      const p = await readStory(String(req.body?.url ?? ""));
       res.json({ ...p, text: p.text.slice(0, 24_000) });
     } catch (e: any) {
       res.status(422).json({ error: String(e?.message ?? e) });

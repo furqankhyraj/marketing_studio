@@ -133,6 +133,15 @@ test("the index: finds by meaning words, newer first, merges outlets, keeps 60 d
   assert.equal(N.search("invoice fraud", { days: 10 }).length, 1);
 });
 
+test("an article that refuses reading: the text its site published in its feed is used", async () => {
+  site = { "https://feed.test/a": { status: 403, body: "" }, "https://feed.test/b": { status: 403, body: "" } };
+  const at = new Date().toISOString();
+  N.store([{ title: "Full text", url: "https://feed.test/a", summary: long, at }, { title: "One line", url: "https://feed.test/b", summary: "Short.", at }]);
+  const p = await N.readStory("https://feed.test/a");
+  assert.deepEqual([p.via, p.title, p.text.trim()], ["feed", "Full text", long.trim()]);
+  await assert.rejects(N.readStory("https://feed.test/b"), /refused this reader/);
+});
+
 test("news sitemaps are read; the agents' tools say when they found something", async () => {
   const xml = `<urlset xmlns:news="x"><url><loc>https://a.test/1</loc><news:news><news:publication_date>2026-12-03T10:00:00Z</news:publication_date><news:title>A title</news:title></news:news></url><url><loc>https://a.test/about</loc></url></urlset>`;
   assert.deepEqual(N.parseNewsSitemap(xml).map((i) => [i.title, i.url]), [["A title", "https://a.test/1"]]);

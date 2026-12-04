@@ -28,7 +28,7 @@ export async function startBrowser({ token, port = 0, host = "0.0.0.0", gate, la
     if (browser?.isConnected()) return browser;
     browser = await chromium.launch({
       ...launch,
-      proxy: { server: `http://127.0.0.1:${out.port}`, bypass: "<-loopback>" }, // the machine's own addresses go through the gate too
+      proxy: { server: `http://${out.host ?? "127.0.0.1"}:${out.port}`, bypass: "<-loopback>" }, // the machine's own addresses go through the gate too
       args: ["--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-dev-shm-usage", "--disable-background-networking", ...(launch.args ?? [])],
     });
     return browser;
@@ -78,6 +78,9 @@ export async function startBrowser({ token, port = 0, host = "0.0.0.0", gate, la
 }
 
 if (import.meta.main) {
-  const b = await startBrowser({ token: process.env.BROWSER_TOKEN, port: Number(process.env.PORT) || 4400, launch: { executablePath: process.env.CHROME_PATH, chromiumSandbox: process.env.CHROMIUM_SANDBOX !== "off" } });
+  // in its own container the gate is elsewhere (door.mjs): this container has no other way out
+  const [host, port] = (process.env.GATE ?? "").split(":");
+  const gate = host ? { host, port: Number(port), close() {} } : undefined;
+  const b = await startBrowser({ gate, token: process.env.BROWSER_TOKEN, port: Number(process.env.PORT) || 4400, launch: { executablePath: process.env.CHROME_PATH, chromiumSandbox: process.env.CHROMIUM_SANDBOX !== "off" } });
   console.log(`Browser service on port ${b.port}`);
 }
