@@ -1,8 +1,9 @@
 // Outreach: leads from a CSV, one drafted first email each, and sending from the connected mailbox a few a day.
 // - An email goes out only if the owner approved exactly that text, and every rule in blocked() is checked again just before.
 //   The one exception is automatic sending (outreach-auto.ts), which the owner switches on.
-// - Each lead gets one email. Only an e-book idea gets a follow-up: one, after the owner approves it.
+// - Each lead gets one email. Only an e-book idea gets a follow-up, and only one.
 import { nanoid } from "nanoid";
+import { COACHES } from "../../../shared/company.ts";
 import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView } from "../../../shared/company.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -40,7 +41,7 @@ export const change = (id: string, x: Partial<Lead>): Lead => {
 };
 
 // ---------- settings ----------
-export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
+export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", prices: "", ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
 export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
   if (typeof b.address === "string") s.address = b.address.trim().slice(0, 300);
@@ -50,7 +51,8 @@ export function saveOutreach(b: any): OutreachSettings {
   if (!Number.isInteger(s.autoLimit) || s.autoLimit < 1) throw httpErr(400, "Choose at least 1 automatic email a day");
   s.autoLimit = Math.min(s.autoLimit, Math.max(1, s.dailyLimit));
   if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
-  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => all().some((l) => l.trade === t));
+  if (typeof b.prices === "string") s.prices = b.prices.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || all().some((l) => l.trade === t));
   const was = s.auto;
   if (typeof b.auto === "boolean") s.auto = b.auto;
   if (s.auto && !was) {
@@ -344,7 +346,7 @@ export async function compose(l: Lead, site?: string): Promise<{ hook: Hook; sub
   return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() };
 }
 async function draft(l: Lead) {
-  const w = bookIdea(l) ? await composeBook(l) : await compose(l);
+  const { claims, ...w } = bookIdea(l) ? await composeBook(l) : { ...(await compose(l)), claims: [] };
   const now = get(l.id); // the owner may have written one meanwhile
   if (now.want && now.state === "new") put({ ...now, ...w, state: "drafted", want: false });
 }

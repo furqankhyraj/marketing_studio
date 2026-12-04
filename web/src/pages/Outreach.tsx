@@ -7,7 +7,7 @@ import { request } from "../lib/api";
 import { fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import type { Hook, LeadDetail, LeadState, OutreachSettings, OutreachView } from "../../../shared/company.ts";
+import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachSettings, type OutreachView } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -256,11 +256,12 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const [autoLimit, setAutoLimit] = useState(String(s.autoLimit));
   const [autoTrades, setAutoTrades] = useState(s.autoTrades);
   const [sample, setSample] = useState(s.sample);
+  const [prices, setPrices] = useState(s.prices);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, ...(auto !== was ? { auto } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, ...(auto !== was ? { auto } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -282,12 +283,13 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
           <Toggle checked={auto} onChange={setAuto} label="Send automatically" />
         </div>
         {auto && <Field label="Automatic emails a day" hint={`Up to ${limit || 0}. They go out Monday to Friday, 9:00 to 16:00 where the lead is`}><Input type="number" min={1} max={Number(limit) || 1} value={autoLimit} onChange={(e) => setAutoLimit(e.target.value)} aria-label="Automatic emails a day" /></Field>}
-        {auto && !!trades.length && (
-          <Field label="Send automatically to" hint="Every email to the others waits for your approval. So do all e-book ideas">
-            <div className="space-y-2">{trades.map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t}</label>)}</div>
+        {auto && (
+          <Field label="Send automatically to" hint="Every email to the others waits for your approval">
+            <div className="space-y-2">{[...new Set([COACHES, ...trades])].map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
           </Field>
         )}
-        <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. Leave it empty until you have a sample to show"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
+        <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. Left empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
+        <Field label="E-book prices" hint="For replies to people who ask. Left empty, you fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
       </div>
     </Modal>
   );

@@ -241,6 +241,8 @@ const SCHEMA = {
     reply: str("The drafted reply, or empty unless sort is reply"),
   },
 };
+/** Facts for replies from other parts of the company. */
+export const moreFacts: (() => string)[] = [];
 let sites: { at: number; text: string } | undefined;
 async function facts(c: Config): Promise<string> {
   if (!sites || Date.now() - sites.at > 24 * 3600_000) {
@@ -249,7 +251,7 @@ async function facts(c: Config): Promise<string> {
     if (c.sites.length && pages.some((p) => !p.length)) sites.at -= 23 * 3600_000; // a site didn't load: try again in an hour
   }
   const kb = c.brandId ? usableFacts(getKb(c.brandId)).map((f) => `${f.title}\n${f.text}\n${f.url ?? ""}`).join("\n\n").slice(0, 20_000) : "";
-  return [sites.text, kb].filter(Boolean).join("\n\n");
+  return [sites.text, kb, ...moreFacts.map((f) => f())].filter(Boolean).join("\n\n");
 }
 async function draft(c: Config, m: Mail) {
   const known = await facts(c);

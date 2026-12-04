@@ -220,6 +220,8 @@ export interface Lead {
   first?: { sentAt: string; sentText: string }; // the first email, once there is a follow-up
   reply?: { at: string; from: string; text: string };
 }
+/** Leads of this type get an e-book idea. Ticked in Outreach → Sending, Studio also finds them itself. */
+export const COACHES = "Business coach";
 export type Hook = "question" | "idea" | "local" | "customer";
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings {
@@ -228,7 +230,8 @@ export interface OutreachSettings {
   auto: boolean;                // first emails go out without the owner's approval
   autoLimit: number;            // of those, a day
   autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
-  sample: string;               // one sentence about a sample e-book, for leads with an e-book idea
+  sample: string;               // one sentence about a sample e-book. Empty: Studio's own sample, once there is one
+  prices: string;               // what e-books cost, for drafted replies
   stopped?: string;             // why it switched itself off
 }
 /** One page of an e-book. `text` is plain text: "- " a list, "1. " steps, "[ ] " a box to tick, "### " a small heading, "> " a coloured box, ___ a line to write on, **bold**, [1] a source. */
@@ -244,6 +247,7 @@ export interface Ebook {
   status: "writing" | "ready" | "failed";
   step?: string;                // what is happening while it's being written
   error?: string;
+  sample?: boolean;             // Studio's own, sent to coaches who ask
   website: string;              // the coach's
   topic: string;
   colors: { main: string; accent: string };

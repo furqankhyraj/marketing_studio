@@ -50,7 +50,7 @@ export function Ebooks() {
           <div key={b.id} className="flex items-start justify-between gap-4 p-4 text-sm">
             <div className="min-w-0">
               <div className="font-medium">{b.title || b.topic.slice(0, 80)}</div>
-              <div className="mt-0.5 break-words text-zinc-500">{b.coach.business || b.coach.name || b.website.replace(/^https?:\/\//, "")} · {relTime(b.at)}</div>
+              <div className="mt-0.5 break-words text-zinc-500">{b.coach.business || b.coach.name || (b.sample && "Sample for coaches") || b.website.replace(/^https?:\/\//, "")} · {relTime(b.at)}</div>
               {b.status === "writing" && <div className="mt-2 flex items-center gap-2"><Spinner className="size-4" />{b.step}. This takes a while.</div>}
               {b.status === "failed" && <div className="mt-2 space-y-2"><p className="text-rose-600 dark:text-rose-400">{b.error}</p><Button disabled={!!busy} onClick={() => act("retry", "POST", `/${b.id}/retry`)}>Try again</Button></div>}
               {b.status === "ready" && !!b.check.length && <Badge tone="amber" className="mt-2">{b.check.length} to check</Badge>}

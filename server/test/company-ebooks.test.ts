@@ -53,7 +53,7 @@ const draft = async (name: string) => {
   O.wantDrafts([of(name).id]);
   while (of(name).want) await O.outreachTick();
 };
-const first = { firstName: "Pat", fact: "Your work helps family bakeries plan their week", quote: "We help family bakeries plan their week.", title: "The Calm Week", readers: "bakery owners", subject: "An e-book for bakeries" };
+const first = { firstName: "Pat", fact: "Your work helps family bakeries plan their week", quote: "We help family bakeries plan their week.", title: "The Calm Week", readers: "bakery owners" };
 let wrong: object = {};
 api.any = (system) =>
   system.startsWith("You fill in the parts of a short first email") ? { ...first, ...wrong }
@@ -66,10 +66,6 @@ test("a new list waits for approval even when automatic sending is on", async ()
   O.importLeads(CSV("Coach Sample", "E-book idea: The Calm Week: plan a bakery's week", "Business coach"));
   O.importLeads(CSV("Plain Sample", "Website chat", "Other test type"));
   assert.deepEqual(O.outreachSettings().autoTrades, []);
-  for (let i = 0; i < 3; i++) await later();
-  assert.equal(server.delivered.length, 0);
-  // an e-book idea never goes out by itself, even if the owner ticks its type
-  O.saveOutreach({ autoTrades: ["Business coach"] });
   for (let i = 0; i < 3; i++) await later();
   assert.equal(server.delivered.length, 0);
   assert.equal(of("Coach Sample").state, "new");
@@ -124,11 +120,71 @@ test("an answer cancels the follow-up that was waiting", async () => {
   const n = server.delivered.length;
   const a = await seen("Second Sample");
   await approve("outreach", of("Second Sample").id, a!.contentHash, "You");
-  server.add(mail({ from: "hello@second.example", subject: "Re: An e-book for bakeries", text: "Sounds good. What does it cost?", head: `In-Reply-To: ${of("Second Sample").messageId}` }));
+  server.add(mail({ from: "hello@second.example", subject: "Re: An e-book for bakery owners", text: "Sounds good. What does it cost?", head: `In-Reply-To: ${of("Second Sample").messageId}` }));
   await later();
   await later();
   assert.equal(server.delivered.length, n);
   assert.equal(of("Second Sample").state, "replied");
+});
+
+test("a ticked type is automatic: coaches are found, written to and followed up once, and only what their website proves goes out", async () => {
+  const n = server.delivered.length;
+  const fine = `<h1>Fine Coaching</h1><p>We help family bakeries plan their week.</p><p>Coach: Pat Sample, hello@fine.example</p><p>${FILL}</p>`;
+  Object.assign(sites, { "fine.example": fine, "personal.example": fine.replace("hello@fine", "pat@personal"), "nosales.example": `${fine.replace("hello@fine", "info@nosales")}<p>No sales emails please.</p>` });
+  const checked: string[] = [];
+  let proof = "We help family bakeries plan their week.";
+  let searches = 0;
+  const coach = (name: string) => ({ name: "Fine Coaching", website: `https://${name}.example`, city: "Testville", state: "OH", title: "The Calm Week", about: "Plan a bakery's week" });
+  api.any = (system, prompt) =>
+    system.startsWith("You find independent business coaches") ? (searches++, { coaches: ["fine", "personal", "nosales", "missing", "fine"].map(coach) })
+    : system.startsWith("You fill in the parts") ? first
+    : system.startsWith("You help with one follow-up") ? { title: "The Calm Week", parts: ["List the week's jobs", "Choose who does each one", "Check it on Friday"] }
+    : system.startsWith("You check a first email") ? (checked.push(prompt), { sentences: [...prompt.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? proof : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no" })) })
+    : system.startsWith("You write a short, practical e-book") ? book()
+    : system.startsWith("You check an e-book") ? { problems: [] }
+    : undefined;
+  O.saveOutreach({ auto: true, autoTrades: ["Business coach"], prices: "$1 (test data)" });
+  const run = async () => {
+    await later();
+    await A.autoTick();
+  };
+  await run();
+  for (let i = 0; i < 100 && !O.leads({ q: "fine" }).total; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(O.leads({ q: "Fine Coaching" }).leads.map((l) => l.email), ["hello@fine.example"]); // a general address, once, and nobody who refuses sales emails
+  await E.written();
+  assert.equal(E.sampleBook()?.title, "Test Book");
+  assert.equal((await E.sampleFile(E.sampleBook()!.id)).subarray(0, 5).toString(), "%PDF-");
+  assert.throws(() => E.sampleFile("other"), /Not found/);
+  mock.timers.setTime(Date.parse("2027-01-06T15:30:00Z"));
+  for (let i = 0; i < 4 && of("Fine Coaching").state === "new"; i++) await run();
+  assert.equal(of("Fine Coaching").state, "sent", of("Fine Coaching").warning);
+  assert.match(of("Fine Coaching").sentText!, /We've made a 14-page sample called "Test Book"\./);
+  assert.match(checked.at(-1)!, /1\. Your work helps family bakeries plan their week\.\n2\. Your work is for bakery owners\.\n3\. We can write/);
+  const after1 = server.delivered.length;
+  assert.ok(after1 > n);
+  // five working days later the follow-up goes out, once
+  mock.timers.setTime(Date.parse("2027-01-14T15:30:00Z"));
+  for (let i = 0; i < 6; i++) await run();
+  assert.equal(of("Fine Coaching").follow, true);
+  assert.equal(of("Fine Coaching").state, "sent");
+  assert.match(of("Fine Coaching").sentText!, /Subject: An e-book idea: The Calm Week/);
+  const mine = () => server.delivered.filter((d) => d.to.includes("fine.example")).length;
+  assert.equal(mine(), 2);
+  mock.timers.setTime(Date.parse("2027-01-27T15:30:00Z"));
+  for (let i = 0; i < 3; i++) await run();
+  assert.equal(mine(), 2);
+  // what their website doesn't prove waits for the owner
+  mock.timers.setTime(Date.parse("2027-01-27T19:30:00Z")); // without a state, it must be office hours from New York to Hawaii
+  proof = "We won a prize.";
+  sites["third.example"] = sites["coach.example"];
+  O.importLeads(CSV("Third Coaching", "E-book idea: The Calm Week", "Business coach"));
+  sites["third.example"] = `${sites["coach.example"]}<p>Third Coaching</p>`;
+  for (let i = 0; i < 6 && of("Third Coaching").state === "new"; i++) await run();
+  assert.equal(of("Third Coaching").state, "drafted");
+  assert.match(of("Third Coaching").warning!, /Not sent automatically\. “Your work helps.*isn't on their website/);
+  assert.ok(searches >= 2); // once a day
+  O.saveOutreach({ auto: false, autoTrades: [] });
+  E.deleteEbook(E.sampleBook()!.id);
 });
 
 // ----- the books -----

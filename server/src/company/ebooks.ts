@@ -3,14 +3,14 @@
 import { nanoid } from "nanoid";
 import sharp from "sharp";
 import type { CompanyRun, Ebook, EbookPage } from "../../../shared/company.ts";
-import { nowIso } from "../config.ts";
+import { nowIso, SERVER_URL } from "../config.ts";
 import * as db from "../db.ts";
 import { readPage } from "../web/read.ts";
 import { runAgent } from "./agent.ts";
 import { OBJECTS, PLACES } from "./ebook-art.ts";
 import { ebookPdf } from "./ebook-pdf.ts";
 import { readSite } from "./lead-site.ts";
-import { httpErr, say, WaitError } from "./store.ts";
+import { httpErr, say, today, WaitError } from "./store.ts";
 
 db.db.exec("CREATE TABLE IF NOT EXISTS company_ebooks (id TEXT PRIMARY KEY, data TEXT NOT NULL)");
 export const ebooks = (): Ebook[] => (db.db.prepare("SELECT data FROM company_ebooks ORDER BY rowid DESC").all() as any[]).map((r) => JSON.parse(r.data));
@@ -151,8 +151,8 @@ async function write(id: string) {
   const b = ebook(id);
   change(id, { step: "Reading the website" });
   const check: string[] = [];
-  const site = await readSite(b.website).catch((e) => void check.push(`Their website couldn't be read (${String(e?.message ?? e).slice(0, 120)}), so the book follows only the topic`));
-  const brief = `Topic: ${b.topic}\n\n${site ? boxed("website", site.text.slice(0, 12_000)) : "Their website couldn't be read."}\n\nUse the website only to understand who the coach helps.`;
+  const site = b.sample ? undefined : await readSite(b.website).catch((e) => void check.push(`Their website couldn't be read (${String(e?.message ?? e).slice(0, 120)}), so the book follows only the topic`));
+  const brief = `Topic: ${b.topic}\n\n${site ? boxed("website", site.text.slice(0, 12_000)) : "There is no website to read."}\n\nUse the website only to understand who the coach helps.`;
   const job = (prompt: string) => runAgent<Work>(run(), { system: WRITER, prompt, schema: WORK, web: { searches: 6, fetches: 8 }, check: (w) => accept(b, w) }, mine(id));
   const review = async (w: Work) => {
     const r = await runAgent<{ problems: { page: number; problem: string }[] }>(run(), { system: CHECKER, prompt: boxed("book", asText(w)), schema: schema({ problems: list(schema({ page: { type: "integer" }, problem: text })) }), check: (x) => x }, mine(id));
@@ -191,17 +191,44 @@ export function recoverEbooks() {
   for (const b of ebooks()) if (b.status === "writing") change(b.id, { status: "failed", step: undefined, error: "Studio restarted while this was being written" });
 }
 
+function start(x: Pick<Ebook, "website" | "topic" | "colors" | "coach" | "sample">): Ebook {
+  const b: Ebook = { ...x, id: nanoid(12), at: nowIso(), status: "writing", step: "Waiting to start", title: "", subtitle: "", place: "shop", ending: "", pages: [], sources: [], check: [] };
+  db.db.prepare("INSERT INTO company_ebooks(id, data) VALUES(?, ?)").run(b.id, JSON.stringify(b));
+  queue(b.id);
+  return b;
+}
+
+// ---------- the sample ----------
+/** The sample coaches may see: finished, with nothing left for the owner to check. */
+export const sampleBook = () => ebooks().find((b) => b.sample && b.status === "ready" && !b.check.length);
+export const sampleLink = (b: Ebook) => `${SERVER_URL}/files/ebooks/${b.id}.pdf`;
+/** Makes the sample if there is none. One that failed is tried again the next day. */
+export function ensureSample() {
+  const b = ebooks().find((x) => x.sample);
+  if (b && b.status !== "failed") return;
+  if (db.getSetting("companySampleDay") === today()) return;
+  db.setSetting("companySampleDay", today());
+  if (b) return rewriteEbook(b.id);
+  start({ sample: true, website: "", topic: "How the owner of a small US business can take two weeks off while the team runs it", colors: { main: "#15304a", accent: "#e0a43f" }, coach: { name: "", business: "", place: "", about: "", link: "" } });
+}
+let drawn: { key: string; pdf: Promise<Buffer> } | undefined; // anyone with the link may open it, so it's drawn once
+export function sampleFile(id: string): Promise<Buffer> {
+  const b = sampleBook();
+  if (b?.id !== id) throw httpErr(404, "Not found");
+  const key = JSON.stringify(b);
+  if (drawn?.key !== key) {
+    const pdf = ebookPdf(b);
+    pdf.catch(() => (drawn = undefined));
+    drawn = { key, pdf };
+  }
+  return drawn.pdf;
+}
+
 // ---------- the owner ----------
 export async function addEbook(x: any): Promise<Ebook> {
   const topic = str(x.topic, 1000);
   if (!topic) throw httpErr(400, "Write what the e-book is about");
-  const b: Ebook = {
-    id: nanoid(12), at: nowIso(), status: "writing", step: "Waiting to start", website: website(x.website), topic, colors: { main: colour(x.colors?.main, "main"), accent: colour(x.colors?.accent, "second") },
-    coach: await coach(x.coach), title: "", subtitle: "", place: "shop", ending: "", pages: [], sources: [], check: [],
-  };
-  db.db.prepare("INSERT INTO company_ebooks(id, data) VALUES(?, ?)").run(b.id, JSON.stringify(b));
-  queue(b.id);
-  return b;
+  return start({ website: website(x.website), topic, colors: { main: colour(x.colors?.main, "main"), accent: colour(x.colors?.accent, "second") }, coach: await coach(x.coach) });
 }
 export function rewriteEbook(id: string) {
   if (ebook(id).status !== "failed") throw httpErr(409, "This e-book isn't waiting to be tried again");

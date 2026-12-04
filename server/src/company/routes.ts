@@ -10,7 +10,7 @@ import { llmMode } from "../llm.ts";
 import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
 import { workerMode } from "../cloud-config.ts";
 import { reportSettings, reportTick, setReport } from "./daily-report.ts";
-import { addEbook, deleteEbook, ebookFile, ebooks, editEbook, recoverEbooks, rewriteEbook } from "./ebooks.ts";
+import { addEbook, deleteEbook, ebookFile, ebooks, editEbook, recoverEbooks, rewriteEbook, sampleFile } from "./ebooks.ts";
 import { addIdea, changeIdea, deleteIdea, ideas, improvements, orderIdeas, reportIdea, takeIdea } from "./ideas.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
@@ -183,6 +183,7 @@ export function registerCompanyRoutes(app: Express) {
   });
 
   // ----- e-books -----
+  app.get("/files/ebooks/:id.pdf", async (req, res) => void res.type("application/pdf").set("Cache-Control", "public, max-age=300").send(await sampleFile(id(req)))); // public, for the sample only
   app.get("/api/company/ebooks", (_req, res) => res.json(ebooks()));
   app.get("/api/company/ebooks/:id/pdf", async (req, res) => {
     const f = await ebookFile(id(req));

@@ -107,6 +107,7 @@ const STATES: [string, string[]][] = [
   ["CT DE DC GA ME MD MA NH NJ NY NC OH PA RI SC VT VA WV", [ET]], ["FL IN KY MI TN", [ET, CT]], ["AL AR IL IA LA MN MS MO OK WI", [CT]], ["KS NE ND SD TX", [CT, MT]],
   ["CO MT NM UT WY", [MT]], ["ID OR", [MT, PT]], ["AZ", ["America/Phoenix"]], ["CA NV WA", [PT]], ["AK", ["America/Anchorage"]], ["HI", ["Pacific/Honolulu"]],
 ];
+export const STATE_CODES = STATES.flatMap(([s]) => s.split(" "));
 /** Every time zone the business may be in. A state with two zones, or an unknown state, has to suit all of them. */
 export const zonesOf = (l: { country: string; region?: string }): string[] =>
   l.country === "UK" ? ["Europe/London"] : STATES.find(([s]) => l.region && s.split(" ").includes(l.region))?.[1] ?? [ET, PT, "America/Anchorage", "Pacific/Honolulu"];

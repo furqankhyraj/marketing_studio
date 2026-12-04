@@ -1,8 +1,8 @@
-// Automatic outreach, when the owner has switched it on (Outreach → Sending). It covers first emails only.
+// Automatic outreach, when the owner has switched it on (Outreach → Sending). It covers first emails, and the one follow-up to an e-book idea.
 // One lead at a time: read their website now, write the email, have every claim compared with that text in a separate run, send.
 // Anything that doesn't pass waits for the owner in Approvals. Once a day it also completes the leads it has, and looks for new ones when few are left.
 import { nanoid } from "nanoid";
-import type { CompanyRun, Lead } from "../../../shared/company.ts";
+import { COACHES, type CompanyRun, type Lead } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
@@ -12,7 +12,9 @@ import { runAgent } from "./agent.ts";
 import { places } from "./lead-source.ts";
 import { businessKeys, companyOnSite, mailDomain, mentions, officeHours, ownDomain, readSite, sentences, unproved, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
-import { bookIdea } from "./outreach-books.ts";
+import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
+import { ensureSample } from "./ebooks.ts";
+import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
@@ -22,18 +24,20 @@ const VISITS = 150; // websites a day, for research
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
-usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !bookIdea(l) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
+usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
 /** Every business that was emailed, has an email waiting, or asked not to be emailed. */
-function contacted(): Set<string> {
+export function contacted(): Set<string> {
   const keys = new Set(noEmailList().map((n) => mailDomain(n.address)).filter(Boolean));
   for (const l of all()) if (l.state !== "new" || l.triedAt || (l.email && barred(l.email))) businessKeys(l).forEach((k) => keys.add(k));
   return keys;
 }
 function nextLead(now: number): Lead | undefined {
   const done = contacted();
+  const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
+  const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
   return all("new")
     .filter((l) => usable.is(l) && !(l.autoAt && dayOf(l.autoAt) === today()) && officeHours(now, zonesOf(l)) && !businessKeys(l).some((k) => done.has(k)))
-    .sort((a, b) => b.score - a.score)[0];
+    .sort((a, b) => turn(b) - turn(a) || b.score - a.score)[0];
 }
 /** Why nothing may go out by itself right now, or undefined. Asked again in the last moment before sending. */
 function off(): string | undefined {
@@ -60,8 +64,7 @@ const SCHEMA = {
   type: "object", additionalProperties: false, required: ["sentences"],
   properties: { sentences: { type: "array", items: { type: "object", additionalProperties: false, required: ["n", "aboutThem", "quote", "offer", "offered", "haveIt"], properties: { n: { type: "integer" }, aboutThem: yesNo, quote: { type: "string" }, offer: yesNo, offered: yesNo, haveIt: yesNo } } } },
 };
-async function factCheck(l: Lead, w: { subject: string; body: string }, site: string): Promise<string | undefined> {
-  const list = sentences(w.subject, w.body);
+async function factCheck(l: Lead, list: string[], site: string): Promise<string | undefined> {
   const id = nanoid(10);
   const part = (tag: string, text: string) => `<${tag}-${id}>\n${text}\n</${tag}-${id}>`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "reviewer", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
@@ -81,18 +84,19 @@ export async function autoNext(now = Date.now()) {
   if (busy || now < wait || !s.auto || off() || problem() || workerMode() || !llmMode() || !myTurn(now) || all("approved").length || all("sending").length) return;
   const took = all().filter((l) => l.autoAt && dayOf(l.autoAt) === today());
   if (took.filter((l) => l.triedAt).length >= s.autoLimit || took.length >= s.autoLimit * 2) return;
-  const l = nextLead(now);
+  const next = all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+  const l = next ?? nextLead(now);
   if (!l) return;
   busy = true;
   try {
-    await handle(l, now);
+    await (next ? followUp(l, now) : handle(l, now));
   } catch (e: any) {
     if (e instanceof WaitError) {
       change(l.id, { autoAt: l.autoAt }); // the agents' limit is used up: the lead keeps its turn
       wait = now + 30 * 60_000;
       return;
     }
-    if (get(l.id).state !== "new" || off()) return;
+    if (get(l.id).state !== l.state || off()) return;
     const why = String(e?.message ?? e).slice(0, 300);
     change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email: ${why}` });
     wait = now + 10 * 60_000;
@@ -119,21 +123,35 @@ async function handle(l: Lead, now: number) {
     why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
   }
   const text = site?.text.slice(0, TEXT);
-  const w = await compose(l, why ? undefined : text);
-  if (!why && !mentions(w.body.split("\n")[0], l.name)) why = "The email greets a different business: it may have a new name";
+  if (why && bookIdea(l)) return void change(l.id, { skip: why }); // without their website there is nothing true to write
+  const { claims, ...w } = bookIdea(l) ? await composeBook(l, { ...site!, text: text! }) : { ...(await compose(l, why ? undefined : text)), claims: undefined };
+  if (!why && !claims && !mentions(w.body.split("\n")[0], l.name)) why = "The email greets a different business: it may have a new name";
   if (!why) {
-    why = await factCheck(l, w, text!);
+    why = await factCheck(l, claims ?? sentences(w.subject, w.body), text!);
     failed = 0;
   }
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || blocked(fresh) || off()) return;
-  const next: Lead = { ...fresh, ...w, warning: undefined };
+  await release({ ...fresh, ...w, warning: undefined }, why, now);
+}
+/** The one follow-up to an e-book idea. Their answer, if any, is in the mailbox by now: off() checks that it was read. */
+async function followUp(l: Lead, now: number) {
+  change(l.id, { autoAt: nowIso(), warning: undefined });
+  const site = await readSite(l.website);
+  const w = await composeFollowUp(l);
+  const why = site.noSales ? "Their website says no sales emails" : await factCheck(l, w.claims, site.text.slice(0, TEXT));
+  failed = 0;
+  const fresh = get(l.id);
+  if (fresh.state !== "sent" || !due(fresh, now) || off()) return;
+  await release(withFollowUp(fresh, w), why, now);
+}
+async function release(next: Lead, why: string | undefined, now: number) {
   if (why) return put({ ...next, state: "drafted", heldAt: nowIso(), warning: `Not sent automatically. ${why}` });
   put({ ...next, state: "approved", auto: true, approved: hash(next) });
   const from = Date.now();
-  await sendNext(now, { id: l.id, stop: () => off() ?? (officeHours(now + Date.now() - from, zonesOf(l)) ? undefined : "Their office hours ended") });
-  if (get(l.id).state === "sent") say(undefined, WHO, `Sent a first email to ${l.name} automatically`, "done");
+  await sendNext(now, { id: next.id, stop: () => off() ?? (officeHours(now + Date.now() - from, zonesOf(next)) ? undefined : "Their office hours ended") });
+  if (get(next.id).state === "sent") say(undefined, WHO, `Sent a ${next.follow ? "follow-up" : "first email"} to ${next.name} automatically`, "done");
 }
 
 // ---------- new leads ----------
@@ -166,10 +184,10 @@ export async function research() {
     }
     // then new businesses like them
     const list = all();
-    const trades = outreachSettings().autoTrades;
+    const trades = outreachSettings().autoTrades.filter((t) => t !== COACHES); // those are found another way
     const countries = (["UK", "US"] as const).filter((c) => list.some((l) => l.country === c));
     const seen = new Set([...contacted(), ...list.flatMap(businessKeys)]);
-    for (let round = 0; round < 12 && countries.length && !enough(); round++) {
+    for (let round = 0; round < 12 && trades.length && countries.length && !enough(); round++) {
       for (const p of await places.read(countries[round % countries.length], trades)) {
         if (enough()) break;
         const domain = ownDomain(p.website);
@@ -194,15 +212,20 @@ export async function research() {
   }
   if (visits) say(undefined, WHO, `Looked for leads: ${found} new, ${filled} older ones completed, ${visits} websites read`);
 }
-const freeEmail = (s: Site) => s.emails.find((e) => !barred(e) && !all().some((l) => l.email === e)) ?? "";
+export const freeEmail = (s: Site) => s.emails.find((e) => !barred(e) && !all().some((l) => l.email === e)) ?? "";
 /** What most leads of this trade were offered. */
 function usualOffer(list: Lead[], trade: string): string {
   const n = new Map<string, number>();
-  for (const l of list) if (l.trade === trade && l.offer && l.source !== "research") n.set(l.offer, (n.get(l.offer) ?? 0) + 1);
+  for (const l of list) if (l.trade === trade && l.offer && !bookIdea(l) && l.source !== "research") n.set(l.offer, (n.get(l.offer) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 }
 
 /** Runs every minute. */
 export async function autoTick(now = Date.now()) {
+  const s = outreachSettings();
+  if (s.auto && s.autoTrades.includes(COACHES) && !off() && !workerMode() && llmMode()) {
+    ensureSample();
+    void findCoaches(() => !off());
+  }
   await Promise.all([autoNext(now), research()]);
 }
