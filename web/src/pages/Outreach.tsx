@@ -122,7 +122,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
   const { toast, fail } = useToast();
   const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.state === "approved" ? 5000 : false) });
   const [edit, setEdit] = useState<{ subject: string; body: string }>();
-  const [info, setInfo] = useState<{ email?: string; company?: string }>({});
+  const [info, setInfo] = useState<{ name?: string; email?: string; company?: string }>({});
   const [busy, setBusy] = useState("");
   const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(what);
@@ -180,6 +180,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
         ) : l.sentText && <section><h3 className="font-semibold">Sent {l.sentAt && fmtDateTime(l.sentAt)}</h3><Plain>{l.sentText}</Plain></section>}
         {open && (
           <section className="space-y-4">
+            <Field label="Business name" hint={l.body ? "The email is already written: correct the name there too" : undefined}><Input dir="auto" value={info.name ?? l.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} aria-label="Business name" /></Field>
             <Field label="Email address"><Input type="email" value={info.email ?? l.email} onChange={(e) => setInfo({ ...info, email: e.target.value })} aria-label="Email address" /></Field>
             {l.country === "UK" && <Field label="Company number or registered name" hint="Leave it empty for sole traders and partnerships. They must agree before you email them"><Input value={info.company ?? l.company} onChange={(e) => setInfo({ ...info, company: e.target.value })} aria-label="Company number or registered name" /></Field>}
             {!!Object.keys(info).length && <Button loading={busy === "info"} disabled={!!busy} onClick={() => patch("info", info, "Saved")}>Save</Button>}

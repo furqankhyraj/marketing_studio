@@ -95,7 +95,7 @@ test("UK leads not marked as companies, other countries and leads without an ema
 test("a draft uses only the lead's facts and waits for approval of its exact text", async () => {
   const before = api.requests.length;
   let n = 0;
-  api.mail = () => (n++ ? { subject: "Online booking", email: "Hi Sample Dental team,\n\nI couldn't see online booking on your home page. We can set it up.\n\nWould that help?" } : { subject: "Booking", email: "Hi, it costs $99." });
+  api.mail = () => (n++ ? { subject: "Online booking", email: "Hi Sample Dental team,\n\nYour home page doesn't seem to mention online booking. We can set it up.\n\nWould that help?" } : { subject: "Booking", email: "Hi, it costs $99." });
   assert.equal((await call("POST", "/outreach/draft", { ids: [of("Sample Dental").id] }, false)).status, 403);
   await call("POST", "/outreach/draft", { ids: [of("Sample Dental").id] });
   await until(() => of("Sample Dental").state === "drafted");
@@ -190,4 +190,32 @@ test("an interrupted or refused send is never repeated by itself", async () => {
   db.setSetting("companyMail", JSON.stringify(c));
   await tick();
   assert.equal(of(eyes).state, "sent");
+});
+
+test("drafts never count branches, claim anyone looked, or use another company's job page", async () => {
+  const found = "3 branches on the map; Job page mentions front desk staff (check if still open); No booking words on the home page";
+  const use = (jobs: string, website = "https://www.sample.example/shop") => O.usableFindings({ found, website, jobs });
+  assert.equal(use("https://other.example/jobs"), "No booking words on the home page");
+  assert.equal(use("https://notsample.example/jobs"), "No booking words on the home page");
+  assert.equal(use(""), "No booking words on the home page");
+  assert.match(use("https://sample.example/jobs"), /^Job page/);
+  assert.match(use("https://careers.sample.example/"), /^Job page/);
+  for (const t of ["You have four branches.", "Across your 3 busy shops", "Both of your stores", "One team for all twelve locations"]) assert.match(O.claimProblem(t, "Sample")!, /how many/, t);
+  for (const t of ["I was looking at opticians in Testville.", "We recently visited your website.", "I noticed you have no booking.", "I couldn't see online booking.", "While browsing your site", "I've been looking at your site", "I came across Sample", "Your site caught my eye", "I had a look at your website"]) assert.match(O.claimProblem(t, "Sample")!, /looked/, t);
+  for (const t of ["We can answer messages for all your branches while your team is off.", "We can look after your inbox.", "Your home page doesn't seem to mention booking. Would you like to see how it works?", "We can check orders and returns for you.", "Customers looking for glasses can book online before they visit your practice.", "We can answer people while browsing your site.", "Hi Two Shops team, would chat help?"]) assert.equal(O.claimProblem(t, "Two Shops"), undefined, t);
+
+  // the rules reach the real drafting run: what's handed over, and what's sent back
+  O.importLeads("Name,Country,Type,Website,Email,Job page,What we found (automatic check)\nSampel Group,US,optical,https://group.example,a@group.example,https://elsewhere.example/jobs,4 branches on the map; Job page mentions reception");
+  const l = of("Sampel Group");
+  assert.equal((await call("PATCH", `/outreach/${l.id}`, { name: " " })).status, 400);
+  assert.equal((await call("PATCH", `/outreach/${l.id}`, { name: "Sample Group" })).body.name, "Sample Group");
+  const from = api.requests.length;
+  let n = 0;
+  api.mail = () => ({ subject: "Customer messages", email: n++ ? "Hi Sample Group team,\n\nWe can answer messages for all your branches. Would that help?" : "Hi, you have four branches." });
+  await call("POST", "/outreach/draft", { ids: [l.id] });
+  await until(() => of("Sample Group").state === "drafted");
+  assert.equal(api.requests.length, from + 2);
+  const prompt = api.requests[from].messages[0].content[0].text;
+  assert.match(prompt, /Name: Sample Group/);
+  assert.doesNotMatch(prompt, /branches on the map|Job page/);
 });

@@ -171,6 +171,10 @@ export function changeLead(id: string, b: any): LeadDetail {
   }
   if (l.state !== "new" && l.state !== "drafted") throw httpErr(409, l.state === "approved" ? "This email is approved. Take it back first" : "This lead was already emailed");
   const x: Partial<Lead> = {};
+  if (typeof b.name === "string") {
+    x.name = b.name.replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!x.name) throw httpErr(400, "Write the business name");
+  }
   if (typeof b.email === "string") {
     x.email = b.email.trim().toLowerCase();
     if (x.email && !ADDRESS.test(x.email)) throw httpErr(400, "That isn't a valid email address");
@@ -200,8 +204,9 @@ const SYSTEM = `You draft one first email from a small agency to a business it h
 
 The email:
 - 40 to 80 words: "Hi <business name> team,", one thing about their business from <lead>, one thing the agency can do about it from "We could offer", then one easy question.
-- "Found by an automatic check" may be out of date or wrong. Use at most one finding, say only what it says, and word it as something noticed ("I couldn't see..."), never as a criticism. If nothing there matters to their customers, start from what kind of business it is.
-- Never invent anything: no prices, numbers, dates, results, clients, compliments or opinions about them, and don't say you visited, called or bought from them.
+- "Found by an automatic check" may be out of date or wrong. Use at most one finding, say only what it says, and word it carefully ("Your home page doesn't seem to mention..."), never as a criticism. If nothing there matters to their customers, start from what kind of business it is.
+- Never invent anything: no prices, numbers, dates, results, clients, compliments or opinions about them. Never say how many branches they have.
+- Nobody has looked at this business. Never say or suggest that you visited, searched, read, noticed, saw or came across anything.
 - Simple words a busy owner understands at once. No jargon such as software names, no filler, no pressure. English as written in their country.
 - Plain text, no links, no sign-off or name at the end: those are added by themselves.
 The subject says honestly what the email is about, in at most 8 words. It never looks like a reply.`;
@@ -209,9 +214,33 @@ const SCHEMA = {
   type: "object", additionalProperties: false, required: ["subject", "email"],
   properties: { subject: { type: "string" }, email: { type: "string", description: "The email, from the greeting to the question" } },
 };
+/** The findings a draft may use. Branch counts come from map data, and a job page may belong to another company. */
+export function usableFindings(l: Pick<Lead, "found" | "website" | "jobs">): string {
+  const host = (u: string) => site(u).split(/[/:]/)[0];
+  const own = !!l.website && !!l.jobs && (host(l.jobs) === host(l.website) || host(l.jobs).endsWith(`.${host(l.website)}`));
+  return l.found.split(";").map((x) => x.trim()).filter((x) => x && !/\bbranch/i.test(x) && (own || !/\b(jobs?|vacanc|hiring|careers?)/i.test(x))).join("; ");
+}
+const PLACES = "branch(?:es)?|shops?|stores?|locations?|practices?|clinics?|sites|offices|opticians";
+const COUNT = new RegExp(`\\b(?:\\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?(?: of)?|both(?: of)?)[ -](?:[\\w'’]+ ){0,2}(?:${PLACES})\\b`, "i");
+const LOOKED = new RegExp(
+  [
+    "\\b(?:I|we)(?:['’](?:ve|d|m|re))?(?: (?:have|had|been|was|were|am|are|just|recently|also|really|happened to|did))* (?:look(?:ed|ing) (?:at|for|up|into|through|around|over)|visit(?:ed|ing)?|search(?:ed|ing)?|brows(?:ed|ing)|research(?:ed|ing)|notic(?:ed?|ing)|saw|see|seen|spot(?:ted)?|found|read|reading|check(?:ed|ing)|review(?:ed|ing)|came across|come across|stumbled|tried|went)\\b",
+    "\\b(?:I|we) (?:could ?n[o'’]t|could not|can['’]t|cannot|did ?n['’]t|did not) (?:see|find|spot|notice)\\b",
+    "\\b(?:I|we)(?: just| recently)? (?:had|took) a (?:quick )?look\\b",
+    "(?:^|[.!?:]\\s+|\\n\\s*)(?:while |when |after |just |recently )*(?:look(?:ed|ing)|visit(?:ed|ing)|search(?:ed|ing)|brows(?:ed|ing)|read(?:ing)?|check(?:ed|ing)|review(?:ed|ing)) (?:at|through|around|for|on)?\\b",
+    "\\bcaught (?:my|our) (?:eye|attention)\\b",
+  ].join("|"),
+  "i",
+);
+/** Claims no draft may make, or undefined. */
+export function claimProblem(text: string, name: string): string | undefined {
+  const t = text.replaceAll(name, "");
+  if (COUNT.test(t)) return "Don't say how many branches they have";
+  if (LOOKED.test(t)) return "Don't say or suggest that anyone looked at, visited, searched for or noticed anything";
+}
 const subjectProblem = (s: string) => (/^\s*(re|fw|fwd)\s*:/i.test(s) ? "The subject must not look like a reply" : undefined);
 async function draft(l: Lead) {
-  const facts = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": l.found, "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
+  const facts = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const tag = `lead-${nanoid(10)}`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<{ subject: string; email: string }>(run, {
@@ -219,7 +248,7 @@ async function draft(l: Lead) {
     schema: SCHEMA,
     prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above.`,
     check: (x) => {
-      const bad = subjectProblem(x.subject) ?? (!x.subject.trim() || x.subject.length > 80 ? "Write a subject of at most 80 characters" : x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : draftProblem(`${x.subject}\n${x.email}`, facts, ""));
+      const bad = subjectProblem(x.subject) ?? (!x.subject.trim() || x.subject.length > 80 ? "Write a subject of at most 80 characters" : x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, ""));
       if (bad) throw new Error(bad);
       return x;
     },
