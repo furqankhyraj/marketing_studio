@@ -6,7 +6,7 @@ import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { changeEbook, ebook, ebookFile, ebookName, ebooks, rewriteEbook, startEbook } from "./ebooks.ts";
 import { sha } from "./guard.ts";
-import { barred, mailSettings, onOrder, sendFirst } from "./mailbox.ts";
+import { barred, mailSettings, onOrder, onStanding, sendFirst } from "./mailbox.ts";
 import { bookIdea } from "./outreach-books.ts";
 import { all } from "./outreach.ts";
 import { httpErr, paused, say, today } from "./store.ts";
@@ -21,6 +21,18 @@ onOrder((m) => {
     order: { lead: l.id, name: l.name, to: m.from, subject: m.subject, messageId: m.messageId, references: m.references, tries: 0 },
   });
   say(undefined, "Writer", `${l.name} wants their e-book, so it's being written`, "approval");
+});
+
+onStanding((m) => {
+  const l = all().find((x) => x.email && x.email === m.lead?.email);
+  const topic = l && bookIdea(l);
+  if (!topic) return "";
+  const b = ebooks().find((x) => x.order?.lead === l.id);
+  if (!b?.order) return `No e-book is ordered yet. We suggested: "${topic}". If this email tells us to go ahead, we start writing it at once, from their own website. We need nothing else from them.`;
+  const about = `They ordered their e-book${b.title ? ` "${b.title}"` : ""}.`;
+  if (b.order.sentAt) return `${about} It's finished and was emailed to them as a PDF on ${b.order.sentAt.slice(0, 10)}.`;
+  if (b.order.declined) return `${about} It's written, but the owner decided not to send it. Only the owner knows what happens next.`;
+  return b.status === "ready" ? `${about} It's written. The owner checks it and then emails it to them.` : "They ordered their e-book. It's being written now, from their own website. We need nothing else from them.";
 });
 
 /** Tries again when the writing was cut off or the day's limit was reached: once at once, then once a day. */

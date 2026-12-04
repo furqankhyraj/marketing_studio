@@ -318,6 +318,47 @@ test("a coach who says yes gets their book written, and it goes out only when th
   assert.equal(await item(), undefined);
   await assert.rejects(async () => approve("ebook", b.id, a.contentHash, "You"), /isn't waiting/);
 
+  // the reply writer knows what both sides said and where the order stands, and a waiting draft follows the order
+  const M2 = await import("../src/company/mailbox.ts");
+  const asked: string[] = [];
+  const old = api.any!;
+  let sort = "reply";
+  api.any = (system, prompt) => (system.startsWith("You sort one email") ? (asked.push(prompt), { sort, why: "Test data", stop: "no", order: "no", reply: "Hi Pat,\n\nThe $350 book, as agreed." }) : old(system, prompt));
+  const say = async (id: string, text: string, head = `In-Reply-To: ${lead.messageId}`) => {
+    server.add(mail({ from: "hello@coach.example", subject: "Re: An e-book for bakery owners", text, id, head }));
+    await later();
+    return M2.mailView().mail.find((m) => m.messageId === id)!;
+  };
+  server.sentBox.push("From: owner@example.test\r\nTo: hello@coach.example\r\nSubject: Re: An e-book\r\n\r\nThe book costs $350.", "From: owner@example.test\r\nTo: other.hello@coach.example\r\nSubject: Secret\r\n\r\nSomeone else's email");
+  let m = await say("<t1@example.test>", "The $350 one. Use our website for the content.");
+  assert.equal(m.state, "reply", m.why); // $350 is ours to repeat: we wrote it
+  assert.match(asked.at(-1)!, /<us-[^>]+>\nRe: An e-book\nThe book costs \$350/);
+  assert.match(asked.at(-1)!, /<them-[^>]+>\n[^<]*What does it cost\?/);
+  assert.match(asked.at(-1)!, /attached: Better-Book\.pdf/);
+  assert.match(asked.at(-1)!, /<order>\nThey ordered their e-book "Better Book"\. It's finished and was emailed/);
+  assert.ok(!asked.at(-1)!.includes("Someone else's"));
+  const first = m.id;
+  m = await say("<t2@example.test>", "Yes please, as agreed.", "In-Reply-To: <t1@example.test>");
+  assert.match(asked.at(-1)!, /not answered yet\)\nThe \$350 one\. Use our website/);
+  assert.equal(M2.mailView().mail.find((x) => x.id === first)!.state, "info"); // one reply answers both
+  let calls = asked.length;
+  await later();
+  assert.equal(asked.length, calls); // nothing changed, so nothing is written again
+  const sentAt = E.ebook(b.id).order!.sentAt;
+  E.changeEbook(b.id, { order: { ...E.ebook(b.id).order!, sentAt: undefined } });
+  await later();
+  assert.match(asked.at(-1)!, /The owner checks it and then emails it/);
+  M2.editDraft(m.id, "The owner's own words");
+  E.changeEbook(b.id, { order: { ...E.ebook(b.id).order!, sentAt } });
+  calls = asked.length;
+  await later();
+  assert.ok(!asked.slice(calls).some((p) => /The new email:[\s\S]*Yes please, as agreed/.test(p)));
+  assert.equal(M2.mailView().mail.find((x) => x.id === m.id)!.draft, "The owner's own words");
+  server.add(mail({ from: "hello@coach.example", subject: "Elsewhere", text: "What did we agree?", head: "Reply-To: thief@example.test" }));
+  await later();
+  assert.ok(!/<us-/.test(asked.at(-1)!)); // the answer would go to someone else
+  api.any = old;
+
   // writing that was cut off starts again by itself
   E.changeEbook(b.id, { status: "failed", order: { ...b.order!, sentAt: undefined } });
   R.orderTick();

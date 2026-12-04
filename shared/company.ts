@@ -176,6 +176,8 @@ export interface Mail {
   warning?: string;
   sentAt?: string;
   cost?: number;
+  edited?: boolean;             // the owner changed the draft
+  standing?: string;            // where their order stood when the draft was written
   lead?: { email: string; name: string }; // answers our first email to this lead
 }
 /** A business we may write to. approved = waits for its turn to be sent; out = on the do-not-email list. */
