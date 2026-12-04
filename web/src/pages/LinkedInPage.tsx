@@ -12,7 +12,7 @@ import { useToast } from "../state/toast";
 type View = {
   settings: LinkedInSettings; starterTopics: LinkedInTopic[]; appReady: boolean; redirectUri: string; scopes: string[];
   account: { name: string; expiresAt: string; daysLeft: number; expired: boolean } | null;
-  mailReady: boolean; notifyTo: string[]; llm: boolean; today: { attempts: number; done: boolean; error?: string } | null; notes: LinkedInNote[]; objects: string[]; drafts: LinkedInDraft[];
+  mailReady: boolean; notifyTo: string[]; llm: boolean; today: { attempts: number; done: boolean; error?: string } | null; writing: { step: string; since: string } | null; writeError: string | null; notes: LinkedInNote[]; objects: string[]; drafts: LinkedInDraft[];
 };
 const STATUS: Record<LinkedInDraft["status"], { label: string; tone: "amber" | "green" | "gray" | "red" | "blue" }> = {
   pending: { label: "Waiting for you", tone: "amber" }, scheduled: { label: "Scheduled", tone: "blue" }, publishing: { label: "Posting", tone: "blue" }, posted: { label: "Posted", tone: "green" },
@@ -26,7 +26,10 @@ const Notice = ({ children }: { children: ReactNode }) => (
   <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><div className="min-w-0 space-y-2">{children}</div></div>
 );
 
-const LAYOUTS: [LinkedInCard["layout"], string][] = [["number", "Giant number"], ["object", "Large object"], ["versus", "Before and after"], ["chart", "Chart"], ["quote", "Quote on paper"]];
+const LAYOUTS: [LinkedInCard["layout"], string][] = [["number", "Giant number"], ["object", "Large object"], ["paper", "Document"], ["versus", "Before and after"], ["chart", "Chart"], ["quote", "Quote on paper"]];
+type Pair = { label: string; value: string };
+const pairs = (v: Pair[] = []) => v.map((b) => `${b.label} = ${b.value}`).join("\n");
+const unpair = (t: string): Pair[] => t.split("\n").filter((l) => l.trim()).map((l) => { const [label, value] = l.split("="); return { label: label.trim(), value: (value ?? "").trim() }; });
 /** The words and objects on the picture; the server checks them and draws it again. */
 function CardEditor({ c, objects, onChange }: { c: LinkedInCard; objects: string[]; onChange: (c: LinkedInCard) => void }) {
   const set = (p: Partial<LinkedInCard>) => onChange({ ...c, ...p });
@@ -40,10 +43,12 @@ function CardEditor({ c, objects, onChange }: { c: LinkedInCard; objects: string
       {c.layout !== "versus" && <Field label="Headline"><Input value={c.headline} onChange={(e) => set({ headline: e.target.value })} /></Field>}
       {c.layout !== "versus" && <Field label="Words to colour" hint="Copied exactly from the headline"><Input value={c.highlight ?? ""} onChange={(e) => set({ highlight: e.target.value })} /></Field>}
       {c.layout === "versus" && ["Before", "After"].map((l, i) => <Field key={l} label={l}><Input value={c.points?.[i] ?? ""} onChange={(e) => set({ points: [0, 1].map((j) => (j === i ? e.target.value : c.points?.[j] ?? "")) })} /></Field>)}
+      {c.layout === "paper" && (["title", "stamp", "blank", "note"] as const).map((k) => <Field key={k} label={{ title: "Document name", stamp: "Stamp", blank: "Empty line", note: "Red note" }[k]}><Input value={c[k] ?? ""} onChange={(e) => set({ [k]: e.target.value })} /></Field>)}
+      {c.layout === "paper" && <Field label="Lines" hint="2 or 3, one per line: label = value"><Textarea className="min-h-20" defaultValue={pairs(c.rows)} onChange={(e) => set({ rows: unpair(e.target.value) })} /></Field>}
       {c.layout === "quote" && <Field label="Exact quote"><Input value={c.quote ?? ""} onChange={(e) => set({ quote: e.target.value })} /></Field>}
       {c.layout === "quote" && <Field label="Where it's from"><Input value={c.source ?? ""} onChange={(e) => set({ source: e.target.value })} /></Field>}
-      {c.layout === "chart" && <Field label="Bars" hint="One per line: label = value"><Textarea className="min-h-20" defaultValue={(c.bars ?? []).map((b) => `${b.label} = ${b.value}`).join("\n")} onChange={(e) => set({ bars: e.target.value.split("\n").filter((l) => l.trim()).map((l) => { const [label, value] = l.split("="); return { label: label.trim(), value: (value ?? "").trim() }; }) })} /></Field>}
-      {pick(c.layout === "versus" ? "Object before" : "Object", "object")}
+      {c.layout === "chart" && <Field label="Bars" hint="One per line: label = value"><Textarea className="min-h-20" defaultValue={pairs(c.bars)} onChange={(e) => set({ bars: unpair(e.target.value) })} /></Field>}
+      {c.layout !== "paper" && pick(c.layout === "versus" ? "Object before" : "Object", "object")}
       {c.layout === "versus" && pick("Object after", "object2")}
     </div>
   );
@@ -82,6 +87,7 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
     await request("PATCH", url, { assetId: a.id });
   }, "Image replaced");
   const c = edit?.card;
+  const others = (d.pictures ?? []).filter((p) => JSON.stringify(p.card) !== JSON.stringify(d.card));
 
   return (
     <Card className="overflow-hidden">
@@ -96,6 +102,12 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
           <img src={d.imageUrl} alt={d.altText} className="w-full rounded-lg" />
           {open && (
             <>
+              {others.length > 0 && !edit && (
+                <div className="mt-3">
+                  <p className="text-xs text-zinc-500">Or use one of these</p>
+                  <div className="mt-1.5 grid grid-cols-3 gap-2">{others.map((p) => <button key={p.imageUrl} type="button" disabled={!!busy} aria-label={`Use this picture: ${p.altText}`} className="overflow-hidden rounded-md border border-zinc-200 hover:border-violet-500 disabled:opacity-50 dark:border-zinc-800" onClick={() => run("swap", () => request("PATCH", url, { card: p.card, altText: p.altText }), "Picture changed")}><img src={p.imageUrl} alt="" className="block w-full" /></button>)}</div>
+                </div>
+              )}
               <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { void replaceImage(e.target.files?.[0]); e.target.value = ""; }} />
               <Button size="sm" variant="ghost" className="mt-2" icon={<ImagePlus className="size-4" />} loading={busy === "image"} disabled={!!busy} onClick={() => file.current?.click()}>Use my own image</Button>
             </>
@@ -106,7 +118,19 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
           {!edit ? (
             <>
               <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{d.text}</div>
-              {d.trend && <p className="mt-4 text-sm text-zinc-500">Why this story: {d.trend.why}.{d.trend.discussion && <> <a className="text-violet-600 underline" href={d.trend.discussion} target="_blank" rel="noreferrer">See the discussion</a></>}</p>}
+              {d.trend && <p className="mt-4 text-sm text-zinc-500">Story: {d.trend.why}.{d.trend.discussion && <> <a className="text-violet-600 underline" href={d.trend.discussion} target="_blank" rel="noreferrer">See the discussion</a></>}</p>}
+              {d.team && (
+                <details className="mt-4 text-sm">
+                  <summary className="cursor-pointer font-medium">How this post was made</summary>
+                  <div className="mt-2 space-y-2 text-zinc-600 dark:text-zinc-400">
+                    {d.team.research && <p>Research: {d.team.research}</p>}
+                    <p>Why this story: {d.team.why}</p>
+                    <p>Angle: {d.team.angle}</p>
+                    {d.team.review && <p>Review: {d.team.review}{d.team.rewrites > 0 && ` Sent back ${d.team.rewrites === 1 ? "once" : `${d.team.rewrites} times`}.`}</p>}
+                    {d.team.considered.length > 0 && <div>Stories read:<ul className="mt-1 space-y-1">{d.team.considered.map((x) => <li key={x.url}><a className="text-violet-600 underline" href={x.url} target="_blank" rel="noreferrer">{x.title}</a></li>)}</ul></div>}
+                  </div>
+                </details>
+              )}
               {d.evidence.length > 0 && (
                 <details className="mt-4 text-sm">
                   <summary className="cursor-pointer font-medium">Facts and sources ({d.evidence.length})</summary>
@@ -274,10 +298,17 @@ function Inner({ brandId }: { brandId: string }) {
   const { toast, fail } = useToast();
   const [params, setParams] = useSearchParams();
   const [v, setV] = useState<View | null>(null);
-  const [writing, setWriting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const base = `/api/brands/${brandId}/linkedin`;
   const load = () => request<View>("GET", base).then(setV).catch(fail) as Promise<void>;
   useEffect(() => { void load(); }, [brandId]);
+  // agents work for several minutes: follow along until the post is there
+  const writing = !!v?.writing;
+  useEffect(() => {
+    if (!writing) return;
+    const t = setInterval(() => void request<View>("GET", base).then(setV).catch(() => {}), 5000);
+    return () => clearInterval(t);
+  }, [writing, base]);
   useEffect(() => {
     const error = params.get("error");
     if (error) toast("error", error);
@@ -288,13 +319,15 @@ function Inner({ brandId }: { brandId: string }) {
   const wanted = params.get("draft");
   const order = (d: LinkedInDraft) => (d.id === wanted ? 0 : d.status === "pending" || d.status === "failed" || d.status === "unknown" ? 1 : d.status === "scheduled" ? 2 : 3);
   const drafts = [...v.drafts].sort((a, b) => order(a) - order(b));
-  const write = async () => { setWriting(true); try { await request("POST", `${base}/drafts`, {}); } catch (e) { fail(e); } finally { await load(); setWriting(false); } };
+  const write = async () => { setStarting(true); try { await request("POST", `${base}/drafts`, {}); } catch (e) { fail(e); } finally { await load(); setStarting(false); } };
   return (
     <>
-      <PageHeader title="LinkedIn" subtitle="A post is written every day. You approve it, then it goes out." actions={v.settings.topics.length > 0 && v.llm ? <Button loading={writing} onClick={write}>Write one now</Button> : undefined} />
+      <PageHeader title="LinkedIn" subtitle="A post is written every day. You approve it, then it goes out." actions={v.settings.topics.length > 0 && v.llm ? <Button loading={starting || writing} disabled={starting || writing} onClick={write}>Write one now</Button> : undefined} />
       <div className="space-y-4">
         {v.account && (v.account.expired || v.account.daysLeft <= 10) && <Notice><p>{v.account.expired ? "The LinkedIn connection has expired, so posts can't go out." : `The LinkedIn connection ends on ${day(v.account.expiresAt)}.`} Use Reconnect below.</p></Notice>}
         {v.settings.enabled && (!v.mailReady || !v.notifyTo.length) && <Notice><p>{v.mailReady ? "Add an email address below to be asked for approvals." : "Email isn't set up on the server, so you won't be asked for approvals. New posts still appear on this page."}</p></Notice>}
+        {v.writing && <Card className="p-4 text-sm" role="status"><p className="font-medium">{v.writing.step}…</p><p className="mt-1 text-zinc-500">This takes several minutes. You can leave this page; the post will be here when it's ready.</p></Card>}
+        {v.writeError && !v.writing && <Notice><p>The post couldn't be written: {v.writeError}</p></Notice>}
         {v.today?.error && !v.today.done && <Notice><p>Today's post isn't written yet: {v.today.error}</p></Notice>}
         {drafts.length ? drafts.slice(0, 12).map((d) => <Draft key={d.id} d={d} v={v} base={base} brandId={brandId} onChange={load} />) : <EmptyState icon={<Send className="size-6" />} title="No posts yet">Add your topics below, then write the first one.</EmptyState>}
         <div className="grid items-start gap-4 pt-4 lg:grid-cols-2"><div className="space-y-4"><Connection v={v} base={base} onChange={load} /><Notes v={v} base={base} onChange={load} /></div><Daily v={v} base={base} onChange={load} /></div>

@@ -19,6 +19,7 @@ const C = await import("../src/linkedin-core.ts");
 const L = await import("../src/linkedin.ts");
 const I = await import("../src/linkedin-image.ts");
 const T = await import("../src/linkedin-trends.ts");
+const A = await import("../src/linkedin-team.ts");
 const { safeNext } = await import("../src/hosted.ts");
 const db = await import("../src/db.ts");
 const sharp = (await import("sharp")).default;
@@ -58,16 +59,24 @@ const BODY = "Paper invoices are ending faster than most finance teams expect.\n
 const good = () => ({ text: BODY, altText: "Card saying your invoice is now a tax record", hooks: ["Another opening"], card: { layout: "number", number: "4,200", headline: "companies lose the paper invoice", highlight: "paper invoice", object: "receipt" }, evidence: [{ claim: "4,200 companies", sourceId: "news1", quote: "4,200 companies must send structured invoices from July" }] });
 let answers: any[] = [];
 let prompts: string[] = [];
+let reviews: any[] = [];
+let research: any;
+const plan = { sourceId: "news1", angle: "Paper stops counting", why: "It changes their week", opening: "Paper is over", takeaway: "Switch early", mention: true, picture: "A receipt", tags: ["Fintech", "#Invoicing", "FinanceTeams"] };
 let mails: { to: string[]; subject: string; html: string }[] = [];
 beforeEach(() => {
-  calls = []; prompts = []; mails = []; answers = [];
+  calls = []; prompts = []; mails = []; answers = []; reviews = []; research = undefined;
   scope = "openid,profile,w_member_social";
   postReply = () => json({}, 201, { "x-restli-id": "urn:li:share:700" });
   L.deps.available = () => true;
   L.deps.mailReady = () => true;
   L.deps.mail = async (to, subject, html) => { mails.push({ to, subject, html }); return "sent"; };
   L.deps.read = async (url) => (url.includes("algolia") ? JSON.stringify({ hits: [] }) : url.includes("feed") ? feed([{ url: "https://news.example.test/invoices", daysAgo: 1 }]) : url.includes("ledgerly") ? "<main>Ledgerly keeps quotes and invoices together. Saves 15 minutes per quote.</main>" : `<article>${ARTICLE} ${"Background on how the change was prepared follows here. ".repeat(5)}</article>`);
+  L.deps.agent = (async (role: string, job: any) => {
+    if (role === "researcher" && !research) throw new Error("no web here");
+    return job.check(role === "researcher" ? research : reviews.shift() ?? { wrong: [], weak: [], checked: "Facts and picture" });
+  }) as any;
   L.deps.ask = async (sys, u) => {
+    if (sys === A.STRATEGY_SYSTEM) return { ...plan, sourceId: u.match(/<source id="(\w+)"/)![1] };
     if (sys === T.RESEARCH_SYSTEM) return { picks: [{ id: "s1", why: "x" }] };
     prompts.push(u);
     return answers.shift() ?? good();
@@ -137,6 +146,7 @@ test("the image is drawn on the server: 1080×1350, readable colours whatever th
   const cards = [
     good().card,
     { layout: "object", headline: "Your invoice is now a tax record", object: "lock" },
+    { layout: "paper", headline: "Who signed this?", title: "Payment", rows: [{ label: "Requested by", value: "Robot" }, { label: "Approved by", value: "Robot" }], stamp: "Approved", blank: "Human signature", note: "Nobody." },
     { layout: "versus", headline: "x", points: ["Paper trail", "One ledger"], object: "paperwork", object2: "phone" },
     { layout: "chart", headline: "It doubled", object: "coins", bars: [{ label: "Then", value: "1%" }, { label: "Now", value: "99%" }] },
     { layout: "quote", object: "phone", headline: "Read this", quote: "paper copies will no longer be accepted", source: "news.example.test" },
@@ -191,6 +201,61 @@ test("daily run: one draft after the set time, emailed with the full text and im
   assert.deepEqual([run.attempts, run.done], [3, 0]);
   assert.deepEqual(mails.map((m) => m.subject), ["No LinkedIn draft today"]);
   L.setSettings("r2", { enabled: false });
+});
+
+test("the team: the researcher's own stories are used, the reviewer sends work back, and hashtags come from the plan", async () => {
+  brand("t1");
+  const day = (ago: number) => new Date(NOW.getTime() - ago * 86400_000).toISOString().slice(0, 10);
+  const lead = (n: number, p: any = {}) => ({ kind: "news", title: `Story ${n}`, url: `https://found.example.test/${n}`, published: day(1), fact: "x", whyNow: "y", second: "", ...p });
+  research = { leads: [lead(1), lead(2)], tags: ["Fintech", "Invoicing", "FinanceTeams"], summary: "Searched for invoice rules" };
+  reviews = [{ wrong: ["The date is missing"], weak: [], checked: "" }, { wrong: [], weak: [], checked: "Every figure" }];
+  const d = await L.createDraft("t1", { origin: "manual" });
+  assert.ok(d.text.endsWith("\n\n#Fintech #Invoicing #FinanceTeams") && d.text.match(/#/g)!.length === 3);
+  assert.match(prompts[1], /LAST VERSION[\s\S]*The date is missing/);
+  assert.equal(d.trend!.url, "https://found.example.test/1");
+  assert.deepEqual([d.team!.research, d.team!.review, d.team!.rewrites, d.team!.considered.length], ["Searched for invoice rules", "Every figure", 1, 2]);
+  assert.ok(!d.warnings.some((w) => /web wasn't searched/.test(w)));
+
+  // several picture ideas: the ones that fail a check are dropped, and the reviewer's choice is used
+  const { card, ...words } = good();
+  answers = [{ ...words, cards: [card, { ...card, object: "unicorn" }, { layout: "object", headline: "Paper is over", object: "receipt", altText: "Second" }] }];
+  research.leads = [lead(5), lead(6)];
+  reviews = [{ best: "2", reaction: "", wrong: [], weak: [], checked: "" }];
+  const p = await L.createDraft("t1", { origin: "manual" });
+  assert.deepEqual([p.card!.headline, p.altText], ["Paper is over", "Second"]);
+  assert.deepEqual(p.pictures!.map((x) => x.card.headline), ["Paper is over", card.headline], "the other good picture can be swapped in, and back");
+
+  // a post the reviewer still finds untrue is never shown; style gets one rewrite
+  reviews = Array.from({ length: 3 }, () => ({ wrong: ["Not in the source"], weak: [], checked: "" }));
+  research.leads = [lead(3), lead(4)];
+  await assert.rejects(L.createDraft("t1", { origin: "manual" }), /Not in the source/);
+  reviews = Array.from({ length: 3 }, () => ({ wrong: [], weak: ["Sharper first line"], checked: "" }));
+  assert.equal((await L.createDraft("t1", { origin: "manual" })).team!.rewrites, 1);
+  reviews = [];
+
+  const check = (leads: any[], readable = true) => A.researchJob({ topic: TOPIC, audience: "", date: day(0), recent: [], stories: [], used: new Set(["https://found.example.test/9"]), readable: async () => readable }).check({ ...research, leads });
+  await assert.rejects(check([lead(1), lead(2, { published: day(30) })]) as any, /last 10 days/);
+  assert.equal((await check([lead(1), lead(2, { kind: "report", published: day(150) })])).leads.length, 2, "a report's figures last longer than news");
+  await assert.rejects(check([lead(1), lead(9)]) as any, /earlier post/);
+  await assert.rejects(check([lead(1), lead(2)], false) as any, /can't read/);
+  assert.match(A.checkPlan({ ...plan, tags: ["One", "one", "two words"] }, [{ id: "news1", kind: "news", title: "", text: "" }]).problem!, /3 different/);
+  const src = [{ id: "news1", kind: "news" as const, title: "", text: ARTICLE }];
+  assert.match(A.checkPlan({ ...plan, mention: false }, src, true).problem!, /name the product/);
+  assert.match(C.checkPost({ ...good(), text: BODY.replace("Ledgerly", "It") }, { sources: src, topic: TOPIC, mention: true }).problems.join(), /Name Ledgerly/);
+});
+
+test("writing runs in the background, one at a time, and a failure is shown", async () => {
+  brand("g1");
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(ok()); };
+  L.startDraft("g1", { origin: "manual" });
+  assert.ok(L.view("g1").writing);
+  assert.throws(() => L.startDraft("g1", { origin: "manual" }), /already being written/);
+  await until(() => !L.view("g1").writing);
+  assert.equal(L.listDrafts("g1").length, 1);
+  L.deps.read = async () => { throw new Error("offline"); };
+  L.startDraft("g1", { origin: "manual" });
+  await until(() => !!L.view("g1").writeError);
+  assert.match(L.view("g1").writeError!, /No fresh Fintech/);
 });
 
 // ---------- approval + posting ----------

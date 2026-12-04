@@ -10,7 +10,7 @@ const enc = encodeURIComponent;
 const brandId = z.string().min(1).describe("Brand id (from list_brands).");
 const card = z
   .object({
-    layout: z.enum(["number", "object", "versus", "chart", "quote"]).describe("number: one giant figure. object: a headline over a large 3D object. versus: before and after. chart: 2-4 bars. quote: exact words from a source on torn paper."),
+    layout: z.enum(["number", "object", "paper", "versus", "chart", "quote"]).describe("number: one giant figure. object: a headline over a large 3D object. paper: a drawn document with an empty line circled in red. versus: before and after. chart: 2-4 bars. quote: exact words from a source on torn paper."),
     headline: z.string().min(3).max(90).describe("3 to 8 words, up to 10."),
     highlight: z.string().max(60).optional().describe("Words of the headline to colour, copied exactly."),
     number: z.string().max(9).optional().describe('number: the figure, e.g. "4,200" or "73%".'),
@@ -18,6 +18,11 @@ const card = z
     object2: z.string().max(30).optional().describe("versus: the object for after."),
     points: z.array(z.string().max(40)).max(2).optional().describe("versus: [before, after], 1-3 words each."),
     bars: z.array(z.object({ label: z.string().max(30), value: z.string().max(10) })).max(4).optional().describe("chart: all values in the same unit."),
+    title: z.string().max(24).optional().describe("paper: the document's name."),
+    rows: z.array(z.object({ label: z.string().max(24), value: z.string().max(20) })).max(3).optional().describe("paper: 2 or 3 filled-in lines."),
+    stamp: z.string().max(14).optional().describe("paper: 1 or 2 words."),
+    blank: z.string().max(30).optional().describe("paper: the label of the line nobody filled in."),
+    note: z.string().max(16).optional().describe("paper: 1 or 2 words in red next to it."),
     quote: z.string().max(160).optional().describe("quote: 3 to 20 exact words."),
     source: z.string().max(60).optional().describe("quote: where the words are from."),
   })
@@ -39,6 +44,7 @@ export function registerLinkedInTools(server: McpServer) {
         [
           v.account ? `Connected as ${v.account.name}; ${v.account.expired ? "EXPIRED" : `${v.account.daysLeft} days left`}.` : `Not connected (the owner connects in the dashboard: LinkedIn page).${v.appReady ? "" : " The LinkedIn app keys aren't set."}`,
           `Daily draft ${v.settings.enabled ? `on at ${v.settings.time} ${v.settings.timezone}` : "off"}; topics: ${v.settings.topics.map((t: any) => `${t.name} [${t.id}]`).join(", ") || "none"}. Email ${v.mailReady ? `to ${v.notifyTo.join(", ") || "nobody yet"}` : "isn't set up on the server"}.${v.today?.error ? ` Today: ${v.today.error}` : ""}`,
+          ...(v.writing ? [`A post is being written now: ${v.writing.step}.`] : v.writeError ? [`The last post couldn't be written: ${v.writeError}`] : []),
           `3D objects for images: ${v.objects.join(", ")}.`,
           ...v.notes.map((n: any) => `- note [${n.id}] until ${n.expiresAt.slice(0, 10)}: ${n.text.slice(0, 160)}`),
           ...v.drafts.slice(0, 15).map(line),
@@ -68,11 +74,12 @@ export function registerLinkedInTools(server: McpServer) {
     "linkedin_create_draft",
     {
       title: "Write a LinkedIn draft for approval",
-      description: "Without text: Studio finds a story people are discussing and writes a short post (40-70 words), with fact checks. With text + card: your own post is saved as it is (its facts aren't checked; give sourceUrls). Either way the owner is emailed and must approve it in the dashboard. Nothing is posted.",
+      description: "Without text: Studio's agents search the web, choose a story, write a short post (40-70 words) with its hashtags and picture, and review it. That takes several minutes: check linkedin_status for the draft. With text + card: your own post is saved as it is (its facts aren't checked; give sourceUrls). Either way the owner is emailed and must approve it in the dashboard. Nothing is posted.",
       inputSchema: { brandId, topicId: z.string().optional(), text: z.string().max(3000).optional(), card: card.optional(), altText: z.string().max(400).optional(), sourceUrls: z.array(z.string().url()).max(10).optional() },
     },
     safe(async ({ brandId, ...b }) => {
-      const d = await post<LinkedInDraft>(`/brands/${enc(brandId)}/linkedin/drafts`, b, 15 * 60_000);
+      const d = await post<LinkedInDraft & { started?: boolean }>(`/brands/${enc(brandId)}/linkedin/drafts`, b, 5 * 60_000);
+      if (d.started) return ok("The agents have started. The draft appears in linkedin_status in several minutes, and the owner is emailed.", d);
       return ok(`Draft ${d.id} is waiting for the owner's approval in the dashboard.${d.notifyError ? ` They weren't emailed: ${d.notifyError}` : ""}\nImage: ${d.imageUrl}\n\n${d.text}`, d);
     }),
   );

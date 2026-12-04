@@ -6,7 +6,7 @@
 import type { FeedItem } from "./linkedin-core.ts";
 
 const DAY = 86400_000;
-export interface Story { id: string; title: string; url: string; summary: string; at: string; outlets: string[]; also: string[]; points: number; comments: number; discussion?: string; score: number }
+export interface Story { id: string; title: string; url: string; summary: string; at: string; outlets: string[]; also: string[]; points: number; comments: number; discussion?: string; score: number; found?: boolean } // found: by the researcher on the web, not in a feed
 
 export const hnUrl = (now: Date, days = 6) =>
   `https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=200&attributesToHighlight=&attributesToRetrieve=title,url,points,num_comments,created_at_i,objectID&numericFilters=${encodeURIComponent(`points>=50,created_at_i>${Math.floor((now.getTime() - days * DAY) / 1000)}`)}`;
@@ -55,8 +55,8 @@ export function rankStories(items: (FeedItem & { points?: number; comments?: num
 /** People are talking about it: discussed on Hacker News, or several outlets have it. */
 export const discussed = (s: Pick<Story, "points" | "outlets">) => s.points > 0 || s.outlets.length > 1;
 /** Why a story was chosen, in plain words. Only measured things. */
-export const heat = (s: Pick<Story, "points" | "comments" | "outlets">) =>
-  [s.points ? `${s.points} points and ${s.comments} comments on Hacker News` : "", s.outlets.length > 1 ? `covered by ${s.outlets.length} outlets` : ""].filter(Boolean).join(", ") || "new in this topic's feeds";
+export const heat = (s: Pick<Story, "points" | "comments" | "outlets" | "found">) =>
+  [s.points ? `${s.points} points and ${s.comments} comments on Hacker News` : "", s.outlets.length > 1 ? `covered by ${s.outlets.length} outlets` : ""].filter(Boolean).join(", ") || (s.found ? "new, found by searching the web" : "new in this topic's feeds");
 
 export const RESEARCH_SYSTEM = `You are the researcher for a LinkedIn profile. From a list of current stories, choose the ones this topic's readers will stop for today.
 - It must fit the TOPIC closely enough that the post belongs there. Popularity never makes up for a poor fit.

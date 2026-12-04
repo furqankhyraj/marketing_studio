@@ -1573,7 +1573,7 @@ export interface LinkedInSettings {
 export interface LinkedInNote { id: ID; text: string; topicId?: string; createdAt: string; expiresAt: string }
 /** The picture the server draws (server/src/linkedin-image.ts). */
 export interface LinkedInCard {
-  layout: "number" | "object" | "versus" | "chart" | "quote";
+  layout: "number" | "object" | "paper" | "versus" | "chart" | "quote";
   headline: string;             // the few words everyone reads
   highlight?: string;           // words of the headline in the highlight colour, copied exactly
   number?: string;              // number: the giant figure, as it's written ("4,200", "73%")
@@ -1581,6 +1581,11 @@ export interface LinkedInCard {
   object2?: string;             // versus: the second one
   points?: string[];            // versus: before, then after
   bars?: { label: string; value: string }[]; // chart
+  title?: string;               // paper: the document's name…
+  rows?: { label: string; value: string }[]; // …its filled-in lines…
+  stamp?: string;
+  blank?: string;               // …the line nobody filled in…
+  note?: string;                // …and what's written next to it in red
   quote?: string;               // quote: exact words from a source…
   source?: string;              // …and where they're from
 }
@@ -1588,6 +1593,15 @@ export interface LinkedInSource { id: string; title: string; url?: string; kind:
 export interface LinkedInEvidence { claim: string; sourceId: string; quote: string }
 /** A scheduled or posted LinkedIn post, for the Calendar. */
 export interface LinkedInCalendarItem { id: ID; status: LinkedInDraft["status"]; at: string; title: string }
+/** How the agents made a post: what they looked at and decided. */
+export interface LinkedInTeamNotes {
+  research?: string;            // absent when the web research couldn't run
+  considered: { title: string; url: string }[];
+  angle: string;
+  why: string;
+  review?: string;
+  rewrites: number;             // times the reviewer sent it back
+}
 export interface LinkedInDraft {
   id: ID;
   brandId: ID;
@@ -1599,12 +1613,14 @@ export interface LinkedInDraft {
   card?: LinkedInCard;          // absent when the owner replaced the image
   imageUrl: string;
   imageSha: string;
+  pictures?: { card: LinkedInCard; altText: string; imageUrl: string }[]; // pictures to choose from, the chosen one included, as previews
   hooks: string[];              // alternative first lines
   sources: LinkedInSource[];
   evidence: LinkedInEvidence[];
   warnings: string[];
   origin: "daily" | "manual" | "agent";
   trend?: { title: string; url: string; why: string; discussion?: string }; // the story it's about and what shows people are discussing it
+  team?: LinkedInTeamNotes;
   status: "pending" | "scheduled" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // unknown: LinkedIn may have posted it, check there
   scheduledAt?: string;         // approved to go out at this time
   approval?: TextApproval;      // of exactly this text, alt text, image and time

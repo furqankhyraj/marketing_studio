@@ -113,7 +113,7 @@ export function parseFeed(xml: string): FeedItem[] {
     .filter((i) => i.title && /^https:\/\//.test(i.url));
 }
 // ---------- prompt ----------
-export interface WrittenPost { text: string; altText: string; hooks: string[]; card: LinkedInCard; evidence: LinkedInEvidence[] }
+export interface WrittenPost { text: string; altText: string; hooks: string[]; card: LinkedInCard; evidence: LinkedInEvidence[]; pictures: { card: LinkedInCard; altText: string }[] } // pictures: every idea that passed, card is the chosen one
 
 export const POST_SYSTEM = `You write one short LinkedIn post for the personal profile of an independent software developer, plus the words on its picture. People scroll past lectures. They stop for one surprising fact.
 
@@ -130,23 +130,27 @@ Facts (these rules always win):
 
 The post: 40 to 70 words in total.
 - The TOPIC says what to write about. If its wording asks for a lesson, a position or an explanation, these rules win.
-- First line: under 12 words, concrete, the surprising thing itself. No teaser, nothing obvious ("overspenders went over budget"), no question that answers itself. Name the company if it's a known one.
-- Then the fact in one or two short sentences, saying where it comes from (the outlet's name is enough).
+- First line: under 12 words, concrete, the surprising thing itself with its cause ("Customers paid late, so 3 in 10 owners skipped their own pay"). No teaser, nothing obvious ("overspenders went over budget"), no question that answers itself. Name the company if it's a known one.
+- Then the fact in one or two short sentences, saying where it comes from (the outlet's name is enough), and the month if it's more than a month old.
+- Say each fact once: the second sentence adds to the first line, never repeats it.
 - Then one takeaway for the reader, in one sentence. Stop there.
-- If there is a PRODUCT and it helps with the problem in the story, make the takeaway one plain sentence about it. If the link would feel forced, leave the product out.
-- Write about ONE story: the one whose fact would make a busy reader stop. Between equals, take the one listed first.
+- If the PLAN says to name the PRODUCT, do it in one short, true sentence about what it lets people do, as part of the takeaway. Never claim or imply it would have prevented what happened in the story. Otherwise leave it out.
+- Write about ONE story: the one in the PLAN. The plan is the strategist's advice on the angle, the takeaway and the picture. Improve its wording freely, but state only what the sources say.
 - Compare exactly what the source compares (a raise isn't pay, a survey answer isn't behaviour). No abbreviation or term a shop owner wouldn't know.
-- Short lines with blank lines between them. Plain spoken English, as if telling a colleague. No lists, no advice series, no "My position", "In my view" or "Here's why". No em dashes, no emoji, no markdown, no @mentions, no "It's not X, it's Y", no buzzwords. At most 2 hashtags, at the end.
+- Short lines with blank lines between them. Plain spoken English, as if telling a colleague. No lists, no advice series, no "My position", "In my view" or "Here's why". No em dashes, no emoji, no markdown, no @mentions, no "It's not X, it's Y", no buzzwords. No hashtags: they are added afterwards.
 
-The picture has to stop someone scrolling on a phone. Choose the layout that makes this story hit hardest:
-- "number": one giant figure (number, up to 7 characters, with its unit: "$4.2M" for $4.2 million) and a headline of 3 to 8 words that finishes the sentence.
-- "object": a headline of 3 to 7 words over a large 3D object.
+The picture has to stop someone scrolling on a phone. Give 3 really different pictures in "cards", each with its own layout; the best one is chosen after they are drawn. One of them is "paper". One follows the PLAN's picture idea. The object must show the problem itself (never a pile of cash for someone who wasn't paid). Layouts:
+- The picture's words must make a complete thought at first sight: "59% of small firms are owed money late", never "73% collections unlock cash". Leave out the survey's name.
+- "number": one giant figure (number, up to 7 characters, with its unit: "$4.2M" for $4.2 million) a headline of 3 to 8 words that finishes the sentence, and an object (required).
+- "object": a headline of 3 to 7 words over a large 3D object (required).
 - "versus": points = [before, after], 1 to 3 words each, with object for before and object2 for after. Only for a real change in the story.
 - "chart": 2 to 4 bars with a short label and a value each, all in the same unit and all from the quotes, plus a headline of 2 to 6 words that states the finding (never a chart title like "Median raise by type") and, if one fits, an object to stand on a bar.
+- "paper": an everyday document drawn large (an invoice, a form, a receipt, a bill) with one thing on it that makes the reader laugh or wince. headline = a short question of 2 to 5 words that the red note answers, title = the document's name (1 or 2 words), rows = 2 or 3 lines with a label and a short value each, stamp = 1 or 2 words, blank = the label of the line nobody filled in, note = a 1 or 2 word answer written next to it in red. Example: headline "Who signed this?", title "Payment", rows Requested by / AI agent, Checked by / AI agent, Approved by / AI agent, stamp "Approved", blank "Human signature", note "Nobody." Never a real company's or person's name on it.
 - "quote": up to 16 exact words from a news source that are striking on their own, with a headline of 2 to 5 words and an object.
+The "paper" lines retell the story's own situation in miniature and add nothing to it ("Who pays for late customers?", title "Payslip", rows Invoice sent / On time, Customer paid / Late, empty line "Owner's pay", note "Not yet").
 Always give a headline, and highlight = its 1 to 3 strongest words, copied exactly. Choose objects that fit the story from: ${OBJECTS.join(", ")}. Latin letters only. It must read like something a person would say out loud, with the stakes in it. The headline must make sense to someone who hasn't read the post, and mustn't repeat its first line.`;
 
-export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; date: string; sources: SourceText[]; recent: string[]; problems?: string[] }): string {
+export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; date: string; sources: SourceText[]; recent: string[]; plan?: { sourceId: string; opening: string; angle: string; takeaway: string; picture: string; mention: boolean }; last?: unknown; problems?: string[] }): string {
   return [
     `DATE: ${o.date}`,
     `TOPIC: ${o.topic.name}. ${o.topic.brief}`,
@@ -154,8 +158,10 @@ export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; dat
     o.topic.promote ? `PRODUCT: ${o.topic.promote.name} (${o.topic.promote.url})${o.topic.promote.about ? `. ${o.topic.promote.about}` : ""}` : "",
     o.recent.length ? `RECENT POSTS (choose a different opening and a different picture layout):\n${o.recent.map((r) => `- ${r}`).join("\n")}` : "",
     `SOURCES:\n${o.sources.map((s) => `<source id="${s.id}" kind="${s.kind}" title="${s.title.replace(/"/g, "'")}"${s.url ? ` url="${s.url}"` : ""}>\n${s.text}\n</source>`).join("\n\n")}`,
+    o.plan ? `PLAN: write about source ${o.plan.sourceId}. First line: ${o.plan.opening} Angle: ${o.plan.angle} Takeaway: ${o.plan.takeaway} Picture: ${o.plan.picture}${o.topic.promote ? ` ${o.plan.mention ? "Name the product" : "Leave the product out"}.` : ""}` : "",
+    o.last && o.problems?.length ? `YOUR LAST VERSION (change only what is criticised and keep every other word; if it shows one picture, that one was chosen, so return only that one in cards):\n${JSON.stringify(o.last).slice(0, 6000)}` : "",
     o.problems?.length ? `YOUR LAST VERSION WAS REJECTED. Fix all of this:\n${o.problems.map((p) => `- ${p}`).join("\n")}` : "",
-    `Return JSON: {"text":"the post","altText":"one sentence describing the picture","hooks":["two other first lines"],"card":{"layout":"number|object|versus|chart|quote","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"quote":"…"},"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
+    `Return JSON: {"text":"the post","hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…"}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -166,10 +172,10 @@ const URLS = /\bhttps?:\/\/[^\s)<>"']+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|a
 const bareUrl = (u: string) => u.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/.,;:!?]+$/, "").toLowerCase();
 export const LATIN = /^[\x20-\x7e -ÿ–—‘’“”•…€]*$/;
 
-const LAYOUTS = ["number", "object", "versus", "chart", "quote"] as const;
+const LAYOUTS = ["number", "object", "paper", "versus", "chart", "quote"] as const;
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** Every word the picture shows. */
-export const cardText = (c: LinkedInCard) => [c.headline, c.number, ...(c.points ?? []), ...(c.bars ?? []).flatMap((b) => [b.label, b.value]), c.quote, c.source].filter((x): x is string => !!x);
+export const cardText = (c: LinkedInCard) => [c.headline, c.number, ...(c.points ?? []), ...[...(c.bars ?? []), ...(c.rows ?? [])].flatMap((b) => [b.label, b.value]), c.title, c.stamp, c.blank, c.note, c.quote, c.source].filter((x): x is string => !!x);
 export function cleanCard(c: any): LinkedInCard {
   const layout = LAYOUTS.find((l) => l === c?.layout) ?? "object";
   let headline = str(c?.headline, 90);
@@ -202,6 +208,15 @@ export function cleanCard(c: any): LinkedInCard {
     if (card.bars!.length < 2 || card.bars!.some((b) => !b.label || !barValue(b.value))) throw bad("A chart image needs 2 to 4 bars, each with a label and a figure");
     if (new Set(card.bars!.map((b) => b.value.replace(/[\d.,\s]|(?<=\d)(k|m|bn|b|tn|t)\b/gi, ""))).size > 1) throw bad("All bars in a chart need the same unit");
   }
+  if (layout === "paper") {
+    card.title = str(c?.title, 24);
+    card.rows = (Array.isArray(c?.rows) ? c.rows : []).slice(0, 3).map((b: any) => ({ label: str(b?.label, 24), value: str(b?.value, 20) }));
+    card.blank = str(c?.blank, 30);
+    card.note = str(c?.note, 16);
+    card.stamp = str(c?.stamp, 14) || undefined;
+    if (!card.title || !card.blank || !card.note || card.rows!.length < 2 || card.rows!.some((b) => !b.label || !b.value)) throw bad("A document image needs a title, 2 or 3 lines with a label and a value, an empty line and a short note");
+    delete card.object;
+  }
   if (layout === "quote") {
     card.quote = str(c?.quote, 160).replace(/^["“”]+|["“”]+$/g, "");
     if (wordCount(card.quote) < 3 || wordCount(card.quote) > 20) throw bad("A quote image needs 3 to 20 exact words");
@@ -214,10 +229,18 @@ export function cleanCard(c: any): LinkedInCard {
 
 const proseWords = (t: string) => wordCount(t.replace(/(^|\s)#\w+/g, " ").replace(/https?:\/\/\S+/g, " "));
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Everything wrong with a written post; empty = it may be shown for approval. */
-export function checkPost(raw: any, o: { sources: SourceText[]; topic: LinkedInTopic }): { post?: WrittenPost; problems: string[] } {
+type Checked = { post?: WrittenPost; problems: string[] };
+type CheckOptions = { sources: SourceText[]; topic: LinkedInTopic; mention?: boolean };
+/** Everything wrong with a written post; empty = it may be shown for approval. Pictures that don't pass are dropped, as long as one does. */
+export function checkPost(raw: any, o: CheckOptions): Checked {
+  if (!Array.isArray(raw?.cards) || !raw.cards.length) return checkOne(raw, o);
+  const all = raw.cards.slice(0, 3).map((card: any) => checkOne({ ...raw, card, altText: card?.altText }, o)) as Checked[];
+  const ok = all.flatMap((c) => c.post ?? []);
+  return ok.length ? { problems: [], post: { ...ok[0], pictures: ok.flatMap((p) => p.pictures) } } : { problems: [...new Set(all.flatMap((c) => c.problems))] };
+}
+function checkOne(raw: any, o: CheckOptions): Checked {
   const problems: string[] = [];
-  const text = str(raw?.text, 5000);
+  const text = str(raw?.text, 5000).replace(/(?:\s+#\w+)+\s*$/, ""); // hashtags come from the plan
   const words = proseWords(text);
   if (words < 30 || words > 75) problems.push(`The post has ${words} words; write 40 to 70`);
   const first = text.split("\n")[0];
@@ -225,8 +248,9 @@ export function checkPost(raw: any, o: { sources: SourceText[]; topic: LinkedInT
   if (/^\s*(?:\d+[.)]|[-•*])\s/m.test(text)) problems.push("No lists");
   if (/\b(?:my (?:position|view|take)\b|in my (?:view|opinion)|here'?s why)/i.test(text.replace(/’/g, "'"))) problems.push('No "My position", "In my view" or "Here\'s why"');
   if (o.topic.promote && new RegExp(`${escapeRe(o.topic.promote.name)}\\s+(?:says|claims|states|reports|promises)\\b`, "i").test(text)) problems.push(`${o.topic.promote.name} is the author's own product: say what it lets people do, not what it "says"`);
+  if (o.mention && o.topic.promote && !text.toLowerCase().includes(o.topic.promote.name.toLowerCase())) problems.push(`Name ${o.topic.promote.name} in one short, true sentence`);
   if (text.length > MAX_TEXT) problems.push(`The post is over LinkedIn's ${MAX_TEXT} characters`);
-  if ((text.match(/(^|\s)#\w+/g) ?? []).length > 2) problems.push("More than 2 hashtags");
+  if (/(^|\s)#\w/.test(text)) problems.push("No hashtags in the post: they are added afterwards");
   if (/(^|\s)@\w/.test(text)) problems.push("No @mentions");
   if (/\*\*|^#{1,3} /m.test(text)) problems.push("No markdown formatting");
   let card: LinkedInCard | undefined;
@@ -259,5 +283,6 @@ export function checkPost(raw: any, o: { sources: SourceText[]; topic: LinkedInT
   const links = (text.match(URLS) ?? []).map(bareUrl).filter((u) => !allowed.some((a) => a === u || a.split("/")[0] === u));
   if (links.length) problems.push(`These links aren't from the sources: ${links.join(", ")}`);
   if (problems.length) return { problems };
-  return { problems, post: { text, altText: str(raw?.altText, 400) || card!.headline, hooks: (Array.isArray(raw?.hooks) ? raw.hooks : []).map((h: unknown) => str(h, 250)).filter(Boolean).slice(0, 3), card: card!, evidence } };
+  const altText = str(raw?.altText, 400) || card!.headline;
+  return { problems, post: { text, altText, pictures: [{ card: card!, altText }], hooks: (Array.isArray(raw?.hooks) ? raw.hooks : []).map((h: unknown) => str(h, 250)).filter(Boolean).slice(0, 3), card: card!, evidence } };
 }

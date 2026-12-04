@@ -66,7 +66,7 @@ export function flipped(p: Palette): Palette {
   return { ...p, bg, hot, text: "#17121c", from: mix(bg, "#ffffff", 0.35), to: mix(bg, "#ff9d00", p.hot === "#ffffff" ? 0.12 : 0.4), disc: p.bg };
 }
 /** Which way round: follows from the words, so redrawing the same card gives the same picture. */
-const isFlipped = (c: LinkedInCard) => ["number", "object"].includes(c.layout) && [...c.headline].reduce((t, ch) => t + ch.charCodeAt(0), 0) % 2 === 1;
+const isFlipped = (c: LinkedInCard) => c.layout === "paper" || ["number", "object"].includes(c.layout) && [...c.headline].reduce((t, ch) => t + ch.charCodeAt(0), 0) % 2 === 1;
 
 // ---------- text ----------
 interface Word { text: string; hot: boolean }
@@ -233,13 +233,46 @@ async function quoteCard(c: LinkedInCard, p: Palette) {
     `<g transform="translate(${(W - pw) / 2 - 6} ${n(top)}) rotate(-3 ${pw / 2} ${ph / 2})"><g filter="url(#lift)"><polygon points="${paper}" fill="#fffdf5"/></g>${marks}${block(q.lines, font("700"), pad, pad, q.size, 1.24, 0.78, "#16131a", "#16131a")}${draw(font("500"), c.source ?? "", pad, ph - pad + 14, 34, "#6a6570")}</g>` +
     (await place({ name: c.object, w: 520, h: 470, cx: W - 270, cy: H - 235, rot: 6 }));
 }
+/** An everyday document with one line nobody filled in, circled in red with the answer written next to it. */
+async function paperCard(c: LinkedInCard, p: Palette) {
+  const t = poster(marked(c.headline, c.highlight), { w: W - M * 2, h: 400, max: 260 });
+  const bold = font("800"), mid = font("500"), ink = "#17121c", red = "#e0142b";
+  const rows = c.rows ?? [];
+  const pw = 900, pad = 56, rowH = 92, first = 190;
+  const ph = first + rows.length * rowH + 268;
+  const top = M + t.h + Math.max(34, (H - M - t.h - ph - 190) / 2);
+  const line = (text: string, f: Font, w: number, max: number) => fit([{ text, hot: false }], f, { w, h: max * 1.2, max, min: 18, lh: 1 }).size;
+  const title = (c.title ?? "").toUpperCase();
+  let s = `<rect width="${pw}" height="${ph}" rx="6" fill="#fffdf5" filter="url(#lift)"/><rect x="16" y="16" width="${pw - 32}" height="${ph - 32}" fill="none" stroke="${p.disc}" stroke-opacity="0.35" stroke-width="3"/>` + draw(bold, title, pad, 112, line(title, bold, 420, 56), p.disc);
+  if (c.stamp) {
+    const word = c.stamp.toUpperCase();
+    const tint = /LATE|LAST|OVERDUE|UNPAID|DENIED|REJECT|MISSING|VOID|EXPIRED|FRAUD|STOLEN|DELAY|NOT/.test(word) ? red : "#1b8a52";
+    const size = line(word, font("anton"), 290, 74);
+    const w = font("anton").getAdvanceWidth(word, size) + 48;
+    s += `<g transform="translate(${n(pw - w - 34)} 34) rotate(4)" opacity="0.88"><rect width="${n(w)}" height="${n(size * CAP + 44)}" rx="10" fill="none" stroke="${tint}" stroke-width="9"/>${draw(font("anton"), word, 24, size * CAP + 22, size, tint)}</g>`;
+  }
+  rows.forEach((r, i) => {
+    const y = first + i * rowH + 46;
+    const v = line(r.value, bold, 400, 42);
+    s += draw(mid, r.label, pad, y, line(r.label, mid, 360, 40), ink) + draw(bold, r.value, pw - pad - bold.getAdvanceWidth(r.value, v), y, v, ink) + `<path d="M${pad} ${y + 20}H${pw - pad}" stroke="#b9b2a4" stroke-width="3" stroke-dasharray="9 7"/>`;
+  });
+  const by = first + rows.length * rowH + 100;
+  const label = line(c.blank ?? "", mid, 430, 38);
+  s += `<path d="M${pad + 20} ${by}H${pad + 450}" stroke="${ink}" stroke-width="5"/>` + draw(mid, c.blank ?? "", pad + 20, by + 48, label, ink) +
+    `<path d="M${pad + 150} ${by - 74}C${pad + 330} ${by - 98} ${pad + 520} ${by - 62} ${pad + 508} ${by + 12}C${pad + 496} ${by + 96} ${pad + 150} ${by + 112} ${pad + 20} ${by + 70}C${pad - 70} ${by + 34} ${pad - 10} ${by - 62} ${pad + 200} ${by - 84}" fill="none" stroke="${red}" stroke-width="13" stroke-linecap="round"/>`;
+  const note = (c.note ?? "").toUpperCase();
+  const ns = line(note, font("anton"), 280, 110);
+  const nx = pw - 40 - font("anton").getAdvanceWidth(note, ns);
+  s += `<path d="M${pad + 700} ${by + 12}C${pad + 680} ${by - 44} ${pad + 610} ${by - 52} ${pad + 540} ${by - 24}M${pad + 574} ${by - 62}L${pad + 538} ${by - 23}L${pad + 588} ${by - 4}" fill="none" stroke="${red}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><g transform="rotate(-4 ${n(nx)} ${by + 80})">${draw(font("anton"), note, nx, by + 40 + ns * CAP, ns, red)}</g>`;
+  return `<rect width="${W}" height="${H}" fill="url(#bg)"/>` + posterBlock(t, M, M + 6, p.text, p.hot) + `<g transform="translate(${(W - pw) / 2} ${n(top)}) rotate(-3.5 ${pw / 2} ${ph / 2})">${s}</g>`;
+}
 /** "1.2M" and "41%" as numbers, to size the bars. */
 export function barValue(s: string): number {
   const m = s.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*(k|m|bn|b|tn|t)?/i);
   return m ? Number(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, bn: 1e9, t: 1e12, tn: 1e12 }[(m[2] ?? "").toLowerCase()] ?? 1) : 0;
 }
 
-const LAYOUTS = { number: numberCard, object: objectCard, versus: versusCard, chart: chartCard, quote: quoteCard };
+const LAYOUTS = { number: numberCard, object: objectCard, paper: paperCard, versus: versusCard, chart: chartCard, quote: quoteCard };
 export async function cardSvg(c: LinkedInCard, o: { signature: string; colors?: Partial<BrandColors> }): Promise<string> {
   const brand = palette(o.colors);
   const p = isFlipped(c) ? flipped(brand) : brand;

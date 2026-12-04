@@ -1,8 +1,8 @@
 // LinkedIn posts for a brand's owner (a personal profile), drafted and published by the server so they work with every
 // other machine switched off.
-//  - Every day at the set time, one short draft: topics alternate by day, a research step finds what people are discussing
-//    (linkedin-trends.ts), facts come from those articles and the owner's notes (linkedin-core.ts checks every quote and
-//    figure), and the server draws the image (linkedin-image.ts).
+//  - Every day at the set time, one short draft: topics alternate by day. A team of agents (linkedin-team.ts) searches the
+//    web, chooses the story, writes and reviews; linkedin-core.ts checks every quote and figure against the articles, and
+//    the server draws the image (linkedin-image.ts).
 //  - Approval: the owner gets an email with the full text and image and approves, edits or skips in the dashboard.
 //    Approving covers exactly that text, alt text, image and, when scheduled, time (contentHash); any edit clears it. API
 //    and MCP tokens can draft and edit but never approve or schedule, and can't change a scheduled post.
@@ -28,7 +28,8 @@ import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, LinkedInError, publishImagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
 import { buildPostPrompt, checkPost, cleanCard, cleanSettings, contentHash, defaultSettings, MAX_TEXT, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { OBJECTS, renderCard } from "./linkedin-image.ts";
-import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, type Story } from "./linkedin-trends.ts";
+import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
+import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -36,6 +37,7 @@ const DAY = 86400_000;
 /** Swappable in tests. */
 export const deps = {
   ask: (system: string, user: string) => askJson(system, user, 16_000),
+  agent: runRole,
   available: () => llmAvailable(),
   read: (url: string) => fetchPublicText(url),
   mail: (to: string[], subject: string, html: string, text: string) => sendMail(to, subject, html, text),
@@ -132,62 +134,130 @@ function pageText(html: string): string {
   return text("article") || text("main") || text("body");
 }
 const recentLines = (brandId: string) => listDrafts(brandId, 14).map((d) => `${d.text.split("\n")[0].slice(0, 160)}${d.card ? ` (picture: ${d.card.layout}${d.card.object ? `, ${d.card.object}` : ""})` : ""}`);
-/** What's being discussed now that fits the topic, strongest first. */
-export async function research(brandId: string, topic: LinkedInTopic, now = new Date(), productPage = ""): Promise<Story[]> {
-  const used = new Set(listDrafts(brandId, 60).flatMap((d) => [d.trend?.url ?? "", ...d.evidence.map((e) => d.sources.find((s) => s.id === e.sourceId)?.url ?? "")]).filter(Boolean));
-  const quiet = (what: string) => (e: any) => (console.warn(`[linkedin] ${what}: ${e?.message ?? e}`), []);
+const quiet = (what: string) => (e: any) => (console.warn(`[linkedin] ${what}: ${e?.message ?? e}`), []);
+const readPage = (url: string) => deps.read(url).then(pageText).catch(() => "");
+export interface Research { stories: Story[]; findings?: Findings; missed?: string } // missed: why the web wasn't searched
+/** Current stories that fit the topic, strongest first. The researcher searches the web; if that can't run, the feeds are used alone. */
+export async function research(brandId: string, topic: LinkedInTopic, now = new Date(), productPage = ""): Promise<Research> {
+  const s = settingsOf(brandId);
+  const used = new Set(listDrafts(brandId, 60).flatMap((d) => [d.trend?.url ?? "", ...d.evidence.map((e) => d.sources.find((x) => x.id === e.sourceId)?.url ?? "")]).filter(Boolean));
   const lists = await Promise.all([...topic.feeds.map((f) => deps.read(f).then(parseFeed).catch(quiet(`feed ${f}`))), deps.read(hnUrl(now)).then(parseHn).catch(quiet("Hacker News"))]);
   const stories = rankStories(lists.flat(), used, now);
-  if (!stories.length) return [];
-  const ask = researchPrompt({ topic: topic.name, brief: topic.brief, audience: settingsOf(brandId).audience, product: topic.promote && { name: topic.promote.name, about: topic.promote.about || productPage.slice(0, 400) }, recent: recentLines(brandId), stories });
+  const recent = recentLines(brandId);
+  let missed: string;
+  try {
+    const findings = await deps.agent("researcher", researchJob({ topic, audience: s.audience, date: localDate(now, s.timezone), recent, stories, used, readable: async (u) => (await readPage(u)).length >= 400 }));
+    return {
+      findings,
+      stories: findings.leads.map((l) => {
+        const known = stories.find((x) => x.url === l.url || sameStory(x.title, l.title));
+        return { id: "", title: l.title, summary: "", at: new Date(l.published).toISOString(), points: known?.points ?? 0, comments: known?.comments ?? 0, discussion: known?.discussion, score: 0, found: true, url: l.url, also: l.second ? [l.second] : [], outlets: known?.outlets ?? [new URL(l.url).hostname.replace(/^www\./, "")] };
+      }),
+    };
+  } catch (e: any) {
+    missed = String(e?.message ?? e).slice(0, 200);
+    console.warn(`[linkedin] web research: ${missed}`);
+  }
+  if (!stories.length) return { stories, missed };
+  const ask = researchPrompt({ topic: topic.name, brief: topic.brief, audience: s.audience, product: topic.promote && { name: topic.promote.name, about: topic.promote.about || productPage.slice(0, 400) }, recent, stories });
   const r = await deps.ask(RESEARCH_SYSTEM, ask).catch(quiet("research")) as any;
-  const picks = (Array.isArray(r?.picks) ? r.picks : []).map((p: any) => stories.find((s) => s.id === p?.id)).filter((s: Story | undefined): s is Story => !!s).slice(0, 4).sort((a: Story, b: Story) => Number(discussed(b)) - Number(discussed(a)));
+  const picks = (Array.isArray(r?.picks) ? r.picks : []).map((p: any) => stories.find((x) => x.id === p?.id)).filter((x: Story | undefined): x is Story => !!x).slice(0, 4).sort((a: Story, b: Story) => Number(discussed(b)) - Number(discussed(a)));
   // the topic's own feeds are the fallback: they're on subject even when nothing popular is
-  return picks.length > 1 ? picks : [...new Set<Story>([...picks, ...stories.filter((s) => s.summary).slice(0, 4)])];
+  return { missed, stories: picks.length > 1 ? picks : [...new Set<Story>([...picks, ...stories.filter((x) => x.summary).slice(0, 4)])] };
 }
-export interface Material { sources: SourceText[]; stories: Map<string, Story> } // stories: by source id
+export interface Material { sources: SourceText[]; stories: Map<string, Story>; findings?: Findings; missed?: string } // stories: by source id
 /** Today's material: the chosen stories' articles, the owner's notes, and the promoted product's page. */
 export async function gatherSources(brandId: string, topic: LinkedInTopic, now = new Date()): Promise<Material> {
   const stories = new Map<string, Story>();
   const news: SourceText[] = [];
-  const product = topic.promote ? (await deps.read(topic.promote.url).then(pageText).catch(() => "")).slice(0, 4000) : "";
-  for (const s of await research(brandId, topic, now, product)) {
-    if (stories.size >= 5) break;
+  const product = topic.promote ? (await readPage(topic.promote.url)).slice(0, 4000) : "";
+  const found = await research(brandId, topic, now, product);
+  for (const s of found.stories.slice(0, 5)) {
     const pages = await Promise.all([s.url, ...s.also.slice(0, 1)].map(async (url, i) => {
-      const page = await deps.read(url).then(pageText).catch(() => "");
-      const text = (page.length > s.summary.length || i ? page : s.summary).slice(0, 3500);
+      const page = await readPage(url);
+      const text = (page.length > s.summary.length || i ? page : s.summary).slice(0, 5000);
       return text.length >= 400 ? { url, text } : undefined;
     }));
-    for (const p of pages) {
+    for (const [i, p] of pages.entries()) {
       if (!p) continue;
+      const title = i ? new URL(p.url).hostname.replace(/^www\./, "") : s.title; // a second article has its own headline
       const id = `news${news.length + 1}`;
-      news.push({ id, kind: "news", title: s.title, url: p.url, text: `${s.title}. ${p.text}` });
+      news.push({ id, kind: "news", title, url: p.url, text: i ? p.text : `${title}. Published ${s.at.slice(0, 10)}. ${p.text}` });
       stories.set(id, s);
     }
   }
   const notes = listNotes(brandId).filter((n) => !n.topicId || n.topicId === topic.id).slice(0, 8).map((n, i): SourceText => ({ id: `note${i + 1}`, kind: "note", title: `Owner's note, ${n.createdAt.slice(0, 10)}`, text: n.text }));
   const sources = [...news, ...notes];
   if (topic.promote && product) sources.push({ id: "product", kind: "product", title: topic.promote.name, url: topic.promote.url, text: product });
-  return { sources, stories };
+  return { sources, stories, findings: found.findings, missed: found.missed };
 }
 
-export async function writePost(brandId: string, topic: LinkedInTopic, date: string, now = new Date()): Promise<Material & { post: WrittenPost }> {
+type Picture = { card: LinkedInCard; altText: string; image: Buffer };
+export interface Finished extends Material { others: Picture[]; post: WrittenPost; plan: Plan; image: Buffer; review?: Verdict; unreviewed?: string; rewrites: number }
+const REVIEWS = 3;
+export async function writePost(brandId: string, topic: LinkedInTopic, date: string, now = new Date(), step: (s: string) => void = () => {}): Promise<Finished> {
   if (!deps.available()) throw httpErr(409, "Connect Claude in Settings first");
+  const b = brandOr404(brandId);
   const s = settingsOf(brandId);
-  const { sources, stories } = await gatherSources(brandId, topic, now);
-  if (!sources.some((x) => x.kind !== "product")) throw httpErr(409, `No fresh ${topic.name} material: none of its feeds had a readable article from the last 6 days, and there are no notes`);
+  step("Searching the web for what people are talking about");
+  const m = await gatherSources(brandId, topic, now);
+  const { sources } = m;
+  if (!sources.some((x) => x.kind !== "product")) throw httpErr(409, `No fresh ${topic.name} material: no readable article from the last days was found, and there are no notes`);
   if (topic.promote && !sources.some((x) => x.kind === "product")) throw httpErr(409, `${topic.promote.url} couldn't be read, so ${topic.promote.name} can't be described from its own page`);
   const recent = recentLines(brandId);
+
+  step("Choosing the story and the angle");
+  let plan: Plan | undefined;
+  let problem: string | undefined;
+  for (let i = 0; i < 3 && !plan; i++) ({ plan, problem } = checkPlan(await deps.ask(STRATEGY_SYSTEM, strategyPrompt({ topic, audience: s.audience, date, sources, recent, findings: m.findings, problem })), sources, !!topic.promote && !i));
+  if (!plan) throw httpErr(502, `Couldn't plan the post: ${problem}`);
+
   let problems: string[] = [];
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const raw = await deps.ask(POST_SYSTEM, buildPostPrompt({ topic, audience: s.audience, date, sources, recent, problems }));
-    const r = checkPost(raw, { sources, topic });
-    if (r.post) return { post: r.post, sources, stories };
-    problems = r.problems;
+  let last: unknown;
+  let best: Finished | undefined; // true to its sources: used if a rewrite goes wrong
+  let rewrites = 0;
+  let others: Picture[] = []; // the pictures that weren't chosen, for the owner to swap in
+  for (let attempt = 0, reviews = 0; attempt < 6 && reviews < REVIEWS && !(attempt >= 3 && !reviews); attempt++) {
+    step(attempt ? "Improving the post" : "Writing the post and drawing the picture");
+    last = await deps.ask(POST_SYSTEM, buildPostPrompt({ topic, audience: s.audience, date, sources, recent, plan, last, problems }));
+    const r = checkPost(last, { sources, topic, mention: plan.mention });
+    if (!r.post) {
+      problems = r.problems;
+      continue;
+    }
+    const images = await Promise.all(r.post.pictures.map((p) => renderCard(p.card, { signature: s.signature, colors: b.brain?.colors })));
+    const done: Finished = { ...m, others, post: r.post, plan, image: images[0], rewrites };
+    step("Reviewing the post and the picture");
+    reviews++;
+    let v: Verdict;
+    try {
+      v = await deps.agent("reviewer", reviewJob({ post: r.post, tags: plan.tags, topic, audience: s.audience, sources, images: await Promise.all(images.map((i) => sharp(i).resize(720).jpeg({ quality: 85 }).toBuffer())) }));
+    } catch (e: any) {
+      const why = String(e?.message ?? e).slice(0, 200);
+      console.warn(`[linkedin] review: ${why}`);
+      if (best) return best;
+      if (problems.length && rewrites) throw httpErr(502, `The reviewer found mistakes and couldn't check the correction: ${why}`);
+      return { ...done, unreviewed: why };
+    }
+    done.review = v;
+    if (images.length > 1) others = r.post.pictures.map((p, i) => ({ ...p, image: images[i] })).filter((_, i) => i !== v.best && !v.misleading.includes(i));
+    done.others = others;
+    done.image = images[v.best];
+    done.post = { ...r.post, ...r.post.pictures[v.best] };
+    last = { ...(last as object), cards: [{ ...r.post.pictures[v.best].card, altText: done.post.altText }] }; // a rewrite keeps the picture that worked
+    if (!v.wrong.length) best = done;
+    // mistakes must be fixed; matters of style get one rewrite, because more of them make a post worse
+    problems = v.wrong.length || !rewrites ? [...v.wrong, ...v.weak] : [];
+    if (!problems.length) return done;
+    rewrites++;
   }
+  if (best) return best;
   throw httpErr(502, `The post failed its fact and style checks: ${problems.slice(0, 4).join("; ")}`);
 }
 
+/** What the agents are doing now, per brand, for the page. */
+const progress = new Map<string, { step: string; since: string }>();
+const lastError = new Map<string, string>();
 export async function createDraft(brandId: string, o: { origin: LinkedInDraft["origin"]; topicId?: string; now?: Date }): Promise<LinkedInDraft> {
   const b = brandOr404(brandId);
   const s = settingsOf(brandId);
@@ -195,17 +265,47 @@ export async function createDraft(brandId: string, o: { origin: LinkedInDraft["o
   const date = localDate(now, s.timezone);
   const topic = o.topicId ? s.topics.find((t) => t.id === o.topicId) : topicFor(s.topics, date);
   if (!topic) throw httpErr(400, o.topicId ? "No such topic" : "Add at least one topic first");
-  const { post, sources, stories } = await writePost(brandId, topic, date, now);
+  if (progress.has(brandId)) throw httpErr(409, "A post is already being written");
+  const since = nowIso();
+  progress.set(brandId, { step: "Starting", since });
+  lastError.delete(brandId);
+  try {
+    return await draftFrom(b, topic, date, o.origin, await writePost(brandId, topic, date, now, (step) => progress.set(brandId, { step, since })));
+  } finally {
+    progress.delete(brandId);
+  }
+}
+async function draftFrom(b: Brand, topic: LinkedInTopic, date: string, origin: LinkedInDraft["origin"], f: Finished): Promise<LinkedInDraft> {
+  const { post, sources, stories, plan } = f;
+  const product = topic.promote?.name;
   const at = nowIso();
   const cited = new Set(post.evidence.map((e) => e.sourceId));
   const story = post.evidence.map((e) => stories.get(e.sourceId)).find(Boolean);
+  const warnings = [
+    ...lintCopy(post.text).issues.map((i) => `"${i.phrase}": ${i.why}`),
+    ...(product && !post.text.toLowerCase().includes(product.toLowerCase()) ? [`${product} isn't mentioned: none of today's stories had an honest link to it`] : []),
+    ...(f.missed ? [`The web wasn't searched, so the story comes from this topic's feeds only (${f.missed})`] : []),
+    ...(f.unreviewed ? [`The reviewer couldn't check this post (${f.unreviewed})`] : []),
+  ];
   const d = save({
-    id: nanoid(12), brandId, date, topicId: topic.id, topicName: topic.name, text: post.text, altText: post.altText, card: post.card, ...(await drawCard(b, post.card)), hooks: post.hooks,
-    sources: sources.filter((x) => cited.has(x.id)).map(({ text: _t, ...x }) => x), evidence: post.evidence, warnings: [...lintCopy(post.text).issues.map((i) => `"${i.phrase}": ${i.why}`), ...(topic.promote && !post.text.toLowerCase().includes(topic.promote.name.toLowerCase()) ? [`${topic.promote.name} isn't mentioned: this story had no natural link to it`] : [])],
-    ...(story ? { trend: { title: story.title, url: story.url, why: heat(story), discussion: story.discussion } } : {}), origin: o.origin, status: "pending", contentHash: "", createdAt: at, updatedAt: at,
+    id: nanoid(12), brandId: b.id, date, topicId: topic.id, topicName: topic.name, text: `${post.text}\n\n${plan.tags.map((t) => `#${t}`).join(" ")}`, altText: post.altText, card: post.card, ...(await storeImage(f.image)), pictures: await Promise.all((f.others.length ? [{ card: post.card, altText: post.altText, image: f.image }, ...f.others] : []).map(async (p) => ({ card: p.card, altText: p.altText, imageUrl: (await storeImage(await sharp(p.image).resize(432).png().toBuffer())).imageUrl }))), hooks: post.hooks,
+    sources: sources.filter((x) => cited.has(x.id)).map(({ text: _t, ...x }) => x), evidence: post.evidence, warnings,
+    ...(story ? { trend: { title: story.title, url: story.url, why: heat(story), discussion: story.discussion } } : {}), origin,
+    team: { research: f.findings?.summary, considered: [...new Map([...stories.values()].map((x) => [x.url, { title: x.title, url: x.url }])).values()], angle: plan.angle, why: plan.why, review: f.review?.checked, rewrites: f.rewrites }, status: "pending", contentHash: "", createdAt: at, updatedAt: at,
   });
-  db.logEvent({ brandId, action: "linkedin_drafted", detail: { draftId: d.id, topic: topic.name, origin: o.origin } });
+  db.logEvent({ brandId: b.id, action: "linkedin_drafted", detail: { draftId: d.id, topic: topic.name, origin } });
   return d;
+}
+/** Research and review take minutes, longer than a browser waits: this starts them and the page follows along. */
+export function startDraft(brandId: string, o: { origin: LinkedInDraft["origin"]; topicId?: string; notify?: boolean }): void {
+  const s = settingsOf(brandId);
+  if (!deps.available()) throw httpErr(409, "Connect Claude in Settings first");
+  if (o.topicId ? !s.topics.some((t) => t.id === o.topicId) : !s.topics.length) throw httpErr(400, o.topicId ? "No such topic" : "Add at least one topic first");
+  if (progress.has(brandId)) throw httpErr(409, "A post is already being written");
+  void createDraft(brandId, o).then((d) => (o.notify ? notifyDraft(d) : d)).catch((e) => {
+    console.warn(`[linkedin] ${brandId}: ${e?.message ?? e}`);
+    lastError.set(brandId, String(e?.message ?? e).slice(0, 400));
+  });
 }
 /** A post written elsewhere (an agent, or the owner). It waits for approval like any other; nothing in it is checked here. */
 export async function createOwnDraft(brandId: string, body: any, origin: "manual" | "agent"): Promise<LinkedInDraft> {
@@ -472,6 +572,8 @@ export function view(brandId: string) {
     notifyTo: recipients(b),
     llm: deps.available(),
     today: run ? { attempts: run.attempts, done: !!run.done, error: run.error ?? undefined } : null,
+    writing: progress.get(brandId) ?? null,
+    writeError: lastError.get(brandId) ?? null,
     notes: listNotes(brandId),
     objects: OBJECTS,
     drafts: [...new Map([...listDrafts(brandId), ...(db.db.prepare("SELECT data FROM linkedin_drafts WHERE brand_id = ? AND status = 'scheduled'").all(brandId) as any[]).map(parseRow)].map((d) => [d.id, d])).values()],
@@ -541,7 +643,12 @@ export function registerLinkedInRoutes(e: Express) {
   e.get(`${base}/drafts/:draftId`, (r, res) => res.json(getDraft(bid(r), did(r))));
   e.post(`${base}/drafts`, async (r, res) => {
     const fromPage = r.get("x-actor") === "dashboard";
-    const d = r.body?.text ? await createOwnDraft(bid(r), r.body, fromPage ? "manual" : "agent") : await createDraft(bid(r), { origin: fromPage ? "manual" : "agent", topicId: r.body?.topicId });
+    const origin = fromPage ? "manual" : "agent";
+    if (!r.body?.text) {
+      startDraft(bid(r), { origin, topicId: r.body?.topicId, notify: !!r.body?.notify || !fromPage });
+      return void res.status(202).json({ started: true });
+    }
+    const d = await createOwnDraft(bid(r), r.body, origin);
     res.json(r.body?.notify || !fromPage ? await notifyDraft(d) : d);
   });
   e.patch(`${base}/drafts/:draftId`, async (r, res) => res.json(await editDraft(bid(r), did(r), r.body ?? {})));
