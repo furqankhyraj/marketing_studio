@@ -22,6 +22,7 @@ const KEEP_ENV = /^(PATH|HOME|USER|LANG|LC_ALL|TZ|TMPDIR|TEMP|TMP|SYSTEMROOT|USE
 /** The first thing that doesn't fit the schema, or undefined. Covers the keywords the roles' schemas use. */
 export function mismatch(s: any, v: any, at = "work"): string | undefined {
   if (s.type === "string") return typeof v !== "string" ? `${at} must be text` : s.enum && !s.enum.includes(v) ? `${at} must be one of: ${s.enum.join(", ")}` : undefined;
+  if (s.type === "integer") return Number.isInteger(v) ? undefined : `${at} must be a whole number`;
   if (s.type === "array") return Array.isArray(v) ? v.map((x, i) => mismatch(s.items, x, `${at}[${i}]`)).find(Boolean) : `${at} must be a list`;
   if (!v || typeof v !== "object" || Array.isArray(v)) return `${at} must be an object`;
   const extra = Object.keys(v).find((k) => !Object.hasOwn(s.properties, k));

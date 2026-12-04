@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import type { CompanyRun, Lead } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
+import { alertOwner } from "../approvals.ts";
 import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
@@ -20,7 +21,7 @@ const VISITS = 150; // websites a day, for research
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
-usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
+usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
 /** Every business that was emailed, has an email waiting, or asked not to be emailed. */
 function contacted(): Set<string> {
   const keys = new Set(noEmailList().map((n) => mailDomain(n.address)).filter(Boolean));
@@ -73,6 +74,7 @@ async function factCheck(l: Lead, w: { subject: string; body: string }, site: st
 // ---------- one email ----------
 let busy = false;
 let wait = 0;
+let failed = 0; // leads in a row that Studio couldn't write to or check
 export async function autoNext(now = Date.now()) {
   const s = outreachSettings();
   if (busy || now < wait || !s.auto || off() || problem() || workerMode() || !llmMode() || !myTurn(now) || all("approved").length || all("sending").length) return;
@@ -90,15 +92,18 @@ export async function autoNext(now = Date.now()) {
       return;
     }
     if (get(l.id).state !== "new" || off()) return;
-    const tries = (l.tries ?? 0) + 1;
-    change(l.id, { tries, ...(tries < 3 ? {} : { skip: `Couldn't write or check the email: ${String(e?.message ?? e).slice(0, 200)}` }) });
+    const why = String(e?.message ?? e).slice(0, 300);
+    change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email: ${why}` });
     wait = now + 10 * 60_000;
+    if (++failed !== 3) return; // the owner hears once, until one works again
+    say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed");
+    void alertOwner("Automatic outreach isn't working", `Studio couldn't write or check an email for the last 3 leads, so nothing was sent to them. It keeps trying with other leads.\n\nThe last error: ${why}`);
   } finally {
     busy = false;
   }
 }
 async function handle(l: Lead, now: number) {
-  change(l.id, { autoAt: nowIso() });
+  change(l.id, { autoAt: nowIso(), warning: undefined });
   const domain = mailDomain(l.email);
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
   let site: Site | undefined;
@@ -115,7 +120,10 @@ async function handle(l: Lead, now: number) {
   const text = site?.text.slice(0, TEXT);
   const w = await compose(l, why ? undefined : text);
   if (!why && !mentions(w.body.split("\n")[0], l.name)) why = "The email greets a different business: it may have a new name";
-  why ??= await factCheck(l, w, text!);
+  if (!why) {
+    why = await factCheck(l, w, text!);
+    failed = 0;
+  }
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || blocked(fresh) || off()) return;

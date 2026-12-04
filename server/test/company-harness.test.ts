@@ -91,6 +91,8 @@ test("work is checked against the schema", () => {
   assert.match(mismatch(s, { posts: [{ v: "b" }] })!, /posts\[0\]\.v must be one of: a/);
   assert.match(mismatch(s, { posts: [{}] })!, /v is missing/);
   assert.match(mismatch(s, { posts: [], x: 1 })!, /x isn't a known field/);
+  assert.equal(mismatch({ type: "integer" }, 3), undefined);
+  assert.match(mismatch({ type: "integer" }, "3")!, /must be a whole number/);
 });
 
 test("the real Claude Code CLI finds the tools and hands in work", { skip: !process.env.REAL_CLAUDE }, async () => {

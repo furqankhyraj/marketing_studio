@@ -452,6 +452,7 @@ export async function outreachTick(now = Date.now()) {
 }
 export function recoverOutreach() {
   for (const l of all("sending")) put({ ...l, state: "drafted", approved: undefined, auto: undefined, warning: "Studio restarted while sending this. Look in your Sent folder before approving it again" });
+  for (const l of all("new")) if (l.tries) change(l.id, { tries: 0 }); // a restart may bring a fix, so what failed may be tried again
 }
 
 // ---------- replies ----------

@@ -155,7 +155,7 @@ function Auto({ v, busy, open, off }: { v: OutreachView; busy: string; open: () 
   );
 }
 function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }) {
-  const note = l.warning ?? (l.state === "new" || l.state === "drafted" ? l.blocked : undefined);
+  const note = l.warning ?? (l.state === "new" || l.state === "drafted" ? (l.blocked ?? (l.skip && `Never emailed automatically. ${l.skip}`)) : undefined);
   return (
     <button className="flex w-full items-start justify-between gap-3 px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={open}>
       <span className="min-w-0">
@@ -203,6 +203,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
       <div className="max-w-2xl space-y-6 text-sm">
         {l.warning && <Note>{l.warning}</Note>}
         {open && l.blocked && <Note>{l.blocked}</Note>}
+        {open && l.skip && <Note>Never emailed automatically. {l.skip}</Note>}
         {l.reply && <section><h3 className="font-semibold">Their reply</h3><p className="text-zinc-500">{l.reply.from} · {relTime(l.reply.at)}</p><Plain>{l.reply.text}</Plain><Link to="/company/email" className="mt-2 inline-block underline">Answer it in Email</Link></section>}
         {edit ? (
           <section className="space-y-4">

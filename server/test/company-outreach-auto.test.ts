@@ -8,10 +8,27 @@ import { startStandIn } from "./standin-api.ts";
 import { mail, startMail } from "./mail-standin.ts";
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "company-auto-test-"));
-process.env.ANTHROPIC_API_KEY = "test-key";
 const api = await startStandIn();
 process.env.ANTHROPIC_BASE_URL = api.url;
-for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "RESEND_API_KEY", "SMTP_HOST", "MAIL_FROM"]) delete process.env[k];
+for (const k of ["ANTHROPIC_API_KEY", "RESEND_API_KEY", "SMTP_HOST", "MAIL_FROM"]) delete process.env[k];
+// Agents run in Claude Code, as on the live server. This stand-in asks the API above and hands the answer in through the run's real tool server.
+process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-token";
+process.env.CLAUDE_CLI = path.join(process.env.DATA_DIR, "cli.mjs");
+fs.writeFileSync(
+  process.env.CLAUDE_CLI,
+  `#!${process.execPath}
+const a = process.argv, arg = (k) => a[a.indexOf(k) + 1];
+let raw = ""; for await (const d of process.stdin) raw += d;
+const url = JSON.parse(arg("--mcp-config")).mcpServers.studio.url;
+const post = (u, b) => fetch(u, { method: "POST", body: JSON.stringify(b) });
+const rpc = async (method, params) => (await (await post(url, { jsonrpc: "2.0", id: 1, method, params })).json()).result;
+const { tools } = await rpc("tools/list");
+const sse = await (await post(process.env.ANTHROPIC_BASE_URL, { system: arg("--system-prompt"), messages: [JSON.parse(raw).message], tools })).text();
+await rpc("tools/call", { name: "save_work", arguments: JSON.parse(JSON.parse(/^data: (.*input_json_delta.*)$/m.exec(sse)[1]).delta.partial_json) });
+console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok", total_cost_usd: 0.01, usage: {} }));
+`,
+  { mode: 0o755 },
+);
 mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-02T15:30:00Z") }); // a Wednesday: 15:30 in London, 10:30 in New York
 const server = await startMail("owner@example.test", "test-password");
 const db = await import("../src/db.ts");
@@ -21,6 +38,7 @@ const A = await import("../src/company/outreach-auto.ts");
 const S = await import("../src/company/lead-site.ts");
 const P = await import("../src/company/lead-source.ts");
 const { net } = await import("../src/web/read.ts");
+const { events } = await import("../src/company/store.ts");
 const { pendingApprovals } = await import("../src/approvals.ts");
 after(() => {
   api.close();
@@ -247,6 +265,32 @@ test("research completes known leads and adds similar businesses from open data,
   const n = visited.length;
   await A.research(); // once a day
   assert.equal(visited.length, n);
+});
+
+test("an error shows on the lead at once, the owner hears about several in a row, and a restart lets them be tried again", async () => {
+  mock.timers.setTime(Date.parse("2026-12-14T15:00:00Z"));
+  on({ autoLimit: 10 });
+  const n = server.delivered.length;
+  const alerts = () => events().filter((a) => /keep failing/.test(a.text));
+  api.facts = () => ({ sentences: "Test data" });
+  for (const x of ["Zulu Eyes", "Yonder Eyes", "Xenon Eyes"]) lead(x);
+  const failing = () => O.all("new").filter((l) => l.tries);
+  await go(11);
+  assert.match(failing()[0].warning!, /Couldn't write or check the email: .*must be a list/);
+  await go(11);
+  assert.equal(alerts().length, 0);
+  await go(11);
+  await go(11);
+  assert.equal(alerts().length, 1);
+  assert.equal(server.delivered.length, n);
+  O.recoverOutreach();
+  assert.equal(failing().length, 0);
+  facts();
+  mock.timers.setTime(Date.parse("2026-12-15T16:00:00Z"));
+  await go();
+  assert.equal(server.delivered.length, n + 1);
+  assert.equal(O.get(O.all("sent").find((l) => l.autoAt!.startsWith("2026-12-15"))!.id).warning, undefined);
+  O.saveOutreach({ auto: false });
 });
 
 test("rules: companies, domains and time zones", () => {
