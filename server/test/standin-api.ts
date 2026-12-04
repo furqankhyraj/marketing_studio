@@ -4,7 +4,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-export interface StandIn { url: string; requests: any[]; ask: any[]; mail?: (prompt: string) => object; facts?: (prompt: string) => object; fail: (status: number) => void; delayMs: number; close: () => void }
+export interface StandIn { url: string; requests: any[]; ask: any[]; mail?: (prompt: string) => object; facts?: (prompt: string) => object; any?: (system: string, prompt: string) => object | undefined; fail: (status: number) => void; delayMs: number; close: () => void }
 const dates = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.now() + (5 + i * 3) * 86400_000).toISOString().slice(0, 10));
 const IDEAS = [
   { pillar: "Planning", idea: "Plan the week in ten minutes", head: "Plan your week in ten minutes", text: "Test data: one list, one calendar, one reminder." },
@@ -20,6 +20,8 @@ export async function startStandIn(port = 0): Promise<StandIn> {
   const answer = (b: any): any => {
     const role = /You are the (\w+)/.exec(b.system)?.[1];
     const prompt: string = b.messages[0].content[0].text;
+    const own = self.any?.(b.system, prompt);
+    if (own) return own;
     if (b.system.startsWith("You sort one email")) return self.mail?.(prompt) ?? { sort: "reply", why: "Test data: asks a question", stop: "no", reply: "Hi,\n\nYes, we do. The price is [[price]]." };
     if (b.system.startsWith("You draft one first email")) return self.mail?.(prompt) ?? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would online booking help your customers?" };
     if (b.system.startsWith("You check a first email")) return self.facts?.(prompt) ?? { sentences: [] };

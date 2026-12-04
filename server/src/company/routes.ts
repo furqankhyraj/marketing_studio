@@ -10,6 +10,7 @@ import { llmMode } from "../llm.ts";
 import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
 import { workerMode } from "../cloud-config.ts";
 import { reportSettings, reportTick, setReport } from "./daily-report.ts";
+import { addEbook, deleteEbook, ebookFile, ebooks, editEbook, recoverEbooks, rewriteEbook } from "./ebooks.ts";
 import { addIdea, changeIdea, deleteIdea, ideas, improvements, orderIdeas, reportIdea, takeIdea } from "./ideas.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
@@ -181,6 +182,33 @@ export function registerCompanyRoutes(app: Express) {
     res.json(ideas());
   });
 
+  // ----- e-books -----
+  app.get("/api/company/ebooks", (_req, res) => res.json(ebooks()));
+  app.get("/api/company/ebooks/:id/pdf", async (req, res) => {
+    const f = await ebookFile(id(req));
+    res.type("application/pdf").set("Cache-Control", "no-store").set("X-Frame-Options", "SAMEORIGIN").set("Content-Disposition", `${req.query.download ? "attachment" : "inline"}; filename="${f.name}"`).send(f.pdf);
+  });
+  app.post("/api/company/ebooks", async (req, res) => {
+    owner(req);
+    await addEbook(req.body ?? {});
+    res.status(201).json(ebooks());
+  });
+  app.post("/api/company/ebooks/:id/retry", (req, res) => {
+    owner(req);
+    rewriteEbook(id(req));
+    res.json(ebooks());
+  });
+  app.patch("/api/company/ebooks/:id", async (req, res) => {
+    owner(req);
+    await editEbook(id(req), req.body ?? {});
+    res.json(ebooks());
+  });
+  app.delete("/api/company/ebooks/:id", (req, res) => {
+    owner(req);
+    deleteEbook(id(req));
+    res.json(ebooks());
+  });
+
   // ----- agents, settings, GitHub -----
   app.get("/api/company/runs", (_req, res) => {
     const mine = new Map(s.listTasks().map((t) => [t.id, t.title]));
@@ -266,6 +294,7 @@ export function startCompanyWorkers() {
   startCompany();
   recoverMail();
   recoverOutreach();
+  recoverEbooks();
   const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();

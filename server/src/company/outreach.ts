@@ -1,7 +1,7 @@
 // Outreach: leads from a CSV, one drafted first email each, and sending from the connected mailbox a few a day.
 // - An email goes out only if the owner approved exactly that text, and every rule in blocked() is checked again just before.
 //   The one exception is automatic sending (outreach-auto.ts), which the owner switches on.
-// - Each lead gets one email. Nothing is followed up by itself.
+// - Each lead gets one email. Only an e-book idea gets a follow-up: one, after the owner approves it.
 import { nanoid } from "nanoid";
 import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView } from "../../../shared/company.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
@@ -13,6 +13,7 @@ import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
 import { mentions, sentences } from "./lead-site.ts";
+import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books.ts";
 import { complains, draftProblem, GAP, ownWords, refuses, URL_RE } from "./mail-text.ts";
 import { barAddress, barred, mailSettings, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
@@ -39,7 +40,7 @@ export const change = (id: string, x: Partial<Lead>): Lead => {
 };
 
 // ---------- settings ----------
-export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, auto: false, autoLimit: 10, ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
+export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
 export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
   if (typeof b.address === "string") s.address = b.address.trim().slice(0, 300);
@@ -48,6 +49,8 @@ export function saveOutreach(b: any): OutreachSettings {
   if (b.autoLimit !== undefined) s.autoLimit = Number(b.autoLimit);
   if (!Number.isInteger(s.autoLimit) || s.autoLimit < 1) throw httpErr(400, "Choose at least 1 automatic email a day");
   s.autoLimit = Math.min(s.autoLimit, Math.max(1, s.dailyLimit));
+  if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => all().some((l) => l.trade === t));
   const was = s.auto;
   if (typeof b.auto === "boolean") s.auto = b.auto;
   if (s.auto && !was) {
@@ -198,6 +201,7 @@ function days(every: Lead[]): OutreachDay[] {
   for (const l of every) {
     if (l.source === "research") add(l.at, "found");
     add(l.sentAt, "sent");
+    if (l.first?.sentAt !== l.sentAt) add(l.first?.sentAt, "sent");
     add(l.heldAt, "held");
     add(l.reply?.at, "replies");
   }
@@ -221,6 +225,7 @@ export function changeLead(id: string, b: any): LeadDetail {
     x.name = b.name.replace(/\s+/g, " ").trim().slice(0, 300);
     if (!x.name) throw httpErr(400, "Write the business name");
   }
+  if (l.follow && (b.email !== undefined || b.name !== undefined)) throw httpErr(409, "The follow-up goes to the address of the first email");
   if (typeof b.email === "string") {
     x.email = b.email.trim().toLowerCase();
     if (x.email && !ADDRESS.test(x.email)) throw httpErr(400, "That isn't a valid email address");
@@ -339,7 +344,7 @@ export async function compose(l: Lead, site?: string): Promise<{ hook: Hook; sub
   return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() };
 }
 async function draft(l: Lead) {
-  const w = await compose(l);
+  const w = bookIdea(l) ? await composeBook(l) : await compose(l);
   const now = get(l.id); // the owner may have written one meanwhile
   if (now.want && now.state === "new") put({ ...now, ...w, state: "drafted", want: false });
 }
@@ -353,14 +358,14 @@ function text(l: Lead): string {
 }
 const shown = (l: Lead) => `From: ${mailSettings().address}\nTo: ${l.email}\nSubject: ${l.subject}\n\n${text(l)}`;
 export const hash = (l: Lead) => sha([l.id, shown(l)]);
-const checkFirst = (l: Lead) => (l.found ? "The finding about their website comes from an automatic check. Look at the website before you approve" : undefined);
+const checkFirst = (l: Lead) => (l.proof ? `Their website must still say: “${l.proof}”` : l.found && !l.follow ? "The finding about their website comes from an automatic check. Look at the website before you approve" : undefined);
 registerApprovalSource({
   id: "outreach",
   ownEmail: true, // no email to the owner for each draft
   pending: () =>
     all("drafted").filter((l) => !blocked(l)).map((l) => ({
-      source: "outreach", id: l.id, kind: "message" as const, title: `First email to ${l.name}`, text: shown(l), imageUrls: [], contentHash: hash(l), createdAt: l.at, detailUrl: `/company/outreach?lead=${l.id}`, canSendBack: false,
-      warning: [l.warning ?? (l.triedAt && "An email to them may already have gone out. Look in your Sent folder"), problem(), checkFirst(l)].filter(Boolean).join(". ") || undefined,
+      source: "outreach", id: l.id, kind: "message" as const, title: `${l.follow ? "Follow-up" : "First email"} to ${l.name}`, text: shown(l), imageUrls: [], contentHash: hash(l), createdAt: l.at, detailUrl: `/company/outreach?lead=${l.id}`, canSendBack: false,
+      warning: [l.warning ?? (l.triedAt && !l.follow && "An email to them may already have gone out. Look in your Sent folder"), problem(), checkFirst(l)].filter(Boolean).join(". ") || undefined,
     })),
   approve: (id, seen) => {
     const l = get(id);
@@ -375,6 +380,7 @@ registerApprovalSource({
     const l = get(id);
     if (l.state === "approved") return put({ ...l, state: "drafted", auto: undefined, approved: undefined });
     if (l.state !== "drafted") throw httpErr(409, "This email was already sent");
+    if (l.follow) return dropFollowUp(l);
     put({ ...l, state: "new", hook: undefined, subject: undefined, body: undefined, warning: undefined, ...(l.heldAt ? { skip: "You didn't want the email" } : {}) });
   },
 });
@@ -397,7 +403,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
     for (const l of all("approved")) {
       const mine = auto?.id === l.id ? auto : undefined;
       if (auto && !mine) continue;
-      const bad = blocked(l) ?? (l.auto ? (mine ? mine.stop() : "Automatic sending was interrupted") : undefined) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
+      const bad = blocked(l) ?? (l.follow && (mailSettings().error || !mailSettings().checkedAt) ? "Studio couldn't check your mailbox for an answer" : undefined) ?? (l.auto ? (mine ? mine.stop() : "Automatic sending was interrupted") : undefined) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
       if (bad) {
         put({ ...l, state: "drafted", approved: undefined, auto: undefined, heldAt: l.auto ? nowIso() : l.heldAt, warning: bad });
         continue;
@@ -453,13 +459,20 @@ async function draftAll() {
     drafting = false;
   }
 }
+let following = false;
 /** Runs every minute. */
 export async function outreachTick(now = Date.now()) {
   if (workerMode() || paused()) return;
   await Promise.all([sendNext(now), draftAll()]);
+  if (llmMode() && !following) {
+    following = true;
+    await followUps(now).finally(() => (following = false));
+  }
 }
 export function recoverOutreach() {
   for (const l of all("sending")) put({ ...l, state: "drafted", approved: undefined, auto: undefined, warning: "Studio restarted while sending this. Look in your Sent folder before approving it again" });
+  const s = JSON.parse(db.getSetting("companyOutreach") ?? "{}");
+  if (!s.autoTrades && all().length) db.setSetting("companyOutreach", JSON.stringify({ ...s, autoTrades: [...new Set(all().filter((l) => l.trade && !bookIdea(l)).map((l) => l.trade))] })); // what automatic sending covered before there was a choice
   for (const l of all("new")) if (l.tries) change(l.id, { tries: 0 }); // a restart may bring a fix, so what failed may be tried again
 }
 

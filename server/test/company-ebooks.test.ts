@@ -1,0 +1,214 @@
+// E-books and the emails that suggest them. Made-up test data; websites, mail server and Claude are local stand-ins.
+import { test, after, mock } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startStandIn } from "./standin-api.ts";
+import { mail, startMail } from "./mail-standin.ts";
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "company-ebooks-test-"));
+process.env.ANTHROPIC_API_KEY = "test-key";
+const api = await startStandIn();
+process.env.ANTHROPIC_BASE_URL = api.url;
+for (const k of ["CLAUDE_CODE_OAUTH_TOKEN", "RESEND_API_KEY", "SMTP_HOST", "MAIL_FROM"]) delete process.env[k];
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-02T15:30:00Z") }); // a Wednesday
+const server = await startMail("owner@example.test", "test-password");
+const M = await import("../src/company/mailbox.ts");
+const O = await import("../src/company/outreach.ts");
+const A = await import("../src/company/outreach-auto.ts");
+const E = await import("../src/company/ebooks.ts");
+const { approve, pendingApprovals, reject } = await import("../src/approvals.ts");
+const { net } = await import("../src/web/read.ts");
+after(() => {
+  api.close();
+  server.close();
+  setTimeout(() => process.exit(), 200).unref();
+});
+
+const FILL = "This is a made-up website for a test. ".repeat(12);
+const sites: Record<string, string> = {
+  "coach.example": `<h1>Sample Coaching</h1><p>We help family bakeries plan their week.</p><p>${FILL}</p>`,
+  "office.example/rules": `<main><h1>Rules</h1><p>You must keep payroll records for at least 4 years.</p><p>${FILL}</p></main>`,
+};
+net.gapMs = 0;
+net.get = async (url, o) => {
+  const u = new URL(url);
+  if (u.pathname !== "/robots.txt") await o?.onHop?.(u);
+  const body = sites[u.pathname === "/" ? u.host : u.host + u.pathname];
+  return { url, type: "text/html", status: body ? 200 : 404, body: body ? `<html><body>${body}</body></html>` : "" };
+};
+
+// ----- emails -----
+const later = async (minutes = 6) => {
+  mock.timers.tick(minutes * 60_000);
+  await M.mailTick();
+  await O.outreachTick();
+  await A.autoNext();
+};
+const CSV = (n: string, offer: string, type: string) => `Country,Type,Name,City,Website,Email,What we found,What we could offer\nUS,${type},${n},Testville,https://${n.split(" ")[0].toLowerCase()}.example,hello@${n.split(" ")[0].toLowerCase()}.example,Coach: Pat Sample; test data,${offer}\n`;
+const of = (name: string) => O.lead(O.leads({ limit: 1000 }).leads.find((l) => l.name === name)!.id);
+const seen = async (name: string) => (await pendingApprovals()).find((a) => a.source === "outreach" && a.title.endsWith(name));
+const draft = async (name: string) => {
+  O.wantDrafts([of(name).id]);
+  while (of(name).want) await O.outreachTick();
+};
+const first = { firstName: "Pat", fact: "Your work helps family bakeries plan their week", quote: "We help family bakeries plan their week.", title: "The Calm Week", readers: "bakery owners", subject: "An e-book for bakeries" };
+let wrong: object = {};
+api.any = (system) =>
+  system.startsWith("You fill in the parts of a short first email") ? { ...first, ...wrong }
+  : system.startsWith("You help with one follow-up") ? { title: "The Calm Week", parts: ["List the week's jobs", "Choose who does each one", "Check it on Friday"] }
+  : undefined;
+
+test("a new list waits for approval even when automatic sending is on", async () => {
+  await M.saveMailSettings({ address: "owner@example.test", name: "Test Owner", password: "test-password", imapHost: "127.0.0.1", imapPort: server.imapPort, smtpHost: "127.0.0.1", smtpPort: server.smtpPort, signature: "Test Owner" });
+  O.saveOutreach({ address: "1 Test Street, Testville", auto: true });
+  O.importLeads(CSV("Coach Sample", "E-book idea: The Calm Week: plan a bakery's week", "Business coach"));
+  O.importLeads(CSV("Plain Sample", "Website chat", "Other test type"));
+  assert.deepEqual(O.outreachSettings().autoTrades, []);
+  for (let i = 0; i < 3; i++) await later();
+  assert.equal(server.delivered.length, 0);
+  // an e-book idea never goes out by itself, even if the owner ticks its type
+  O.saveOutreach({ autoTrades: ["Business coach"] });
+  for (let i = 0; i < 3; i++) await later();
+  assert.equal(server.delivered.length, 0);
+  assert.equal(of("Coach Sample").state, "new");
+  O.saveOutreach({ auto: false, autoTrades: [] });
+});
+
+test("the first email relies on a passage of their website and mentions a sample only if there is one", async () => {
+  wrong = { quote: "We won a prize for our bakery plans." };
+  await draft("Coach Sample");
+  assert.match(of("Coach Sample").warning!, /isn't on their website word for word/);
+  wrong = {};
+  await draft("Coach Sample");
+  const l = of("Coach Sample");
+  assert.equal(l.state, "drafted");
+  assert.match(l.body!, /^Hi Pat,\n\nYour work helps family bakeries plan their week\.\n\nHere's an idea: a short e-book called "The Calm Week"/);
+  assert.doesNotMatch(l.body!, /sample/i);
+  assert.match((await seen("Coach Sample"))!.warning!, /Their website must still say: “We help family bakeries/);
+  await later();
+  assert.equal(server.delivered.length, 0);
+});
+
+test("one follow-up after 5 working days without an answer, and it waits for approval too", async () => {
+  await approve("outreach", of("Coach Sample").id, (await seen("Coach Sample"))!.contentHash, "You");
+  await later();
+  assert.equal(server.delivered.length, 1);
+  await later(4 * 1440);
+  assert.equal(of("Coach Sample").state, "sent");
+  await later(4 * 1440);
+  let l = of("Coach Sample");
+  assert.equal(l.state, "drafted");
+  assert.match(l.body!, /1\. List the week's jobs\n2\. Choose who does each one/);
+  await later();
+  assert.equal(server.delivered.length, 1);
+  // deleting it leaves the lead as it was, and no second one is written
+  const a = await seen("Coach Sample");
+  assert.equal(a!.title, "Follow-up to Coach Sample");
+  await reject("outreach", l.id, "You");
+  await later(9 * 1440);
+  l = of("Coach Sample");
+  assert.equal(l.state, "sent");
+  assert.match(l.sentText!, /^.*Hi Pat,/s);
+});
+
+test("an answer cancels the follow-up that was waiting", async () => {
+  sites["second.example"] = sites["coach.example"];
+  O.importLeads(CSV("Second Sample", "E-book idea: The Calm Week", "Business coach"));
+  await draft("Second Sample");
+  await approve("outreach", of("Second Sample").id, (await seen("Second Sample"))!.contentHash, "You");
+  await later();
+  await later(8 * 1440);
+  assert.equal(of("Second Sample").follow, true);
+  const n = server.delivered.length;
+  const a = await seen("Second Sample");
+  await approve("outreach", of("Second Sample").id, a!.contentHash, "You");
+  server.add(mail({ from: "hello@second.example", subject: "Re: An e-book for bakeries", text: "Sounds good. What does it cost?", head: `In-Reply-To: ${of("Second Sample").messageId}` }));
+  await later();
+  await later();
+  assert.equal(server.delivered.length, n);
+  assert.equal(of("Second Sample").state, "replied");
+});
+
+// ----- the books -----
+const source = { title: "Test office: rules", url: "https://office.example/rules", quote: "You must keep payroll records for at least 4 years." };
+const pages = () => Array.from({ length: 10 }, (_, i) => ({ title: `Test page ${"abcdefghij"[i]}`, look: ["light", "chapter", "dark", "chapter", "card"][i % 5], art: "keys", text: i === 1 ? "Keep payroll records for at least 4 years. [1]\n\n- A test line" : "Test data: write down **one job** you can hand over.\n\n[ ] Done\n\n> ### Try it\n> 1. Ask\n> 2. Listen\n\n___" }));
+const book = (x: object = {}) => ({ title: "Test Book", subtitle: "Made-up text for a test", place: "shop", ending: "Want help?", pages: pages(), sources: [source], ...x });
+const order = { website: "coach.example", topic: "Planning a bakery's week", colors: { main: "#0f5c5c", accent: "#f2855e" }, coach: { name: "Pat Sample" } };
+const asks: string[] = [];
+const desk = (writer: () => object, checker: () => object = () => ({ problems: [] })) => {
+  asks.length = 0;
+  api.any = (system, prompt) => (system.startsWith("You write a short, practical e-book") ? (asks.push(prompt), writer()) : system.startsWith("You check an e-book") ? checker() : undefined);
+};
+const write = async (x: object = {}) => {
+  const b = await E.addEbook({ ...order, ...x });
+  await E.written();
+  return E.ebook(b.id);
+};
+
+test("a book is written, checked and downloaded as a PDF", async () => {
+  let checks = 0;
+  desk(() => book(), () => ({ problems: checks++ ? [] : [{ page: 4, problem: "Test data: unclear" }] }));
+  const b = await write();
+  assert.equal(b.status, "ready", b.error);
+  assert.deepEqual(b.check, []);
+  assert.equal(asks.length, 2); // written, then fixed once
+  assert.match(asks[0], /We help family bakeries/);
+  assert.match(asks[1], /Page 4: Test data: unclear/);
+  const f = await E.ebookFile(b.id);
+  assert.equal(f.name, "Test-Book.pdf");
+  assert.equal(f.pdf.subarray(0, 5).toString(), "%PDF-");
+  assert.equal(f.pdf.toString("latin1").match(/\/Type \/Page\b/g)!.length, 14); // cover, contents, 10 pages, sources, coach
+});
+
+test("a fact without its official words is refused; doubts that stay are shown to the owner", async () => {
+  const bad = async (x: object, why: RegExp) => {
+    desk(() => book(x));
+    const b = await write();
+    assert.equal(b.status, "failed");
+    assert.match(b.error!, why);
+    E.deleteEbook(b.id);
+  };
+  const p = (text: string) => ({ pages: pages().map((x, i) => (i === 2 ? { ...x, text } : x)) });
+  await bad({ sources: [{ ...source, quote: "You must keep payroll records for at least 4 months." }] }, /isn't on the page word for word/);
+  await bad(p("Owners who plan save 30 hours."), /says 30, which isn't in a source quote/);
+  await bad(p("Most owners never take a day off."), /sounds like a fact but has no source/);
+  await bad(p("Studies show that plans work."), /sounds like a fact but has no source/);
+  await bad(p("Test data, far too long. ".repeat(120)), /is too long by about/);
+  await bad(p("Test data with an emoji 🎉"), /font has no/);
+  assert.deepEqual(E.unsourced({ sources: [], pages: [{ title: "Test", look: "light", art: "", text: "1. Fill in Form I-9.\n2. Add steps 3 and 4." }] }), []); // not figures
+  desk(() => book(), () => ({ problems: [{ page: 0, problem: "Test data: still unsure" }] }));
+  const b = await write({ website: "https://gone.example" });
+  assert.equal(b.status, "ready");
+  assert.match(b.check[0], /website couldn't be read/);
+  assert.equal(b.check[1], "Test data: still unsure");
+  assert.deepEqual((await E.editEbook(b.id, { check: [b.check[1]] })).check, [b.check[1]]);
+});
+
+test("the owner's edits are saved only if the book can still be drawn, and new doubts are listed", async () => {
+  const b = E.ebooks()[0];
+  const edit = (text: string) => E.editEbook(b.id, { pages: b.pages.map((p, i) => (i === 2 ? { ...p, text } : p)) });
+  await assert.rejects(edit("far too long ".repeat(300)), /too long/);
+  await assert.rejects(E.editEbook(b.id, { sources: [] }), /no source number 1/);
+  await assert.rejects(E.editEbook(b.id, { colors: { main: "red", accent: "#ffffff" } }), /main colour/);
+  let c = (await edit("Plans save 30 hours.")).check;
+  assert.match(c.at(-1)!, /says 30/);
+  c = (await edit("Plans save time.")).check;
+  assert.ok(!c.some((x) => /says 30/.test(x)));
+  const full = await E.editEbook(b.id, { coach: { name: "Pat Sample", business: "Sample Coaching", place: "Testville", about: "Test data.", link: "coach.example/book" } });
+  assert.equal(full.coach.business, "Sample Coaching");
+});
+
+test("a restart or a deleted book stops the writing, and it can be tried again", async () => {
+  desk(() => book());
+  const b = await E.addEbook(order);
+  E.recoverEbooks();
+  await E.written();
+  assert.match(E.ebook(b.id).error!, /restarted/);
+  E.rewriteEbook(b.id);
+  await E.written();
+  assert.equal(E.ebook(b.id).status, "ready");
+  await assert.rejects(E.addEbook({ ...order, website: "nonsense" }), /website/);
+  await assert.rejects(E.addEbook({ ...order, topic: " " }), /about/);
+});

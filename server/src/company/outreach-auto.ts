@@ -12,6 +12,7 @@ import { runAgent } from "./agent.ts";
 import { places } from "./lead-source.ts";
 import { businessKeys, companyOnSite, mailDomain, mentions, officeHours, ownDomain, readSite, sentences, unproved, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
+import { bookIdea } from "./outreach-books.ts";
 import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
@@ -21,7 +22,7 @@ const VISITS = 150; // websites a day, for research
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
-usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
+usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !bookIdea(l) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
 /** Every business that was emailed, has an email waiting, or asked not to be emailed. */
 function contacted(): Set<string> {
   const keys = new Set(noEmailList().map((n) => mailDomain(n.address)).filter(Boolean));
@@ -165,7 +166,7 @@ export async function research() {
     }
     // then new businesses like them
     const list = all();
-    const trades = [...new Set(list.map((l) => l.trade).filter(Boolean))];
+    const trades = outreachSettings().autoTrades;
     const countries = (["UK", "US"] as const).filter((c) => list.some((l) => l.country === c));
     const seen = new Set([...contacted(), ...list.flatMap(businessKeys)]);
     for (let round = 0; round < 12 && countries.length && !enough(); round++) {

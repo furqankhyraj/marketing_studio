@@ -215,6 +215,9 @@ export interface Lead {
   sentAt?: string;
   sentText?: string;
   messageId?: string;
+  proof?: string;               // the passage of their website that the email relies on
+  follow?: boolean;             // the one follow-up was written
+  first?: { sentAt: string; sentText: string }; // the first email, once there is a follow-up
   reply?: { at: string; from: string; text: string };
 }
 export type Hook = "question" | "idea" | "local" | "customer";
@@ -224,7 +227,35 @@ export interface OutreachSettings {
   dailyLimit: number;
   auto: boolean;                // first emails go out without the owner's approval
   autoLimit: number;            // of those, a day
+  autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
+  sample: string;               // one sentence about a sample e-book, for leads with an e-book idea
   stopped?: string;             // why it switched itself off
+}
+/** One page of an e-book. `text` is plain text: "- " a list, "1. " steps, "[ ] " a box to tick, "### " a small heading, "> " a coloured box, ___ a line to write on, **bold**, [1] a source. */
+export interface EbookPage {
+  title: string;
+  look: "chapter" | "light" | "dark" | "card"; // a chapter has a picture and is listed in the contents
+  art: string;                  // what the picture shows
+  text: string;
+}
+export interface Ebook {
+  id: string;
+  at: string;
+  status: "writing" | "ready" | "failed";
+  step?: string;                // what is happening while it's being written
+  error?: string;
+  website: string;              // the coach's
+  topic: string;
+  colors: { main: string; accent: string };
+  coach: { name: string; business: string; place: string; about: string; link: string; photo?: string }; // empty ones are shown as placeholders
+  title: string;
+  subtitle: string;
+  place: string;
+  ending: string;               // the heading over the coach's details
+  pages: EbookPage[];
+  sources: { title: string; url: string; quote: string }[]; // the quote was on the page when the book was written
+  readAt?: string;
+  check: string[];              // what the last check was unsure about
 }
 export interface OutreachDay { day: string; found: number; sent: number; held: number; replies: number }
 export interface OutreachView {

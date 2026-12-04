@@ -64,6 +64,7 @@ const page = (name: string, more = "") => `<html><body><h1>${name}</h1><p>We off
 const add = (x: object) => {
   const l = { id: `t${O.all().length}`, state: "new" as const, at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "optical", city: "Testville", phone: "", company: "", found: "", offer: "Website chat", jobs: "", name: "", website: "", email: "", ...x };
   O.put(l);
+  O.saveOutreach({ autoTrades: ["optical"] });
   return l.id;
 };
 const lead = (name: string, x: object = {}) => {

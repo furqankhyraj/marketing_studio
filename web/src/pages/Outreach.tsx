@@ -134,7 +134,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         </>
       )}
       {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} onClose={() => set("lead", "")} changed={refresh} />}
-      {settings && <Sending s={v.settings} onClose={() => setSettings(false)} saved={refresh} />}
+      {settings && <Sending s={v.settings} trades={v.trades} onClose={() => setSettings(false)} saved={refresh} />}
     </div>
   );
 }
@@ -213,9 +213,10 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
           </section>
         ) : l.text ? (
           <section>
-            <h3 className="font-semibold">{l.state === "approved" ? "Approved: it goes out when its turn comes" : "First email"}</h3>
+            <h3 className="font-semibold">{l.state === "approved" ? "Approved: it goes out when its turn comes" : l.follow ? "Follow-up" : "First email"}</h3>
             <Plain>{l.text}</Plain>
-            {l.state === "drafted" && l.found && <p className="mt-3 text-amber-800 dark:text-amber-300">The finding about their website comes from an automatic check. Look at the website before you approve.</p>}
+            {l.proof && <p className="mt-3 text-zinc-500">Their website says: “{l.proof}”</p>}
+            {l.state === "drafted" && !l.proof && !l.follow && l.found && <p className="mt-3 text-amber-800 dark:text-amber-300">The finding about their website comes from an automatic check. Look at the website before you approve.</p>}
             <div className="mt-4 flex flex-wrap gap-2">
               {l.state === "drafted" && <Button variant="success" loading={busy === "approve"} disabled={!!busy || !!l.blocked} onClick={() => decide("approve", "Approved")}>Approve and send</Button>}
               {l.state === "drafted" && <Button disabled={!!busy} onClick={() => setEdit({ subject: l.subject ?? "", body: l.body ?? "" })}>Edit</Button>}
@@ -229,7 +230,8 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
             <Button disabled={!!busy || l.want} onClick={() => setEdit({ subject: "", body: "" })}>Write it yourself</Button>
           </div>
         ) : l.sentText && <section><h3 className="font-semibold">Sent {l.sentAt && fmtDateTime(l.sentAt)}</h3><Plain>{l.sentText}</Plain></section>}
-        {open && (
+        {l.first && <section><h3 className="font-semibold">First email, sent {fmtDateTime(l.first.sentAt)}</h3><Plain>{l.first.sentText}</Plain></section>}
+        {open && !l.follow && (
           <section className="space-y-4">
             <Field label="Business name" hint={l.body ? "The email is already written: correct the name there too" : undefined}><Input dir="auto" value={info.name ?? l.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} aria-label="Business name" /></Field>
             <Field label="Email address"><Input type="email" value={info.email ?? l.email} onChange={(e) => setInfo({ ...info, email: e.target.value })} aria-label="Email address" /></Field>
@@ -245,18 +247,20 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
 }
 const Plain = ({ children }: { children: string }) => <div dir="auto" className="content-text mt-2 whitespace-pre-wrap break-words rounded-xl bg-zinc-50 p-4 dark:bg-zinc-800/50">{children}</div>;
 
-function Sending({ s, onClose, saved }: { s: OutreachSettings; onClose: () => void; saved: () => Promise<void> }) {
+function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: string[]; onClose: () => void; saved: () => Promise<void> }) {
   const { toast, fail } = useToast();
   const [address, setAddress] = useState(s.address);
   const [limit, setLimit] = useState(String(s.dailyLimit));
   const [was] = useState(s.auto); // it may stop by itself while this window is open
   const [auto, setAuto] = useState(was);
   const [autoLimit, setAutoLimit] = useState(String(s.autoLimit));
+  const [autoTrades, setAutoTrades] = useState(s.autoTrades);
+  const [sample, setSample] = useState(s.sample);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, ...(auto !== was ? { auto } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, ...(auto !== was ? { auto } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -278,6 +282,12 @@ function Sending({ s, onClose, saved }: { s: OutreachSettings; onClose: () => vo
           <Toggle checked={auto} onChange={setAuto} label="Send automatically" />
         </div>
         {auto && <Field label="Automatic emails a day" hint={`Up to ${limit || 0}. They go out Monday to Friday, 9:00 to 16:00 where the lead is`}><Input type="number" min={1} max={Number(limit) || 1} value={autoLimit} onChange={(e) => setAutoLimit(e.target.value)} aria-label="Automatic emails a day" /></Field>}
+        {auto && !!trades.length && (
+          <Field label="Send automatically to" hint="Every email to the others waits for your approval. So do all e-book ideas">
+            <div className="space-y-2">{trades.map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t}</label>)}</div>
+          </Field>
+        )}
+        <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. Leave it empty until you have a sample to show"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
       </div>
     </Modal>
   );
