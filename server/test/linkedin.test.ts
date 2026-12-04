@@ -73,6 +73,7 @@ beforeEach(() => {
   L.deps.read = async (url) => (url.includes("algolia") ? JSON.stringify({ hits: [] }) : url.includes("feed") ? feed([{ url: "https://news.example.test/invoices", daysAgo: 1 }]) : url.includes("ledgerly") ? "<main>Ledgerly keeps quotes and invoices together. Saves 15 minutes per quote.</main>" : `<article>${ARTICLE} ${"Background on how the change was prepared follows here. ".repeat(5)}</article>`);
   L.deps.agent = (async (role: string, job: any) => {
     if (role === "researcher" && !research) throw new Error("no web here");
+    if (research?.searchWorks !== false) job.onSearch?.();
     return job.check(role === "researcher" ? research : reviews.shift() ?? { wrong: [], weak: [], checked: "Facts and picture" });
   }) as any;
   L.deps.ask = async (sys, u) => {
@@ -215,6 +216,9 @@ test("the team: the researcher's own stories are used, the reviewer sends work b
   assert.equal(d.trend!.url, "https://found.example.test/1");
   assert.deepEqual([d.team!.research, d.team!.review, d.team!.rewrites, d.team!.considered.length], ["Searched for invoice rules", "Every figure", 1, 2]);
   assert.ok(!d.warnings.some((w) => /web wasn't searched/.test(w)));
+  research = { ...research, leads: [lead(7), lead(8)], searchWorks: false };
+  assert.ok((await L.createDraft("t1", { origin: "manual" })).warnings.some((w) => /web wasn't searched.*no web search worked/.test(w)), "a researcher whose searches all fail is not hidden");
+  delete research.searchWorks;
 
   // several picture ideas: the ones that fail a check are dropped, and the reviewer's choice is used
   const { card, ...words } = good();

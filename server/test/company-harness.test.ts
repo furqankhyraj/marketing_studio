@@ -29,6 +29,9 @@ if (prompt === "limit") out({ is_error: true, result: "You've hit your session l
 else if (prompt === "lazy") out({ result: "All done" });
 else if (prompt === "hang") setInterval(() => {}, 1000);
 else {
+  const searched = (results) => console.log(JSON.stringify({ type: "user", tool_use_result: results })); // as Claude Code 2.1.336 prints it
+  if (prompt === "search fails") searched("Error: API Error: 400");
+  if (prompt === "search works") searched({ query: "x", results: [{ tool_use_id: "s1", content: [{ title: "T", url: "https://example.com/a" }] }], searchCount: 1 });
   const tools = (await rpc("tools/list")).tools.map((t) => t.name);
   const bad = await rpc("tools/call", { name: "save_work", arguments: { document: 5 } });
   const page = await rpc("tools/call", { name: "read_page", arguments: { url: "https://127.0.0.1/" } });
@@ -61,6 +64,15 @@ test("an agent gets web search and Studio's tools only, is told what's wrong, an
   assert.ok(!r.env.includes("SMTP_PASS"), "server secrets stay out of the agent's process");
   assert.equal(run.costUsd, 0.25);
   assert.equal(S.spentOn(), 0.25);
+});
+
+test("a web search counts only when it returns results", async () => {
+  let n = 0;
+  const search = (prompt: string) => runAgent<any>(newRun(prompt), { system: "Test", prompt, web: { searches: 1, fetches: 1 }, onSearch: () => void n++, schema, check: (w) => w }, () => true);
+  await search("search fails");
+  assert.equal(n, 0);
+  await search("search works");
+  assert.equal(n, 1);
 });
 
 test("a used-up subscription waits instead of failing; no work handed in is a failure", async () => {

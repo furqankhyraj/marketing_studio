@@ -22,7 +22,8 @@ COPY mcp/package.json mcp/package-lock.json ./mcp/
 RUN cd server && npm ci --no-audit --no-fund --include=dev && cd ../mcp && npm ci --no-audit --no-fund --include=dev && npm cache clean --force
 # Claude Code CLI: only used when the owner saves a Claude subscription token in Settings (server/src/llm.ts runs
 # `claude -p` with every tool switched off; the company agents get web search and Studio tools only). Pinned; an API key needs none of this.
-ARG CLAUDE_CODE_VERSION=2.1.227
+# Web search on the 5.5 models needs a newer version than 2.1.227: the API refuses the way that one asks.
+ARG CLAUDE_CODE_VERSION=2.1.336
 RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force && claude --version
 ENV DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1

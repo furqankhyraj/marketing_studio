@@ -151,10 +151,12 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
         const lines = (buf += d).split("\n");
         buf = lines.pop()!;
         for (const l of lines) {
-          if (!l.includes('"result"')) continue;
+          if (!l.includes('"result"') && !l.includes('"tool_use_result"')) continue;
           try {
             const x = JSON.parse(l);
             if (x.type === "result") result = x;
+            const found = x.tool_use_result?.results; // only web search has these
+            if (Array.isArray(found) && found.some((r) => r?.content?.length)) job.onSearch?.();
           } catch {
             /* not an event */
           }

@@ -33,6 +33,7 @@ export interface AgentJob<T> {
   prompt: string;
   images?: { label: string; jpeg: Buffer }[];
   web?: { searches: number; fetches: number };
+  onSearch?: () => void; // called when a web search returns results
   schema: Record<string, unknown>; // JSON schema of the finished work (strict)
   check: (work: any) => T | Promise<T>; // throws with a readable reason when the work isn't good enough
   preview?: (work: T) => { label: string; jpeg: Buffer }[]; // images the agent may look at before handing in
@@ -100,6 +101,7 @@ export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: 
     run.inputTokens += res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0);
     run.outputTokens += res.usage.output_tokens;
     container = res.container?.id ?? container;
+    if (res.content.some((b) => b.type === "web_search_tool_result" && Array.isArray(b.content) && b.content.length)) job.onSearch?.();
 
     if (res.stop_reason === "refusal") throw httpErr(502, "Claude declined this request");
     if (res.stop_reason === "max_tokens") throw httpErr(502, "The answer was too long and got cut off");

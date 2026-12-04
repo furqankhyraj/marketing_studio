@@ -145,13 +145,15 @@ export async function research(brandId: string, topic: LinkedInTopic, now = new 
   const stories = rankStories(lists.flat(), used, now);
   const recent = recentLines(brandId);
   let missed: string;
+  let searched = false;
   try {
-    const findings = await deps.agent("researcher", researchJob({ topic, audience: s.audience, date: localDate(now, s.timezone), recent, stories, used, readable: async (u) => (await readPage(u)).length >= 400 }));
+    const findings = await deps.agent("researcher", { onSearch: () => (searched = true), ...researchJob({ topic, audience: s.audience, date: localDate(now, s.timezone), recent, stories, used, readable: async (u) => (await readPage(u)).length >= 400 }) });
     return {
       findings,
+      missed: searched ? undefined : "no web search worked",
       stories: findings.leads.map((l) => {
         const known = stories.find((x) => x.url === l.url || sameStory(x.title, l.title));
-        return { id: "", title: l.title, summary: "", at: new Date(l.published).toISOString(), points: known?.points ?? 0, comments: known?.comments ?? 0, discussion: known?.discussion, score: 0, found: true, url: l.url, also: l.second ? [l.second] : [], outlets: known?.outlets ?? [new URL(l.url).hostname.replace(/^www\./, "")] };
+        return { id: "", title: l.title, summary: "", at: new Date(l.published).toISOString(), points: known?.points ?? 0, comments: known?.comments ?? 0, discussion: known?.discussion, score: 0, found: !known, url: l.url, also: l.second ? [l.second] : [], outlets: known?.outlets ?? [new URL(l.url).hostname.replace(/^www\./, "")] };
       }),
     };
   } catch (e: any) {
