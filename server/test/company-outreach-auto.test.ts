@@ -537,4 +537,13 @@ test("sessions send email through Studio: from the owner's mailbox, checked, log
   M.barAddress("nomore@sample.example", "Test data");
   await assert.rejects(send({ to: ["nomore@sample.example"] }), /do-not-email/);
   assert.throws(() => SE.readEmail({ to: [], subject: "x", text: "y" }, "A session"), /who it goes to/);
+  // a follow-up stays in the thread: by its Message-ID, or found in Sent by address and subject
+  const f1 = await send({ inReplyTo: r.messageId });
+  assert.equal(f1.subject, "Re: Test data: the plan");
+  assert.match(server.delivered.at(-1)!.raw, new RegExp(`In-Reply-To: ${r.messageId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  const f2 = await send({ thread: true, text: "Hi,\n\nTest data: just checking in on the plan." });
+  assert.equal(f2.inReplyTo, f1.messageId); // the newest one
+  assert.match(server.delivered.at(-1)!.raw, /References: .*\r?\n?.*/);
+  await assert.rejects(send({ thread: true, to: ["new@sample.example"] }), /No earlier email/);
+  assert.throws(() => SE.readEmail({ to: ["a@b.example"], subject: "x", text: "y", inReplyTo: "not an id" }, "A session"), /Message-ID/);
 });

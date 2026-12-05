@@ -22,12 +22,15 @@ export function registerMailTools(server: McpServer) {
         text: z.string().max(50_000).optional().describe("The email in plain text, without a signature. Needed unless html is given."),
         html: z.string().max(500_000).optional().describe("Optional HTML version. Without it, the text is used."),
         attachments: z.array(z.object({ filename: z.string().min(1).max(200), contentBase64: z.string(), contentType: z.string().max(100).optional() })).max(10).optional(),
+        inReplyTo: z.string().max(300).optional().describe("For a follow-up: the Message-ID of the email it answers, like <abc@example.com>. It then lands in the same thread, and \"Re: \" is added to the subject."),
+        references: z.array(z.string().max(300)).max(20).optional().describe("Optional: the Message-IDs of the thread so far, oldest first."),
+        thread: z.boolean().optional().describe("true for a follow-up when you don't know the Message-ID: Studio finds our newest email in Sent to the first address with this subject (\"Re:\" left aside) and answers it. Refused if none is found."),
         ownerApproved: z.boolean().optional().describe("true only when the owner approved this exact email. Needed for anything to or about banks, fintech, Finastra or T24."),
       },
     },
     safe(async (a: any) => {
       const r = await post<any>("/company/mail/send", a);
-      return ok(`Sent to ${r.to.join(", ")}${r.cc.length ? ` (cc ${r.cc.join(", ")})` : ""}: ${r.subject}${r.attachments.length ? `\nAttached: ${r.attachments.join(", ")}` : ""}\nHuman-feel check: passed. Logged as ${r.id}.`, r);
+      return ok(`${r.inReplyTo ? `In the same thread (answers ${r.inReplyTo}). ` : ""}Sent to ${r.to.join(", ")}${r.cc.length ? ` (cc ${r.cc.join(", ")})` : ""}: ${r.subject}${r.attachments.length ? `\nAttached: ${r.attachments.join(", ")}` : ""}\nHuman-feel check: passed. Logged as ${r.id}.`, r);
     }),
   );
   server.registerTool(

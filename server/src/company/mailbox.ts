@@ -485,13 +485,36 @@ export async function sendFirst(x: { to: string; subject: string; text: string; 
   await file(c, message, `The email to ${x.to}`);
 }
 /** An email a session asked for (send-email.ts did the checks): from the owner's mailbox, filed in Sent. Returns its Message-ID. */
-export async function sendOwn(x: { to: string[]; cc: string[]; subject: string; text: string; html?: string; attachments: { filename: string; content: Buffer; contentType: string }[] }): Promise<string> {
+const topic = (s: string) => s.replace(/^\s*(?:(?:re|fwd?|aw)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
+/** Our newest email in Sent to this address about this subject ("Re:" left aside): what a follow-up answers, so it stays in the thread. */
+export async function lastSent(to: string, subject: string): Promise<{ messageId: string; references: string[] } | undefined> {
+  let found: { at: number; messageId: string; references: string[] } | undefined;
+  await withInbox(config(), async (box) => {
+    const sent = (await box.list()).find((f) => f.specialUse === "\\Sent")?.path;
+    if (!sent) return;
+    const lock = await box.getMailboxLock(sent, { readOnly: true });
+    try {
+      const uids = (((await box.search({ to }, { uid: true })) || []) as number[]).slice(-30);
+      if (!uids.length) return;
+      for (const x of await box.fetchAll(uids.join(","), { uid: true, internalDate: true, source: { maxLength: 200_000 } }, { uid: true })) {
+        const p = x.source && (await simpleParser(x.source, { skipImageLinks: true }).catch(() => undefined));
+        if (!p?.messageId || topic(p.subject ?? "") !== topic(subject) || ![p.to ?? []].flat().some((t) => t.value.some((a) => a.address?.toLowerCase() === to))) continue;
+        const at = (p.date ?? new Date(x.internalDate ?? 0)).getTime();
+        if (!found || at >= found.at) found = { at, messageId: p.messageId, references: [p.references ?? []].flat() };
+      }
+    } finally {
+      lock.release();
+    }
+  });
+  return found && { messageId: found.messageId, references: found.references };
+}
+export async function sendOwn(x: { to: string[]; cc: string[]; subject: string; text: string; html?: string; inReplyTo?: string; references?: string[]; attachments: { filename: string; content: Buffer; contentType: string }[] }): Promise<string> {
   const c = config();
   if (!c.password) throw httpErr(409, "The mailbox isn't connected");
   for (const a of [...x.to, ...x.cc]) if (!ADDRESS.test(a)) throw httpErr(400, `Not an email address: ${a.slice(0, 100)}`);
   const text = c.signature ? `${x.text.trim()}\n\n${c.signature}` : x.text.trim();
   const messageId = `<${nanoid(16)}@${c.address.split("@")[1]}>`;
-  const message = await compose(c, { to: x.to, cc: x.cc.length ? x.cc : undefined, subject: x.subject, text, html: x.html ?? replyHtml(text), messageId, attachments: x.attachments });
+  const message = await compose(c, { to: x.to, cc: x.cc.length ? x.cc : undefined, subject: x.subject, text, html: x.html ?? replyHtml(text), messageId, inReplyTo: x.inReplyTo, references: x.references?.length ? x.references : undefined, attachments: x.attachments });
   await smtp(c).sendMail({ envelope: { from: c.address, to: [...x.to, ...x.cc] }, raw: message }).catch((e) => {
     throw httpErr(502, `Not sent: ${why(e)}`);
   });
