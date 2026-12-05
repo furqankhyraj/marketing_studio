@@ -108,6 +108,10 @@ export const fitsTrade = (text: string, trade: string) => {
   const rule = TRADE_WORDS.find(([t]) => t.test(trade));
   return !rule || rule[1].test(text);
 };
+/** Clearly someone else's website: enough of its text was read to tell, and none of it is about the trade. A site that gave
+ *  little text (a holding page, one built by script) proves nothing, so a real business is never skipped for that. */
+export const ENOUGH_TEXT = 500;
+export const wrongTrade = (text: string, trade: string) => text.length >= ENOUGH_TEXT && !fitsTrade(text, trade);
 /** The same business under another address or branch has a key in common. */
 export const businessKeys = (l: { name: string; website: string; email: string; company: string }) =>
   [ownDomain(l.website), mailDomain(l.email), l.name.toLowerCase().replace(/\b(?:ltd|limited|llp|inc|llc|pllc|pc)\b|[^\p{L}\p{N}]/gu, ""), /\b(?:[A-Z]{2}\d{6}|\d{8})\b/.exec(l.company)?.[0] ?? ""].filter(Boolean);

@@ -391,6 +391,10 @@ test("rules: companies, domains and time zones", () => {
   assert.ok(S.fitsTrade("Eye tests and designer glasses", "optical"));
   assert.ok(!S.fitsTrade("Eye tests and designer glasses", "chiropractic"));
   assert.ok(S.fitsTrade("Anything at all", "bookkeeping")); // a trade without a word list isn't checked
+  const coliving = "Coliving in the tropics: your own room, shared kitchens and a community to connect with. ".repeat(8);
+  assert.ok(S.wrongTrade(coliving, "dentist")); // plenty read, none of it dental: someone else's site
+  assert.ok(!S.wrongTrade("Welcome. Our new site is coming soon.", "dentist")); // a holding page proves nothing: never skipped for it
+  assert.ok(!S.wrongTrade(`${coliving} Our dentist is on site on Mondays.`, "dentist"));
   assert.equal(S.companyOnSite("Site by Other Studio Ltd. VAT 123456789", "Sample Eyes"), undefined);
   assert.match(S.companyOnSite("© 2026 Sample Vision Ltd. All rights reserved", "Sample Eyes")!, /Sample Vision Ltd/);
   assert.match(S.companyOnSite("Registered in Scotland, company number SC000000", "Any")!, /SC000000/);
