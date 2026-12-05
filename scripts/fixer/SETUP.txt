@@ -18,8 +18,9 @@ Budget, safety stops, the mailbox and a pause are never given to the fixer: they
 1. Build: `docker build -f scripts/fixer/Dockerfile -t studio-fixer .` from a checkout of main.
 2. Secrets, readable by root only, mounted into the container (never in the repo):
    - the deploy key with write access to `marketing_studio`, as a file, path in `STUDIO_FIXER_SSH_KEY`
-   - `STUDIO_FIXER_COOLIFY_TOKEN`: read and deploy. Coolify can't limit a token to one app, so `run.mjs` has Studio's app id
-     written in and never deploys anything else
+   - `STUDIO_FIXER_COOLIFY_TOKEN`: read and deploy only, never write. Coolify can't limit a token to one app, so `run.mjs` has
+     Studio's app id written in and never deploys anything else. It can't pin a commit, so Studio's app must build the head of
+     main (git_commit_sha HEAD): a fix is pushed and then built, and a rollback pushes the revert and then builds again
    - `FIXER_TOKEN`: a new random value, 32+ characters. Set the same value as `STUDIO_FIXER_TOKEN` in the Studio app's env, then redeploy Studio
    - `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: the fixer's own Claude login, as the owner decides. Claude gets it in its
      environment but has file tools only (no shell, no web, no /proc, /etc or its home folder), the tests run without it, and the

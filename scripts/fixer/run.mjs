@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The fixer: takes one problem the monitor found in Studio, has Claude Code write a fix in a fresh clone, and lets it
-// go live only if the gate below agrees. Runs once an hour (cron) in its own container: no Studio database, no Studio
+// go live only if the gate below agrees. Runs once an hour (a loop in the container) in its own container: no Studio database, no Studio
 // secrets. Claude, and every test it wrote, run as the user "agent" with an empty environment: they can't read the deploy
 // key or the Coolify token. Only this script (root in the container) commits, pushes, deploys, checks the live site and
 // takes a broken fix back.
@@ -19,6 +19,7 @@ const STUDIO = env("STUDIO_URL").replace(/\/+$/, "");
 const TOKEN = env("FIXER_TOKEN"); // the same value as STUDIO_FIXER_TOKEN in Studio
 const REPO = env("FIXER_REPO", "git@github.com:furqankhyraj/marketing_studio.git"); // cloned and pushed with the deploy key
 const KEY = env("STUDIO_FIXER_SSH_KEY"); // a file, readable by root only
+const KNOWN_HOSTS = env("FIXER_KNOWN_HOSTS", "/fixer/known_hosts"); // GitHub's host keys, baked into the image
 const COOLIFY = env("COOLIFY_API_URL").replace(/\/+$/, ""); // …/api/v1
 const COOLIFY_TOKEN = env("STUDIO_FIXER_COOLIFY_TOKEN");
 // Studio's app in Coolify, written here on purpose: the token could deploy any app on the server (Azkaar too), and this
@@ -74,7 +75,7 @@ export const redact = (text, secrets = SECRETS) => {
 
 const log = (...a) => console.log(new Date().toISOString(), "[fixer]", ...a.map((x) => redact(x)));
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
-const git = (dir, ...args) => run("git", ["-c", "safe.directory=*", ...args], { cwd: dir, env: { ...process.env, GIT_SSH_COMMAND: `ssh -i ${KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new` } });
+const git = (dir, ...args) => run("git", ["-c", "safe.directory=*", ...args], { cwd: dir, env: { ...process.env, GIT_SSH_COMMAND: `ssh -i ${KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS}` } });
 const today = () => new Date().toISOString().slice(0, 10);
 function state() {
   try {
@@ -100,10 +101,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const asAgent = (cmd, args, cwd, timeout, extra = []) =>
   spawnSync("runuser", ["-u", AGENT_USER, "--", "env", "-i", `HOME=/home/${AGENT_USER}`, `PATH=${process.env.PATH}`, ...extra, cmd, ...args], { cwd, encoding: "utf8", timeout });
 
-/** Puts this commit live through Coolify and waits for it. */
-async function deploy(sha) {
-  await coolify("PATCH", `applications/${APP}`, { git_commit_sha: sha });
-  const d = await coolify("GET", `deploy?uuid=${APP}&force=false`);
+/** Builds what's on main now through Coolify and waits for it. The token can only read and deploy (no "write"), so
+ *  it can't pin a commit: Studio's app follows the head of main, and whatever is pushed there is what gets built. */
+async function deploy() {
+  const d = await coolify("GET", `deploy?uuid=${APP}&force=true`);
   const id = d.deployments?.[0]?.deployment_uuid;
   if (!id) throw new Error("Coolify didn't start a deployment");
   for (let i = 0; i < 80; i++) {
@@ -201,7 +202,6 @@ async function main() {
   fs.rmSync(dir, { recursive: true, force: true });
   try {
     git(WORK, "clone", "--depth", "50", REPO, dir);
-    const base = git(dir, "rev-parse", "HEAD").trim();
     run("chown", ["-R", `${AGENT_USER}:${AGENT_USER}`, dir]);
     // Claude, as a user that can't read the deploy key or the Coolify token. It holds the Claude login in its environment,
     // so it gets file tools only, kept out of /proc and its own settings: no shell, so nothing it writes ever runs while
@@ -235,17 +235,18 @@ async function main() {
     s.deploys++;
     saveState(s);
     try {
-      await deploy(sha);
+      await deploy();
       const sick = await healthy();
       if (sick) throw new Error(sick);
     } catch (e) {
       log("Broken after deploy:", e.message, "- taking it back");
       s.rolledBack = true;
       saveState(s);
-      await deploy(base).catch((x) => log("Couldn't deploy the old version:", x.message));
-      git(dir, "revert", "--no-edit", sha);
+      // the old code back on main first, then built: main must never keep the broken fix
+      git(dir, "-c", "user.name=Studio fixer", "-c", "user.email=fixer@studio.invalid", "revert", "--no-edit", sha);
       git(dir, "-c", "user.name=Studio fixer", "-c", "user.email=fixer@studio.invalid", "commit", "--amend", "-q", "-m", `Fixer: take back ${sha.slice(0, 7)}, it broke the live site`);
       git(dir, "push", "origin", "HEAD:main");
+      await deploy().catch((x) => log("Couldn't deploy the old version:", x.message));
       return await report("rolledBack", `${summary} It broke the live site (${e.message}), so the old version is back`);
     }
     await report("fixed", summary || "Fixed", sha);
