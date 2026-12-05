@@ -385,6 +385,12 @@ test("our own words never hold an email: a refused subject or offer sentence is 
 });
 
 test("rules: companies, domains and time zones", () => {
+  // a website that isn't about the trade belongs to someone else (open data mixes them up)
+  assert.ok(!S.fitsTrade("Coliving in the tropics: your own room, shared kitchens, a community to connect with", "dentist"));
+  assert.ok(S.fitsTrade("Family dental care, cleanings and check-ups", "dentist"));
+  assert.ok(S.fitsTrade("Eye tests and designer glasses", "optical"));
+  assert.ok(!S.fitsTrade("Eye tests and designer glasses", "chiropractic"));
+  assert.ok(S.fitsTrade("Anything at all", "bookkeeping")); // a trade without a word list isn't checked
   assert.equal(S.companyOnSite("Site by Other Studio Ltd. VAT 123456789", "Sample Eyes"), undefined);
   assert.match(S.companyOnSite("© 2026 Sample Vision Ltd. All rights reserved", "Sample Eyes")!, /Sample Vision Ltd/);
   assert.match(S.companyOnSite("Registered in Scotland, company number SC000000", "Any")!, /SC000000/);

@@ -14,6 +14,9 @@ const { prepare } = await import("./outreach-auto.ts");
 const { all, usable } = await import("./outreach.ts");
 const { bookIdea } = await import("./outreach-books.ts");
 const { WaitError } = await import("./store.ts");
+const { db } = await import("../db.ts");
+const spent = (): number => (db.prepare("SELECT COALESCE(SUM(usd), 0) AS s FROM company_spend").get() as any).s;
+const before = spent();
 
 const n = { tried: 0, first: 0, passed: 0 };
 const leads = all("new").filter((l) => usable.is(l) && !bookIdea(l)).sort(() => Math.random() - 0.5).slice(0, Number(process.argv[2]) || 10);
@@ -35,4 +38,7 @@ for (const l of leads) {
   }
 }
 console.log(`${n.passed} of ${n.tried} would be sent, ${n.first} of them without a rewrite`);
+const cost = spent() - before;
+const each = (k: number) => (k ? `$${(cost / k).toFixed(3)}` : "none");
+console.log(`Cost: $${cost.toFixed(2)} in all, ${each(n.tried)} per email written, ${each(n.passed)} per email that would go out`);
 process.exit();

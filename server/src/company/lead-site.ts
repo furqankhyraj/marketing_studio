@@ -92,6 +92,22 @@ export const mentions = (text: string, name: string) => {
   const w = words(name);
   return w.length ? w.some((x) => text.toLowerCase().includes(x)) : flat(text).includes(flat(name));
 };
+/** Words a website in that trade can't do without. A trade not listed here isn't checked. */
+const TRADE_WORDS: [RegExp, RegExp][] = [
+  [/optic|optom|eye/i, /optic|optom|optometr|\beyes?\b|eyewear|eye ?care|eye exam|eye test|glasses|spectacles|contact lens/i],
+  [/dent|orthodon/i, /dentist|dental|\bteeth\b|\btooth\b|orthodont|hygienist/i],
+  [/chiro/i, /chiropract/i],
+  [/physio|physical/i, /physio|physical therap/i],
+  [/podiat|chiropod/i, /podiat|chiropod/i],
+  [/audio|hearing/i, /hearing|audiolog/i],
+  [/derma/i, /dermatolog|\bskin\b/i],
+  [/coach/i, /coach/i],
+];
+/** Is this website about a business in this trade? Open data sometimes gives a business someone else's website. */
+export const fitsTrade = (text: string, trade: string) => {
+  const rule = TRADE_WORDS.find(([t]) => t.test(trade));
+  return !rule || rule[1].test(text);
+};
 /** The same business under another address or branch has a key in common. */
 export const businessKeys = (l: { name: string; website: string; email: string; company: string }) =>
   [ownDomain(l.website), mailDomain(l.email), l.name.toLowerCase().replace(/\b(?:ltd|limited|llp|inc|llc|pllc|pc)\b|[^\p{L}\p{N}]/gu, ""), /\b(?:[A-Z]{2}\d{6}|\d{8})\b/.exec(l.company)?.[0] ?? ""].filter(Boolean);

@@ -10,7 +10,7 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { places } from "./lead-source.ts";
-import { businessKeys, companyOnSite, mailDomain, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
+import { businessKeys, companyOnSite, fitsTrade, mailDomain, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
@@ -122,6 +122,7 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   try {
     site = await readSite(l.website);
     if (site.noSales) return { skip: "Their website says no sales emails" };
+    if (!fitsTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
     const company = l.country === "UK" ? companyOnSite(site.text, l.name) : "";
     if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
     else if (company === undefined) why = "Their website doesn't show that they're a registered company";
@@ -202,8 +203,9 @@ export async function research() {
       const site = await readSite(l.website).catch(() => undefined);
       const now = get(id);
       if (now.state !== "new") continue;
-      const mine = site && mentions(site.text, l.name) ? site : undefined;
+      const mine = site && mentions(site.text, l.name) && fitsTrade(site.text, l.trade) ? site : undefined;
       const x: Partial<Lead> = { readAt: nowIso() };
+      if (site && !fitsTrade(site.text, l.trade)) x.skip = `Its website isn't about a ${l.trade} business, so it may belong to someone else`;
       if (site?.noSales) x.skip = "Their website says no sales emails";
       if (mine && !now.email) x.email = freeEmail(mine);
       if (mine && now.country === "UK" && !now.company) x.company = companyOnSite(mine.text, now.name) ?? "";
@@ -224,7 +226,7 @@ export async function research() {
         businessKeys(draft).forEach((k) => seen.add(k));
         visits++;
         const site = await readSite(p.website.replace(/^(?!https?:)/i, "https://")).catch(() => undefined);
-        if (!site || site.noSales || !mentions(site.text, p.name)) continue;
+        if (!site || site.noSales || !mentions(site.text, p.name) || !fitsTrade(site.text, p.trade)) continue; // someone else's website: not this business
         draft.email = freeEmail(site);
         draft.company = (p.country === "UK" && companyOnSite(site.text, p.name)) || "";
         if (!usable.is(draft)) continue;
