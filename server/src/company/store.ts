@@ -19,6 +19,26 @@ CREATE INDEX IF NOT EXISTS idx_company_jobs ON company_jobs(status, run_after);
 CREATE INDEX IF NOT EXISTS idx_company_docs ON company_docs(brand_id, kind);
 CREATE INDEX IF NOT EXISTS idx_company_spend ON company_spend(day);
 `);
+// What each spend was for, so the owner can see what used the money (older rows have none).
+try {
+  sql.exec("ALTER TABLE company_spend ADD COLUMN what TEXT");
+} catch {}
+const LABELS: [RegExp, string][] = [
+  [/outreach-(?:write|books)|outreach\.ts/, "Writing outreach emails"], [/outreach-auto/, "Checking outreach facts"], [/human-check/, "Checking how emails read"],
+  [/mailbox/, "Writing replies"], [/outreach-coaches/, "Finding coaches"], [/ebook/, "E-books"], [/social|queue/, "Social media posts"],
+];
+/** Which part of Studio is spending, from where the call came from. A label for the owner, nothing depends on it. */
+function spender(): string {
+  for (const f of (new Error().stack ?? "").split("\n").slice(2)) {
+    const file = /company\/([\w-]+)\.ts/.exec(f)?.[1];
+    if (!file || ["store", "agent", "harness"].includes(file)) continue;
+    return LABELS.find(([re]) => re.test(`${file}.ts`))?.[1] ?? file;
+  }
+  return "Other";
+}
+/** Today's spend by what it was for, biggest first. */
+export const spentBy = (day = today()): { what: string; usd: number }[] =>
+  (sql.prepare("SELECT COALESCE(what, 'Other') AS what, SUM(usd) AS usd FROM company_spend WHERE day = ? GROUP BY 1 ORDER BY 2 DESC").all(day) as any[]).map((r) => ({ what: r.what, usd: r.usd }));
 export const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
 // ---------- tasks ----------
@@ -104,7 +124,7 @@ export function reserve(runId: string, usd: number): string {
   if (usd > limit) throw httpErr(400, `One step may cost up to $${usd.toFixed(2)}, more than the $${limit.toFixed(2)} daily limit. Raise the limit, then retry`);
   if (spent + usd > limit) throw new WaitError("budget", `Daily limit reached: $${spent.toFixed(2)} of $${limit.toFixed(2)} used, and the next step may cost up to $${usd.toFixed(2)}`);
   const id = nanoid(12);
-  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd) VALUES(?, ?, ?, ?)").run(id, runId, today(), usd);
+  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd, what) VALUES(?, ?, ?, ?, ?)").run(id, runId, today(), usd, spender());
   return id;
 }
 export const settle = (holdId: string, usd: number) => void sql.prepare("UPDATE company_spend SET usd = ? WHERE id = ?").run(usd, holdId);

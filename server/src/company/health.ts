@@ -9,7 +9,7 @@ import * as db from "../db.ts";
 import { improvements } from "./ideas.ts";
 import { mailSettings } from "./mailbox.ts";
 import { all, outreachSettings } from "./outreach.ts";
-import { dailyLimit, httpErr, paused, say, spentOn, today } from "./store.ts";
+import { dailyLimit, httpErr, paused, say, spentBy, spentOn, today } from "./store.ts";
 
 export type IssueStatus = "open" | "taken" | "fixed" | "cant" | "rolledBack" | "notice";
 export interface Issue { id: string; key: string; kind: string; title: string; detail: string; fixable: boolean; status: IssueStatus; at: string; updatedAt: string; takenAt?: string; summary?: string; commit?: string }
@@ -36,6 +36,11 @@ export const checkWorking = (p: { where: string; type: string }) => /held|refuse
 const OWNERS = new Set(["held", "sends", "research"]);
 // Issues opened before these rules go to the owner, out of the fixer's reach.
 for (const i of issues(500)) if (["open", "taken"].includes(i.status) && (OWNERS.has(i.kind) || (i.kind === "failures" && checkWorking({ where: i.title, type: "" })))) save({ ...i, fixable: false, status: "notice", updatedAt: nowIso() });
+/** A day's spend past this tells the owner straight away: a normal day with 100 emails is about $10. */
+export const EARLY_USD = 20;
+let alert: (subject: string, text: string) => void = () => {};
+/** How the monitor emails the owner (set by the server, so this file needs no mail code). */
+export const onAlert = (f: typeof alert) => void (alert = f);
 const weekday = (now: Date) => ![0, 6].includes(now.getUTCDay());
 const day = (iso?: string) => (iso ?? "").slice(0, 10);
 
@@ -62,6 +67,13 @@ export function checkHealth(now = new Date()) {
   if (looked.length === 2 && looked.every((x) => /^Looked for leads: 0 new/.test(x.text)) && ready < s.autoLimit * 10) open(`${d}|research-empty`, "research", "Lead research found no new leads twice in a row", `Last two runs: ${looked.map((x) => x.text.replace(/^Looked for leads: /, "")).join(" / ")}. Leads waiting: ${ready}.`, false);
   // 5. only the owner can sort these out: budget, safety stops, the mailbox, a pause
   const limit = dailyLimit();
+  // well before the cap: about twice a normal day. It stops nothing, it only tells the owner, once a day, what used the money.
+  if (limit > EARLY_USD && spentOn() >= EARLY_USD && !db.db.prepare("SELECT 1 FROM company_issues WHERE key = ?").get(`${d}|spend-early`)) {
+    const by = spentBy().map((x) => `${x.what}: $${x.usd.toFixed(2)}`).join("\n");
+    const title = `Today's AI spend passed $${EARLY_USD} ($${spentOn().toFixed(2)} so far)`;
+    open(`${d}|spend-early`, "spend", title, `What used it:\n${by}\n\nNothing was stopped. The daily limit is still $${limit.toFixed(2)}.`, false);
+    alert(title, `What used it so far today:\n${by}\n\nNothing was stopped. Studio keeps going until it reaches your daily limit of $${limit.toFixed(2)}. If this looks wrong, pause Studio in the portal.`);
+  }
   if (limit > 0 && spentOn() >= limit * 0.9) open(`${d}|budget`, "budget", `The AI budget for today is almost used up ($${spentOn().toFixed(2)} of $${limit.toFixed(2)})`, "Raising it is the owner's decision.", false);
   if (s.stopped) open(`${d}|stopped|${s.stopped}`, "stopped", `Automatic sending stopped (${s.stopped})`, "A safety stop. Only the owner switches it on again.", false);
   if (mailSettings().error) open(`${d}|mailbox`, "mailbox", "Studio can't open the mailbox", "Replies and sending wait until it works again.", false);

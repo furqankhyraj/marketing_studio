@@ -589,6 +589,22 @@ test("the monitor opens one issue per problem with counts only; the fixer takes 
   assert.equal([budget.status, budget.fixable].join(), "notice,false");
   while (H.nextIssue()) {} // the fixer never gets the budget
   assert.equal(H.issues().find((i) => i.kind === "budget")!.status, "notice");
+  // well before a high cap, the owner hears what used the money, once a day; nothing stops
+  db.setSetting("companyDailyLimit", "100");
+  const sent: string[][] = [];
+  H.onAlert((subject, text) => sent.push([subject, text]));
+  db.db.prepare("INSERT INTO company_spend(id, run_id, day, usd, what) VALUES('test-spend-2', 'test-run', ?, 14, 'Writing outreach emails')").run(S2.today());
+  db.db.prepare("INSERT INTO company_spend(id, run_id, day, usd, what) VALUES('test-spend-3', 'test-run', ?, 6.5, 'Writing replies')").run(S2.today());
+  H.checkHealth();
+  H.checkHealth();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][0], /passed \$20 \(\$21\.45 so far\)$/);
+  assert.match(sent[0][1], /Writing outreach emails: \$14\.00\nWriting replies: \$6\.50\nOther: \$0\.95/);
+  assert.match(sent[0][1], /Nothing was stopped/);
+  const early = H.issues().find((i) => i.kind === "spend")!;
+  assert.equal([early.status, early.fixable].join(), "notice,false");
+  assert.equal(db.getSetting("companyDailyLimit"), "100"); // the owner's cap, untouched
+  db.db.prepare("DELETE FROM company_spend WHERE id IN ('test-spend', 'test-spend-2', 'test-spend-3')").run();
   db.setSetting("companyDailyLimit", "10");
   O.saveOutreach({ auto: false });
   // a check holding something back is the check working: the owner's, never the fixer's

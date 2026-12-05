@@ -20,7 +20,7 @@ import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from 
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
 import { autoTick } from "./outreach-auto.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
-import { healthTick, issues, nextIssue, reportIssue } from "./health.ts";
+import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
 
@@ -308,6 +308,7 @@ export function registerCompanyRoutes(app: Express) {
 export function startCompanyWorkers() {
   if (workerMode()) return;
   onFailure((subject, t) => void alertOwner(subject, t));
+  onAlert((subject, t) => void alertOwner(subject, t));
   setInterval(() => void reportTick().catch((e) => console.warn("[daily email]", e?.message ?? e)), 60_000).unref?.();
   startCompany();
   recoverMail();
