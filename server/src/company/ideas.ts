@@ -149,6 +149,9 @@ export function improvements(days = 14, now = Date.now()): { days: number; probl
   for (const m of rows<Mail>("company_mail")) if (m.state === "failed" && m.at > since) count("Email that couldn't be sorted", m.why);
   for (const l of rows<Lead & { heldAt?: string }>("company_leads")) if ((l.heldAt ?? "") > since) count("Outreach email held for the owner", l.warning);
   const actors = [...ROLES.map((r) => r.name), "Outreach", "Mail assistant", "Daily email"];
-  for (const e of db.db.prepare("SELECT actor, text FROM company_events WHERE kind = 'failed' AND at > ?").all(since) as any[]) count(`Logged failure: ${actors.includes(e.actor) ? e.actor : "Studio"}`, e.text);
+  for (const e of db.db.prepare("SELECT actor, text FROM company_events WHERE kind = 'failed' AND at > ?").all(since) as any[]) {
+    if (/^Held back after \d+ fixes:/.test(e.text ?? "")) continue; // already counted above as a post held back by the reviewer
+    count(`Logged failure: ${actors.includes(e.actor) ? e.actor : "Studio"}`, e.text);
+  }
   return { days, problems: [...n].map(([k, count]) => ({ where: k.split("|")[0], type: k.split("|")[1], count })).sort((a, b) => b.count - a.count).slice(0, 50) };
 }

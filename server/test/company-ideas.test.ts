@@ -112,3 +112,11 @@ test("improvements give counts and fixed error types, never text from a record",
   assert.ok(r.problems.some((p: any) => p.where === "Outreach email held for the owner" && p.type === "not found, HTTP 404"));
   assert.ok(!/private|jane/i.test(JSON.stringify(r)));
 });
+
+test("a post the reviewer held back is counted once, not again as a logged failure", async () => {
+  s.say("t", "Reviewer", "Held back after 2 fixes: Test hook about Facebook: test notes", "failed");
+  s.say("t", "Reviewer", "Couldn't finish: test reason", "failed");
+  const r = (await job("GET", "/improvements")).body;
+  const reviewer = r.problems.filter((p: any) => p.where === "Logged failure: Reviewer");
+  assert.deepEqual(reviewer, [{ where: "Logged failure: Reviewer", type: "other error", count: 1 }]);
+});
