@@ -50,8 +50,29 @@ const LEAKS = [
   [/sk-ant-|sk-[A-Za-z0-9]{20,}|ghp_|github_pat_|gho_|AKIA[0-9A-Z]{16}|xox[abp]-|-----BEGIN [A-Z ]*PRIVATE KEY/, "a key or token"],
   [/co-authored-by|generated with claude|anthropic\.com/i, "AI attribution"],
 ];
+/** This container's own secrets, by value: never in the clone, a summary, a report or the log. */
+const SECRET_NAMES = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "FIXER_TOKEN", "STUDIO_FIXER_COOLIFY_TOKEN"];
+const SECRETS = SECRET_NAMES.map((k) => (process.env[k] ?? "").trim()).filter((v) => v.length >= 16);
+/** Pieces of each secret, as written and base64- or hex-encoded: a run of 16 characters from any of them gives it away. */
+export function secretPieces(secrets = SECRETS) {
+  const pieces = new Set();
+  for (const s of secrets) {
+    const forms = [s, Buffer.from(s).toString("hex")];
+    for (let o = 0; o < 3; o++) forms.push(Buffer.from(s.slice(o)).toString("base64").replace(/=+$/, "").slice(0, -2));
+    for (const f of forms) for (let i = 0; i + 16 <= f.length; i++) pieces.add(f.slice(i, i + 16));
+  }
+  return [...pieces];
+}
+const PIECES = secretPieces();
+const hasSecret = (text, pieces = PIECES) => pieces.some((p) => text.includes(p));
+/** Takes out anything that looks like one of the secrets, before text leaves the container or reaches the log. */
+export const redact = (text, secrets = SECRETS) => {
+  let t = String(text);
+  for (const s of secrets) t = t.split(s).join("[hidden]");
+  return hasSecret(t, secretPieces(secrets)) ? "[hidden: it held part of a secret]" : t;
+};
 
-const log = (...a) => console.log(new Date().toISOString(), "[fixer]", ...a);
+const log = (...a) => console.log(new Date().toISOString(), "[fixer]", ...a.map((x) => redact(x)));
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
 const git = (dir, ...args) => run("git", ["-c", "safe.directory=*", ...args], { cwd: dir, env: { ...process.env, GIT_SSH_COMMAND: `ssh -i ${KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new` } });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -105,7 +126,7 @@ async function healthy() {
 }
 
 /** What's wrong with the change itself, or undefined: deletes, protected files, leaks, size, a test. Leaves it staged. */
-export function checkDiff(dir) {
+export function checkDiff(dir, pieces = PIECES) {
   const status = git(dir, "status", "--porcelain", "--untracked-files=all").split("\n").filter(Boolean);
   if (!status.length) return "Claude changed nothing";
   const files = status.map((l) => ({ code: l.slice(0, 2), file: l.slice(3).replace(/^"|"$/g, "").split(" -> ").at(-1) }));
@@ -120,7 +141,9 @@ export function checkDiff(dir) {
   const diff = git(dir, "diff", "--cached", "--unified=0");
   const added = diff.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++"));
   const removed = diff.split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---"));
+  if (git(dir, "diff", "--cached", "--numstat").split("\n").some((l) => l.startsWith("-\t-\t"))) return "It adds a binary file, which the gate can't read";
   if (added.length + removed.length > MAX_LINES) return `It changes ${added.length + removed.length} lines, more than ${MAX_LINES}`;
+  if (added.some((l) => hasSecret(l, pieces)) || files.some((f) => hasSecret(f.file, pieces))) return "It adds one of the fixer's own secrets, which must never go into the public repo";
   for (const [re, what] of LEAKS) if (added.some((l) => re.test(l))) return `It adds ${what}, which must never go into the public repo`;
   if (!files.some((f) => f.file.startsWith("server/test/"))) return "It has no test";
 }
@@ -129,15 +152,21 @@ function gate(dir) {
   const bad = checkDiff(dir);
   if (bad) return bad;
   const diff = git(dir, "diff", "--cached", "--unified=0");
-  // the tests, with the image's dependencies
-  for (const d of ["server", "web", "mcp"]) if (fs.existsSync(path.join(DEPS, d, "node_modules"))) fs.symlinkSync(path.join(DEPS, d, "node_modules"), path.join(dir, d, "node_modules"));
-  const t = asAgent("npm", ["test"], path.join(dir, "server"), 20 * 60_000);
-  if (t.status !== 0) return `The tests fail: ${(t.stdout + t.stderr).split("\n").filter((l) => /^(✖|not ok|Error)/.test(l)).slice(0, 3).join(" | ").slice(0, 300) || "see the fixer's log"}`;
-  if (/^diff --git a\/web\//m.test(diff)) {
-    const w = asAgent("npx", ["tsc", "--noEmit", "-p", "."], path.join(dir, "web"), 5 * 60_000);
-    if (w.status !== 0) return `The dashboard doesn't type-check: ${w.stdout.split("\n")[0]?.slice(0, 200)}`;
+  // the tests, with the image's dependencies; the links go again whatever happens, so they're never committed
+  const links = ["server", "web", "mcp"].map((d) => path.join(dir, d, "node_modules"));
+  const unlink = () => links.forEach((l) => fs.rmSync(l, { force: true }));
+  unlink();
+  try {
+    for (const d of ["server", "web", "mcp"]) if (fs.existsSync(path.join(DEPS, d, "node_modules"))) fs.symlinkSync(path.join(DEPS, d, "node_modules"), path.join(dir, d, "node_modules"));
+    const t = asAgent("npm", ["test"], path.join(dir, "server"), 20 * 60_000);
+    if (t.status !== 0) return `The tests fail: ${(t.stdout + t.stderr).split("\n").filter((l) => /^(✖|not ok|Error)/.test(l)).slice(0, 3).join(" | ").slice(0, 300) || "see the fixer's log"}`;
+    if (/^diff --git a\/web\//m.test(diff)) {
+      const w = asAgent("npx", ["tsc", "--noEmit", "-p", "."], path.join(dir, "web"), 5 * 60_000);
+      if (w.status !== 0) return `The dashboard doesn't type-check: ${w.stdout.split("\n")[0]?.slice(0, 200)}`;
+    }
+  } finally {
+    unlink();
   }
-  for (const d of ["server", "web", "mcp"]) fs.rmSync(path.join(dir, d, "node_modules"), { force: true }); // the links only, so they aren't committed
   // the tests ran code Claude wrote: what gets committed must be exactly what was checked above
   git(dir, "add", "-A");
   if (git(dir, "diff", "--cached", "--unified=0") !== diff) return "Files changed while the tests ran";
@@ -151,7 +180,8 @@ Details: ${i.detail}
 
 Rules:
 - Find the cause in the code and make the smallest change that fixes it, with a test in server/test that fails without the fix.
-- Run the tests. They must all pass.
+- You can't run commands. When you finish, a separate step runs the tests and, if any fail, tells you which, once.
+- Read only inside this folder. Never read or write anything about your own environment, process or settings.
 - Never delete or rename a file. Never change package.json files, the Dockerfile, scripts/, or these files, which only a person may change: the fact check, the human-feel check, the bank and fintech rule, sending limits, budget, mailbox, sign-in, keys (server/src/company/owner-only.ts, human-check.ts, outreach*.ts, lead-site.ts, lead-source.ts, mail-text.ts, mailbox.ts, send-email.ts, store.ts, agent.ts, harness.ts, health.ts, approvals.ts, ebook-orders.ts, ideas.ts, guard.ts, and server/src/{approvals,hosted,accounts,vault,llm,config,cloud-config,index,db}.ts). If the fix needs one of them, don't change anything: write why in CANT.txt.
 - Never loosen a check, a limit or a budget, even outside those files.
 - No real email addresses, phone numbers, names of real businesses or people, keys or tokens in code or tests: neutral test data marked as test data, with example.com or example.test addresses.
@@ -166,26 +196,39 @@ async function main() {
   const { issue } = await studio("next");
   if (!issue) return log("Nothing to fix");
   log("Taking", issue.id, issue.title);
-  const report = (status, summary, commit) => studio(`${issue.id}/report`, { status, summary: String(summary).slice(0, 600), commit }).catch((e) => log("Couldn't report:", e.message));
+  const report = (status, summary, commit) => studio(`${issue.id}/report`, { status, summary: redact(summary).slice(0, 600), commit }).catch((e) => log("Couldn't report:", e.message));
   const dir = path.join(WORK, issue.id);
   fs.rmSync(dir, { recursive: true, force: true });
   try {
     git(WORK, "clone", "--depth", "50", REPO, dir);
     const base = git(dir, "rev-parse", "HEAD").trim();
     run("chown", ["-R", `${AGENT_USER}:${AGENT_USER}`, dir]);
-    // Claude, as a user that can't read the key or the token, with file tools and the tests only
+    // Claude, as a user that can't read the deploy key or the Coolify token. It holds the Claude login in its environment,
+    // so it gets file tools only, kept out of /proc and its own settings: no shell, so nothing it writes ever runs while
+    // the login is there. The tests run later, as the same user with no login at all. Its output is never logged.
     const creds = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"].filter((k) => process.env[k]).map((k) => `${k}=${process.env[k]}`);
-    const c = asAgent("claude", ["-p", PROMPT(issue), "--model", MODEL, "--max-budget-usd", RUN_USD, "--permission-mode", "acceptEdits",
-      "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash(npm test),Bash(npx tsx --test:*),Bash(git diff:*),Bash(git status:*)",
-      "--disallowedTools", "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*),Bash(git push:*),Bash(git commit:*),Bash(rm:*)"], dir, 45 * 60_000, [...creds, "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"]);
-    if (c.status !== 0) return await report("cant", `Claude stopped without finishing (exit ${c.status})`);
+    const OFF = ["//proc/**", "//sys/**", "//etc/**", "//root/**", "//state/**", "//deps/**", `//home/${AGENT_USER}/**`, "~/**"];
+    const claude = (prompt) => asAgent("claude", ["-p", prompt, "--model", MODEL, "--max-budget-usd", RUN_USD, "--permission-mode", "acceptEdits",
+      "--allowedTools", "Read,Edit,Write,Glob,Grep",
+      "--disallowedTools", ["Bash", "WebFetch", "WebSearch", "Task", "NotebookEdit", ...OFF.flatMap((p) => [`Read(${p})`, `Edit(${p})`])].join(",")],
+      dir, 45 * 60_000, [...creds, "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"]).status;
     const cant = path.join(dir, "CANT.txt");
-    if (fs.existsSync(cant)) return await report("cant", fs.readFileSync(cant, "utf8").trim() || "Claude couldn't fix it");
     const summaryFile = path.join(dir, "FIX_SUMMARY.txt");
-    const summary = fs.existsSync(summaryFile) ? fs.readFileSync(summaryFile, "utf8").replace(/\s+/g, " ").trim().slice(0, 400) : "";
-    fs.rmSync(summaryFile, { force: true });
-    const bad = gate(dir);
+    let summary = "";
+    let bad;
+    for (let round = 0; round < 2; round++) {
+      const exit = claude(round === 0 ? PROMPT(issue) : `${PROMPT(issue)}\n\nYou already changed the code, but the tests fail: ${bad}\nFix that. Same rules.`);
+      if (exit !== 0) return await report("cant", `Claude stopped without finishing (exit ${exit})`);
+      if (fs.existsSync(cant)) return await report("cant", fs.readFileSync(cant, "utf8").trim() || "Claude couldn't fix it");
+      if (fs.existsSync(summaryFile)) summary = fs.readFileSync(summaryFile, "utf8").replace(/\s+/g, " ").trim().slice(0, 400);
+      fs.rmSync(summaryFile, { force: true });
+      bad = gate(dir);
+      if (!bad || !bad.startsWith("The tests fail")) break;
+      git(dir, "reset", "-q"); // unstaged again, so Claude's next round is checked the same way
+      run("chown", ["-R", `${AGENT_USER}:${AGENT_USER}`, dir]);
+    }
     if (bad) return await report("cant", `The gate refused the fix: ${bad}`);
+    if (hasSecret(summary)) summary = "";
     git(dir, "-c", "user.name=Studio fixer", "-c", "user.email=fixer@studio.invalid", "commit", "-q", "-m", `Fixer: ${issue.title.slice(0, 120)}${summary ? `\n\n${summary}` : ""}`);
     const sha = git(dir, "rev-parse", "HEAD").trim();
     git(dir, "push", "origin", "HEAD:main"); // fast-forward only: refused if main moved meanwhile

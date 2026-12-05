@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 
 for (const [k, v] of Object.entries({ STUDIO_URL: "http://127.0.0.1:1", FIXER_TOKEN: "t", STUDIO_FIXER_SSH_KEY: "/nonexistent", COOLIFY_API_URL: "http://127.0.0.1:1/api/v1", STUDIO_FIXER_COOLIFY_TOKEN: "t" })) process.env[k] ??= v;
-const { checkDiff } = await import("../../scripts/fixer/run.mjs");
+const { checkDiff, secretPieces, redact } = await import("../../scripts/fixer/run.mjs");
 
 function repo(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
@@ -59,4 +59,28 @@ test("the gate refuses deletes, protected files, other places, leaks and a fix w
   d = repo();
   edit(d, "server/src/company/thing.ts", "export const a = 3;\n");
   assert.match(checkDiff(d), /no test/);
+});
+
+test("the fixer's own secrets never reach the clone, a report or the log, even in pieces or encoded", () => {
+  const secret = "test-only-0123456789-abcdefghijklmnop-not-a-real-login"; // made up for this test
+  const pieces = secretPieces([secret]);
+  for (const line of [`const t = "${secret}";`, `// ${secret.slice(10, 30)}`, `const b = "${Buffer.from(secret).toString("base64")}";`, `const h = "${Buffer.from(secret).toString("hex")}";`]) {
+    const d = repo();
+    edit(d, "server/src/company/thing.ts", `${line}\n`);
+    edit(d, "server/test/thing.test.ts", "// test\n// more\n");
+    assert.match(checkDiff(d, pieces), /fixer's own secrets/, line);
+  }
+  const d = repo();
+  edit(d, "server/src/company/thing.ts", "export const a = 2;\n");
+  edit(d, "server/test/thing.test.ts", "// test: a is 2\n");
+  assert.equal(checkDiff(d, pieces), undefined);
+  assert.equal(redact(`It failed with ${secret} in it`, [secret]), "It failed with [hidden] in it");
+  assert.match(redact(`part: ${secret.slice(5, 40)}`, [secret]), /^\[hidden/);
+  assert.equal(redact("Nothing secret here", [secret]), "Nothing secret here");
+});
+test("the gate refuses binary files", () => {
+  const d = repo();
+  edit(d, "server/src/company/thing.ts", "export const a = 2;\n");
+  fs.writeFileSync(path.join(d, "server/test/blob.bin"), Buffer.from([0, 1, 2, 0, 255, 0]));
+  assert.match(checkDiff(d), /binary file/);
 });

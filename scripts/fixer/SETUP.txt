@@ -21,7 +21,9 @@ Budget, safety stops, the mailbox and a pause are never given to the fixer: they
    - `STUDIO_FIXER_COOLIFY_TOKEN`: read and deploy. Coolify can't limit a token to one app, so `run.mjs` has Studio's app id
      written in and never deploys anything else
    - `FIXER_TOKEN`: a new random value, 32+ characters. Set the same value as `STUDIO_FIXER_TOKEN` in the Studio app's env, then redeploy Studio
-   - `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: the fixer's own Claude login, as the owner decides
+   - `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: the fixer's own Claude login, as the owner decides. Claude gets it in its
+     environment but has file tools only (no shell, no web, no /proc, /etc or its home folder), the tests run without it, and the
+     gate refuses any change, summary or log line holding any 16 characters of it, as written or base64/hex encoded
 3. Other env: `STUDIO_URL` (https://studio.douzetech.com), `COOLIFY_API_URL` (ending in /api/v1), `FIXER_SITES` (comma-separated URLs that must answer 200 after a deploy). Optional: `FIXER_MODEL`, `FIXER_RUN_USD` (default 3).
 4. Volumes: `/state` (keeps the day's deploy count) and `/work` (scratch).
 5. Run it detached with restart=always, mem_limit 1.5g and cpus 1, so a test run can't slow the other apps. `docker logs` shows each hour's result.
