@@ -79,7 +79,7 @@ const go = async (minutes = 6) => {
   await O.outreachTick();
   await A.autoNext();
 };
-const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", offer: "Website chat", line: "We can add a website chat that answers common questions.", subject: "Chat for parents" };
+const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", offer: "Website chat", line: "We can add a website chat that answers common questions.", ask: "Shall I show you how it would look?", subject: "Chat for parents" };
 const write = (x: object = {}) => (api.mail = (p) => (/^You draft|Draft the first email/m.test(p) ? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would a website chat help?" } : { ...GOOD, ...x }));
 const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
@@ -332,17 +332,39 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   };
   const good = await sent("Amber Eyes");
   assert.equal(good.subject, "Chat for parents");
-  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\.\n\nWe can add a website chat that answers common questions\.\n\nWould you like to hear more\?$/);
+  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\. We can add a website chat that answers common questions\.\n\nShall I show you how it would look\?$/);
   assert.match(good.proof!, /every Saturday/);
-  facts({ aboutThem: "yes", quote: "" }, 3); // the checker takes our sentence for a claim about them
-  assert.match((await sent("Beryl Eyes")).body!, /\n\nHere's something we do: website chat\.\n\n/);
+  facts({ aboutThem: "yes", quote: "" }, 2); // the checker takes our sentence for a claim about them: code made sure it isn't
+  assert.match((await sent("Beryl Eyes")).body!, / We can add a website chat that answers common questions\.\n\n/);
   facts({ aboutThem: "yes", quote: "" }, 4);
   assert.match((await sent("Coral Eyes")).subject!, /^(Website chat\?|Idea: website chat)$/);
   facts();
-  write({ line: "We can answer your patients.", subject: "URGENT: your booking" });
-  const l = await sent("Denim Eyes");
-  assert.match(l.body!, /something we do: website chat\./);
-  assert.match(l.subject!, /ebsite chat/);
+  write({ subject: "URGENT: your booking" });
+  assert.match((await sent("Denim Eyes")).subject!, /ebsite chat/);
+  // a line that says anything about them is never used: the writer must try again
+  let n = 0;
+  api.mail = (p) => ({ ...GOOD, line: n++ ? GOOD.line : "We can answer your patients." });
+  const dusk = lead("Dusk Eyes", { offer: "Online booking; Website chat" });
+  await go();
+  assert.match(O.get(dusk).warning!, /only about the service/);
+  O.change(dusk, { autoAt: undefined }); // as on the next day
+  await go(11);
+  assert.match(O.get(dusk).sentText!, /We can add a website chat/);
+  assert.equal(n, 2);
+  write();
+  // the human-feel check: a draft that reads as machine-written is written again, and held if it still does
+  const tell = (p: string) => ({ tells: [{ quote: "every Saturday", why: "Test data: sounds like a template" }, { quote: "not in the email", why: "Test data: a guess" }] });
+  let human = 0;
+  api.human = (p) => (human++ ? { tells: [] } : tell(p));
+  await sent("Fern Eyes");
+  assert.equal(human, 2);
+  api.human = tell;
+  const robot = lead("Gale Eyes");
+  await go();
+  assert.equal(O.get(robot).state, "drafted");
+  assert.match(O.get(robot).warning!, /reads as if a machine wrote it: “every Saturday”: Test data: sounds like a template$/); // a quote that isn't in the email is dropped
+  O.change(robot, { skip: "Test data" });
+  api.human = undefined;
   write({ offer: "Free glasses" }); // never anything that isn't on the list
   const id = lead("Ebony Eyes");
   await go();

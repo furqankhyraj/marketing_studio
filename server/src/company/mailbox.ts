@@ -17,6 +17,7 @@ import { llmMode } from "../llm.ts";
 import { seal, unseal } from "../vault.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
+import { aiTells, machineLike } from "./human-check.ts";
 import { draftProblem, GAP, offeredNo, ownWords, refuses, replyHtml, saysNo } from "./mail-text.ts";
 import { httpErr, paused, say, WaitError } from "./store.ts";
 
@@ -304,22 +305,28 @@ async function draft(c: Config, m: Mail) {
   const email = `From: ${m.name} <${m.from}>\nDate: ${m.date}\nSubject: ${m.subject}\n${m.files.length ? `Attachments (not opened): ${m.files.join(", ")}\n` : ""}\n${m.text.slice(0, 12_000)}`;
   const tag = `email-${nanoid(10)}`; // the sender can't guess it, so can't close it
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
-  const w = await runAgent<any>(run, {
+  const ask = (again = "") => runAgent<any>(run, {
     system: SYSTEM,
     schema: SCHEMA,
-    prompt: `The owner is ${c.name || c.address}.\n\n<facts>\n${known || "None. Leave gaps."}\n</facts>\n\n<order>\n${order || "None that we know of."}\n</order>\n\n${talk.map((s) => `<${s.us ? "us" : "them"}-${tag} date="${s.at}">\n${s.text}\n</${s.us ? "us" : "them"}-${tag}>\n\n`).join("")}The new email:\n<${tag}>\n${email}\n</${tag}>\n\nSort this email, and draft the reply if it needs one.`,
+    prompt: `The owner is ${c.name || c.address}.\n\n<facts>\n${known || "None. Leave gaps."}\n</facts>\n\n<order>\n${order || "None that we know of."}\n</order>\n\n${talk.map((s) => `<${s.us ? "us" : "them"}-${tag} date="${s.at}">\n${s.text}\n</${s.us ? "us" : "them"}-${tag}>\n\n`).join("")}The new email:\n<${tag}>\n${email}\n</${tag}>\n\nSort this email, and draft the reply if it needs one.${again}`,
     check: (x) => {
       const bad = x.sort === "reply" && x.stop === "no" ? draftProblem(x.reply, `${known}\n${order}\n${ours}`, `${email}\n${theirs}`) : undefined;
       if (bad) throw new Error(bad);
       return x;
     },
   }, () => true);
+  let w = await ask();
+  let tells = w.sort === "reply" && w.stop === "no" ? await aiTells(w.reply, `${m.name}, who wrote the email`) : [];
+  if (tells.length) {
+    const x = await ask(`\n\nA reader said your last draft reads as if a machine wrote it. Write it again, as the owner would write it themselves:\n${tells.map((t) => `- ${t}`).join("\n")}\n\nYour last draft:\n${w.reply}`);
+    if (x.sort === "reply" && x.stop === "no") [w, tells] = [x, await aiTells(x.reply, `${m.name}, who wrote the email`)];
+  }
   const cost = run.costUsd;
   if (w.stop === "yes") {
     put({ ...m, cost, state: "stop", why: w.why });
     return bar(m, w.why);
   }
-  put({ ...m, cost, state: w.sort, why: w.why, draft: w.sort === "reply" ? w.reply.trim() : undefined });
+  put({ ...m, cost, state: w.sort, why: w.why, draft: w.sort === "reply" ? w.reply.trim() : undefined, warning: tells.length ? `${machineLike(tells)}. Change that before you send it` : undefined });
   if (m.lead && w.order === "yes" && w.sort !== "junk") ordered(m);
   if (w.sort !== "reply") return;
   put({ ...get(m.id), standing: standing(m) });

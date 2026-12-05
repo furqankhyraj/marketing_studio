@@ -433,7 +433,7 @@ function Brief({ brandId, onSaved }: { brandId: string; onSaved?: () => void }) 
 // ---------- approvals ----------
 const YES: Record<ApprovalItem["kind"], string> = { publish: "Approve and schedule", plan: "Approve plan", spend: "Approve spending", message: "Approve and send", delete: "Approve deletion", deploy: "Make it live" };
 /** People who wait for an answer come first. */
-const GROUPS: [string, string][] = [["mail", "Email replies"], ["ebook", "E-books to deliver"], ["post", "Posts"], ["plan", "Plans"], ["idea", "Studio updates"], ["outreach", "Outreach emails"], ["", "Other"]];
+const GROUPS: [string, string][] = [["mail", "Email replies"], ["ebook", "E-books to deliver"], ["post", "Posts"], ["plan", "Plans"], ["idea", "Changes to Studio"], ["outreach", "Outreach emails"], ["", "Other"]];
 const groupOf = (i: ApprovalItem) => (GROUPS.some(([g]) => g === i.source) ? i.source : "");
 const A_FEW = 3; // of each group, when all are shown
 function Approvals({ onChange, only }: { onChange: () => void; only?: string }) {

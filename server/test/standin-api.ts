@@ -4,7 +4,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-export interface StandIn { url: string; requests: any[]; ask: any[]; mail?: (prompt: string) => object; facts?: (prompt: string) => object; any?: (system: string, prompt: string) => object | undefined; fail: (status: number) => void; delayMs: number; close: () => void }
+export interface StandIn { url: string; requests: any[]; audits: any[]; ask: any[]; mail?: (prompt: string) => object; facts?: (prompt: string) => object; human?: (prompt: string) => object; any?: (system: string, prompt: string) => object | undefined; fail: (status: number) => void; delayMs: number; close: () => void }
 const dates = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.now() + (5 + i * 3) * 86400_000).toISOString().slice(0, 10));
 const IDEAS = [
   { pillar: "Planning", idea: "Plan the week in ten minutes", head: "Plan your week in ten minutes", text: "Test data: one list, one calendar, one reminder." },
@@ -16,7 +16,7 @@ const keysIn = (prompt: string) => [...new Set([...prompt.matchAll(/"key": "(p\d
 export async function startStandIn(port = 0): Promise<StandIn> {
   let failNext = 0;
   let rejected = false;
-  const self: StandIn = { url: "", requests: [], ask: [], fail: (s) => void (failNext = s), delayMs: 0, close: () => srv.close() };
+  const self: StandIn = { url: "", requests: [], audits: [], ask: [], fail: (s) => void (failNext = s), delayMs: 0, close: () => srv.close() };
   const answer = (b: any): any => {
     const role = /You are the (\w+)/.exec(b.system)?.[1];
     const prompt: string = b.messages[0].content[0].text;
@@ -25,6 +25,7 @@ export async function startStandIn(port = 0): Promise<StandIn> {
     if (b.system.startsWith("You sort one email")) return { order: "no", ...(self.mail?.(prompt) ?? { sort: "reply", why: "Test data: asks a question", stop: "no", reply: "Hi,\n\nYes, we do. The price is [[price]]." }) };
     if (b.system.startsWith("You draft one first email")) return self.mail?.(prompt) ?? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would online booking help your customers?" };
     if (b.system.startsWith("You fill in the parts of a short first email from a small agency")) return self.mail?.(prompt) ?? {};
+    if (b.system.startsWith("You read one piece of writing")) return self.human?.(prompt) ?? { tells: [] };
     if (b.system.startsWith("You check a first email")) return self.facts?.(prompt) ?? { sentences: [] };
     const done = (x: object, summary: string) => ({ ...x, summary: `Test data: ${summary}`, questions: self.ask.splice(0) });
     const doc = (title: string) => `# ${title}\n\nTEST DATA, not real research or advice.\n\n${"- A sample finding with a placeholder source (unverified).\n".repeat(6)}`;
@@ -54,7 +55,7 @@ export async function startStandIn(port = 0): Promise<StandIn> {
     req.on("data", (d) => (raw += d));
     req.on("end", async () => {
       const body = JSON.parse(raw || "{}");
-      self.requests.push(body);
+      (body.system?.startsWith("You read one piece of writing") ? self.audits : self.requests).push(body); // the human-feel check is counted apart
       if (self.delayMs) await new Promise((r) => setTimeout(r, self.delayMs));
       if (failNext) {
         res.writeHead(failNext, { "Content-Type": "application/json" });

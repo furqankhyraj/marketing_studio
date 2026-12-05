@@ -110,7 +110,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
               <summary className="cursor-pointer font-medium">Last 7 days</summary>
               <div className="mt-2 overflow-x-auto">
                 <table className="text-start tabular-nums">
-                  <thead className="text-zinc-500"><tr>{["Day", "Found", "Sent", "Held", "Replies", "Sales"].map((h) => <th key={h} className="whitespace-nowrap py-1 pe-5 text-start font-normal">{h}</th>)}</tr></thead>
+                  <thead className="text-zinc-500"><tr>{["Day", "Found", "Sent", "Held for you", "Replies", "Sales"].map((h) => <th key={h} className="whitespace-nowrap py-1 pe-5 text-start font-normal">{h}</th>)}</tr></thead>
                   <tbody>{v.days.map((d) => <tr key={d.day}><td className="whitespace-nowrap py-1 pe-5">{new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</td>{[d.found, d.sent, d.held, d.replies, d.sales].map((n, i) => <td key={i} className="py-1 pe-5">{n}</td>)}</tr>)}</tbody>
                 </table>
               </div>
@@ -249,7 +249,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
         )}
         {paid !== undefined ? (
           <section className="space-y-4">
-            <Field label="What did they pay?" hint="Like “$350, e-book”. You can leave it empty"><Input autoFocus dir="auto" value={paid} maxLength={100} onChange={(e) => setPaid(e.target.value)} aria-label="What did they pay?" /></Field>
+            <Field label="What did they pay?" hint="For example: $350, e-book. You can leave it empty"><Input autoFocus dir="auto" value={paid} maxLength={100} onChange={(e) => setPaid(e.target.value)} aria-label="What did they pay?" /></Field>
             <div className="flex gap-2"><Button variant="primary" loading={busy === "sale"} disabled={!!busy} onClick={() => patch("sale", { sale: { paid } }, "Saved as a sale")}>Save</Button><Button variant="ghost" onClick={() => setPaid(undefined)}>Cancel</Button></div>
           </section>
         ) : l.sale ? (

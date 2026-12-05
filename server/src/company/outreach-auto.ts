@@ -16,6 +16,7 @@ import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./out
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
+import { aiTells, machineLike } from "./human-check.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
@@ -77,6 +78,9 @@ async function check(l: Lead, list: string[], site: string): Promise<Checked[]> 
 }
 const factCheck = async (l: Lead, list: string[], site: string) => faults(list, await check(l, list, site), site, l.name).find(Boolean);
 
+/** Why the email reads as machine-written, or undefined. */
+const human = async (w: { subject: string; body: string }, reader: string) => ((t) => (t.length ? machineLike(t) : undefined))(await aiTells(`Subject: ${w.subject}\n\n${w.body}`, reader, () => !off()));
+
 // ---------- one email ----------
 let busy = false;
 let wait = 0;
@@ -126,16 +130,19 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   if (bookIdea(l)) {
     if (why) return { skip: why }; // without their website there is nothing true to write
     const { claims, ...w } = await composeBook(l, { ...site!, text: text! });
-    return { w, why: await factCheck(l, claims, text!) };
+    return { w, why: (await factCheck(l, claims, text!)) ?? (await human(w, "a business coach")) };
   }
   if (why) return { w: await compose(l), why };
   let first: string | undefined;
   for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
     const p = await writeParts(l, text!, last);
     const r = judge(p, await check(l, claims(p), text!), text!, l.name);
-    if (!n) first = r.why;
-    if (!r.why || n === REWRITES) return { w: email(r.parts, l.name, text!), why: r.why, first };
-    last = { ...p, why: r.why };
+    const w = email(r.parts, l.name, text!);
+    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, () => !off());
+    const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
+    if (!n) first = why;
+    if (!why || n === REWRITES) return { w, why, first };
+    last = { ...p, why };
   }
 }
 async function handle(l: Lead, now: number) {
@@ -155,7 +162,7 @@ async function followUp(l: Lead, now: number) {
   change(l.id, { autoAt: nowIso(), warning: undefined });
   const site = await readSite(l.website);
   const w = await composeFollowUp(l);
-  const why = site.noSales ? "Their website says no sales emails" : await factCheck(l, w.claims, site.text.slice(0, TEXT));
+  const why = site.noSales ? "Their website says no sales emails" : (await factCheck(l, w.claims, site.text.slice(0, TEXT))) ?? (await human(w, "a business coach"));
   failed = 0;
   const fresh = get(l.id);
   if (fresh.state !== "sent" || !due(fresh, now) || off()) return;

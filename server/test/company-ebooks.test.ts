@@ -82,7 +82,7 @@ test("the first email relies on a passage of their website and mentions a sample
   await draft("Coach Sample");
   const l = of("Coach Sample");
   assert.equal(l.state, "drafted");
-  assert.match(l.body!, /^Hi Pat,\n\nYour work helps family bakeries plan their week\.\n\nHere's an idea: a short e-book called "The Calm Week"/);
+  assert.match(l.body!, /^Hi Pat,\n\nYour work helps family bakeries plan their week\.\n\nI think a short e-book called "The Calm Week" would suit you/);
   assert.doesNotMatch(l.body!, /sample/i);
   assert.match((await seen("Coach Sample"))!.warning!, /Their website must still say: “We help family bakeries/);
   await later();
@@ -160,7 +160,7 @@ test("a ticked type is automatic: coaches are found, written to and followed up 
   mock.timers.setTime(Date.parse("2027-01-06T15:30:00Z"));
   for (let i = 0; i < 4 && of("Fine Coaching").state === "new"; i++) await run();
   assert.equal(of("Fine Coaching").state, "sent", of("Fine Coaching").warning);
-  assert.match(of("Fine Coaching").sentText!, /We've made a sample called "Test Book", with 14 pages\./);
+  assert.match(of("Fine Coaching").sentText!, /We've made a 14-page sample called "Test Book"\./);
   assert.match(checked.at(-1)!, /1\. Your work helps family bakeries plan their week\.\n2\. Your work is for bakery owners\.\n3\. We can write/);
   const after1 = server.delivered.length;
   assert.ok(after1 > n);
