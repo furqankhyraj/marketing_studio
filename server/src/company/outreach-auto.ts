@@ -21,7 +21,8 @@ import { claims, email, judge, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
-const FEW = 50; // fewer usable leads than this: look for more
+const READY_DAYS = 10; // research keeps this many days of sending ready, at the owner's daily number
+const few = () => Math.max(50, outreachSettings().autoLimit * READY_DAYS); // fewer usable leads than this: look for more
 const VISITS = 500; // websites a day, for research
 const REWRITES = 2; // after the first version fails the fact check
 const TEXT = 20_000; // characters of their website an email is checked against
@@ -179,16 +180,18 @@ async function release(next: Lead, why: string | undefined, now: number) {
 
 // ---------- new leads ----------
 let searching = false;
-/** Once a day: fills in what is missing about the leads we have, then looks for new ones when few are usable. Costs nothing: no Claude here. */
+/** Once a day, weekends too: fills in what is missing about the leads we have, then looks for new ones when few are usable. Costs nothing: no Claude here,
+ * and sends nothing, so it runs while automatic sending is off. Pausing the agents stops it. */
 export async function research() {
-  if (searching || off() || workerMode() || db.getSetting("companyLeadSearch") === today()) return;
+  if (searching || paused() || workerMode() || db.getSetting("companyLeadSearch") === today()) return;
   searching = true;
   db.setSetting("companyLeadSearch", today());
   let visits = 0;
   let filled = 0;
   let found = 0;
-  const done = () => visits >= VISITS || !!off();
-  const enough = () => done() || all().filter(usable.is).length >= FEW;
+  const done = () => visits >= VISITS || paused();
+  const target = few();
+  const enough = () => done() || all().filter(usable.is).length >= target;
   try {
     // first the leads we already have, but know too little about
     for (const { id } of all("new").filter((l) => !l.readAt && !l.skip && ownDomain(l.website) && (l.country === "UK" || l.country === "US") && (!l.email || (l.country === "UK" && !l.company)))) {

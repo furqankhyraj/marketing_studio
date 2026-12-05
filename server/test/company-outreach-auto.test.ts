@@ -251,9 +251,9 @@ test("bounces, complaints and refusals stop it, and a no opts the lead out at on
   assert.ok(v.days.some((d) => d.held) && v.days.some((d) => d.sent));
 });
 
-test("research completes known leads and adds similar businesses from open data, only with what their own site says", async () => {
+test("research completes known leads and adds similar businesses from open data, only with what their own site says, with sending switched off too", async () => {
   mock.timers.setTime(Date.parse("2026-12-10T15:00:00Z"));
-  await M.mailTick();
+  O.saveOutreach({ auto: false });
   const old = add({ name: "Romeo Eyes", country: "UK", website: "https://romeo.example" });
   sites["romeo.example"] = page("Romeo Eyes", `<a href="/contact">Contact</a> Website by Other Studio Ltd`);
   sites["romeo.example/contact"] = page("Romeo Eyes", `<a href="mailto:hello@romeo.example">Write to us</a> jane.sample@romeo.example. Company number 00000001`);
@@ -272,6 +272,11 @@ test("research completes known leads and adds similar businesses from open data,
   const n = visited.length;
   await A.research(); // once a day
   assert.equal(visited.length, n);
+  db.setSetting("companyPaused", "true");
+  mock.timers.setTime(Date.parse("2026-12-11T15:00:00Z"));
+  await A.research(); // paused agents: nothing
+  assert.equal(visited.length, n);
+  db.setSetting("companyPaused", "false");
 });
 
 test("an error shows on the lead at once, the owner hears about several in a row, and a restart lets them be tried again", async () => {
@@ -300,9 +305,9 @@ test("an error shows on the lead at once, the owner hears about several in a row
   O.saveOutreach({ auto: false });
 });
 
-test("with enough leads ready, research still completes known ones, up to 500 websites a day, but adds no new ones", async () => {
+test("with ten days of sending ready, research still completes known ones, up to 500 websites a day, but adds no new ones", async () => {
   mock.timers.setTime(Date.parse("2026-12-16T15:00:00Z"));
-  on();
+  on({ autoLimit: 5 });
   await M.mailTick();
   for (let i = 0; i < 50; i++) lead(`Ready${i} Eyes`);
   for (let i = 0; i < 510; i++) lead(`Gap${i} Eyes`, { email: "" });
@@ -318,6 +323,10 @@ test("with enough leads ready, research still completes known ones, up to 500 we
   await A.research();
   assert.equal(gaps().filter((l) => l.readAt).length, 510);
   assert.equal(looked, 0);
+  on({ autoLimit: 6 }); // ten days of 6 a day is more than the 50 ready: look for more
+  mock.timers.setTime(Date.parse("2026-12-18T15:00:00Z"));
+  await A.research();
+  assert.ok(looked > 0);
 });
 
 test("our own words never hold an email: a refused subject or offer sentence is replaced by the service on the list", async () => {
