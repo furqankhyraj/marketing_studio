@@ -576,6 +576,10 @@ test("the monitor opens one issue per problem with counts only; the fixer takes 
   assert.equal(H.issues().find((i) => i.kind === "budget")!.status, "notice");
   db.setSetting("companyDailyLimit", "10");
   O.saveOutreach({ auto: false });
+  // a check holding something back is the check working: the owner's, never the fixer's
+  assert.ok(H.checkWorking({ where: "Post held back by the reviewer", type: "failed its checks" }));
+  assert.ok(H.checkWorking({ where: "Post: reel", type: "failed its checks" }));
+  assert.ok(!H.checkWorking({ where: "Post: reel", type: "rendering problem" }));
 });
 
 test("the fixer's token opens only the fixer's endpoints", async () => {

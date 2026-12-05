@@ -39,8 +39,8 @@ const MAX_LINES = 400;
 /** Never changed by the fixer: the checks that keep email honest and safe, limits, money, keys, sign-in, and the fixer itself. */
 const PROTECTED = [
   /^scripts\/fixer\//, /^Dockerfile/, /(^|\/)package(-lock)?\.json$/, /^\.github\//, /^\.claude\//, /(^|\/)\.env/,
-  /^server\/src\/company\/(owner-only|human-check|outreach-auto|outreach-write|outreach|outreach-books|outreach-coaches|lead-site|lead-source|mail-text|mailbox|send-email|guard|store|agent|harness|health|approvals|ebook-orders|ideas)\.ts$/,
-  /^server\/src\/(approvals|hosted|accounts|vault|llm|config|cloud-config|index|db)\.ts$/,
+  /^server\/src\/company\/(owner-only|human-check|outreach[\w-]*|lead-site|lead-source|mail-text|mailbox|send-email|guard|store|agent|harness|health|approvals|ebook-orders|ebooks|ebook-client|ideas|social|roles)\.ts$/,
+  /^server\/src\/(approvals|hosted|accounts|vault|llm|config|cloud-config|index|db|copy)\.ts$/,
   /^server\/test\/(standin-api|mail-standin)\.ts$/,
 ];
 const ROOTS = /^(server\/src|server\/test|web\/src|mcp\/src|shared)\//;
@@ -183,8 +183,8 @@ Rules:
 - Find the cause in the code and make the smallest change that fixes it, with a test in server/test that fails without the fix.
 - You can't run commands. When you finish, a separate step runs the tests and, if any fail, tells you which, once.
 - Read only inside this folder. Never read or write anything about your own environment, process or settings.
-- Never delete or rename a file. Never change package.json files, the Dockerfile, scripts/, or these files, which only a person may change: the fact check, the human-feel check, the bank and fintech rule, sending limits, budget, mailbox, sign-in, keys (server/src/company/owner-only.ts, human-check.ts, outreach*.ts, lead-site.ts, lead-source.ts, mail-text.ts, mailbox.ts, send-email.ts, store.ts, agent.ts, harness.ts, health.ts, approvals.ts, ebook-orders.ts, ideas.ts, guard.ts, and server/src/{approvals,hosted,accounts,vault,llm,config,cloud-config,index,db}.ts). If the fix needs one of them, don't change anything: write why in CANT.txt.
-- Never loosen a check, a limit or a budget, even outside those files.
+- Never delete or rename a file. Never change package.json files, the Dockerfile, scripts/, or these files, which only a person may change: the fact check, the human-feel check, the post reviewer, the e-book checker, the bank and fintech rule, sending limits, budget, mailbox, sign-in, keys (server/src/company/owner-only.ts, human-check.ts, outreach*.ts, lead-site.ts, lead-source.ts, mail-text.ts, mailbox.ts, send-email.ts, store.ts, agent.ts, harness.ts, health.ts, approvals.ts, ebook-orders.ts, ebooks.ts, ebook-client.ts, ideas.ts, social.ts, roles.ts, guard.ts, and server/src/{approvals,hosted,accounts,vault,llm,config,cloud-config,index,db,copy}.ts). If the fix needs one of them, don't change anything: write why in CANT.txt.
+- Never loosen a check, a limit or a budget, even outside those files. Something held back or refused by a check is the check working: if that's the whole problem, write so in CANT.txt.
 - No real email addresses, phone numbers, names of real businesses or people, keys or tokens in code or tests: neutral test data marked as test data, with example.com or example.test addresses.
 - Don't commit or push: a separate step checks your change and does that.
 - When done, write one plain sentence for the owner in FIX_SUMMARY.txt: what was wrong and what changed. If you can't fix it, write the reason in CANT.txt instead.

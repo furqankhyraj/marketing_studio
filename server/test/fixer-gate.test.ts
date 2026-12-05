@@ -84,3 +84,12 @@ test("the gate refuses binary files", () => {
   fs.writeFileSync(path.join(d, "server/test/blob.bin"), Buffer.from([0, 1, 2, 0, 255, 0]));
   assert.match(checkDiff(d), /binary file/);
 });
+
+test("the post reviewer, copy lint and e-book checks are a person's to change", () => {
+  for (const f of ["server/src/company/social.ts", "server/src/company/roles.ts", "server/src/copy.ts", "server/src/company/ebooks.ts", "server/src/company/ebook-client.ts", "server/src/company/outreach-try.ts"]) {
+    const d = repo();
+    edit(d, f, "// loosened\n");
+    edit(d, "server/test/thing.test.ts", "// test\n// more\n");
+    assert.match(checkDiff(d), /only a person may change/, f);
+  }
+});

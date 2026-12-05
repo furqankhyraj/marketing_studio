@@ -31,6 +31,9 @@ function open(key: string, kind: string, title: string, detail: string, fixable:
   db.db.prepare("INSERT INTO company_issues(id, key, at, data) VALUES(?, ?, ?, ?)").run(i.id, key, i.at, JSON.stringify(i));
   say(undefined, WHO, `${fixable ? "Found a problem Studio can try to fix" : "Found a problem only you can sort out"}: ${title}`, fixable ? "info" : "approval");
 }
+export const checkWorking = (p: { where: string; type: string }) => /held back|refused|checks/i.test(`${p.where} ${p.type}`);
+// Issues opened before that rule: a check working goes to the owner, out of the fixer's reach.
+for (const i of issues(500)) if (["open", "taken"].includes(i.status) && i.kind === "failures" && checkWorking({ where: i.title, type: "" })) save({ ...i, fixable: false, status: "notice", updatedAt: nowIso() });
 const weekday = (now: Date) => ![0, 6].includes(now.getUTCDay());
 const day = (iso?: string) => (iso ?? "").slice(0, 10);
 
@@ -40,7 +43,8 @@ export function checkHealth(now = new Date()) {
   const s = outreachSettings();
   const leads = all();
   // 1. errors that keep happening: the same kind 3 times or more in a day
-  for (const p of improvements(1, now.getTime()).problems.filter((x) => x.count >= 3)) open(`${d}|fail|${p.where}|${p.type}`, "failures", `${p.where}: ${p.type}`, `${p.count} times in the last 24 hours. Kind of error: ${p.type}. Where: ${p.where}.`, true);
+  // Something a check held back or refused is the check working, never a bug: the owner hears, the fixer never takes it.
+  for (const p of improvements(1, now.getTime()).problems.filter((x) => x.count >= 3)) open(`${d}|fail|${p.where}|${p.type}`, "failures", `${p.where}: ${p.type}`, `${p.count} times in the last 24 hours. Kind of error: ${p.type}. Where: ${p.where}.`, !checkWorking(p));
   // 2. outreach emails held back by the checks
   const took = leads.filter((l) => day(l.autoAt) === d);
   const held = took.filter((l) => day(l.heldAt) === d);
