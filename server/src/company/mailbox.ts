@@ -18,6 +18,7 @@ import { seal, unseal } from "../vault.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
+import { ownerOnly } from "./owner-only.ts";
 import { draftProblem, GAP, offeredNo, ownWords, refuses, replyHtml, saysNo } from "./mail-text.ts";
 import { httpErr, paused, say, WaitError } from "./store.ts";
 
@@ -268,6 +269,24 @@ async function facts(c: Config): Promise<string> {
 /** Where this person's order stands, from other parts of the company. Empty: they have none. */
 let standing: (m: Mail) => string = () => "";
 export const onStanding = (fn: typeof standing) => void (standing = fn);
+/** Why a reply to a lead may not go out by itself now, or undefined. Set by outreach: the owner's automatic sending switch. */
+let autoOff: () => string | undefined = () => "Automatic sending isn't set up";
+export const onAutoReply = (fn: typeof autoOff) => void (autoOff = fn);
+const AUTO_A_DAY = 2; // automatic replies to one address a day: a loop with another machine stops here
+/** Why this drafted reply must wait for the owner, or undefined: then it goes out on its own. */
+function holdReply(m: Mail): string | undefined {
+  if (!m.lead) return "It isn't a reply to an email you sent";
+  if (m.warning) return m.warning;
+  if (GAP.test(m.draft ?? "")) return "It has parts only you can fill in";
+  if (m.replyTo) return "Their reply-to address is different from the one they wrote from";
+  if (m.files.length) return "They attached something, and Studio doesn't open attachments";
+  if (barred(m.from)) return "This person is on your do-not-email list";
+  const theirs = ownerOnly({ to: to(m), texts: [m.draft, m.subject, m.text, m.name, m.lead?.name] }) ?? ownerOnly({ to: m.from, texts: [] });
+  if (theirs) return theirs;
+  const day = nowIso().slice(0, 10);
+  if (list("sent").filter((x) => x.auto && x.from === m.from && x.sentAt?.startsWith(day)).length >= AUTO_A_DAY) return `Studio already sent them ${AUTO_A_DAY} replies today`;
+  return autoOff();
+}
 interface Said { at: string; us: boolean; text: string }
 /** The earlier emails with this person, both sides, oldest first. Their own from here, ours from the Sent folder. */
 async function earlier(c: Config, m: Mail): Promise<Said[]> {
@@ -331,6 +350,15 @@ async function draft(c: Config, m: Mail) {
   if (w.sort !== "reply") return;
   put({ ...get(m.id), standing: standing(m) });
   for (const x of list("reply")) if (x.standing !== undefined && !x.edited && x.id !== m.id && x.from === m.from && x.messageId && [m.inReplyTo, ...m.references].includes(x.messageId)) put({ ...x, state: "info", draft: undefined, why: "Answered in the reply to their newer email" });
+  const held = holdReply(get(m.id));
+  if (!held) {
+    // the fact check passed while drafting, and the human-feel check found nothing: it goes out like one the owner approved
+    try {
+      return await send(m.id, hash(get(m.id)), true);
+    } catch (e: any) {
+      put({ ...get(m.id), state: get(m.id).state === "sending" ? "reply" : get(m.id).state, warning: get(m.id).warning ?? `Couldn't send this one: ${why(e)}` });
+    }
+  } else if (m.lead) put({ ...get(m.id), why: `${w.why}. Waits for you: ${held}` });
   say(undefined, WHO, `A reply to ${m.name} is ready: ${m.subject}`, "approval");
 }
 
@@ -435,7 +463,7 @@ export async function sendFirst(x: { to: string; subject: string; text: string; 
   });
   await file(c, message, `The email to ${x.to}`);
 }
-async function send(id: string, seen: string) {
+async function send(id: string, seen: string, auto = false) {
   const m = waiting(id);
   const c = config();
   if (hash(m) !== seen) throw httpErr(409, "This reply changed since you opened it. Read the new version, then approve");
@@ -450,8 +478,8 @@ async function send(id: string, seen: string) {
     put({ ...m, warning: `It may not have gone out: ${why(e)}. Look in your Sent folder before approving it again` });
     throw httpErr(502, `Not sent: ${why(e)}`);
   }
-  put({ ...m, state: "sent", sentAt: nowIso(), warning: undefined });
-  say(undefined, "You", `Sent a reply to ${m.name}: ${m.subject}`, "done");
+  put({ ...m, state: "sent", sentAt: nowIso(), warning: undefined, auto: auto || undefined });
+  say(undefined, auto ? WHO : "You", `${auto ? "Replied to" : "Sent a reply to"} ${m.name}${auto ? " on its own" : ""}: ${m.subject}`, "done");
   await file(c, message, `The reply to ${m.name}`);
 }
 registerApprovalSource({

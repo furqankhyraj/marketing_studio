@@ -17,6 +17,7 @@ import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
+import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
@@ -171,6 +172,7 @@ async function followUp(l: Lead, now: number) {
   await release(withFollowUp(fresh, w), why, now);
 }
 async function release(next: Lead, why: string | undefined, now: number) {
+  why ??= ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return put({ ...next, state: "drafted", heldAt: nowIso(), warning: `Not sent automatically. ${why}` });
   put({ ...next, state: "approved", auto: true, approved: hash(next) });
   const from = Date.now();

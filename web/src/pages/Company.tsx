@@ -592,7 +592,7 @@ function Email({ onChange }: { onChange: () => void }) {
 function MailRow({ m, busy, again }: { m: Mail; busy: boolean; again: () => void }) {
   return (
     <details className="px-4 py-3 text-sm">
-      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b>{m.lead && <> · <Link to="/company/outreach?state=replied" className="underline">Lead: {m.lead.name}</Link></>} · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
+      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b>{m.lead && <> · <Link to="/company/outreach?state=replied" className="underline">Lead: {m.lead.name}</Link></>} · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.auto && "Sent on its own", m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
       <Text className="mt-3">{m.state === "sent" ? m.draft : m.text}</Text>
       {["info", "junk", "skipped", "failed"].includes(m.state) && m.from && <Button className="mt-3" loading={busy} onClick={again}>{m.state === "failed" ? "Try again" : "Reply to this"}</Button>}
     </details>

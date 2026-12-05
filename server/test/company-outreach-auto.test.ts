@@ -443,3 +443,69 @@ test("an email that fails the check is written again with the reason, at most tw
   assert.equal(O.get(held).state, "sent", O.get(held).warning);
   assert.match(O.get(held).sentText!, /\n\nHello,\n\nYour children's/); // their website has another name
 });
+
+test("an answer to our outreach goes out by itself when every check passes, and waits for the owner otherwise", async () => {
+  mock.timers.setTime(Date.parse("2027-01-04T15:00:00Z"));
+  let n = 0;
+  const arrives = async (x: Parameters<typeof mail>[0]) => {
+    server.add(mail({ id: `<answer${++n}@example.test>`, ...x }));
+    mock.timers.tick(6 * 60_000);
+    await M.mailTick();
+  };
+  const waits = async (from: string) => (await pendingApprovals()).find((a) => a.source === "mail" && a.about?.includes(from));
+  const sent = (who: string) => server.delivered.filter((d) => d.to === who).length;
+  for (const x of ["Qxanswer", "Rxanswer", "Sxanswer", "Txanswer", "Uxanswer", "Vxanswerbank"]) lead(`${x} Eyes`, { state: "sent", messageId: `<${x}@studio.test>`, sentAt: "2026-12-20T15:00:00Z" });
+  const clear = "Hi,\n\nTest data: yes, it works on phones too.";
+  on();
+  const answer = (reply: string) => (api.mail = () => ({ sort: "reply", why: "Test data: asks a question", stop: "no", reply }));
+  answer(clear);
+  await arrives({ from: "info@qxanswer.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?", head: "In-Reply-To: <Qxanswer@studio.test>" });
+  assert.equal(sent("info@qxanswer.example"), 1);
+  assert.equal(await waits("info@qxanswer.example"), undefined);
+  // a gap only the owner can fill: waits
+  answer("Hi,\n\nTest data: the price is [[price]].");
+  await arrives({ from: "info@rxanswer.example", subject: "Re: Chat for parents", text: "Test data: what does it cost?" });
+  assert.equal(sent("info@rxanswer.example"), 0);
+  assert.ok(await waits("info@rxanswer.example"));
+  // reads as if a machine wrote it, even after a second try: waits
+  answer(clear);
+  api.human = () => ({ verdict: "machine", tells: [{ quote: "works on phones", why: "Test data: stiff" }] });
+  await arrives({ from: "info@sxanswer.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?" });
+  api.human = undefined;
+  assert.equal(sent("info@sxanswer.example"), 0);
+  assert.ok(await waits("info@sxanswer.example"));
+  // not an answer to our outreach: waits
+  await arrives({ from: "someone@other.example", subject: "A question", text: "Test data: does it work on phones?" });
+  assert.equal(sent("someone@other.example"), 0);
+  assert.ok(await waits("someone@other.example"));
+  // the owner's rule: banks, fintech, Finastra and T24 always wait
+  await arrives({ from: "info@uxanswer.example", subject: "Re: Chat for parents", text: "Test data: we also run a fintech arm. Does it work on phones?" });
+  assert.equal(sent("info@uxanswer.example"), 0);
+  assert.ok(await waits("info@uxanswer.example"));
+  await arrives({ from: "info@vxanswerbank.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?" });
+  assert.equal(sent("info@vxanswerbank.example"), 0);
+  assert.ok(await waits("info@vxanswerbank.example"));
+  // automatic sending switched off: waits
+  O.saveOutreach({ auto: false });
+  await arrives({ from: "info@txanswer.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?" });
+  assert.equal(sent("info@txanswer.example"), 0);
+  assert.ok(await waits("info@txanswer.example"));
+  write();
+});
+
+test("the owner's rule: anything to or about banks, fintech, Finastra or T24 waits for them, even a first email that passed", async () => {
+  const { ownerOnly } = await import("../src/company/owner-only.ts");
+  assert.ok(ownerOnly({ to: "info@samplebank.example", texts: [] }));
+  assert.ok(ownerOnly({ to: "a@b.example", trade: "Fintech", texts: [] }));
+  for (const t of ["We know Finastra well", "Temenos T24 upgrades", "a fintech startup", "core banking", "for banks"]) assert.ok(ownerOnly({ to: "a@b.example", texts: [t] }), t);
+  for (const t of ["Closed on the bank holiday", "Eye tests for children", "a riverbank view"]) assert.equal(ownerOnly({ to: "a@b.example", texts: [t] }), undefined, t);
+  mock.timers.setTime(Date.parse("2027-01-05T15:00:00Z"));
+  on({ autoLimit: 20 });
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  const id = lead("Wxfirst Eyes", { email: "info@wxfirstbank.example" });
+  const n = server.delivered.length;
+  await go();
+  assert.equal(server.delivered.length, n);
+  assert.match(O.get(id).warning!, /check it yourself/);
+  O.saveOutreach({ auto: false });
+});

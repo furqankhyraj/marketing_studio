@@ -16,12 +16,12 @@ import { sha } from "./guard.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books.ts";
 import { complains, draftProblem, GAP, ownWords, refuses } from "./mail-text.ts";
-import { barAddress, barred, mailSettings, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
+import { barAddress, barred, mailSettings, onAutoReply, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
 const GAP_MS = 5 * 60_000; // between two emails
-const MAX_A_DAY = 50;
+const MAX_A_DAY = 100; // the owner's number, 5 Dec 2026
 const PAGE = 100;
 const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, reply "no" and I won\'t email again.'; // offeredNo() in mail-text.ts knows this line
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
@@ -490,6 +490,8 @@ export function recoverOutreach() {
 }
 
 // ---------- replies ----------
+// answers to our outreach go out by themselves under the same switch as the first emails
+onAutoReply(() => (paused() ? "Studio is paused" : outreachSettings().auto ? undefined : outreachSettings().stopped ? `Automatic sending stopped (${outreachSettings().stopped})` : "Automatic sending is switched off"));
 onNewMail((m: Mail) => {
   const sent = all().filter((l) => l.messageId);
   if (/feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? m.text : ""}`)) stopAuto("Someone reported an email as spam");
