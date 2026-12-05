@@ -517,3 +517,24 @@ test("the owner's rule: anything to or about banks, fintech, Finastra or T24 wai
   assert.match(O.get(id).warning!, /check it yourself/);
   O.saveOutreach({ auto: false });
 });
+
+test("sessions send email through Studio: from the owner's mailbox, checked, logged, and bank or fintech email only with the owner's yes", async () => {
+  const SE = await import("../src/company/send-email.ts");
+  const send = (x: object) => SE.sendEmail(SE.readEmail({ to: ["person@sample.example"], subject: "Test data: the plan", text: "Hi,\n\nTest data: here is the plan we talked about.", ...x }, "A session"));
+  const n = server.delivered.length;
+  const r = await send({ cc: ["other@sample.example"], attachments: [{ filename: "plan.pdf", contentBase64: Buffer.from("%PDF-test").toString("base64"), contentType: "application/pdf" }] });
+  assert.equal(server.delivered.length, n + 1);
+  assert.match(server.delivered.at(-1)!.raw, /Cc: other@sample\.example/);
+  assert.match(server.delivered.at(-1)!.raw, /Subject: Test data: the plan/);
+  assert.match(server.delivered.at(-1)!.raw, /plan\.pdf/);
+  assert.deepEqual([r.audit, r.attachments, SE.sentLog()[0].id], ["passed", ["plan.pdf"], r.id]);
+  await assert.rejects(send({ to: ["someone@samplebank.example"] }), /ownerApproved: true/);
+  await assert.rejects(send({ text: "Hi,\n\nTest data: about the Finastra project." }), /ownerApproved: true/);
+  await send({ to: ["someone@samplebank.example"], ownerApproved: true });
+  api.human = () => ({ verdict: "machine", tells: [{ quote: "here is the plan", why: "Test data: stiff" }] });
+  await assert.rejects(send({}), /reads as if a machine wrote it/);
+  api.human = undefined;
+  M.barAddress("nomore@sample.example", "Test data");
+  await assert.rejects(send({ to: ["nomore@sample.example"] }), /do-not-email/);
+  assert.throws(() => SE.readEmail({ to: [], subject: "x", text: "y" }, "A session"), /who it goes to/);
+});

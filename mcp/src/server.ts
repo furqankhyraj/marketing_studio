@@ -24,6 +24,7 @@ export async function buildServer(): Promise<McpServer> {
   (await import("./linkedinTools.ts")).registerLinkedInTools(server); // linkedin_* (status, notes, drafts; approving is dashboard-only)
   (await import("./webTools.ts")).registerWebTools(server); // news_search, news_trending, read_web_page
   (await import("./ideaTools.ts")).registerIdeaTools(server); // ideas_list, ideas_take_next, ideas_report, studio_improvements
+  (await import("./mailTools.ts")).registerMailTools(server); // send_email, sent_emails
   registerPrompts(server);
   registerResources(server);
   return server;

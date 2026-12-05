@@ -484,6 +484,20 @@ export async function sendFirst(x: { to: string; subject: string; text: string; 
   });
   await file(c, message, `The email to ${x.to}`);
 }
+/** An email a session asked for (send-email.ts did the checks): from the owner's mailbox, filed in Sent. Returns its Message-ID. */
+export async function sendOwn(x: { to: string[]; cc: string[]; subject: string; text: string; html?: string; attachments: { filename: string; content: Buffer; contentType: string }[] }): Promise<string> {
+  const c = config();
+  if (!c.password) throw httpErr(409, "The mailbox isn't connected");
+  for (const a of [...x.to, ...x.cc]) if (!ADDRESS.test(a)) throw httpErr(400, `Not an email address: ${a.slice(0, 100)}`);
+  const text = c.signature ? `${x.text.trim()}\n\n${c.signature}` : x.text.trim();
+  const messageId = `<${nanoid(16)}@${c.address.split("@")[1]}>`;
+  const message = await compose(c, { to: x.to, cc: x.cc.length ? x.cc : undefined, subject: x.subject, text, html: x.html ?? replyHtml(text), messageId, attachments: x.attachments });
+  await smtp(c).sendMail({ envelope: { from: c.address, to: [...x.to, ...x.cc] }, raw: message }).catch((e) => {
+    throw httpErr(502, `Not sent: ${why(e)}`);
+  });
+  await file(c, message, `The email to ${x.to.join(", ")}`);
+  return messageId;
+}
 async function send(id: string, seen: string, auto = false) {
   const m = waiting(id);
   const c = config();

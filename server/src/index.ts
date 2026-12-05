@@ -35,7 +35,7 @@ if (!HOSTED) app.use(cors());
 (await import("./meta-webhook.ts")).registerMetaWebhook(app); // Instagram messaging webhook (DMs, story replies/mentions → offers); raw body for the signature
 const jsonSmall = express.json({ limit: "10mb" });
 const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤ 30 MB decoded, see fetch-asset.ts)
-app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next));
+app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$|^\/api\/company\/mail\/send$|^\/mcp$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next)); // email attachments come as base64 too, also through /mcp
 app.use(ownershipGuard); // hosted: every brand / post / job id a request names must belong to the caller
 registerAccountRoutes(app, HOSTED); // /api/me, personal tokens, and the owner's team page
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).

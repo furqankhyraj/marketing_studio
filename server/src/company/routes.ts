@@ -19,6 +19,7 @@ import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
 import { autoTick } from "./outreach-auto.ts";
+import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
 
@@ -242,6 +243,9 @@ export function registerCompanyRoutes(app: Express) {
   });
   // ----- mailbox: reading (and the do-not-email list) works with the owner's token, everything else needs the dashboard -----
   app.get("/api/company/mail", (_req, res) => res.json(mailView()));
+  // sessions send email from the owner's mailbox here (owner's token), instead of a webmail page: checked and logged
+  app.post("/api/company/mail/send", async (req, res) => res.json(await sendEmail(readEmail(req.body, String(req.header("x-actor") || "A session").slice(0, 60)))));
+  app.get("/api/company/mail/sent-by-sessions", (_req, res) => res.json(sentLog()));
   app.put("/api/company/mail/settings", async (req, res) => {
     owner(req);
     res.json(await saveMailSettings(req.body ?? {}));
