@@ -186,8 +186,7 @@ let searching = false;
  * and sends nothing, so it runs while automatic sending is off. Pausing the agents stops it. */
 export async function research() {
   if (searching || paused() || workerMode() || db.getSetting("companyLeadSearch") === today()) return;
-  searching = true;
-  db.setSetting("companyLeadSearch", today());
+  searching = true; // the day is marked done at the end: a restart part way through starts it again
   let visits = 0;
   let filled = 0;
   let found = 0;
@@ -237,6 +236,7 @@ export async function research() {
     say(undefined, WHO, `Looking for new leads stopped early: ${String(e?.message ?? e).slice(0, 200)}`, "failed");
   } finally {
     searching = false;
+    db.setSetting("companyLeadSearch", today());
   }
   if (visits) say(undefined, WHO, `Looked for leads: ${found} new, ${filled} older ones completed, ${visits} websites read`);
 }

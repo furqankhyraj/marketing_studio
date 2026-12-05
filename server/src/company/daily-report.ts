@@ -8,6 +8,7 @@ import { addDays, atLocal, localDate, parseHm } from "../dailyjobs-core.ts";
 import * as db from "../db.ts";
 import { sendMail } from "../digest-email.ts";
 import { ideas } from "./ideas.ts";
+import { issues } from "./health.ts";
 import { dailyLimit, httpErr, listRuns, listTasks, openJobs, paused, say, spentOn } from "./store.ts";
 
 const WHO = "Daily email";
@@ -99,6 +100,13 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
     const failed = db.db.prepare("SELECT DISTINCT text FROM company_events WHERE kind = 'failed' AND task_id IS NULL AND actor != ? AND at > ? AND at <= ? ORDER BY id DESC").all(WHO, since, now.toISOString()) as { text: string }[];
     for (const e of failed.slice(0, 3)) r.trouble.push({ text: short(e.text, 160), url: `${portalUrl}/company` });
     if (failed.length > 3) r.trouble.push({ text: `Aur ${failed.length - 3} masle`, url: `${portalUrl}/company` });
+  });
+  part(r.done, "Studio ne khud kya theek kiya", () => {
+    const list = issues(200).filter((i) => recent(i.updatedAt) || recent(i.at));
+    for (const i of list.filter((x) => x.status === "fixed").slice(0, 5)) r.done.push({ text: `Khud theek kiya: ${short(i.title, 120)}`, note: i.summary ? short(i.summary, 160) : undefined });
+    for (const i of list.filter((x) => x.status === "rolledBack").slice(0, 3)) r.trouble.push({ text: `Fix se kuch kharab ho gaya, isliye purana version wapis laga diya: ${short(i.title, 120)}` });
+    for (const i of list.filter((x) => x.status === "cant").slice(0, 3)) r.trouble.push({ text: `Khud theek nahi kar saka: ${short(i.title, 120)}`, note: i.summary ? short(i.summary, 160) : undefined });
+    for (const i of list.filter((x) => x.status === "notice").slice(0, 3)) r.trouble.push({ text: `Aap ka faisla chahiye: ${short(i.title, 120)}` });
   });
   const ask = tasks.filter((t) => t.status === "waiting" && t.ask);
   for (const t of ask.slice(0, 3)) r.trouble.push({ text: `Aapse sawal: ${short(t.title)}`, url: `${portalUrl}/company?task=${t.id}` });

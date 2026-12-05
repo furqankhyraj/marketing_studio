@@ -20,6 +20,7 @@ import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from 
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
 import { autoTick } from "./outreach-auto.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
+import { healthTick, issues, nextIssue, reportIssue } from "./health.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
 
@@ -246,6 +247,10 @@ export function registerCompanyRoutes(app: Express) {
   // sessions send email from the owner's mailbox here (owner's token), instead of a webmail page: checked and logged
   app.post("/api/company/mail/send", async (req, res) => res.json(await sendEmail(readEmail(req.body, String(req.header("x-actor") || "A session").slice(0, 60)))));
   app.get("/api/company/mail/sent-by-sessions", (_req, res) => res.json(sentLog()));
+  // ----- the monitor's issues, and the fixer (its own token, see hosted.ts) -----
+  app.get("/api/company/issues", (_req, res) => res.json(issues()));
+  app.post("/api/fixer/next", (_req, res) => res.json({ issue: db.outsideUser(() => nextIssue()) ?? null }));
+  app.post("/api/fixer/:id/report", (req, res) => res.json(db.outsideUser(() => reportIssue(id(req), req.body))));
   app.put("/api/company/mail/settings", async (req, res) => {
     owner(req);
     res.json(await saveMailSettings(req.body ?? {}));
@@ -308,7 +313,7 @@ export function startCompanyWorkers() {
   recoverMail();
   recoverOutreach();
   recoverEbooks();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(async () => orderTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
 }

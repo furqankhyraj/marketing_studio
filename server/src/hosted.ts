@@ -18,6 +18,7 @@ const env = (k: string) => (process.env[k] ?? "").trim();
 const PASSWORD = env("STUDIO_PASSWORD");
 const API_TOKEN = env("STUDIO_API_TOKEN");
 const WORKER_TOKEN = env("STUDIO_WORKER_TOKEN") || API_TOKEN;
+const FIXER_TOKEN = env("STUDIO_FIXER_TOKEN"); // the fixer container: only its two endpoints. Never falls back to another token
 const SESSION_SECRET = env("STUDIO_SESSION_SECRET") || crypto.createHash("sha256").update(`session:${PASSWORD}:${API_TOKEN}`).digest("hex");
 const SESSION_DAYS = 30;
 const COOKIE = "sms_session";
@@ -30,6 +31,7 @@ export function assertHostedConfig() {
   const problems: string[] = [];
   if (PASSWORD.length < 10) problems.push("STUDIO_PASSWORD must be set (10+ characters): the owner's first password");
   if (API_TOKEN.length < 24) problems.push("STUDIO_API_TOKEN must be set (24+ characters): the owner's token for the MCP endpoint and API clients");
+  if (FIXER_TOKEN && FIXER_TOKEN.length < 32) problems.push("STUDIO_FIXER_TOKEN must be 32+ characters when set: used by the fixer");
   if (WORKER_TOKEN.length < 24) problems.push("STUDIO_WORKER_TOKEN must be 24+ characters when set: used by the render machines");
   if (!/^https:\/\//.test(SERVER_URL) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(SERVER_URL)) problems.push("SERVER_URL must be the public https address of this Studio");
   if (problems.length) {
@@ -70,7 +72,7 @@ export const bearerOf = (req: Request) => {
   return /^Bearer\s+/i.test(h) ? h.replace(/^Bearer\s+/i, "").trim() : undefined;
 };
 
-export type Principal = "session" | "api" | "worker";
+export type Principal = "session" | "api" | "worker" | "fixer";
 export interface Caller {
   kind: Principal;
   user?: User; // absent for a render machine
@@ -83,6 +85,7 @@ export function callerOf(req: Request): Caller | undefined {
       const owner = listUsers().find((u) => u.role === "owner" && !u.disabled);
       return owner ? { kind: "api", user: owner } : undefined;
     }
+    if (FIXER_TOKEN && safeEq(b, FIXER_TOKEN)) return { kind: "fixer" };
     if (WORKER_TOKEN && safeEq(b, WORKER_TOKEN)) return { kind: "worker" };
     const u = userForToken(b);
     return u ? { kind: "api", user: u } : undefined;
@@ -183,6 +186,13 @@ export function installAuth(app: Express) {
       (req as any).principal = "worker";
       return next();
     }
+    // the fixer's token opens only the fixer's endpoints: the next problem, and its report
+    if (who.kind === "fixer") {
+      if (!req.path.startsWith("/api/fixer/")) return void res.status(403).json({ error: "This token only works for the fixer" });
+      (req as any).principal = "fixer";
+      return next();
+    }
+    if (req.path.startsWith("/api/fixer/")) return void res.status(403).json({ error: "Only the fixer's token works here" });
     // the render queue and the data import belong to the server, not to a user's workspace
     if (req.path.startsWith("/api/worker/")) return void res.status(403).json({ error: "Only a render machine's token works here" });
     // a browser session may only change things from this site's own pages

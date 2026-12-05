@@ -39,6 +39,7 @@ const S = await import("../src/company/lead-site.ts");
 const P = await import("../src/company/lead-source.ts");
 const { net } = await import("../src/web/read.ts");
 const { events } = await import("../src/company/store.ts");
+const S2 = await import("../src/company/store.ts");
 const { pendingApprovals } = await import("../src/approvals.ts");
 after(() => {
   api.close();
@@ -546,4 +547,40 @@ test("sessions send email through Studio: from the owner's mailbox, checked, log
   assert.match(server.delivered.at(-1)!.raw, /References: .*\r?\n?.*/);
   await assert.rejects(send({ thread: true, to: ["new@sample.example"] }), /No earlier email/);
   assert.throws(() => SE.readEmail({ to: ["a@b.example"], subject: "x", text: "y", inReplyTo: "not an id" }, "A session"), /Message-ID/);
+});
+
+test("the monitor opens one issue per problem with counts only; the fixer takes it and reports; only the owner sorts out budget and safety stops", async () => {
+  const H = await import("../src/company/health.ts");
+  mock.timers.setTime(Date.parse("2027-01-13T15:00:00Z"));
+  const day = new Date().toISOString();
+  for (let i = 0; i < 6; i++) lead(`Zheld${i} Eyes`, { autoAt: day, heldAt: i < 4 ? day : undefined, state: i < 4 ? "drafted" : "sent", warning: i < 4 ? "Not sent automatically. It reads as if a machine wrote it: “Test data”: stiff" : undefined });
+  O.saveOutreach({ auto: true, stopped: undefined });
+  H.checkHealth();
+  H.checkHealth(); // the same problem the same day: still one issue
+  const held = H.issues().filter((i) => i.kind === "held");
+  assert.equal(held.length, 1);
+  assert.match(held[0].detail, /Held today: 4\. Tried today: 6\. Reasons, by kind: reads as machine-written 4/);
+  assert.ok(!held[0].detail.includes("Test data")); // never text from an email
+  const t = H.nextIssue()!;
+  assert.equal(t.status, "taken");
+  assert.throws(() => H.reportIssue(t.id, { status: "fixed" }), /commit id/);
+  const done = H.reportIssue(t.id, { status: "fixed", commit: "a".repeat(40), summary: "Test data: the writer keeps sentences short" });
+  assert.equal(done.status, "fixed");
+  assert.throws(() => H.reportIssue(t.id, { status: "fixed", commit: "a".repeat(40) }), /isn't taken/);
+  db.setSetting("companyDailyLimit", "1");
+  db.db.prepare("INSERT INTO company_spend(id, run_id, day, usd) VALUES('test-spend', 'test-run', ?, 0.95)").run(S2.today());
+  H.checkHealth();
+  const budget = H.issues().find((i) => i.kind === "budget")!;
+  assert.equal([budget.status, budget.fixable].join(), "notice,false");
+  while (H.nextIssue()) {} // the fixer never gets the budget
+  assert.equal(H.issues().find((i) => i.kind === "budget")!.status, "notice");
+  db.setSetting("companyDailyLimit", "10");
+  O.saveOutreach({ auto: false });
+});
+
+test("the fixer's token opens only the fixer's endpoints", async () => {
+  process.env.STUDIO_FIXER_TOKEN = "f".repeat(40);
+  const { callerOf } = await import(`../src/hosted.ts?fixer=${Date.now()}`);
+  assert.equal(callerOf({ headers: { authorization: `Bearer ${"f".repeat(40)}` } } as any)?.kind, "fixer");
+  assert.equal(callerOf({ headers: { authorization: `Bearer ${"g".repeat(40)}` } } as any), undefined);
 });
