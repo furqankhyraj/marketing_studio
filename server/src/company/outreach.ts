@@ -13,6 +13,7 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
+import { officeHours, zonesOf } from "./lead-site.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books.ts";
 import { complains, draftProblem, GAP, ownWords, refuses } from "./mail-text.ts";
@@ -492,7 +493,10 @@ export function recoverOutreach() {
 
 // ---------- replies ----------
 // answers to our outreach go out by themselves under the same switch as the first emails
-onAutoReply(() => (paused() ? "Studio is paused" : outreachSettings().auto ? undefined : outreachSettings().stopped ? `Automatic sending stopped (${outreachSettings().stopped})` : "Automatic sending is switched off"));
+onAutoReply(
+  () => (paused() ? "Studio is paused" : outreachSettings().auto ? undefined : outreachSettings().stopped ? `Automatic sending stopped (${outreachSettings().stopped})` : "Automatic sending is switched off"),
+  (m) => ((l) => !!l && officeHours(Date.now(), zonesOf(l)))(all().find((x) => x.email && x.email === m.lead?.email)),
+);
 onNewMail((m: Mail) => {
   const sent = all().filter((l) => l.messageId);
   if (/feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? m.text : ""}`)) stopAuto("Someone reported an email as spam");

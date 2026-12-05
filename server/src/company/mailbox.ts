@@ -271,8 +271,11 @@ let standing: (m: Mail) => string = () => "";
 export const onStanding = (fn: typeof standing) => void (standing = fn);
 /** Why a reply to a lead may not go out by itself now, or undefined. Set by outreach: the owner's automatic sending switch. */
 let autoOff: () => string | undefined = () => "Automatic sending isn't set up";
-export const onAutoReply = (fn: typeof autoOff) => void (autoOff = fn);
+/** Whether it's their working hours now (weekdays, 9:00 to 16:00 where the lead is). Set by outreach. */
+let theirHours: (m: Mail) => boolean = () => false;
+export const onAutoReply = (fn: typeof autoOff, hours: typeof theirHours) => void ((autoOff = fn), (theirHours = hours));
 const AUTO_A_DAY = 2; // automatic replies to one address a day: a loop with another machine stops here
+const AUTO_ALL = 30; // automatic replies a day in all
 /** Why this drafted reply must wait for the owner, or undefined: then it goes out on its own. */
 function holdReply(m: Mail): string | undefined {
   if (!m.lead) return "It isn't a reply to an email you sent";
@@ -284,8 +287,25 @@ function holdReply(m: Mail): string | undefined {
   const theirs = ownerOnly({ to: to(m), texts: [m.draft, m.subject, m.text, m.name, m.lead?.name] }) ?? ownerOnly({ to: m.from, texts: [] });
   if (theirs) return theirs;
   const day = nowIso().slice(0, 10);
-  if (list("sent").filter((x) => x.auto && x.from === m.from && x.sentAt?.startsWith(day)).length >= AUTO_A_DAY) return `Studio already sent them ${AUTO_A_DAY} replies today`;
+  const today = list("sent").filter((x) => x.auto && x.sentAt?.startsWith(day));
+  if (today.filter((x) => x.from === m.from).length >= AUTO_A_DAY) return `Studio already sent them ${AUTO_A_DAY} replies today`;
+  if (today.length >= AUTO_ALL) return `Studio already sent ${AUTO_ALL} replies on its own today`;
   return autoOff();
+}
+/** A reply that passed every check goes out now if it's their working hours, or waits for them. */
+async function autoSend(m: Mail): Promise<boolean> {
+  if (!theirHours(m)) {
+    if (!m.later) put({ ...m, later: true });
+    return true;
+  }
+  try {
+    await send(m.id, hash(m), true);
+  } catch (e: any) {
+    const x = get(m.id);
+    put({ ...x, later: undefined, state: x.state === "sending" ? "reply" : x.state, warning: x.warning ?? `Couldn't send this one: ${why(e)}` });
+    return false;
+  }
+  return true;
 }
 interface Said { at: string; us: boolean; text: string }
 /** The earlier emails with this person, both sides, oldest first. Their own from here, ours from the Sent folder. */
@@ -351,14 +371,9 @@ async function draft(c: Config, m: Mail) {
   put({ ...get(m.id), standing: standing(m) });
   for (const x of list("reply")) if (x.standing !== undefined && !x.edited && x.id !== m.id && x.from === m.from && x.messageId && [m.inReplyTo, ...m.references].includes(x.messageId)) put({ ...x, state: "info", draft: undefined, why: "Answered in the reply to their newer email" });
   const held = holdReply(get(m.id));
-  if (!held) {
-    // the fact check passed while drafting, and the human-feel check found nothing: it goes out like one the owner approved
-    try {
-      return await send(m.id, hash(get(m.id)), true);
-    } catch (e: any) {
-      put({ ...get(m.id), state: get(m.id).state === "sending" ? "reply" : get(m.id).state, warning: get(m.id).warning ?? `Couldn't send this one: ${why(e)}` });
-    }
-  } else if (m.lead) put({ ...get(m.id), why: `${w.why}. Waits for you: ${held}` });
+  // the fact check passed while drafting, and the human-feel check found nothing: it goes out like one the owner approved
+  if (!held && (await autoSend(get(m.id)))) return;
+  if (held && m.lead) put({ ...get(m.id), why: `${w.why}. Waits for you: ${held}` });
   say(undefined, WHO, `A reply to ${m.name} is ready: ${m.subject}`, "approval");
 }
 
@@ -386,6 +401,12 @@ export async function mailTick(now = Date.now()) {
     if (paused() || !llmMode()) return;
     // their order moved on, so what the draft says about it may be wrong now
     for (const m of list("reply")) if (m.standing !== undefined && !m.edited && m.standing !== standing(m)) put({ ...m, state: "new", tries: 0, draft: undefined });
+    // replies that passed, waiting for their working hours: checked again first, since things may have changed
+    for (const m of list("reply").filter((x) => x.later && !x.edited)) {
+      const held = holdReply(m);
+      if (held) put({ ...m, later: undefined, why: `${m.why}. Waits for you: ${held}` });
+      else await autoSend(m);
+    }
     for (const m of list("new").reverse()) {
       try {
         await draft(config(), m);
@@ -415,7 +436,7 @@ const waiting = (id: string) => {
 export function editDraft(id: string, text: string) {
   const m = waiting(id);
   if (!text.trim()) throw httpErr(400, "Write the reply");
-  put({ ...m, edited: true, draft: text.trim().slice(0, 10_000) });
+  put({ ...m, edited: true, later: undefined, draft: text.trim().slice(0, 10_000) });
 }
 /** Sort an email again, or draft a reply to one that was sorted as not needing it. */
 export function retryMail(id: string) {
@@ -488,7 +509,7 @@ registerApprovalSource({
     list("reply").map((m) => ({
       source: "mail", id: m.id, kind: "message" as const, title: `Reply to ${m.name}: ${m.subject}`, text: shown(m), imageUrls: [], contentHash: hash(m), createdAt: m.date, detailUrl: "/company/email", canSendBack: false,
       about: `From: ${m.name} <${m.from}>${m.files.length ? `\nAttachments: ${m.files.join(", ")}` : ""}\n\n${m.text.slice(0, 8000)}`, draft: m.draft ?? "",
-      warning: [m.warning, m.replyTo && `Replies go to a different address than the sender's: ${m.replyTo}`, GAP.test(m.draft ?? "") && "Fill in the parts in [[double brackets]] before sending"].filter(Boolean).join(". ") || undefined,
+      warning: [m.later && "It passed every check and goes out on its own when their working day starts. Approve it to send it now", m.warning, m.replyTo && `Replies go to a different address than the sender's: ${m.replyTo}`, GAP.test(m.draft ?? "") && "Fill in the parts in [[double brackets]] before sending"].filter(Boolean).join(". ") || undefined,
     })),
   approve: (id, seen) => send(id, seen),
   reject: (id) => put({ ...waiting(id), state: "skipped" }),

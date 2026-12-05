@@ -454,7 +454,7 @@ test("an answer to our outreach goes out by itself when every check passes, and 
   };
   const waits = async (from: string) => (await pendingApprovals()).find((a) => a.source === "mail" && a.about?.includes(from));
   const sent = (who: string) => server.delivered.filter((d) => d.to === who).length;
-  for (const x of ["Qxanswer", "Rxanswer", "Sxanswer", "Txanswer", "Uxanswer", "Vxanswerbank"]) lead(`${x} Eyes`, { state: "sent", messageId: `<${x}@studio.test>`, sentAt: "2026-12-20T15:00:00Z" });
+  for (const x of ["Qxanswer", "Rxanswer", "Sxanswer", "Txanswer", "Uxanswer", "Vxanswerbank", "Yxanswer"]) lead(`${x} Eyes`, { state: "sent", messageId: `<${x}@studio.test>`, sentAt: "2026-12-20T15:00:00Z" });
   const clear = "Hi,\n\nTest data: yes, it works on phones too.";
   on();
   const answer = (reply: string) => (api.mail = () => ({ sort: "reply", why: "Test data: asks a question", stop: "no", reply }));
@@ -485,6 +485,14 @@ test("an answer to our outreach goes out by itself when every check passes, and 
   await arrives({ from: "info@vxanswerbank.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?" });
   assert.equal(sent("info@vxanswerbank.example"), 0);
   assert.ok(await waits("info@vxanswerbank.example"));
+  // outside their working hours: it passed, so it waits for 9:00 their time, then goes on its own
+  mock.timers.setTime(Date.parse("2027-01-09T15:00:00Z")); // a Saturday
+  await arrives({ from: "info@yxanswer.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?" });
+  assert.equal(sent("info@yxanswer.example"), 0);
+  assert.equal(M.mailView().mail.find((m) => m.from === "info@yxanswer.example")!.later, true);
+  mock.timers.setTime(Date.parse("2027-01-11T15:00:00Z")); // Monday, 10:00 in Ohio
+  await M.mailTick();
+  assert.equal(sent("info@yxanswer.example"), 1);
   // automatic sending switched off: waits
   O.saveOutreach({ auto: false });
   await arrives({ from: "info@txanswer.example", subject: "Re: Chat for parents", text: "Test data: does it work on phones?" });
@@ -499,7 +507,7 @@ test("the owner's rule: anything to or about banks, fintech, Finastra or T24 wai
   assert.ok(ownerOnly({ to: "a@b.example", trade: "Fintech", texts: [] }));
   for (const t of ["We know Finastra well", "Temenos T24 upgrades", "a fintech startup", "core banking", "for banks"]) assert.ok(ownerOnly({ to: "a@b.example", texts: [t] }), t);
   for (const t of ["Closed on the bank holiday", "Eye tests for children", "a riverbank view", "You can pay by bank transfer", "Our bank details are below"]) assert.equal(ownerOnly({ to: "a@b.example", texts: [t] }), undefined, t);
-  mock.timers.setTime(Date.parse("2027-01-05T15:00:00Z"));
+  mock.timers.setTime(Date.parse("2027-01-12T15:00:00Z"));
   on({ autoLimit: 20 });
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
   const id = lead("Wxfirst Eyes", { email: "info@wxfirstbank.example" });

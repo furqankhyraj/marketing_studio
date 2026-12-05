@@ -8,6 +8,6 @@ const DOMAIN = /(?:bank|finastra|temenos|fintech|\bt24)[^@]*$|\.bank$/i;
 export function ownerOnly(x: { to?: string; trade?: string; texts: (string | undefined)[] }): string | undefined {
   const domain = (x.to ?? "").toLowerCase().split("@")[1] ?? "";
   if (domain && DOMAIN.test(domain)) return "It's going to a bank or fintech, so you check it yourself";
-  if (x.trade && /bank|fin-?tech|financ|finastra|temenos|t24/i.test(x.trade)) return "It's for a bank or fintech lead, so you check it yourself";
+  if (x.trade && /bank|fin-?tech|finastra|temenos|\bt24\b/i.test(x.trade)) return "It's for a bank or fintech lead, so you check it yourself";
   if (x.texts.some((t) => t && WORDS.test(t.replace(NOT, "")))) return "It talks about banks or banking software like Finastra or T24, so you check it yourself";
 }

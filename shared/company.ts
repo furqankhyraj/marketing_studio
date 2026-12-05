@@ -181,6 +181,7 @@ export interface Mail {
   standing?: string;            // where their order stood when the draft was written
   lead?: { email: string; name: string }; // answers our first email to this lead
   auto?: boolean;               // the reply went out on its own: every check passed
+  later?: boolean;              // passed every check, and goes out on its own in their working hours
 }
 /** A business we may write to. approved = waits for its turn to be sent; out = on the do-not-email list. */
 export type LeadState = "new" | "drafted" | "approved" | "sending" | "sent" | "replied" | "out";
