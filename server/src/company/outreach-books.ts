@@ -36,8 +36,8 @@ function sampleLine(): string {
 }
 moreFacts.push(() => {
   const b = sampleBook();
-  const { prices } = outreachSettings();
-  return [b && `Sample e-book, only for people who ask about an e-book: "${b.title}"\n${sampleLink(b)}`, prices && `What an e-book costs: ${prices}`].filter(Boolean).join("\n\n");
+  const { prices, payment } = outreachSettings();
+  return [b && `Sample e-book, only for people who ask about an e-book: "${b.title}"\n${sampleLink(b)}`, prices && `What an e-book costs: ${prices}`, payment && `How clients pay: by bank transfer, to these details. Give them exactly as written here:\n${payment}`].filter(Boolean).join("\n\n");
 });
 export interface BookEmail { subject: string; body: string; proof?: string; claims: string[] }
 /** The first email, the passage of their website it relies on, and what it says as sentences to check. */

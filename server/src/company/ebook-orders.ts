@@ -32,7 +32,8 @@ onStanding((m) => {
   const about = `They ordered their e-book${b.title ? ` "${b.title}"` : ""}.`;
   if (b.order.sentAt) return `${about} It's finished and was emailed to them as a PDF on ${b.order.sentAt.slice(0, 10)}.`;
   if (b.order.declined) return `${about} It's written, but the owner decided not to send it. Only the owner knows what happens next.`;
-  return b.status === "ready" ? `${about} It's written. The owner checks it and then emails it to them.` : "They ordered their e-book. It's being written now, from their own website. We need nothing else from them.";
+  const pay = "It is sent once they have paid by bank transfer: if they haven't paid yet, give them the price and how to pay from <facts>.";
+  return b.status === "ready" ? `${about} It's written. The owner checks it and then emails it to them. ${pay}` : `They ordered their e-book. It's being written now, from their own website. We need nothing else from them, except the payment. ${pay}`;
 });
 
 /** Tries again when the writing was cut off or the day's limit was reached: once at once, then once a day. */
@@ -67,8 +68,8 @@ registerApprovalSource({
   id: "ebook",
   pending: () =>
     ebooks().filter(waits).map((b) => ({
-      source: "ebook", id: b.id, kind: "message" as const, title: `Send the e-book to ${b.order!.name}`, text: shown(b), imageUrls: [], contentHash: hash(b), createdAt: b.at, detailUrl: `/company/ebooks?book=${b.id}`, canSendBack: false,
-      warning: [b.order!.attemptAt && "It may already have gone out: look in your Sent folder", "Approve this only after they've paid", b.check.length && `First open the book and go through ${b.check.length === 1 ? "the 1 point" : `the ${b.check.length} points`} to check`].filter(Boolean).join(". "),
+      source: "ebook", id: b.id, kind: "message" as const, title: `Send the e-book to ${b.order!.name}`, text: shown(b), imageUrls: [], contentHash: hash(b), createdAt: b.at, detailUrl: `/company/ebooks?book=${b.id}`, canSendBack: false, fileUrl: `/api/company/ebooks/${b.id}/pdf`,
+      warning: [b.order!.attemptAt && "It may already have gone out: look in your Sent folder", "Send it once you've read the PDF and their bank transfer has arrived", b.check.length && `First open the book and go through ${b.check.length === 1 ? "the 1 point" : `the ${b.check.length} points`} to check`].filter(Boolean).join(". "),
     })),
   approve: async (id, seen) => {
     const b = waiting(id);

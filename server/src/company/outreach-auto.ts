@@ -24,7 +24,7 @@ import { paused, say, today, WaitError } from "./store.ts";
 const WHO = "Outreach";
 const READY_DAYS = 10; // research keeps this many days of sending ready, at the owner's daily number
 const few = () => Math.max(50, outreachSettings().autoLimit * READY_DAYS); // fewer usable leads than this: look for more
-const VISITS = 500; // websites a day, for research
+const VISITS = 1500; // websites a day, for research: 100 emails a day need a lot of new leads
 const REWRITES = 2; // after the first version fails the fact check
 const TEXT = 20_000; // characters of their website an email is checked against
 

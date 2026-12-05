@@ -305,7 +305,8 @@ test("a coach who says yes gets their book written, and it goes out only when th
   const n = server.delivered.length;
   let a = (await item())!;
   assert.match(a.text, /^To: hello@coach\.example\nSubject: Re: An e-book for bakery owners\nAttached: Test-Book\.pdf/);
-  assert.match(a.warning!, /only after they've paid/);
+  assert.match(a.warning!, /bank transfer has arrived/);
+  assert.equal(a.fileUrl, `/api/company/ebooks/${b.id}/pdf`);
   await assert.rejects(async () => approve("ebook", b.id, a.contentHash, "You"), /points to check/);
   b = await E.editEbook(b.id, { check: [], title: "Better Book" });
   assert.ok(b.order);
@@ -339,8 +340,11 @@ test("a coach who says yes gets their book written, and it goes out only when th
     return M2.mailView().mail.find((m) => m.messageId === id)!;
   };
   server.sentBox.push("From: owner@example.test\r\nTo: hello@coach.example\r\nSubject: Re: An e-book\r\n\r\nThe book costs $350.", "From: owner@example.test\r\nTo: other.hello@coach.example\r\nSubject: Secret\r\n\r\nSomeone else's email");
+  O.saveOutreach({ payment: "Test data: [[the owner's bank details]]" });
   let m = await say("<t1@example.test>", "The $350 one. Use our website for the content.");
   assert.equal(m.state, "reply", m.why); // $350 is ours to repeat: we wrote it
+  assert.match(asked.at(-1)!, /How clients pay: by bank transfer, to these details\. Give them exactly as written here:\nTest data: \[\[the owner's bank details\]\]/);
+  O.saveOutreach({ payment: "" });
   assert.match(asked.at(-1)!, /<us-[^>]+>\nRe: An e-book\nThe book costs \$350/);
   assert.match(asked.at(-1)!, /<them-[^>]+>\n[^<]*What does it cost\?/);
   assert.match(asked.at(-1)!, /attached: Better-Book\.pdf/);

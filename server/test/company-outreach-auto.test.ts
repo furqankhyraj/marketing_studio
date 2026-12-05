@@ -305,23 +305,23 @@ test("an error shows on the lead at once, the owner hears about several in a row
   O.saveOutreach({ auto: false });
 });
 
-test("with ten days of sending ready, research still completes known ones, up to 500 websites a day, but adds no new ones", async () => {
+test("with ten days of sending ready, research still completes known ones, up to 1500 websites a day, but adds no new ones", async () => {
   mock.timers.setTime(Date.parse("2026-12-16T15:00:00Z"));
   on({ autoLimit: 5 });
   await M.mailTick();
   for (let i = 0; i < 50; i++) lead(`Ready${i} Eyes`);
-  for (let i = 0; i < 510; i++) lead(`Gap${i} Eyes`, { email: "" });
+  for (let i = 0; i < 1510; i++) lead(`Gap${i} Eyes`, { email: "" });
   sites["gap0.example"] = page("Gap0 Eyes", "info@gap0.example");
   let looked = 0;
   P.places.read = async () => (looked++, []);
   const gaps = () => O.all().filter((l) => l.name.startsWith("Gap"));
   await A.research();
   assert.equal(gaps().find((l) => l.name === "Gap0 Eyes")!.email, "info@gap0.example");
-  assert.equal(gaps().filter((l) => l.readAt).length, 500);
+  assert.equal(gaps().filter((l) => l.readAt).length, 1500);
   mock.timers.setTime(Date.parse("2026-12-17T15:00:00Z"));
   await M.mailTick();
   await A.research();
-  assert.equal(gaps().filter((l) => l.readAt).length, 510);
+  assert.equal(gaps().filter((l) => l.readAt).length, 1510);
   assert.equal(looked, 0);
   on({ autoLimit: 6 }); // ten days of 6 a day is more than the 50 ready: look for more
   mock.timers.setTime(Date.parse("2026-12-18T15:00:00Z"));
@@ -498,7 +498,7 @@ test("the owner's rule: anything to or about banks, fintech, Finastra or T24 wai
   assert.ok(ownerOnly({ to: "info@samplebank.example", texts: [] }));
   assert.ok(ownerOnly({ to: "a@b.example", trade: "Fintech", texts: [] }));
   for (const t of ["We know Finastra well", "Temenos T24 upgrades", "a fintech startup", "core banking", "for banks"]) assert.ok(ownerOnly({ to: "a@b.example", texts: [t] }), t);
-  for (const t of ["Closed on the bank holiday", "Eye tests for children", "a riverbank view"]) assert.equal(ownerOnly({ to: "a@b.example", texts: [t] }), undefined, t);
+  for (const t of ["Closed on the bank holiday", "Eye tests for children", "a riverbank view", "You can pay by bank transfer", "Our bank details are below"]) assert.equal(ownerOnly({ to: "a@b.example", texts: [t] }), undefined, t);
   mock.timers.setTime(Date.parse("2027-01-05T15:00:00Z"));
   on({ autoLimit: 20 });
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });

@@ -125,6 +125,7 @@ export interface ApprovalItem {
   canSendBack: boolean;
   about?: string;               // what this answers (an email someone sent): untrusted text
   draft?: string;               // the part of text the owner may edit first
+  fileUrl?: string;             // a file to look at before approving, like the e-book's PDF
 }
 
 export interface CompanyState {
@@ -237,6 +238,7 @@ export interface OutreachSettings {
   autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
   sample: string;               // one sentence about a sample e-book. Empty: Studio's own sample, once there is one
   prices: string;               // what e-books cost, for drafted replies
+  payment?: string;             // how clients pay: the owner's own bank transfer details. Empty: replies leave a gap for them
   stopped?: string;             // why it switched itself off
 }
 /** One page of an e-book. `text` is plain text: "- " a list, "1. " steps, "[ ] " a box to tick, "### " a small heading, "> " a coloured box, ___ a line to write on, **bold**, [1] a source. */

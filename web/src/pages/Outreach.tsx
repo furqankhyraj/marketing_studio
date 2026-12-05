@@ -277,11 +277,12 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const [autoTrades, setAutoTrades] = useState(s.autoTrades);
   const [sample, setSample] = useState(s.sample);
   const [prices, setPrices] = useState(s.prices);
+  const [payment, setPayment] = useState(s.payment ?? "");
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, ...(auto !== was ? { auto } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, payment, ...(auto !== was ? { auto } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -294,7 +295,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
     <Modal open onClose={onClose} title="Sending" footer={<Button variant="primary" loading={busy} disabled={!limit || !autoLimit} onClick={save}>Save</Button>}>
       <div className="space-y-5">
         <Field label="Your postal address" hint="Goes under every email, with a line on how to opt out"><Textarea dir="auto" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Your postal address" /></Field>
-        <Field label="Emails a day" hint="Approved emails go out one at a time, at least 5 minutes apart. More than 20 a day can get your mailbox marked as spam"><Input type="number" min={0} max={50} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
+        <Field label="Emails a day" hint="Approved emails go out one at a time, at least 5 minutes apart. More than 20 a day can get your mailbox marked as spam"><Input type="number" min={0} max={100} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium">Send automatically: {auto ? "on" : "off"}</p>
@@ -310,6 +311,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
         )}
         <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. Left empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
         <Field label="E-book prices" hint="For replies to people who ask. Left empty, you fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
+        <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>
       </div>
     </Modal>
   );

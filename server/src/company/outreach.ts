@@ -52,6 +52,7 @@ export function saveOutreach(b: any): OutreachSettings {
   s.autoLimit = Math.min(s.autoLimit, Math.max(1, s.dailyLimit));
   if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.prices === "string") s.prices = b.prices.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (typeof b.payment === "string") s.payment = b.payment.trim().slice(0, 600);
   if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || all().some((l) => l.trade === t));
   const was = s.auto;
   if (typeof b.auto === "boolean") s.auto = b.auto;
