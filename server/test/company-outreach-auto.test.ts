@@ -561,7 +561,12 @@ test("the monitor opens one issue per problem with counts only; the fixer takes 
   assert.equal(held.length, 1);
   assert.match(held[0].detail, /Held today: 4\. Tried today: 6\. Reasons, by kind: reads as machine-written 4/);
   assert.ok(!held[0].detail.includes("Test data")); // never text from an email
+  assert.equal([held[0].status, held[0].fixable].join(), "notice,false"); // held emails are the owner's, never the fixer's
+  // an error that keeps coming back is the fixer's
+  for (let i = 0; i < 3; i++) db.db.prepare("INSERT INTO company_mail(id, state, data, at) VALUES(?, 'failed', ?, ?)").run(`test-fail-${i}`, JSON.stringify({ id: `test-fail-${i}`, state: "failed", why: "fetch failed", at: day }), day);
+  H.checkHealth();
   const t = H.nextIssue()!;
+  assert.match(t.title, /Email that couldn't be sorted: connection problem/);
   assert.equal(t.status, "taken");
   assert.throws(() => H.reportIssue(t.id, { status: "fixed" }), /commit id/);
   const done = H.reportIssue(t.id, { status: "fixed", commit: "a".repeat(40), summary: "Test data: the writer keeps sentences short" });
@@ -579,6 +584,7 @@ test("the monitor opens one issue per problem with counts only; the fixer takes 
   // a check holding something back is the check working: the owner's, never the fixer's
   assert.ok(H.checkWorking({ where: "Post held back by the reviewer", type: "failed its checks" }));
   assert.ok(H.checkWorking({ where: "Post: reel", type: "failed its checks" }));
+  assert.ok(H.checkWorking({ where: "Outreach email held for the owner", type: "other error" }));
   assert.ok(!H.checkWorking({ where: "Post: reel", type: "rendering problem" }));
 });
 

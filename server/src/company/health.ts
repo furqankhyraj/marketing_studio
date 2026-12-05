@@ -31,9 +31,11 @@ function open(key: string, kind: string, title: string, detail: string, fixable:
   db.db.prepare("INSERT INTO company_issues(id, key, at, data) VALUES(?, ?, ?, ?)").run(i.id, key, i.at, JSON.stringify(i));
   say(undefined, WHO, `${fixable ? "Found a problem Studio can try to fix" : "Found a problem only you can sort out"}: ${title}`, fixable ? "info" : "approval");
 }
-export const checkWorking = (p: { where: string; type: string }) => /held back|refused|checks/i.test(`${p.where} ${p.type}`);
-// Issues opened before that rule: a check working goes to the owner, out of the fixer's reach.
-for (const i of issues(500)) if (["open", "taken"].includes(i.status) && i.kind === "failures" && checkWorking({ where: i.title, type: "" })) save({ ...i, fixable: false, status: "notice", updatedAt: nowIso() });
+export const checkWorking = (p: { where: string; type: string }) => /held|refused|checks|waits? for (?:you|the owner)/i.test(`${p.where} ${p.type}`);
+/** Held emails, too few sent and research all live in files only a person may change: the owner's to sort out, never the fixer's. */
+const OWNERS = new Set(["held", "sends", "research"]);
+// Issues opened before these rules go to the owner, out of the fixer's reach.
+for (const i of issues(500)) if (["open", "taken"].includes(i.status) && (OWNERS.has(i.kind) || (i.kind === "failures" && checkWorking({ where: i.title, type: "" })))) save({ ...i, fixable: false, status: "notice", updatedAt: nowIso() });
 const weekday = (now: Date) => ![0, 6].includes(now.getUTCDay());
 const day = (iso?: string) => (iso ?? "").slice(0, 10);
 
@@ -48,16 +50,16 @@ export function checkHealth(now = new Date()) {
   // 2. outreach emails held back by the checks
   const took = leads.filter((l) => day(l.autoAt) === d);
   const held = took.filter((l) => day(l.heldAt) === d);
-  if (took.length >= 6 && held.length / took.length >= 0.4) open(`${d}|held`, "held", `${held.length} of ${took.length} automatic emails were held back today`, `Held today: ${held.length}. Tried today: ${took.length}. Reasons, by kind: ${kinds(held)}.`, true);
+  if (took.length >= 6 && held.length / took.length >= 0.4) open(`${d}|held`, "held", `${held.length} of ${took.length} automatic emails were held back today`, `Held today: ${held.length}. Tried today: ${took.length}. Reasons, by kind: ${kinds(held)}.`, false);
   // 3. far fewer sent than the owner's number, late in a working day, with leads ready
   const sent = leads.filter((l) => day(l.sentAt) === d && l.auto).length;
   const ready = leads.filter((l) => l.state === "new" && !!l.email && !l.skip && !l.heldAt).length;
-  if (s.auto && weekday(now) && now.getUTCHours() >= 21 && sent < s.autoLimit / 2 && ready >= s.autoLimit) open(`${d}|sends`, "sends", `Only ${sent} of ${s.autoLimit} automatic emails went out today`, `Sent today: ${sent}. The owner's number: ${s.autoLimit}. Leads with an email waiting: ${ready}. Held today: ${held.length}.`, true);
+  if (s.auto && weekday(now) && now.getUTCHours() >= 21 && sent < s.autoLimit / 2 && ready >= s.autoLimit) open(`${d}|sends`, "sends", `Only ${sent} of ${s.autoLimit} automatic emails went out today`, `Sent today: ${sent}. The owner's number: ${s.autoLimit}. Leads with an email waiting: ${ready}. Held today: ${held.length}.`, false);
   // 4. lead research stalled
   const looked = db.db.prepare("SELECT text, at FROM company_events WHERE actor = 'Outreach' AND text LIKE 'Looked for leads:%' ORDER BY id DESC LIMIT 2").all() as { text: string; at: string }[];
   const lastAt = looked[0]?.at ?? "";
-  if (now.getUTCHours() >= 6 && Date.now() - Date.parse(lastAt || "1970-01-01") > 30 * 3600_000) open(`${d}|research-idle`, "research", "Lead research didn't run in the last 30 hours", `Last run: ${lastAt || "never"}.`, true);
-  if (looked.length === 2 && looked.every((x) => /^Looked for leads: 0 new/.test(x.text)) && ready < s.autoLimit * 10) open(`${d}|research-empty`, "research", "Lead research found no new leads twice in a row", `Last two runs: ${looked.map((x) => x.text.replace(/^Looked for leads: /, "")).join(" / ")}. Leads waiting: ${ready}.`, true);
+  if (now.getUTCHours() >= 6 && Date.now() - Date.parse(lastAt || "1970-01-01") > 30 * 3600_000) open(`${d}|research-idle`, "research", "Lead research didn't run in the last 30 hours", `Last run: ${lastAt || "never"}.`, false);
+  if (looked.length === 2 && looked.every((x) => /^Looked for leads: 0 new/.test(x.text)) && ready < s.autoLimit * 10) open(`${d}|research-empty`, "research", "Lead research found no new leads twice in a row", `Last two runs: ${looked.map((x) => x.text.replace(/^Looked for leads: /, "")).join(" / ")}. Leads waiting: ${ready}.`, false);
   // 5. only the owner can sort these out: budget, safety stops, the mailbox, a pause
   const limit = dailyLimit();
   if (limit > 0 && spentOn() >= limit * 0.9) open(`${d}|budget`, "budget", `The AI budget for today is almost used up ($${spentOn().toFixed(2)} of $${limit.toFixed(2)})`, "Raising it is the owner's decision.", false);
