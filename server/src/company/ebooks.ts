@@ -1,6 +1,6 @@
 // E-books for business coaches. The owner gives a website, a topic, two colours and the coach's details; a writer makes the book,
 // a checker reads it against its sources, and the owner edits and downloads the PDF. Nothing here is sent or published.
-import { aiTells, machineLike } from "./human-check.ts";
+import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
 import type { CompanyRun, Ebook, EbookPage } from "../../../shared/company.ts";
@@ -164,7 +164,7 @@ async function write(id: string) {
   const review = async (w: Work) => {
     const [r, tells] = await Promise.all([
       runAgent<{ problems: { page: number; problem: string }[] }>(run(), { system: CHECKER, prompt: boxed("book", asText(w)), schema: schema({ problems: list(schema({ page: { type: "integer" }, problem: text })) }), check: (x) => x }, mine(id)),
-      aiTells([`${w.title}\n${w.subtitle}`, ...w.pages.map((p) => `${p.title}\n${p.text}`)].join("\n\n"), "readers who download it from a coach's website", mine(id)),
+      aiTells([`${w.title}\n${w.subtitle}`, ...w.pages.map((p) => `${p.title}\n${p.text}`)].join("\n\n"), "readers who download it from a coach's website", NORMAL.book, mine(id)),
     ]);
     return [...r.problems.map((p) => `${p.page > 0 ? `Page ${p.page}: ` : ""}${p.problem.trim().slice(0, 300)}`), ...(tells.length ? [machineLike(tells)] : [])].slice(0, 12);
   };

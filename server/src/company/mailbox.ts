@@ -17,7 +17,7 @@ import { llmMode } from "../llm.ts";
 import { seal, unseal } from "../vault.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
-import { aiTells, machineLike } from "./human-check.ts";
+import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { draftProblem, GAP, offeredNo, ownWords, refuses, replyHtml, saysNo } from "./mail-text.ts";
 import { httpErr, paused, say, WaitError } from "./store.ts";
 
@@ -316,10 +316,10 @@ async function draft(c: Config, m: Mail) {
     },
   }, () => true);
   let w = await ask();
-  let tells = w.sort === "reply" && w.stop === "no" ? await aiTells(w.reply, `${m.name}, who wrote the email`) : [];
+  let tells = w.sort === "reply" && w.stop === "no" ? await aiTells(w.reply, `${m.name}, who wrote the email`, NORMAL.reply) : [];
   if (tells.length) {
     const x = await ask(`\n\nA reader said your last draft reads as if a machine wrote it. Write it again, as the owner would write it themselves:\n${tells.map((t) => `- ${t}`).join("\n")}\n\nYour last draft:\n${w.reply}`);
-    if (x.sort === "reply" && x.stop === "no") [w, tells] = [x, await aiTells(x.reply, `${m.name}, who wrote the email`)];
+    if (x.sort === "reply" && x.stop === "no") [w, tells] = [x, await aiTells(x.reply, `${m.name}, who wrote the email`, NORMAL.reply)];
   }
   const cost = run.costUsd;
   if (w.stop === "yes") {

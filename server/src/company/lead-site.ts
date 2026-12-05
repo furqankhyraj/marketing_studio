@@ -129,12 +129,12 @@ export const officeHours = (now: number, zones: string[]) =>
 export const flat = (s: string) => s.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
 export interface Checked { n: number; aboutThem: "yes" | "no"; quote: string; offer: "yes" | "no"; offered: "yes" | "no"; haveIt: "yes" | "no" }
 /** Judges the checker's answers: its quotes must really be on the website. Says what is wrong with each sentence, if anything. `ours`: a sentence of our own that claims nothing. */
-export function faults(list: string[], got: Checked[], site: string, name: string, ours = -1): (string | undefined)[] {
+export function faults(list: string[], got: Checked[], site: string, name: string, ours: number[] = []): (string | undefined)[] {
   const page = flat(site);
   return list.map((s, i) => {
     const c = got.find((x) => x.n === i + 1);
     if (!c) return `“${s}” wasn't checked`;
-    if (i === ours) return c.haveIt === "yes" ? `“${s}” offers something their website shows they already have` : undefined;
+    if (ours.includes(i)) return c.haveIt === "yes" ? `“${s}” offers something their website shows they already have` : undefined;
     const digits = s.replaceAll(name, "").match(/\d+/g) ?? [];
     const states = /^(?:your|you(?:['’]re)?|they|their)\b/i.test(s) && !/\?$/.test(s); // says something about them, whatever the checker thinks
     if (c.aboutThem === "yes" || states) {

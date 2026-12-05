@@ -353,9 +353,9 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   assert.equal(n, 2);
   write();
   // the human-feel check: a draft that reads as machine-written is written again, and held if it still does
-  const tell = (p: string) => ({ tells: [{ quote: "every Saturday", why: "Test data: sounds like a template" }, { quote: "not in the email", why: "Test data: a guess" }] });
+  const tell = (p: string) => ({ verdict: "machine", tells: [{ quote: "every Saturday", why: "Test data: sounds like a template" }, { quote: "not in the email", why: "Test data: a guess" }] });
   let human = 0;
-  api.human = (p) => (human++ ? { tells: [] } : tell(p));
+  api.human = (p) => (human++ ? { verdict: "person", tells: [] } : tell(p));
   await sent("Fern Eyes");
   assert.equal(human, 2);
   api.human = tell;

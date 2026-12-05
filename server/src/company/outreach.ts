@@ -13,7 +13,7 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
-import { aiTells, machineLike } from "./human-check.ts";
+import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books.ts";
 import { complains, draftProblem, GAP, ownWords, refuses } from "./mail-text.ts";
 import { barAddress, barred, mailSettings, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
@@ -357,7 +357,7 @@ export async function compose(l: Lead): Promise<{ hook: Hook; subject: string; b
 }
 async function draft(l: Lead) {
   const { claims, ...w } = bookIdea(l) ? await composeBook(l) : { ...(await compose(l)), claims: [] };
-  const tells = await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade || "small"} business`);
+  const tells = await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade || "small"} business`, NORMAL.first);
   const now = get(l.id); // the owner may have written one meanwhile
   if (now.want && now.state === "new") put({ ...now, ...w, state: "drafted", want: false, warning: tells.length ? `${machineLike(tells)}. Change that before you approve it` : undefined });
 }

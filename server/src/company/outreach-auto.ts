@@ -16,7 +16,7 @@ import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./out
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
-import { aiTells, machineLike } from "./human-check.ts";
+import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 
@@ -79,7 +79,7 @@ async function check(l: Lead, list: string[], site: string): Promise<Checked[]> 
 const factCheck = async (l: Lead, list: string[], site: string) => faults(list, await check(l, list, site), site, l.name).find(Boolean);
 
 /** Why the email reads as machine-written, or undefined. */
-const human = async (w: { subject: string; body: string }, reader: string) => ((t) => (t.length ? machineLike(t) : undefined))(await aiTells(`Subject: ${w.subject}\n\n${w.body}`, reader, () => !off()));
+const human = async (w: { subject: string; body: string }, reader: string) => ((t) => (t.length ? machineLike(t) : undefined))(await aiTells(`Subject: ${w.subject}\n\n${w.body}`, reader, NORMAL.first, () => !off()));
 
 // ---------- one email ----------
 let busy = false;
@@ -134,14 +134,15 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   }
   if (why) return { w: await compose(l), why };
   let first: string | undefined;
+  let restyled = 0;
   for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
     const p = await writeParts(l, text!, last);
     const r = judge(p, await check(l, claims(p), text!), text!, l.name);
     const w = email(r.parts, l.name, text!);
-    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, () => !off());
+    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
     const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
     if (!n) first = why;
-    if (!why || n === REWRITES) return { w, why, first };
+    if (!why || n === REWRITES || (tells.length && restyled++)) return { w, why, first }; // one rewrite for how it reads: more costs too much
     last = { ...p, why };
   }
 }
