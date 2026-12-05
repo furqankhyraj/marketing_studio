@@ -1,0 +1,31 @@
+# The fixer
+
+Studio's monitor (`server/src/company/health.ts`) checks every hour how Studio is doing and opens an issue for each problem.
+An issue holds counts and kinds of errors only, never text from an email, a lead or a post. The fixer takes the issues a
+code change can fix, has Claude Code write the fix and a test, and puts it live only if the gate in `run.mjs` agrees.
+Budget, safety stops, the mailbox and a pause are never given to the fixer: they go to the owner in the daily email.
+
+## What it can't do
+- Delete or rename a file.
+- Change the protected files: the fact check, the human-feel check, the bank and fintech rule (`owner-only.ts`), sending
+  limits, budget, mailbox, send-email, sign-in, keys, package files, the Dockerfile, or this folder.
+- Add an email address (other than example.com/.org/.net/.test), a phone number, a key or a token, or AI attribution.
+- Change more than 10 files or 400 lines, or go live without a test, without every test passing, or after main moved.
+- Deploy more than 3 times a day. After a fix breaks the live site it is taken back, and the fixer stops until the next day.
+- Read the deploy key or the Coolify token: Claude and the tests run as the user `agent` with an empty environment.
+
+## Setup on the VPS (once)
+1. Build: `docker build -f scripts/fixer/Dockerfile -t studio-fixer .` from a checkout of main.
+2. Secrets, readable by root only, mounted into the container (never in the repo):
+   - the deploy key with write access to `marketing_studio`, as a file, path in `STUDIO_FIXER_SSH_KEY`
+   - `STUDIO_FIXER_COOLIFY_TOKEN`: read and deploy. Coolify can't limit a token to one app, so `run.mjs` has Studio's app id
+     written in and never deploys anything else
+   - `FIXER_TOKEN`: a new random value, 32+ characters. Set the same value as `STUDIO_FIXER_TOKEN` in the Studio app's env, then redeploy Studio
+   - `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`: the fixer's own Claude login, as the owner decides
+3. Other env: `STUDIO_URL` (https://studio.douzetech.com), `COOLIFY_API_URL` (ending in /api/v1), `FIXER_SITES` (comma-separated URLs that must answer 200 after a deploy). Optional: `FIXER_MODEL`, `FIXER_RUN_USD` (default 3).
+4. Volumes: `/state` (keeps the day's deploy count) and `/work` (scratch).
+5. Run it detached with restart=always, mem_limit 1.5g and cpus 1, so a test run can't slow the other apps. `docker logs` shows each hour's result.
+
+## Checking it
+- Studio: `GET /api/company/issues` (owner) lists the issues and what the fixer did. The daily email has a section on it.
+- To stop it: stop the container. Studio keeps opening issues; nothing is fixed until it runs again.
