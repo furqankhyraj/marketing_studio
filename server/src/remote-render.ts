@@ -281,14 +281,17 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
 
     // 2. render with the normal local pipeline, reporting progress
     let last = -1;
+    let sentAt = 0;
     for (;;) {
       await sleep(1500);
       const cur = db.getPost(id);
       if (!cur) throw new Error("the post disappeared from this machine during the render");
       if (cur.status !== "rendering") break;
       const p = cur.renderProgress ?? 0;
-      if (p !== last) {
+      // report changes, and at least every 30 s so a long quiet step (first-run model downloads) keeps the lease
+      if (p !== last || Date.now() - sentAt > 30_000) {
         last = p;
+        sentAt = Date.now();
         await call(cfg, "POST", `${jobPath}/progress`, { worker: WORKER_ID, progress: p }).catch(() => undefined);
       }
     }
