@@ -127,7 +127,7 @@ export function registerWorkerRoutes(app: Express) {
     const mediaUrls = Array.isArray(b.mediaUrls) ? b.mediaUrls.filter((u: unknown): u is string => typeof u === "string" && u.startsWith(SERVER_URL + "/files/")) : [];
     if (!mediaUrls.length) throw httpErr(400, "mediaUrls is required");
     for (const u of mediaUrls) {
-      const rel = decodeURIComponent(u.slice((SERVER_URL + "/files/").length));
+      const rel = decodeURIComponent(u.slice((SERVER_URL + "/files/").length).split(/[?#]/)[0]); // ignore cache-busting ?v=…, as the upload does
       if (!fs.existsSync(safeJoin(DATA_DIR, rel))) throw httpErr(400, `Missing uploaded file: ${rel}`);
     }
     const out = remoteComplete(String(req.params.id), worker(req), {
