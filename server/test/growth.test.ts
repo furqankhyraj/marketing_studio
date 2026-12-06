@@ -17,7 +17,8 @@ const igp = await import("../src/igparams.ts");
 const db = await import("../src/db.ts");
 const ig = await import("../src/instagram.ts");
 const { heuristicAltText } = await import("../src/alttext.ts");
-const { scoreHookHeuristic } = await import("../src/growth.ts");
+const { scoreHookHeuristic, hookSystemFor, publishPreview } = await import("../src/growth.ts");
+const { HOOK_FORMULAS, formulaOf, hasNumber, lintCopy } = await import("../src/copy.ts");
 import type { Brand, Post } from "../../shared/types.ts";
 
 // ---------- fetch stub ----------
@@ -163,6 +164,80 @@ test("hook heuristic scoring rewards short specific curiosity hooks", () => {
   const good = scoreHookHeuristic("3 AI video mistakes nobody tells you", "ai video");
   const bad = scoreHookHeuristic("Here are some amazing things that you might want to know about our stuff today", "ai video");
   assert.ok(good.score > bad.score, `${good.score} vs ${bad.score}`);
+});
+
+test("spoken numbers count as specific, like digits; Roman Urdu number words and 'one' do not", () => {
+  const spec = (t: string) => scoreHookHeuristic(t).scores.specificity;
+  // same hook with and without a spoken number
+  assert.ok(spec("Twenty grand in debt before I learned this") > spec("Deep in debt before I learned this"));
+  assert.ok(spec("Why half your leads never reply") > spec("Why your leads never reply"));
+  assert.ok(spec("I saved a thousand dollars on rent this way") > spec("I saved a lot on rent this way"));
+  assert.ok(spec("Ten percent of sellers get this right") > spec("Few sellers get this right"));
+  assert.ok(spec("A million views from one small change") > spec("Many views from one small change"));
+  // a spoken number scores like the digit form
+  assert.equal(spec("Five lunchbox ideas you can make tonight"), spec("5 lunchbox ideas you can make tonight"));
+  // not numbers: "no one", Roman Urdu "do"/"teen"/"char"
+  assert.equal(hasNumber("No one tells you this about baking"), false);
+  assert.equal(hasNumber("Do cheezein jo koi nahi batata"), false);
+  assert.equal(hasNumber("Teen ghante ka kaam, char minute mein"), false);
+  assert.equal(spec("Do cheezein jo koi nahi batata"), spec("Yeh cheezein jo koi nahi batata"));
+  // still digits, and Urdu digits
+  assert.ok(hasNumber("3 mistakes") && hasNumber("۳ غلطیاں") && hasNumber("Rs 3999"));
+  // the scale and axes stay the same
+  for (const t of ["Twenty grand", "Half a million dollars in thirty days, twice", "Hey guys, in this video I will show you twenty things"]) {
+    const r = scoreHookHeuristic(t, "money");
+    assert.deepEqual(Object.keys(r.scores).sort(), ["clarity", "curiosity", "specificity"]);
+    for (const v of [r.score, ...Object.values(r.scores)]) assert.ok(v >= 1 && v <= 10, `${t}: ${v}`);
+  }
+  assert.equal(scoreHookHeuristic("Hey guys, in this video I will show you twenty things").score, 1); // weak openers still floor
+});
+
+test("every hook formula has its own trap, bestFor and example; no template writes 'stop scrolling'", () => {
+  assert.equal(HOOK_FORMULAS.length, 26);
+  const seen = new Set<string>();
+  for (const f of HOOK_FORMULAS) {
+    for (const k of ["trap", "bestFor", "example"] as const) {
+      assert.ok(f[k].trim().length > 10, `${f.id}.${k}`);
+      assert.ok(!seen.has(f[k]), `${f.id}.${k} repeats another formula`);
+      seen.add(f[k]);
+    }
+    assert.ok(f.detect!.test(f.example), `${f.id}: example "${f.example}" doesn't match its own shape`);
+    assert.equal(lintCopy(f.example).clean, true, `${f.id}: example trips lintCopy`);
+    const made = f.make("meal prep", "Saqqa");
+    assert.doesNotMatch(made, /stop scrolling/i, f.id);
+    assert.doesNotMatch(f.pattern, /stop scrolling/i, f.id);
+  }
+  // the callout template is still recognised as a callout
+  const callout = HOOK_FORMULAS.find((f) => f.id === "callout")!;
+  assert.equal(formulaOf(callout.make("meal prep", "x"))?.id, "callout");
+});
+
+test("hook prompt carries the current formula's trap as a writer note, and the notes never change scores", () => {
+  const sys = hookSystemFor("Nobody tells you this about AI video");
+  const f = HOOK_FORMULAS.find((x) => x.id === "nobody-tells")!;
+  assert.ok(sys.includes(f.trap), sys);
+  assert.match(sys, /Writer note \(for writing only; never score against it\)/);
+  assert.ok(sys.startsWith(hookSystemFor("")), "the base prompt is unchanged, the note is appended");
+  assert.ok(!hookSystemFor("xyzzy plugh").includes("Writer note"));
+  // score_hook doesn't look at the notes: a hook that falls into a trap scores the same as before
+  const a = scoreHookHeuristic("If you want to grow, stop scrolling");
+  assert.equal(a.formula, "Audience callout");
+  assert.ok(!(a.flags ?? []).some((x) => /trap|ruined/i.test(x)));
+});
+
+test("publish preview notes carry advisory caption warnings; the caption itself is unchanged", () => {
+  const p = mkPost({ caption: "#fyp check this out at https://example.com and follow us for more. Save this for later!", hashtags: ["viral"] });
+  const pv = publishPreview(p);
+  const notes = pv.notes.join("\n");
+  assert.match(notes, /Caption: .*isn't tappable/);
+  assert.match(notes, /Caption: .*different things/);
+  assert.match(notes, /Caption: .*#fyp/);
+  assert.match(notes, /Caption: The first line starts with "#"/);
+  assert.equal(pv.caption, "#fyp check this out at https://example.com and follow us for more. Save this for later!\n\n#viral");
+  const story = publishPreview(mkPost({ type: "story", caption: "#fyp https://example.com" }));
+  assert.ok(!story.notes.some((n) => n.startsWith("Caption:")), "stories have no caption");
+  const fine = publishPreview(mkPost({ caption: "Meal prep for a busy week: three boxes, one hour\n\nComment PLAN for the list", hashtags: ["mealprep"] }));
+  assert.ok(!fine.notes.some((n) => n.startsWith("Caption:")), fine.notes.join("|"));
 });
 
 test("reel extras: cover_url only with publicBaseUrl, else thumb_offset; trial + collaborators + audio_name", () => {

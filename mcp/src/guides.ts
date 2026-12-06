@@ -41,6 +41,7 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 1. list_hook_formulas → write 3 hooks in different shapes → score_hook each → keep the best (7+). Never open with a greeting.
 2. lint_copy the caption and narration; rewrite anything flagged.
 3. research_top_reels: reuse shapes that already beat their account's average in this niche.
+4. beat_sheet {scenes} (or {postId} after create_reel): scene timings (estimates until rendered) and advice on a slow hook, long scenes, stretches with no number or name, and an ending that doesn't come back to the hook. Advice only; fix what you agree with.
 
 ## Pattern library
 - Problem → agitation → solution → proof → CTA

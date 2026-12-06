@@ -23,6 +23,7 @@ import type { ChatTool, ToolCtx, ToolResult } from "./chat-agent.ts";
 import { etsyChatTools } from "./etsy-chat.ts";
 import { clipsChatTools } from "./clips-chat.ts";
 import { autopostChatTools } from "./chat-autopost.ts";
+import { WORDS_PER_SEC } from "./beats.ts"; // narration words per second, shared with the beat sheet
 
 // ---------- small helpers ----------
 export class ChatError extends Error {
@@ -286,7 +287,6 @@ export interface PostEdits {
 }
 
 const cleanTag = (h: unknown) => String(h).replace(/^#/, "").replace(/\s+/g, "");
-const WORDS_PER_SEC = 2.6;
 
 function trimWords(text: string, max: number): string {
   const w = text.split(/\s+/).filter(Boolean);

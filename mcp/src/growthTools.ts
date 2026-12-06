@@ -31,10 +31,20 @@ export function registerGrowthTools(server: McpServer) {
 
   server.registerTool(
     "list_hook_formulas",
-    { title: "List hook formulas", description: "The 26 hook shapes the Studio knows (pattern + example). Pick two or three different shapes, fill them with the brand's own topic, then score_hook each.", inputSchema: {} },
+    {
+      title: "List hook formulas",
+      description:
+        "The 26 hook shapes the Studio knows: pattern, an example, what each suits and how it gets ruined (the trap). Pick two or three different shapes, fill them with the brand's own topic, avoid each shape's trap, then score_hook each. The notes are writing advice; score_hook does not check them.",
+      inputSchema: {},
+    },
     safe(async () => {
-      const f = await get<{ id: string; name: string; pattern: string; example: string }[]>("/hooks/formulas");
-      return ok(f.map((x, i) => `${i + 1}. ${x.name}: ${x.pattern}`).join("\n"), f);
+      const f = await get<{ id: string; name: string; pattern: string; example: string; bestFor?: string; trap?: string }[]>("/hooks/formulas");
+      return ok(
+        f
+          .map((x, i) => [`${i + 1}. ${x.name}: ${x.pattern}`, `   e.g. "${x.example}"`, x.bestFor ? `   best for: ${x.bestFor}` : "", x.trap ? `   trap: ${x.trap}` : ""].filter(Boolean).join("\n"))
+          .join("\n"),
+        f,
+      );
     }),
   );
 
@@ -52,7 +62,49 @@ export function registerGrowthTools(server: McpServer) {
         ? await get<{ clean: boolean; issues: { phrase: string; why: string }[]; hook?: { text: string; score: number } }>(`/posts/${enc(postId)}/lint`)
         : await post<{ clean: boolean; issues: { phrase: string; why: string }[] }>("/copy/lint", { text });
       const hook = (r as { hook?: { text: string; score: number } }).hook;
-      return ok(`${hook ? `Hook "${hook.text}" scores ${hook.score}/10.\n` : ""}${r.clean ? "Clean: no machine-sounding phrases." : r.issues.map((x) => `- "${x.phrase}" → ${x.why}`).join("\n")}`, r);
+      const cap = (r as { caption?: { preview: string; truncated: boolean; warnings: { message: string }[] } }).caption;
+      const capText = cap
+        ? `\nFeed preview${cap.truncated ? " (then \"more\")" : ""}: "${cap.preview}"${cap.warnings.length ? "\nCaption (advice only):\n" + cap.warnings.map((w) => `- ${w.message}`).join("\n") : ""}`
+        : "";
+      return ok(`${hook ? `Hook "${hook.text}" scores ${hook.score}/10.\n` : ""}${r.clean ? "Clean: no machine-sounding phrases." : r.issues.map((x) => `- "${x.phrase}" → ${x.why}`).join("\n")}${capText}`, r);
+    }),
+  );
+
+  server.registerTool(
+    "beat_sheet",
+    {
+      title: "Timed beat sheet for a reel",
+      description:
+        "When each scene of a reel starts and ends, with advisory flags: hook scene over 2 s, any scene over 4 s, three scenes in a row with no number or name, a last scene that doesn't come back to the hook, and the gap to a target length. Pass postId (estimates until it has rendered, real scene lengths after), or scenes to check a script before create_reel. Advice only: it never blocks creating, approving or publishing.",
+      inputSchema: {
+        postId: z.string().optional().describe("Post id of a scene-based reel or story."),
+        scenes: z
+          .array(z.object({ headline: z.string(), voiceoverText: z.string().optional(), subtext: z.string().optional(), durationSec: z.number().optional() }))
+          .optional()
+          .describe("Or a script to check before creating it: scene 1 is the hook."),
+        hook: z.string().optional().describe("The hook line, when it differs from scene 1's headline (scenes mode)."),
+        targetSec: z.number().positive().max(180).optional().describe("Length to aim for, in seconds."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async ({ postId, scenes, hook, targetSec }) => {
+      if (!postId && !scenes?.length) return fail("Pass postId or scenes.");
+      type Sheet = {
+        estimate: boolean; openerSec: number; hookWindowSec: number; totalSec: number; targetSec?: number; targetGapSec?: number; note: string;
+        beats: { index: number; start: number; end: number; dur: number; words: number; headline: string }[];
+        flags: { message: string }[];
+      };
+      const r = postId
+        ? await get<Sheet>(`/posts/${enc(postId)}/beats${targetSec ? `?target=${targetSec}` : ""}`)
+        : await post<Sheet>("/beats", { spec: { scenes: scenes!.map((s, i) => ({ ...s, id: `s${i + 1}`, durationSec: s.durationSec ?? 3 })) }, hook, targetSec });
+      const t = (n: number) => `${r.estimate ? "~" : ""}${n.toFixed(1)}s`;
+      const lines = [
+        `${r.estimate ? "Estimated" : "Rendered"} length ${t(r.totalSec)}${r.openerSec ? ` (opener ${r.openerSec}s; hook window ${t(r.hookWindowSec)})` : ""}${r.targetSec ? ` · target ${r.targetSec}s` : ""}`,
+        ...r.beats.map((b) => `${b.index}. ${t(b.start)}–${t(b.end)} (${b.dur}s, ${b.words} words) "${b.headline}"`),
+        r.flags.length ? "Flags (advice only):\n" + r.flags.map((f) => `- ${f.message}`).join("\n") : "No flags.",
+        r.note,
+      ];
+      return ok(lines.join("\n"), r);
     }),
   );
 

@@ -4,7 +4,9 @@ import path from "node:path";
 import fs from "node:fs";
 import type { Express, Request } from "express";
 import type { Brand, BrandBrain, HookScores, HookVariant, Post, ReelSpec, TrialReelOptions } from "../../shared/types.ts";
-import { COPY_RULES, HOOK_FORMULAS, formulaOf, isWeakOpener, lintCopy } from "./copy.ts";
+import { COPY_RULES, HOOK_FORMULAS, formulaOf, hasNumber, isWeakOpener, lintCopy } from "./copy.ts";
+import { checkCaption } from "./caption-check.ts";
+import { beatSheet } from "./beats.ts";
 import { RENDERS_DIR, fileUrlFor, localPathForUrl, publicUrlFor } from "./config.ts";
 import { getBrand, getPost, getSettings, listPosts, updatePost } from "./db.ts";
 import { askJson, llmAvailable } from "./llm.ts";
@@ -42,7 +44,7 @@ export function scoreHookHeuristic(text: string, keyword = ""): { score: number;
   const kw = keyword.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
   const kwHit = kw.length ? kw.filter((w) => t.toLowerCase().includes(w)).length / kw.length : 0;
   let curiosity = 4 + (CURIOSITY.test(t) ? 3 : 0) + (/^(pov|you|your|if you)\b/i.test(t) ? 1 : 0) + (/\b(you|your)\b/i.test(t) ? 1 : 0);
-  let specificity = 3 + (/\d/.test(t) ? 2 : 0) + Math.round(kwHit * 3) + (VAGUE.test(t) ? -2 : 0) + (words >= 5 ? 1 : 0);
+  let specificity = 3 + (hasNumber(t) ? 2 : 0) + Math.round(kwHit * 3) + (VAGUE.test(t) ? -2 : 0) + (words >= 5 ? 1 : 0);
   let clarity = words <= 7 ? 9 : words <= 10 ? 7 : words <= 14 ? 5 : 3;
   if (t.length > 60) clarity -= 2;
   const formula = formulaOf(t);
@@ -110,6 +112,15 @@ clarity (instantly readable in the first 3 seconds). Be a strict judge.
 ${COPY_RULES}
 Return {"variants":[{"text":string,"scores":{"curiosity":n,"specificity":n,"clarity":n},"why":string (<= 15 words)}]}`;
 
+/** HOOK_SYSTEM plus, when the current hook follows a known formula, that formula's trap as a note for the writer.
+ *  The note is only there to steer the writing: it is not a scoring rule. */
+export function hookSystemFor(currentHook: string): string {
+  const f = currentHook ? formulaOf(currentHook) : undefined;
+  if (!f) return HOOK_SYSTEM;
+  return `${HOOK_SYSTEM}
+Writer note (for writing only; never score against it): the current hook uses the "${f.name}" shape. How that shape gets ruined: ${f.trap}. If a variant uses the same shape, avoid that.`;
+}
+
 export async function generateHooks(postId: string, count = 3): Promise<{ variants: HookVariant[]; post: Post }> {
   const p = postOr404(postId);
   const { brand, brain } = brainOf(p);
@@ -119,7 +130,7 @@ export async function generateHooks(postId: string, count = 3): Promise<{ varian
     try {
       const scenes = isReelSpec(p.spec) ? p.spec.scenes.map((s) => s.headline) : isCarouselSpec(p.spec) ? p.spec.slides.map((s) => s.headline) : [];
       const raw = await askJson<any>(
-        HOOK_SYSTEM,
+        hookSystemFor(p.hook),
         JSON.stringify({
           brand: { name: brand.name, niche: brain.niche, audience: brain.audience, voice: brain.voice, keywords: brain.keywords, claimsToAvoid: brain.claimsToAvoid },
           post: { type: p.type, title: p.title, hook: p.hook, caption: p.caption, scenes },
@@ -338,6 +349,8 @@ export function publishPreview(p: Post) {
     }
     containers.push(base);
   }
+  // advisory only: what the feed shows before "more", links, asks and filler tags (stories carry no caption)
+  if (p.type !== "story" && caption.trim()) notes.push(...checkCaption(caption).warnings.map((w) => `Caption: ${w.message}`));
   const hashtagsInCaption = countHashtags(caption);
   return { containers, caption, hashtagsInCaption, maxHashtags: MAX_HASHTAGS, disabledParams: [...disabledFromEnv()], notes };
 }
@@ -365,14 +378,28 @@ export function registerGrowthRoutes(app: Express) {
     if (!text) throw httpErr(400, "text is required");
     res.json({ text, ...scoreHookHeuristic(text, String(req.body?.keyword ?? "")) });
   });
-  app.get("/api/hooks/formulas", (_req, res) => res.json(HOOK_FORMULAS.map((f) => ({ id: f.id, name: f.name, pattern: f.pattern, example: f.make("your topic", "your brand") }))));
+  app.get("/api/hooks/formulas", (_req, res) =>
+    res.json(HOOK_FORMULAS.map((f) => ({ id: f.id, name: f.name, pattern: f.pattern, template: f.make("your topic", "your brand"), example: f.example, bestFor: f.bestFor, trap: f.trap }))),
+  );
   app.post("/api/copy/lint", (req, res) => res.json(lintCopy(String(req.body?.text ?? ""))));
   app.get("/api/posts/:id/lint", (req, res) => {
     const p = getPost(id(req));
     if (!p) throw httpErr(404, "Post not found");
     const scenes = Array.isArray((p.spec as ReelSpec).scenes) ? (p.spec as ReelSpec).scenes : [];
     const parts = [p.hook, p.caption, ...scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""])];
-    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")) });
+    // caption: advisory warnings on the caption as published; they never change "clean"
+    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")), caption: checkCaption(fullCaption(p)) });
+  });
+  // timed beat sheet for a reel: estimates before a render, real scene lengths after it. Advice only.
+  app.get("/api/posts/:id/beats", (req, res) => {
+    const p = postOr404(id(req));
+    if (!isReelSpec(p.spec)) throw httpErr(400, "Beat sheets are for scene-based reels and stories (not carousels, images or HTML reels)");
+    res.json(beatSheet(p.spec, { hook: p.hook, targetSec: Number(req.query.target) || undefined }));
+  });
+  app.post("/api/beats", (req, res) => {
+    const spec = req.body?.spec;
+    if (!spec || !Array.isArray(spec.scenes) || !spec.scenes.length) throw httpErr(400, "spec with scenes is required");
+    res.json(beatSheet(spec, { hook: typeof req.body?.hook === "string" ? req.body.hook : undefined, targetSec: Number(req.body?.targetSec) || undefined }));
   });
   app.post("/api/posts/:id/hooks", async (req, res) => res.json(await generateHooks(id(req), Number(req.body?.count) || 3)));
   app.post("/api/posts/:id/hooks/apply", async (req, res) => res.json(await applyHook(id(req), { text: req.body?.text, index: req.body?.index })));
