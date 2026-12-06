@@ -5,6 +5,10 @@
  * + onnxruntime) and the official Urdu voices from Hugging Face rhasspy/piper-voices. Everything downloads
  * lazily on first use into <DATA_DIR>/voice-models/piper/, only from those official URLs.
  *
+ * On Linux (the render worker image) set PIPER_BIN to an installed Piper CLI instead, e.g. the `piper` command from
+ * `pip install piper-tts==1.2.0`: its Python onnxruntime reads the Piper 1.5 voices directly, so no shims are needed.
+ * (The Linux release binary can't take the onnxruntime swap below: its library is symbol-versioned.)
+ *
  * Input must be Urdu (Arabic) script; espeak-ng's "ur" phonemizer does not read Roman Urdu.
  * Output is resampled to Kokoro's 24 kHz so both engines produce the same wav format.
  *
@@ -104,6 +108,8 @@ function piperExe(): string {
 let binPromise: Promise<string> | null = null;
 /** Download + extract the Piper binary once (≈ 22 MB zip). */
 export function ensurePiperBinary(): Promise<string> {
+  const own = process.env.PIPER_BIN?.trim();
+  if (own) return fs.existsSync(own) ? Promise.resolve(own) : Promise.reject(new Error(`PIPER_BIN not found: ${own}`));
   if (!binPromise) {
     binPromise = (async () => {
       const exe = piperExe();
@@ -111,7 +117,7 @@ export function ensurePiperBinary(): Promise<string> {
         upgradeOnnxRuntime(path.dirname(exe));
         return exe;
       }
-      if (process.platform !== "win32") throw new Error("Piper auto-install is only wired up for Windows x64");
+      if (process.platform !== "win32") throw new Error("Piper auto-install is only wired up for Windows x64; elsewhere set PIPER_BIN to an installed piper (pip install piper-tts==1.2.0)");
       const zip = path.join(piperDir(), "piper_windows_amd64.zip");
       if (!fs.existsSync(zip)) await download(PIPER_ZIP_URL, zip);
       // Windows 10+ ships bsdtar, which extracts .zip files.
@@ -197,9 +203,9 @@ export async function piperSamples(text: string, opts: { voice?: string; speed?:
     const out = path.join(tmp, "out.wav");
     const sp = Math.min(2, Math.max(0.5, opts.speed ?? 1));
     // Piper reads one utterance per line; keep it on one line so sentence pauses come from punctuation.
-    await run(exe, ["--model", model, "--config", compatConfig(`${model}.json`), "--output_file", out, "--length_scale", String(Math.round((1 / sp) * 100) / 100), "--sentence_silence", "0.15", "--quiet"], {
+    await run(exe, ["--model", model, "--config", compatConfig(`${model}.json`), "--output_file", out, "--length_scale", String(Math.round((1 / sp) * 100) / 100), "--sentence_silence", "0.15", ...(process.env.PIPER_BIN ? [] : ["--quiet"])], {
       input: clean + "\n",
-      cwd: path.dirname(exe), // espeak-ng-data + onnxruntime.dll sit next to piper.exe
+      cwd: process.env.PIPER_BIN ? undefined : path.dirname(exe), // the Windows binary: espeak-ng-data + onnxruntime.dll sit next to piper.exe
     });
     const { samples, sampleRate } = readWav(out);
     return sampleRate === opts.sampleRate ? samples : resample(samples, sampleRate, opts.sampleRate);

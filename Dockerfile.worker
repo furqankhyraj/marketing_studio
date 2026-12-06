@@ -1,0 +1,46 @@
+# Render worker (STUDIO_ROLE=local + CLOUD_URL + CLOUD_WORKER_TOKEN): pulls render jobs from the hosted Studio,
+# renders them with the render engines (Remotion, HyperFrames, Kokoro/Piper voice, whisper.cpp, ffmpeg) and
+# uploads the results. In worker mode it never schedules, publishes, replies or runs the company agents
+# (cloud-config.ts workerMode()), and it holds no Studio secrets: only the worker token, which opens the render queue.
+# Run it with hard limits so a render can't starve the sites on the same server, e.g. --cpus 1.5 --memory 3g.
+# Models (Kokoro, whisper, Piper voices) download on first use into the /data volume. Piper (Urdu/Arabic narration)
+# is the piper-tts Python package: its onnxruntime reads the Piper 1.5 Urdu voices, which the Linux release binary can't.
+FROM node:24-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git build-essential tar xz-utils python3 python3-venv \
+      libnss3 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 \
+      libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libx11-6 libxext6 libxcb1 libexpat1 \
+      fontconfig fonts-noto-core fonts-noto-color-emoji fonts-dejavu-core \
+ && (apt-get install -y --no-install-recommends libasound2t64 || apt-get install -y --no-install-recommends libasound2) \
+ && mkdir -p /usr/share/fonts/truetype/lateef \
+ && for w in Regular Medium Bold; do curl -fsSL -o /usr/share/fonts/truetype/lateef/Lateef-$w.ttf \
+      https://raw.githubusercontent.com/google/fonts/main/ofl/lateef/Lateef-$w.ttf; done \
+ && fc-cache -f && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/piper && /opt/piper/bin/pip install --no-cache-dir piper-tts==1.2.0 \
+ && mkdir -p /app /data /opt/puppeteer && chown node:node /app /data /opt/puppeteer
+ENV NODE_ENV=production \
+    STUDIO_ROLE=local \
+    PORT=4300 \
+    DATA_DIR=/data \
+    AUTOPILOT=0 \
+    PUPPETEER_CACHE_DIR=/opt/puppeteer \
+    ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
+    npm_config_onnxruntime_node_install_cuda=skip \
+    PIPER_BIN=/opt/piper/bin/piper
+USER node
+WORKDIR /app
+COPY --chown=node:node renderer/package.json renderer/package-lock.json ./renderer/
+COPY --chown=node:node hyperframes/package.json hyperframes/package-lock.json ./hyperframes/
+COPY --chown=node:node voice/package.json voice/package-lock.json ./voice/
+COPY --chown=node:node server/package.json server/package-lock.json ./server/
+RUN for p in renderer hyperframes voice server; do (cd $p && npm ci --no-audit --no-fund --include=dev) || exit 1; done && npm cache clean --force
+COPY --chown=node:node shared ./shared
+COPY --chown=node:node renderer ./renderer
+COPY --chown=node:node hyperframes ./hyperframes
+COPY --chown=node:node voice ./voice
+COPY --chown=node:node server ./server
+# Remotion's headless Chrome, fetched at build time so the first render doesn't wait for it
+RUN cd renderer && npx remotion browser ensure
+VOLUME /data
+WORKDIR /app/server
+CMD ["node", "--import", "tsx", "src/index.ts"]

@@ -59,7 +59,7 @@ async function receiveFile(req: Request, abs: string) {
 }
 
 // ------------------------------------------------------------------ hosted side
-/** Narration in Arabic script (Urdu, Arabic) is spoken by Piper, which only some machines have (Windows today). */
+/** Narration in Arabic script (Urdu, Arabic) is spoken by Piper, which only some machines have (Windows, and machines with PIPER_BIN set). */
 export function needsPiper(post: Post): boolean {
   const spec = post.spec as any;
   if (!spec || typeof spec !== "object" || spec.voiceover?.src) return false; // already voiced
@@ -191,8 +191,10 @@ async function capabilities() {
   } catch {
     /* none */
   }
-  // Piper (Urdu / Arabic narration) installs itself on Windows only; set WORKER_PIPER=1 on a machine where it was set up by hand
-  const piper = /^(1|true|yes)$/i.test(process.env.WORKER_PIPER ?? "") || (process.platform === "win32" && !/^(0|false|no)$/i.test(process.env.WORKER_PIPER ?? ""));
+  // Piper (Urdu / Arabic narration) installs itself on Windows; elsewhere PIPER_BIN points at an installed one (the
+  // Linux worker image). WORKER_PIPER=1 forces it on, WORKER_PIPER=0 keeps Urdu jobs away from this machine.
+  const piperAuto = process.platform === "win32" || !!process.env.PIPER_BIN?.trim();
+  const piper = /^(1|true|yes)$/i.test(process.env.WORKER_PIPER ?? "") || (piperAuto && !/^(0|false|no)$/i.test(process.env.WORKER_PIPER ?? ""));
   return { ...s, voices, piper, platform: process.platform };
 }
 

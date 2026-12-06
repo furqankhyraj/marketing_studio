@@ -1,0 +1,12 @@
+**/node_modules
+data
+docs
+browser
+web
+mcp
+**/*.log
+**/.env
+.git
+.claude
+**/test-output
+**/out
