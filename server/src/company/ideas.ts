@@ -135,10 +135,25 @@ export function errorType(text = ""): string {
   const code = /\bHTTP ([1-5]\d\d)\b/.exec(text)?.[1];
   return [service, TYPES.find(([re]) => re.test(text))?.[1] ?? "other error", code && `HTTP ${code}`].filter(Boolean).join(", ");
 }
+/** Why an outreach email waits for the owner, as a fixed reason. These are Studio's own messages, so their wording is known; anything else falls back to errorType. */
+const HELD: [RegExp, string][] = [
+  [/^It reads as if a machine wrote it/, "reads as machine-written"],
+  [/so you check it yourself$/, "bank or fintech, the owner checks it"],
+  [/^“[\s\S]*” (?:isn't on their website|wasn't checked|says \d+, which isn't on their website|has a number that isn't from their website|offers something [\s\S]*)$/, "a claim failed the fact check"],
+  [/^Their website couldn't be checked/, "their website couldn't be read"],
+  [/^Their website says no sales emails$/, "their website says no sales emails"],
+  [/^(?:Automatic sending was (?:interrupted|switched off)|The agents are paused|Studio couldn't check your mailbox)/, "sending stopped before it went"],
+  [/^Your signature, address or mailbox changed/, "changed after approval"],
+];
+export const heldType = (warning = ""): string => {
+  const why = warning.replace(/^Not sent automatically\. /, "");
+  return HELD.find(([re]) => re.test(why))?.[1] ?? errorType(warning);
+};
 export function improvements(days = 14, now = Date.now()): { days: number; problems: { where: string; type: string; count: number }[] } {
   const since = new Date(now - days * 86400_000).toISOString();
   const n = new Map<string, number>();
-  const count = (where: string, text?: string) => void n.set(`${where}|${errorType(text)}`, (n.get(`${where}|${errorType(text)}`) ?? 0) + 1);
+  const add = (where: string, type: string) => void n.set(`${where}|${type}`, (n.get(`${where}|${type}`) ?? 0) + 1);
+  const count = (where: string, text?: string) => add(where, errorType(text));
   const rows = <T>(table: string): T[] => (db.db.prepare(`SELECT data FROM ${table}`).all() as any[]).map((r) => JSON.parse(r.data));
   for (const r of listRuns(undefined, 2000)) if (r.status === "failed" && r.startedAt > since) count(`Agent run: ${r.role}`, r.error);
   for (const p of db.listPosts()) {
@@ -147,7 +162,7 @@ export function improvements(days = 14, now = Date.now()): { days: number; probl
   }
   for (const t of listTasks()) if (t.updatedAt > since) for (const p of t.posts ?? []) if (p.state === "held") count("Post held back by the reviewer", "checks");
   for (const m of rows<Mail>("company_mail")) if (m.state === "failed" && m.at > since) count("Email that couldn't be sorted", m.why);
-  for (const l of rows<Lead & { heldAt?: string }>("company_leads")) if ((l.heldAt ?? "") > since) count("Outreach email held for the owner", l.warning);
+  for (const l of rows<Lead & { heldAt?: string }>("company_leads")) if ((l.heldAt ?? "") > since) add("Outreach email held for the owner", heldType(l.warning));
   const actors = [...ROLES.map((r) => r.name), "Outreach", "Mail assistant", "Daily email"];
   for (const e of db.db.prepare("SELECT actor, text FROM company_events WHERE kind = 'failed' AND at > ?").all(since) as any[]) {
     if (/^Held back after \d+ fixes:/.test(e.text ?? "")) continue; // already counted above as a post held back by the reviewer

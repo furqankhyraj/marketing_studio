@@ -120,3 +120,20 @@ test("a post the reviewer held back is counted once, not again as a logged failu
   const reviewer = r.problems.filter((p: any) => p.where === "Logged failure: Reviewer");
   assert.deepEqual(reviewer, [{ where: "Logged failure: Reviewer", type: "other error", count: 1 }]);
 });
+
+test("an outreach email held for the owner says why, from Studio's own reasons, never the email's words", async () => {
+  const at = new Date().toISOString();
+  const held = (id: string, warning: string) => db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, 'drafted', ?)").run(id, JSON.stringify({ heldAt: at, warning }));
+  held("h1", "Not sent automatically. It's going to a bank or fintech, so you check it yourself");
+  held("h2", "Not sent automatically. “Your Facebook page has 40 reviews” isn't on their website");
+  held("h3", "Not sent automatically. It reads as if a machine wrote it: test tell about Facebook");
+  held("h4", "Not sent automatically. Their website couldn't be checked: test reason");
+  held("h5", "Automatic sending was interrupted");
+  held("h6", "Your signature, address or mailbox changed after you approved this. Read it and approve again");
+  const types = (await job("GET", "/improvements")).body.problems.filter((p: any) => p.where === "Outreach email held for the owner").map((p: any) => p.type);
+  for (const t of ["bank or fintech, the owner checks it", "a claim failed the fact check", "reads as machine-written", "their website couldn't be read", "sending stopped before it went", "changed after approval"]) assert.ok(types.includes(t), t);
+  assert.ok(!types.includes("other error"));
+  assert.ok(!types.some((t: string) => /facebook/i.test(t))); // a word inside the email is not the reason
+  assert.equal(I.heldType("Private Business has no page (HTTP 404)"), "not found, HTTP 404"); // anything else: as before
+  db.db.prepare("DELETE FROM company_leads WHERE id IN ('h1', 'h2', 'h3', 'h4', 'h5', 'h6')").run();
+});
