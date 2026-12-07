@@ -53,20 +53,32 @@ export function registerGrowthTools(server: McpServer) {
     {
       title: "Check copy for machine-sounding phrases",
       description:
-        "Find phrases that make a caption or narration read as AI-written ('it's not X, it's Y', em dashes, 'game-changer', 'unlock', 'in today's fast-paced world'…) with what to do instead. Pass text, or postId to check a post's hook, caption and scenes. Rewrite and re-check until clean.",
-      inputSchema: { text: z.string().optional(), postId: z.string().optional() },
+        "Find phrases that make a caption or narration read as AI-written ('it's not X, it's Y', em dashes, 'game-changer', 'unlock', 'in today's fast-paced world'…) with what to do instead. Pass text, or postId to check a post's hook, caption and scenes. Rewrite and re-check until clean. Also returns optional wording suggestions (find → replace) for stock words and Instagram slop ('stop scrolling', 'follow for more'; English brands only, skipping the brand's 'words we keep') and for invisible characters; nothing is changed until the owner accepts one, and the suggestions never affect 'clean'. Pass brandId with text to use that brand's language and kept words.",
+      inputSchema: { text: z.string().optional(), postId: z.string().optional(), brandId: z.string().optional() },
     },
-    safe(async ({ text, postId }) => {
+    safe(async ({ text, postId, brandId }) => {
       if (!text?.trim() && !postId) return fail("Pass text or postId.");
+      type Suggestion = { find: string; replace: string; family: string; index: number; why?: string; field?: string };
       const r = postId
-        ? await get<{ clean: boolean; issues: { phrase: string; why: string }[]; hook?: { text: string; score: number } }>(`/posts/${enc(postId)}/lint`)
-        : await post<{ clean: boolean; issues: { phrase: string; why: string }[] }>("/copy/lint", { text });
+        ? await get<{ clean: boolean; issues: { phrase: string; why: string }[]; hook?: { text: string; score: number }; suggestions?: Suggestion[] }>(`/posts/${enc(postId)}/lint`)
+        : await post<{ clean: boolean; issues: { phrase: string; why: string }[]; suggestions?: Suggestion[] }>("/copy/lint", { text, ...(brandId ? { brandId } : {}) });
       const hook = (r as { hook?: { text: string; score: number } }).hook;
       const cap = (r as { caption?: { preview: string; truncated: boolean; warnings: { message: string }[] } }).caption;
       const capText = cap
         ? `\nFeed preview${cap.truncated ? " (then \"more\")" : ""}: "${cap.preview}"${cap.warnings.length ? "\nCaption (advice only):\n" + cap.warnings.map((w) => `- ${w.message}`).join("\n") : ""}`
         : "";
-      return ok(`${hook ? `Hook "${hook.text}" scores ${hook.score}/10.\n` : ""}${r.clean ? "Clean: no machine-sounding phrases." : r.issues.map((x) => `- "${x.phrase}" → ${x.why}`).join("\n")}${capText}`, r);
+      const sugg = r.suggestions ?? [];
+      const suggText = sugg.length
+        ? "\nWording suggestions (optional; nothing was changed):\n" +
+          sugg
+            .map((x) => {
+              const where = x.field ? `[${x.field}] ` : "";
+              if (x.family === "invisible") return `- ${where}${x.why ?? "invisible character"} at ${x.index}`;
+              return `- ${where}"${x.find.trim()}" → ${x.replace.trim() ? `"${x.replace.trim()}"` : "remove"}${x.why ? ` (${x.why})` : ""}`;
+            })
+            .join("\n")
+        : "";
+      return ok(`${hook ? `Hook "${hook.text}" scores ${hook.score}/10.\n` : ""}${r.clean ? "Clean: no machine-sounding phrases." : r.issues.map((x) => `- "${x.phrase}" → ${x.why}`).join("\n")}${capText}${suggText}`, r);
     }),
   );
 

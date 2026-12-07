@@ -221,6 +221,10 @@ export function normalizeBrain(raw: any, fb: BrandBrain): BrandBrain {
     competitors: strArr(r.competitors, fb.competitors ?? []),
     bestTimes: bestTimes.length ? bestTimes : DEFAULT_BEST_TIMES,
     language: normalizeLanguage(str(r.language, fb.language ?? "en")),
+    // owner-set lists that analysis never produces: kept from the fallback (the current brain) unless sent
+    ...(Array.isArray(r.wordsWeKeep) || fb.wordsWeKeep
+      ? { wordsWeKeep: Array.isArray(r.wordsWeKeep) ? [...new Set(r.wordsWeKeep.map((x: unknown) => String(x ?? "").trim()).filter(Boolean))].slice(0, 100) as string[] : fb.wordsWeKeep }
+      : {}),
     // voiceId: "" clears it (back to the default voice for the language)
     ...((typeof r.voiceId === "string" ? r.voiceId.trim() : fb.voiceId) ? { voiceId: typeof r.voiceId === "string" ? r.voiceId.trim() : fb.voiceId } : {}),
   };
@@ -304,7 +308,8 @@ export function startAnalysis(brandId: string): Brand | undefined {
         // keep a user-chosen language / voice across re-analysis (the website may be in another language)
         const keepLang = x.brain?.language && normalizeLanguage(x.brain.language) !== "en" ? { language: x.brain.language } : {};
         const keepVoice = x.brain?.voiceId ? { voiceId: x.brain.voiceId } : {};
-        x.brain = { ...brain, ...keepLang, ...keepVoice };
+        const keepWords = x.brain?.wordsWeKeep?.length ? { wordsWeKeep: x.brain.wordsWeKeep } : {};
+        x.brain = { ...brain, ...keepLang, ...keepVoice, ...keepWords };
         x.analysisStatus = "done";
       });
     } catch (e: any) {

@@ -7,6 +7,8 @@ import type { Brand, BrandBrain, HookScores, HookVariant, Post, ReelSpec, TrialR
 import { COPY_RULES, HOOK_FORMULAS, formulaOf, hasNumber, isWeakOpener, lintCopy } from "./copy.ts";
 import { checkCaption } from "./caption-check.ts";
 import { beatSheet } from "./beats.ts";
+import { suggestForPost, suggestRewrites } from "./rewrite.ts";
+import { normalizeLanguage, specLanguage } from "./language.ts";
 import { RENDERS_DIR, fileUrlFor, localPathForUrl, publicUrlFor } from "./config.ts";
 import { getBrand, getPost, getSettings, listPosts, updatePost } from "./db.ts";
 import { askJson, llmAvailable } from "./llm.ts";
@@ -381,14 +383,23 @@ export function registerGrowthRoutes(app: Express) {
   app.get("/api/hooks/formulas", (_req, res) =>
     res.json(HOOK_FORMULAS.map((f) => ({ id: f.id, name: f.name, pattern: f.pattern, template: f.make("your topic", "your brand"), example: f.example, bestFor: f.bestFor, trap: f.trap }))),
   );
-  app.post("/api/copy/lint", (req, res) => res.json(lintCopy(String(req.body?.text ?? ""))));
+  // suggestions: optional find/replace rewrites (slop words in English, invisible characters in any language). A separate
+  // field: they never change "clean" or "issues", and nothing is applied until the owner accepts one.
+  app.post("/api/copy/lint", (req, res) => {
+    const text = String(req.body?.text ?? "");
+    const brand = typeof req.body?.brandId === "string" ? getBrand(req.body.brandId) : undefined;
+    const lang = typeof req.body?.lang === "string" && req.body.lang.trim() ? normalizeLanguage(req.body.lang) : normalizeLanguage(brand?.brain?.language);
+    res.json({ ...lintCopy(text), suggestions: suggestRewrites(text, lang, { keep: brand?.brain?.wordsWeKeep }) });
+  });
   app.get("/api/posts/:id/lint", (req, res) => {
     const p = getPost(id(req));
     if (!p) throw httpErr(404, "Post not found");
     const scenes = Array.isArray((p.spec as ReelSpec).scenes) ? (p.spec as ReelSpec).scenes : [];
     const parts = [p.hook, p.caption, ...scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""])];
     // caption: advisory warnings on the caption as published; they never change "clean"
-    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")), caption: checkCaption(fullCaption(p)) });
+    const brand = getBrand(p.brandId);
+    const suggestions = suggestForPost(p, specLanguage(p.spec as { language?: string }, brand), { keep: brand?.brain?.wordsWeKeep });
+    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")), caption: checkCaption(fullCaption(p)), suggestions });
   });
   // timed beat sheet for a reel: estimates before a render, real scene lengths after it. Advice only.
   app.get("/api/posts/:id/beats", (req, res) => {

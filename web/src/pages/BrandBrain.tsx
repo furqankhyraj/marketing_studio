@@ -168,13 +168,14 @@ function BrainEditor({ brandId }: { brandId: string }) {
     try { await api.deleteBrand(brandId); await refresh(); toast("success", "Brand deleted"); navigate("/"); } catch (e) { fail(e, "Couldn't delete brand"); }
   };
 
-  const lists: { k: "products" | "differentiators" | "contentPillars" | "ctas" | "claimsToAvoid" | "competitors"; label: string; hint?: string }[] = [
+  const lists: { k: "products" | "differentiators" | "contentPillars" | "ctas" | "claimsToAvoid" | "competitors" | "wordsWeKeep"; label: string; hint?: string }[] = [
     { k: "products", label: "Products & offers" },
     { k: "differentiators", label: "What makes you different" },
     { k: "contentPillars", label: "Content pillars", hint: "Recurring themes for posts" },
     { k: "ctas", label: "Calls to action", hint: "e.g. Shop on Etsy — link in bio" },
     { k: "claimsToAvoid", label: "Claims to never make" },
     { k: "competitors", label: "Similar brands & creators" },
+    { k: "wordsWeKeep", label: "Words we keep", hint: "Words and names you use on purpose. Wording suggestions never suggest replacing them." },
   ];
 
   return (

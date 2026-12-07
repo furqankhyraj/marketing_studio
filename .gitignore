@@ -11,5 +11,6 @@ voice/test-output/
 test-output/
 *.md
 !/README.md
+!/THIRD_PARTY_NOTICES.md
 docs/
 .claude/

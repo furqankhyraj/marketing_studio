@@ -30,6 +30,7 @@ export interface BrandBrain {
   competitors?: string[];       // similar creators/brands
   bestTimes?: string[];         // e.g. ["Tue 18:00","Thu 12:30","Sat 10:00"] local time
   language?: string;            // default "en". "ur" = Urdu script (Piper Urdu voice + Nastaliq captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
+  wordsWeKeep?: string[];       // words and names the owner uses on purpose: rewrite suggestions never suggest replacing them
   voiceId?: string;             // optional per-brand narration voice (e.g. "ur_fasih", "ur_aegis_female", or a Kokoro id); default: settings.voice / ur_fasih for Urdu
 }
 

@@ -1,13 +1,16 @@
 // Instagram growth controls for one post: hook A/B, trial reel, collaborators, original-audio name,
 // branded reel cover, alt text, and a preview of what is sent to Instagram. Inserted into PostDrawer.
 import { useEffect, useState } from "react";
-import { Accessibility, Eye, Image as ImageIcon, Sparkles, TrendingUp, Users, Wand2 } from "lucide-react";
-import { ApiError, SERVER_DOWN_MSG } from "../lib/api";
+import { Accessibility, Check, Eye, Image as ImageIcon, PenLine, Sparkles, TrendingUp, Users, Wand2 } from "lucide-react";
+import { ApiError, SERVER_DOWN_MSG, api } from "../lib/api";
 import { cx, mediaUrl } from "../lib/format";
 import type { HookVariant, Post, TrialGraduation } from "../lib/types";
 import { useToast } from "../state/toast";
 import { isHtmlSpec } from "./media";
 import { Badge, Button, Card, ChipInput, Field, Input, Select, Textarea, Toggle } from "./ui";
+
+/** A wording suggestion from GET /api/posts/:id/lint: replace `find` at `index` in `field` with `replace`. */
+export type RewriteSuggestion = { find: string; replace: string; family: string; index: number; why?: string; field: string };
 
 type GrowthInfo = {
   preview: { containers: Record<string, unknown>[]; caption: string; hashtagsInCaption: number; maxHashtags: number; notes: string[] };
@@ -39,7 +42,41 @@ export const growthApi = {
   applyHook: (id: string, b: { index?: number; text?: string }) => call<Post>("POST", `/api/posts/${id}/hooks/apply`, b),
   altText: (id: string) => call<Post>("POST", `/api/posts/${id}/alt-text`),
   cover: (id: string) => call<Post>("POST", `/api/posts/${id}/cover`),
+  suggestions: async (id: string) => (await call<{ suggestions?: RewriteSuggestion[] }>("GET", `/api/posts/${id}/lint`)).suggestions ?? [],
 };
+
+/** Same rule as server/src/rewrite.ts applySuggestion: at `index` if the text still matches there, else the first match. */
+function applyAt(text: string, s: RewriteSuggestion): string | undefined {
+  if (!s.find) return undefined;
+  const at = text.startsWith(s.find, s.index) ? s.index : text.indexOf(s.find);
+  return at < 0 ? undefined : text.slice(0, at) + s.replace + text.slice(at + s.find.length);
+}
+
+/** The post edit (PATCH /api/posts/:id body) that accepts one suggestion; undefined when the text has changed since. */
+export function suggestionPatch(post: Post, s: RewriteSuggestion): { hook?: string; caption?: string; spec?: Post["spec"] } | undefined {
+  if (s.field === "hook" || s.field === "caption") {
+    const next = applyAt(post[s.field] ?? "", s);
+    return next === undefined ? undefined : { [s.field]: next };
+  }
+  const m = s.field.match(/^(scenes|slides)\.(\d+)\.(\w+)$/);
+  if (!m) return undefined;
+  const spec = JSON.parse(JSON.stringify(post.spec)) as Record<string, unknown>;
+  const list = spec[m[1]] as Record<string, unknown>[] | undefined;
+  const item = list?.[Number(m[2])];
+  if (!item || typeof item[m[3]] !== "string") return undefined;
+  const next = applyAt(item[m[3]] as string, s);
+  if (next === undefined) return undefined;
+  item[m[3]] = next;
+  return { spec: spec as unknown as Post["spec"] };
+}
+
+const fieldLabel = (f: string) => {
+  const m = f.match(/^(scenes|slides)\.(\d+)\.(\w+)$/);
+  if (!m) return f === "hook" ? "Hook" : "Caption";
+  const part = ({ headline: "headline", subtext: "subtext", voiceoverText: "narration", captionText: "captions", body: "text" } as Record<string, string>)[m[3]] ?? m[3];
+  return `${m[1] === "scenes" ? "Scene" : "Slide"} ${Number(m[2]) + 1} ${part}`;
+};
+const shown = (s: string) => (s.trim() ? `“${s.trim()}”` : "");
 
 function ScoreBar({ label, value }: { label: string; value: number }) {
   return (
@@ -61,6 +98,7 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
   const [audioName, setAudioName] = useState<string>(post.audioName ?? "");
   const [alt, setAlt] = useState<string[]>(post.altText ?? []);
   const [preview, setPreview] = useState<GrowthInfo["preview"] | null>(null);
+  const [suggestions, setSuggestions] = useState<RewriteSuggestion[] | null>(null);
   const variants = post.hookVariants ?? [];
   const isReel = post.type === "reel";
   const isCarousel = post.type === "carousel" || post.type === "image"; // alt text: carousels + single images
@@ -72,6 +110,11 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
     setAudioName(post.audioName ?? "");
     setAlt(post.altText ?? []);
     setPreview(null);
+    let live = true;
+    growthApi.suggestions(post.id).then((s) => live && setSuggestions(s), () => live && setSuggestions([]));
+    return () => {
+      live = false;
+    };
   }, [post.id, post.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const optsDirty =
@@ -98,6 +141,18 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
       onChanged(p);
       toast("success", "Growth options saved");
     });
+
+  // Accepting a suggestion is a normal post edit (PATCH /api/posts/:id): an approved post goes back to review, as with any edit.
+  const accept = (s: RewriteSuggestion, i: number) => {
+    const patch = suggestionPatch(post, s);
+    if (!patch) {
+      toast("info", "The text has changed", "Reload the suggestions and try again.");
+      return;
+    }
+    if (dirty && !confirm("You have unsaved edits that will be replaced by this change. Continue?")) return;
+    if (post.status === "approved" && !confirm("This post is approved. Changing its words sends it back to review. Continue?")) return;
+    void run(`sugg${i}`, async () => onChanged(await api.updatePost(post.id, patch)));
+  };
 
   return (
     <div className="border-t border-zinc-200 pt-5 dark:border-zinc-800">
@@ -154,6 +209,34 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
             </ul>
           )}
         </Card>
+
+        {/* Wording suggestions: optional, nothing changes until one is accepted */}
+        {suggestions && suggestions.length > 0 && (
+          <Card className="p-3.5">
+            <div className="mb-1 flex items-center gap-1.5 text-sm font-semibold"><PenLine className="size-4" />Wording suggestions</div>
+            <p className="mb-2 text-xs text-zinc-500">Stock phrases and invisible characters. Optional: accept the ones you agree with. Add words you use on purpose to “Words we keep” in Brand Brain.</p>
+            <ul className="space-y-1.5">
+              {suggestions.map((s, i) => (
+                <li key={`${s.field}:${s.index}:${i}`} className="flex items-start justify-between gap-2 rounded-lg border border-zinc-200 px-2.5 py-1.5 dark:border-zinc-700">
+                  <div className="min-w-0 text-xs">
+                    <span className="text-zinc-400">{fieldLabel(s.field)} · </span>
+                    {s.family === "invisible" ? (
+                      <span>{s.why}</span>
+                    ) : (
+                      <span>
+                        <span className="line-through decoration-rose-400">{shown(s.find)}</span> → {s.replace.trim() ? <span className="font-medium">{shown(s.replace)}</span> : <span className="italic text-zinc-500">remove</span>}
+                        {s.why && <span className="block text-zinc-500">{s.why}</span>}
+                      </span>
+                    )}
+                  </div>
+                  <Button size="sm" variant="ghost" icon={<Check className="size-4" />} loading={busy === `sugg${i}`} disabled={locked || !!busy} onClick={() => accept(s, i)}>
+                    Accept
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         {/* Reel cover */}
         {isReel && (
