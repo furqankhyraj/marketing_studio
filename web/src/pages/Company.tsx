@@ -1,6 +1,6 @@
 // Company portal: what the agents are doing, what needs the owner, what it costs, and the GitHub clone history.
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { Building2, Check, Inbox, Pause, Play, Plus, RotateCcw, Upload } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, PageHeader, SectionTitle, Select, Skeleton, Spinner, Textarea, Toggle } from "../components/ui";
 import { request } from "../lib/api";
@@ -15,7 +15,7 @@ import { Ideas } from "./Ideas";
 import { Outreach } from "./Outreach";
 import type { ClaudeUsage, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
-const TABS = [["", "Board"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["ebooks", "E-books"], ["team", "Team"], ["github", "GitHub"], ["health", "Health"], ["settings", "Settings"]] as const;
+const TABS = [["", "Board"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["ebooks", "E-books"], ["team", "Team"], ["github", "GitHub"], ["health", "Health"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   waiting: { label: "Needs you", tone: "amber" },
   failed: { label: "Failed", tone: "red" },
@@ -84,7 +84,7 @@ export default function CompanyPage() {
       {tab === "team" && s && <Team s={s} />}
       {tab === "github" && <GitHub />}
       {tab === "health" && <Health />}
-      {tab === "settings" && <div className="space-y-8"><Settings onChange={() => state.reload(true)} /><Mailbox /></div>}
+      {tab === "settings" && <Navigate to={`/settings?tab=company${location.hash}`} replace />}
     </div>
   );
 }
@@ -505,10 +505,10 @@ function Email({ onChange }: { onChange: () => void }) {
   };
   if (!v) return error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />;
   const s = v.settings;
-  if (!s.passwordSet) return <EmptyState icon={<Inbox className="size-6" />} title="Connect your mailbox" action={<Link to="/company/settings#mailbox"><Button variant="primary">Open settings</Button></Link>}>Studio sorts new email and drafts replies. Nothing is sent until you approve it.</EmptyState>;
+  if (!s.passwordSet) return <EmptyState icon={<Inbox className="size-6" />} title="Connect your mailbox" action={<Link to="/settings?tab=company#mailbox"><Button variant="primary">Open settings</Button></Link>}>Studio sorts new email and drafts replies. Nothing is sent until you approve it.</EmptyState>;
   return (
     <div className="space-y-8">
-      {s.error && <Notice>{s.error}. <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link></Notice>}
+      {s.error && <Notice>{s.error}. <Link to="/settings?tab=company#mailbox" className="font-medium underline">Open settings</Link></Notice>}
       {!!s.older && <Notice>{s.older} unread {s.older === 1 ? "email was" : "emails were"} there before you connected. <button className="font-medium underline" disabled={!!busy} onClick={() => act("older", "POST", "older", {}, "They'll appear here as they are sorted")}>Sort {s.older === 1 ? "it" : "them"} too</button></Notice>}
       <div>
         <p className="mb-3 text-sm text-zinc-500">{s.checkedAt ? `Last checked ${relTime(s.checkedAt)}` : "Not checked yet"}. Studio looks every 5 minutes.</p>
@@ -548,7 +548,7 @@ function MailRow({ m, open, busy, again }: { m: Mail; open: boolean; busy: boole
     </details>
   );
 }
-function Mailbox() {
+export function Mailbox() {
   const { toast, fail } = useToast();
   const { brands } = useBrands();
   const { data: v, reload } = useApi(() => request<MailView>("GET", "/api/company/mail"), []);
@@ -657,7 +657,7 @@ function GitHub() {
   const [busy, setBusy] = useState(false);
   const [hover, setHover] = useState<string>();
   if (!h) return error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />;
-  if (!h.repo || !h.tokenSet) return <EmptyState icon={<Building2 className="size-6" />} title="Connect a GitHub repository" action={<Link to="/company/settings"><Button variant="primary">Open settings</Button></Link>}>GitHub keeps clone counts for 14 days. Once connected, Studio saves every day.</EmptyState>;
+  if (!h.repo || !h.tokenSet) return <EmptyState icon={<Building2 className="size-6" />} title="Connect a GitHub repository" action={<Link to="/settings?tab=company"><Button variant="primary">Open settings</Button></Link>}>GitHub keeps clone counts for 14 days. Once connected, Studio saves every day.</EmptyState>;
   const sync = async () => {
     setBusy(true);
     try {
@@ -709,7 +709,7 @@ function GitHub() {
 }
 
 // ---------- settings ----------
-function Settings({ onChange }: { onChange: () => void }) {
+export function Settings({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
   const { data: s, setData, error } = useApi(() => request<CompanySettings>("GET", "/api/company/settings"), []);
   const [f, setF] = useState<{ dailyLimit?: string; email?: string; githubRepo?: string; githubToken?: string; reportOn?: boolean; reportTime?: string }>({});

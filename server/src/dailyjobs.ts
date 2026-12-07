@@ -27,6 +27,7 @@ import {
   seriesIndexFor, sha256File, slotDates, weekdayOf,
 } from "./dailyjobs-core.ts";
 import { startJob } from "./core/jobs.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const PENDING = new Set(["draft", "rendering", "ready", "changes_requested"]);
@@ -468,8 +469,8 @@ export async function dailyJobsTick(now = new Date()) {
   busy = true;
   try {
     for (const b of db.listBrands()) {
-      if (feedOf(b).enabled) await runFeed(b.id, now).catch((e) => console.warn(`[daily-feed] ${b.id}: ${e?.message ?? e}`));
-      if (seriesOf(b).enabled) await runSeries(b.id, now).catch((e) => console.warn(`[daily-series] ${b.id}: ${e?.message ?? e}`));
+      if (feedOf(b).enabled) await asBrandOwner(b.id, () => runFeed(b.id, now)).catch((e) => console.warn(`[daily-feed] ${b.id}: ${e?.message ?? e}`));
+      if (seriesOf(b).enabled) await asBrandOwner(b.id, () => runSeries(b.id, now)).catch((e) => console.warn(`[daily-series] ${b.id}: ${e?.message ?? e}`));
     }
   } finally {
     busy = false;

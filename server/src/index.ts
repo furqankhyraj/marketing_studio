@@ -11,6 +11,7 @@ import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
 import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, nowIso } from "./config.ts";
 import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
+import { registerUserSettingsRoutes } from "./core/user-settings.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -39,6 +40,7 @@ const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤
 app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$|^\/api\/company\/mail\/send$|^\/mcp$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next)); // email attachments come as base64 too, also through /mcp
 app.use(ownershipGuard); // hosted: every brand / post / job id a request names must belong to the caller
 registerAccountRoutes(app, HOSTED); // /api/me, personal tokens, and the owner's team page
+registerUserSettingsRoutes(app); // /api/me/settings: each login's own Claude token, keys and defaults
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
 app.use((req, _res, next) => {
   const actor = String(req.header("x-actor") ?? "").trim().slice(0, 40) || "api";
@@ -76,7 +78,7 @@ app.get("/api/health", (req, res) => {
   res.json({ ok: true, version: VERSION, role: ROLE, render: queueState(), ...(HOSTED ? {} : { renderWorker: renderWorkerState() }) });
 });
 
-app.get("/api/settings", (_req, res) => res.json(db.getSettings()));
+app.get("/api/settings", (_req, res) => res.json(db.companyView(() => db.getSettings()))); // the company values; personal ones are under /api/me/settings
 app.patch("/api/settings", (req, res) => {
   const b = req.body ?? {};
   // validate first so a bad request changes nothing
@@ -102,10 +104,13 @@ app.patch("/api/settings", (req, res) => {
   if (typeof b.publicBaseUrl === "string") db.setSetting("publicBaseUrl", b.publicBaseUrl.trim().replace(/\/$/, ""));
   if (typeof b.autoPublish === "boolean") db.setSetting("autoPublish", String(b.autoPublish));
   if (typeof b.autoVoiceover === "boolean") db.setSetting("autoVoiceover", String(b.autoVoiceover));
-  res.json(db.getSettings());
+  res.json(db.companyView(() => db.getSettings()));
 });
 
-app.post("/api/settings/test-llm", async (_req, res) => {
+// the company's Claude (owner only), and each person's own one (falls back to the company's when they have none)
+app.post("/api/settings/test-llm", (req, res, next) => void db.companyView(() => testLlm(req, res).catch(next)));
+app.post("/api/me/settings/test-llm", (req, res, next) => void testLlm(req, res).catch(next));
+async function testLlm(_req: express.Request, res: express.Response) {
   const { llmMode, askJson } = await import("./llm.ts");
   const mode = llmMode();
   if (!mode) return res.json({ ok: false, mode: null, message: "No Claude subscription token or API key is set." });
@@ -116,7 +121,7 @@ app.post("/api/settings/test-llm", async (_req, res) => {
   } catch (e: any) {
     res.json({ ok: false, mode, message: String(e?.message ?? e) });
   }
-});
+}
 
 app.get("/api/styles", async (_req, res) => res.json(await getStyles()));
 

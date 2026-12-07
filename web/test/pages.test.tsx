@@ -14,15 +14,15 @@ let errors: string[] = [];
 beforeAll(async () => {
   localStorage.setItem("sms-mock", "1"); // the api module reads this when it loads: use the in-memory mock API
   const [{ ToastProvider }, { BrandProvider }] = await Promise.all([import("../src/state/toast"), import("../src/state/brand")]);
-  const [Brain, Settings, Autopilot, Automations, Instagram] = (
-    await Promise.all([import("../src/pages/BrandBrain"), import("../src/pages/SettingsPage"), import("../src/pages/Autopilot"), import("../src/pages/Automations"), import("../src/pages/InstagramPage")])
+  const [Brain, Settings, Autopilot, Automations, Instagram, BrandSettings] = (
+    await Promise.all([import("../src/pages/BrandBrain"), import("../src/pages/SettingsPage"), import("../src/pages/Autopilot"), import("../src/pages/Automations"), import("../src/pages/InstagramPage"), import("../src/pages/BrandSettings")])
   ).map((m) => m.default);
   Providers = ({ children }) => (
     <ToastProvider>
       <BrandProvider>{children}</BrandProvider>
     </ToastProvider>
   );
-  pages = { "/brain": () => <Brain />, "/settings": () => <Settings />, "/autopilot": () => <Autopilot />, "/automations": () => <Automations />, "/instagram": () => <Instagram /> };
+  pages = { "/brain": () => <Brain />, "/settings": () => <Settings />, "/autopilot": () => <Autopilot />, "/automations": () => <Automations />, "/instagram": () => <Instagram />, "/brand-settings": () => <BrandSettings /> };
 });
 
 function mount(path: string, brandId = "b1") {
@@ -62,8 +62,14 @@ describe("pages render their loading and loaded states without hook-order errors
     expect(hookErrors()).toEqual([]);
   });
 
-  test("Autopilot: the daily feed / weekday series card", async () => {
+  test("Autopilot: points to Brand settings for the daily email and jobs", async () => {
     mount("/autopilot");
+    expect(await screen.findByText("Brand settings", {}, { timeout: 4000 })).toBeTruthy();
+    expect(hookErrors()).toEqual([]);
+  });
+
+  test("Brand settings: the daily feed / weekday series card, trend report and daily email", async () => {
+    mount("/brand-settings");
     expect(await screen.findByText("Daily feed", {}, { timeout: 4000 })).toBeTruthy();
     expect(screen.getByText("Weekday series")).toBeTruthy();
     expect(await screen.findByText("Weekly trend report", {}, { timeout: 4000 })).toBeTruthy();

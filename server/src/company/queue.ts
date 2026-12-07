@@ -22,7 +22,7 @@ let alertOwner: (subject: string, text: string) => void = () => {};
 export const onFailure = (fn: typeof alertOwner) => void (alertOwner = fn);
 
 /** Why agents can't work right now (undefined = they can). */
-export const blocked = (): string | undefined => (llmMode() ? undefined : NO_ACCESS);
+export const blocked = (): string | undefined => db.companyView(() => (llmMode() ? undefined : NO_ACCESS)); // the company token, not the viewer's
 
 export function pump() {
   while (started && active < AT_ONCE && !paused() && !blocked()) {
@@ -44,7 +44,10 @@ function failTask(taskId: string, who: string, reason: string) {
   alertOwner(`${who} couldn't finish: ${t.title}`, `${reason}\n\nOpen the task and press Try again once it's sorted.`);
 }
 
-export async function runJob(job: Job) {
+/** The agent team is shared company work: it always runs on the company's Claude token and settings, never on the
+ *  personal token of whoever happened to press a button. */
+export const runJob = (job: Job) => db.companyView(() => runJobAsCompany(job));
+async function runJobAsCompany(job: Job) {
   const who = roleName(job.role);
   const run: CompanyRun = { id: nanoid(12), taskId: job.taskId, role: job.role, status: "running", model: db.getSettings().anthropicModel, startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const close = (x: Partial<CompanyRun>) => saveRun(Object.assign(run, x, { endedAt: nowIso() }));

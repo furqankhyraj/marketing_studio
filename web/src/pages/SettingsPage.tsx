@@ -1,43 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
+import { NavLink, Navigate, useSearchParams } from "react-router";
+import { SecretField, Section } from "../components/settings-ui";
+import { MySettings } from "../components/MySettings";
+import { Settings as CompanySettings, Mailbox } from "./Company";
+import { isOwner, useMe } from "../state/me";
+import { cx } from "../lib/format";
 import { Bot, Globe, HardDrive, Mic, Music, Save, Settings as SettingsIcon, Store, Video , Radar } from "lucide-react";
 import { StorageSection } from "../components/StorageSection";
-import { AccountSection, type Me } from "../components/AccountSection";
-import { request } from "../lib/api";
+import { AccountSection } from "../components/AccountSection";
 import { Instagram } from "../components/icons";
 import { api, type SettingsPatch, type SettingsX } from "../lib/api";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Skeleton, Toggle } from "../components/ui";
+import { Badge, Button, EmptyState, Field, Input, PageHeader, Select, Skeleton, Toggle } from "../components/ui";
 
 const MODELS = ["claude-sonnet-5-5", "claude-opus-5-5"];
 
-function SecretField({ label, isSet, value, onChange, placeholder, hint }: { label: string; isSet?: boolean; value: string; onChange: (v: string) => void; placeholder?: string; hint?: React.ReactNode }) {
-  return (
-    <Field label={label} hint={hint} right={isSet === undefined ? null : <Badge tone={isSet ? "green" : "gray"}>{isSet ? "Set" : "Not set"}</Badge>}>
-      <Input type="password" autoComplete="new-password" value={value} onChange={(e) => onChange(e.target.value)} placeholder={isSet ? "•••••••• (leave empty to keep)" : placeholder} />
-    </Field>
-  );
-}
-
-function Section({ icon, title, desc, children }: { icon: React.ReactNode; title: string; desc?: string; children: React.ReactNode }) {
-  return (
-    <Card className="p-5 sm:p-6">
-      <div className="mb-5 flex items-start gap-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-950/60 dark:text-violet-300">{icon}</div>
-        <div>
-          <h2 className="font-semibold">{title}</h2>
-          {desc && <p className="text-sm text-zinc-500">{desc}</p>}
-        </div>
-      </div>
-      <div className="space-y-4">{children}</div>
-    </Card>
-  );
-}
-
-export default function SettingsPage() {
+function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boolean }) {
   const { toast, fail } = useToast();
   const q = useApi(() => api.settings(), []);
-  const me = useApi(() => request<Me>("GET", "/api/me"), []); // hosted Studio: who is signed in
   const voices = useApi(() => api.voices(), []);
   const tracks = useApi(() => api.music(), []);
   const s = q.data;
@@ -93,24 +74,16 @@ export default function SettingsPage() {
     );
 
   const voiceList = voices.data ?? [];
-  const account = me.data?.hosted && me.data.user ? me.data : undefined;
-  // a member of a hosted Studio has an account, not a server to configure
-  if (account && account.user!.role !== "owner")
-    return (
-      <>
-        <PageHeader icon={<SettingsIcon className="size-5" />} title="Settings" subtitle="Your account on this Studio." />
-        <AccountSection me={account} />
-      </>
-    );
   return (
     <>
     <form onSubmit={save}>
       <PageHeader
         icon={<SettingsIcon className="size-5" />}
         title="Settings"
-        subtitle="Keys are stored locally and never shown again after saving."
         actions={<Button type="submit" variant="primary" loading={saving} icon={<Save className="size-4" />}>Save settings</Button>}
       />
+      {tabs}
+      <p className="my-5 text-sm text-zinc-600 dark:text-zinc-400">{hosted ? "Shared by everyone on this Studio. Anyone's own key or default under My settings is used first." : "Keys are stored on this computer and never shown again after saving."}</p>
       <div className="grid gap-6 lg:grid-cols-2">
         <Section icon={<Bot className="size-5" />} title="AI" desc="Without a key, the app still works using built-in templates — or let Claude Desktop do the writing via MCP.">
           <SecretField label="Claude subscription token (Pro/Max)" isSet={!!s.claudeSubscriptionSet} value={secrets.claudeOauthToken} onChange={(v) => setSecrets({ ...secrets, claudeOauthToken: v })} placeholder="sk-ant-oat01-…" />
@@ -246,11 +219,57 @@ export default function SettingsPage() {
         <Button type="submit" variant="primary" loading={saving} className="w-full" icon={<Save className="size-4" />}>Save settings</Button>
       </div>
     </form>
-    {account && (
-      <div className="mt-6">
-        <AccountSection me={account} />
+    </>
+  );
+}
+
+type Tab = "mine" | "studio" | "company";
+const LABEL: Record<Tab, string> = { mine: "My settings", studio: "Studio", company: "Company" };
+
+function Tabs({ tabs, current }: { tabs: Tab[]; current: Tab }) {
+  if (tabs.length < 2) return null;
+  return (
+    <nav className="-mt-2 flex gap-1 border-b border-zinc-200 dark:border-zinc-800" aria-label="Settings">
+      {tabs.map((t) => (
+        <NavLink key={t} to={`/settings?tab=${t}`} className={cx("border-b-2 px-3 py-2 text-sm font-medium", t === current ? "border-violet-600 text-violet-700 dark:text-violet-300" : "border-transparent text-zinc-600 dark:text-zinc-400")}>
+          {LABEL[t]}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** One Settings page. On a hosted Studio everyone has My settings; the owner also sets what the whole Studio shares
+ * (Studio) and the company's own setup (Company: agents' spend limit, approvals, reports, GitHub, the mailbox). */
+export default function SettingsPage() {
+  const me = useMe();
+  const [params] = useSearchParams();
+  if (!me) return <div className="space-y-4"><Skeleton className="h-10 w-48" /><Skeleton className="h-56" /></div>;
+  const account = me.hosted && me.user ? me : undefined;
+  const tabs: Tab[] = [...(account ? (["mine"] as Tab[]) : []), ...(isOwner(me) ? (["studio", "company"] as Tab[]) : [])];
+  const asked = params.get("tab") as Tab | null;
+  if (asked && !tabs.includes(asked)) return <Navigate to="/settings" replace />;
+  const tab = asked ?? tabs[0];
+  const nav = <Tabs tabs={tabs} current={tab} />;
+  if (tab === "studio") return <StudioSettings tabs={nav} hosted={!!account} />;
+  return (
+    <>
+      <PageHeader icon={<SettingsIcon className="size-5" />} title="Settings" />
+      {nav}
+      <div className="mt-5">
+        {tab === "mine" && (
+          <div className="space-y-6">
+            <MySettings />
+            <AccountSection me={account!} />
+          </div>
+        )}
+        {tab === "company" && (
+          <div className="space-y-8">
+            <CompanySettings onChange={() => undefined} />
+            <Mailbox />
+          </div>
+        )}
       </div>
-    )}
     </>
   );
 }

@@ -12,6 +12,7 @@ import { planPosts } from "./planner.ts";
 import { enqueueRender, queueState } from "./render.ts";
 import { upcomingOccasions, type Occasion } from "./occasions.ts";
 import { startJob } from "./core/jobs.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 export const FORMATS = ["reel", "carousel", "image", "story"] as const;
 type Format = (typeof FORMATS)[number];
@@ -305,7 +306,7 @@ export async function autopilotTick(now = new Date()) {
       try {
         const st = autopilotStatus(b, now);
         const missing = FORMATS.reduce((s, f) => s + st.deficit[f], 0);
-        if (missing > 0) await runAutopilot(b.id, { now });
+        if (missing > 0) await asBrandOwner(b.id, () => runAutopilot(b.id, { now }));
       } catch (e: any) {
         console.warn(`[autopilot] ${b.name}: ${e?.message ?? e}`);
       }

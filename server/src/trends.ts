@@ -23,6 +23,7 @@ import * as db from "./db.ts";
 import { brandGraph } from "./instagram.ts";
 import { facebookPageOf, pageToken } from "./fbpage.ts";
 import { addDays, atLocal, localDate, parseHm, weekdayOf } from "./dailyjobs-core.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const G = `https://graph.facebook.com/${IG_API_VERSION}`;
 export const HASHTAG_WEEKLY_LIMIT = 30;
@@ -303,7 +304,7 @@ export async function trendsTick(now = new Date()) {
       if (!t.enabled) continue;
       const last = listReports<TrendReport>(b.id, "trends", 1)[0];
       if (!trendDue(t, now, last?.createdAt)) continue;
-      await runTrendReport(b.id, now).catch((e) => console.warn(`[trends] ${b.id}: ${e?.message ?? e}`));
+      await asBrandOwner(b.id, () => runTrendReport(b.id, now)).catch((e) => console.warn(`[trends] ${b.id}: ${e?.message ?? e}`));
     }
   } finally {
     busy = false;

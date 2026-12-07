@@ -20,6 +20,7 @@ import InstagramPage from "./pages/InstagramPage";
 import MetaAdsPage from "./pages/MetaAdsPage";
 import LinkedInPage from "./pages/LinkedInPage";
 import SettingsPage from "./pages/SettingsPage";
+import BrandSettingsPage from "./pages/BrandSettings";
 import UseInClaude from "./pages/UseInClaude";
 import CompanyPage from "./pages/Company"; // work board, agent team, approvals
 import AssistantPage from "./pages/Assistant";
@@ -62,6 +63,7 @@ export function App() {
               <Route path="ads" element={<MetaAdsPage />} />
               <Route path="linkedin" element={<LinkedInPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="brand-settings" element={<BrandSettingsPage />} />
               <Route path="claude" element={<UseInClaude />} />
               <Route path="assistant" element={<AssistantPage />} />
               <Route

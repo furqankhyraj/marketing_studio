@@ -1,0 +1,111 @@
+// Personal settings: each login's own token and defaults, sealed at rest, shown only as the last 4 characters, never
+// logged, falling back to the company value, and used by background jobs for the brand's owner.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "user-settings-test-"));
+for (const k of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "PEXELS_API_KEY"]) delete process.env[k];
+
+const db = await import("../src/db.ts");
+const U = await import("../src/core/user-settings.ts");
+const express = (await import("express")).default;
+
+// fake values made up for this test, shaped like the real thing
+const TOKEN_A = `sk-ant-oat01-${"a".repeat(40)}TSTA`;
+const TOKEN_B = `sk-ant-oat01-${"b".repeat(40)}TSTB`;
+const COMPANY = `sk-ant-oat01-${"c".repeat(40)}COMP`;
+const OWNER = { id: "u-test-owner", role: "owner" as const };
+const MEMBER = { id: "u-test-member", role: "member" as const };
+const at = new Date().toISOString();
+db.setSetting("ownerUserId", OWNER.id);
+db.setSetting("claudeOauthToken", COMPANY);
+db.setSetting("voice", "company_voice");
+db.saveBrand({ id: "b-member", name: "Test brand", ownerId: MEMBER.id, analysisStatus: "done", igConnected: false, createdAt: at, updatedAt: at } as any);
+db.saveBrand({ id: "b-legacy", name: "Old brand", analysisStatus: "done", igConnected: false, createdAt: at, updatedAt: at } as any);
+
+const logged: string[] = [];
+const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info };
+for (const k of Object.keys(orig) as (keyof typeof orig)[]) console[k] = (...a: unknown[]) => void logged.push(a.map(String).join(" "));
+
+let base = "";
+let server: any;
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => {
+    req.user = req.get("x-test-user") === "member" ? MEMBER : OWNER;
+    req.principal = req.get("x-test-principal") ?? "session";
+    db.userStore.run(req.user, next);
+  });
+  U.registerUserSettingsRoutes(app);
+  app.use((e: any, _q: any, res: any, _n: any) => void res.status(e.status ?? 500).json({ error: e.message }));
+  await new Promise<void>((r) => (server = app.listen(0, "127.0.0.1", () => r())));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/me/settings`;
+});
+after(() => {
+  server.close();
+  Object.assign(console, orig);
+});
+
+const call = async (who: "owner" | "member", method: string, body?: object, principal = "session") => {
+  const r = await fetch(base, { method, headers: { "content-type": "application/json", "x-test-user": who, "x-test-principal": principal }, body: body && JSON.stringify(body) });
+  return { status: r.status, text: await r.text() };
+};
+
+test("a saved token is sealed in the database and shown only as its last 4 characters", async () => {
+  const r = await call("member", "PATCH", { claudeOauthToken: TOKEN_A, voice: "member_voice" });
+  assert.equal(r.status, 200);
+  assert.ok(!r.text.includes(TOKEN_A) && !r.text.includes("a".repeat(10)));
+  assert.deepEqual(JSON.parse(r.text).claudeOauthToken, { set: true, last4: "TSTA" });
+  const raw = db.db.prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'claudeOauthToken'").get(MEMBER.id) as { value: string };
+  assert.ok(!raw.value.includes(TOKEN_A) && !raw.value.includes("TSTA"));
+  const g = await call("member", "GET");
+  assert.ok(!g.text.includes(TOKEN_A));
+  assert.equal(JSON.parse(g.text).voice, "member_voice");
+});
+
+test("each person gets their own token and defaults; anyone without one gets the company's", () => {
+  db.userStore.run(MEMBER, () => {
+    assert.equal(db.secrets.claudeOauth(), TOKEN_A);
+    assert.equal(db.getSettings().voice, "member_voice");
+  });
+  db.userStore.run(OWNER, () => {
+    assert.equal(db.secrets.claudeOauth(), COMPANY);
+    assert.equal(db.getSettings().voice, "company_voice");
+  });
+  db.userStore.run(MEMBER, () => db.companyView(() => assert.equal(db.secrets.claudeOauth(), COMPANY)));
+  assert.equal(db.outsideUser(() => db.secrets.claudeOauth()), COMPANY);
+});
+
+test("a brand's background job uses that brand owner's token; old brands without an owner use the Studio owner's", () => {
+  db.outsideUser(() => {
+    assert.equal(U.asBrandOwner("b-member", () => db.secrets.claudeOauth()), TOKEN_A);
+    U.updateFor(OWNER.id, { claudeOauthToken: TOKEN_B });
+    assert.equal(U.asBrandOwner("b-legacy", () => db.secrets.claudeOauth()), TOKEN_B);
+    assert.equal(U.asBrandOwner(undefined, () => db.secrets.claudeOauth()), COMPANY);
+    U.updateFor(OWNER.id, { claudeOauthToken: "" });
+  });
+});
+
+test("only the dashboard can change personal settings, and bad input is refused without echoing it", async () => {
+  assert.equal((await call("member", "PATCH", { voice: "x" }, "token")).status, 403);
+  const bad = await call("member", "PATCH", { claudeOauthToken: "not-a-token-TSTZ" });
+  assert.equal(bad.status, 400);
+  assert.ok(!bad.text.includes("TSTZ"));
+  assert.equal((await call("member", "PATCH", { timezone: "UTC" })).status, 400); // a company setting isn't personal
+  assert.equal(db.getSetting("timezone"), undefined);
+});
+
+test("clearing a value brings the company value back", async () => {
+  const r = await call("member", "PATCH", { claudeOauthToken: "", voice: "" });
+  assert.deepEqual(JSON.parse(r.text).claudeOauthToken, { set: false });
+  db.userStore.run(MEMBER, () => assert.equal(db.secrets.claudeOauth(), COMPANY));
+});
+
+test("no token ever reaches the log", () => {
+  for (const line of logged) for (const t of [TOKEN_A, TOKEN_B, COMPANY]) assert.ok(!line.includes(t), line);
+});

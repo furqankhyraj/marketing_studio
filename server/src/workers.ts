@@ -9,6 +9,7 @@ import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyTo
 import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
 import { engageActive, engageComment } from "./engage.ts";
 import { offerForComment, offersOf } from "./offers.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
@@ -71,7 +72,7 @@ export async function commentPollTick() {
       const autos = listAutomations(brand.id).filter((a) => a.enabled);
       if (!autos.length && !engageActive(brand) && !offersOf(brand).enabled) continue;
       try {
-        await pollBrand(brand.id, autos);
+        await asBrandOwner(brand.id, () => pollBrand(brand.id, autos));
       } catch (e: any) {
         console.warn(`[comments] brand ${brand.id}: ${e?.message}`);
       }

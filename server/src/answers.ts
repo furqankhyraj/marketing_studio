@@ -25,6 +25,7 @@ import { deleteComment, privateReply, replyToComment } from "./instagram.ts";
 import { deletePageComment, listPageComments, listPagePosts, pageToken, replyPageComment } from "./fbpage.ts";
 import { acceptPending, addLearned, approveFact, approveKb, discardPending, getKb, kbApproved, kbHash, kbView, liveFacts, refreshKb, removeFact, upsertFact, usableFacts } from "./kb.ts";
 import { askJson, llmAvailable } from "./llm.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
@@ -229,7 +230,7 @@ export async function facebookCommentTick() {
       const pageId = brand.facebookPage?.pageId;
       if (!s.enabled || !s.facebook || !pageId) continue;
       try {
-        await pollPage(brand, pageId);
+        await asBrandOwner(brand.id, () => pollPage(brand, pageId));
       } catch (e: any) {
         console.warn(`[fb-comments] brand ${brand.id}: ${e?.message}`);
         db.updateBrand(brand.id, (x) => void (x.engage = { ...(x.engage ?? {}), answers: { ...answersOf(x), facebookError: String(e?.message ?? e).slice(0, 300) } }));
@@ -365,7 +366,7 @@ export async function kbRefreshTick() {
       const kb = getKb(b.id);
       if (!(kb.siteUrl || b.website)) continue;
       if (kb.scrapedAt && Date.parse(kb.scrapedAt) > Date.now() - s.rescrapeHours * 3600_000) continue;
-      await refreshKb(b.id).catch((e) => console.warn(`[kb] brand ${b.id}: ${e?.message ?? e}`));
+      await asBrandOwner(b.id, () => refreshKb(b.id)).catch((e) => console.warn(`[kb] brand ${b.id}: ${e?.message ?? e}`));
     }
   } finally {
     kbBusy = false;

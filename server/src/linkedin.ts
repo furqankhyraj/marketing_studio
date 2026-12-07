@@ -34,6 +34,7 @@ import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPr
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
 import { startJob } from "./core/jobs.ts";
 import { registerApprovalSource } from "./approvals.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -624,7 +625,7 @@ export async function linkedinTick(now = new Date()) {
     const t = now.getTime();
     if (!db.db.prepare("UPDATE linkedin_runs SET attempts = attempts + 1, last_at = ? WHERE brand_id = ? AND date = ? AND done = 0 AND attempts < ? AND last_at <= ?").run(t, id, date, ATTEMPTS, t - RETRY_MS).changes) continue;
     try {
-      const d = await createDraft(id, { origin: "daily", now });
+      const d = await asBrandOwner(isPage(id) ? id.slice(0, -PAGE.length) : id, () => createDraft(id, { origin: "daily", now }));
       db.db.prepare("UPDATE linkedin_runs SET done = 1, error = NULL WHERE brand_id = ? AND date = ?").run(id, date);
       await notifyDraft(d);
     } catch (e: any) {

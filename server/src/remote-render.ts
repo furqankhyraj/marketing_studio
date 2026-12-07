@@ -20,6 +20,7 @@ import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, rem
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
 import { startJob } from "./core/jobs.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const MAX_FILE = 1024 * 1024 * 1024; // 1 GB per file
@@ -113,7 +114,7 @@ export function registerWorkerRoutes(app: Express) {
     const piper = caps?.piper === true;
     const post = claimRemote(worker(req), (p) => piper || !needsPiper(p));
     if (!post) return void res.json({ job: null });
-    const s = db.getSettings();
+    const s = asBrandOwner(post.brandId, () => db.getSettings()); // the brand owner's voice and music defaults
     res.json({
       job: {
         post,

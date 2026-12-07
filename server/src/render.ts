@@ -13,6 +13,7 @@ import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
 import { startJob } from "./core/jobs.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const queue: string[] = [];
 let running: string | undefined;
@@ -138,7 +139,7 @@ async function pump() {
   if (!id) return;
   running = id;
   try {
-    await renderOne(id);
+    await asBrandOwner(getPost(id)?.brandId, () => renderOne(id));
   } catch (e: any) {
     console.error(`[render] ${id} failed:`, e?.message ?? e);
     updatePost(id, (x) => {

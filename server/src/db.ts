@@ -81,17 +81,29 @@ export function setSetting(key: string, value: string | undefined | null) {
   else
     db.prepare("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
 }
+// ---------- per-user values ----------
+// A signed-in person can keep their own Claude token, keys and defaults (core/user-settings.ts fills in this resolver).
+// While a request or a brand's job runs for that person, their value wins; without one, the company value below is used.
+type UserValue = (key: string) => string | undefined;
+let userValue: UserValue = () => undefined;
+export const setUserValueResolver = (fn: UserValue) => void (userValue = fn);
+const companyStore = new AsyncLocalStorage<boolean>();
+/** Reads inside fn (and anything it awaits) see only the company's own values: shared jobs such as the agent team, and
+ *  the company settings page. */
+export const companyView = <T>(fn: () => T): T => companyStore.run(true, fn);
+const mineOr = (key: string): string | undefined => (companyStore.getStore() ? undefined : userValue(key)) || getSetting(key) || undefined;
+
 export function anthropicKey(): string | undefined {
-  return getSetting("anthropicApiKey") || process.env.ANTHROPIC_API_KEY || undefined;
+  return mineOr("anthropicApiKey") || process.env.ANTHROPIC_API_KEY || undefined;
 }
 export const secrets = {
   igAppSecret: () => getSetting("igAppSecret") || process.env.IG_APP_SECRET || undefined,
   fbAppSecret: () => getSetting("fbAppSecret") || process.env.FB_APP_SECRET || undefined,
-  pexels: () => getSetting("pexelsApiKey") || process.env.PEXELS_API_KEY || undefined,
-  pixabay: () => getSetting("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
-  etsy: () => getSetting("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
-  apify: () => getSetting("apifyToken") || process.env.APIFY_TOKEN || undefined,
-  claudeOauth: () => getSetting("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
+  pexels: () => mineOr("pexelsApiKey") || process.env.PEXELS_API_KEY || undefined,
+  pixabay: () => mineOr("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
+  etsy: () => mineOr("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
+  apify: () => mineOr("apifyToken") || process.env.APIFY_TOKEN || undefined,
+  claudeOauth: () => mineOr("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
 };
 /** The owner's time zone. Read often (every date Studio works out), so it is kept until the setting changes. */
 let tz: string | undefined;
@@ -101,8 +113,8 @@ export function getSettings(): ServerSettings {
     anthropicApiKeySet: !!anthropicKey(),
     claudeSubscriptionSet: !!secrets.claudeOauth(),
     apifyTokenSet: !!secrets.apify(),
-    llmProvider: (["api", "subscription"].includes(getSetting("llmProvider") ?? "") ? getSetting("llmProvider") : "auto") as "auto" | "api" | "subscription",
-    anthropicModel: getSetting("anthropicModel") || DEFAULT_MODEL,
+    llmProvider: (["api", "subscription"].includes(mineOr("llmProvider") ?? "") ? mineOr("llmProvider") : "auto") as "auto" | "api" | "subscription",
+    anthropicModel: mineOr("anthropicModel") || DEFAULT_MODEL,
     igAppId: getSetting("igAppId") || process.env.IG_APP_ID || undefined,
     igAppSecretSet: !!secrets.igAppSecret(),
     fbAppId: getSetting("fbAppId") || process.env.FB_APP_ID || undefined,
@@ -112,14 +124,14 @@ export function getSettings(): ServerSettings {
     publicBaseUrl: getSetting("publicBaseUrl") || undefined,
     timezone: timezone(),
     autoPublish: getSetting("autoPublish") !== "false",
-    voice: getSetting("voice") || "af_heart",
-    autoVoiceover: getSetting("autoVoiceover") !== "false",
-    autoMusic: getSetting("autoMusic") !== "false",
+    voice: mineOr("voice") || "af_heart",
+    autoVoiceover: mineOr("autoVoiceover") !== "false",
+    autoMusic: mineOr("autoMusic") !== "false",
     musicVolume: (() => {
-      const v = Number(getSetting("musicVolume"));
-      return getSetting("musicVolume") !== undefined && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.3;
+      const v = Number(mineOr("musicVolume"));
+      return mineOr("musicVolume") !== undefined && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.3;
     })(),
-    defaultMusicMood: getSetting("defaultMusicMood") || undefined,
+    defaultMusicMood: mineOr("defaultMusicMood") || undefined,
     pexelsApiKeySet: !!secrets.pexels(),
     pixabayApiKeySet: !!secrets.pixabay(),
     etsyApiKeySet: !!secrets.etsy(),

@@ -16,6 +16,7 @@ import type { CompetitorSocial } from "../../../shared/types.ts";
 import { landscapeFrom, synthesizeStrategy } from "./strategy.ts";
 import { domainOf, normalizeSite, uniq, UA } from "./util.ts";
 import { startJob } from "../core/jobs.ts";
+import { asBrandOwner } from "../core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
@@ -368,7 +369,7 @@ export function startResearchWorker() {
       const cur = latestJob(b.id);
       if (cur && running.has(cur.id)) continue;
       try {
-        startResearch(b.id, {});
+        asBrandOwner(b.id, () => startResearch(b.id, {}));
       } catch (e: any) {
         console.warn(`[research] weekly refresh for ${b.name}: ${e?.message ?? e}`);
       }

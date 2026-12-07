@@ -10,8 +10,6 @@ import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
 import { Badge, Button, Card, ChipInput, Field, Input, PageHeader, Skeleton, Toggle } from "../components/ui";
 import { AutopilotDigestCard } from "../components/AutopilotDigestCard";
-import { DailyJobsCard } from "../components/DailyJobsCard";
-import { DailyEmailCard, TrendsCard } from "../components/ReportsCards";
 
 const FORMATS: { key: keyof AutopilotSettings["postsPerWeek"]; label: string; hint: string; icon: React.ReactNode }[] = [
   { key: "reel", label: "Reels", hint: "9:16 videos · best for reach", icon: <Film className="size-5" /> },
@@ -209,9 +207,7 @@ function AutopilotInner({ brandId }: { brandId: string }) {
               <ul className="space-y-1 text-sm">{st.occasions.map((o) => <li key={o.id}>{o.name} <span className="text-xs text-zinc-500">· {o.date}{o.approx ? " (approx.)" : ""}</span></li>)}</ul>
             </Card>
           )}
-          <DailyJobsCard brandId={brandId} />
-          <TrendsCard brandId={brandId} />
-          <DailyEmailCard brandId={brandId} />
+          <p className="text-xs text-zinc-500">The daily email, trend report and daily posts are set in <Link to="/brand-settings" className="underline">Brand settings</Link>.</p>
           <AutopilotDigestCard brandId={brandId} compact />
         </div>
       </div>

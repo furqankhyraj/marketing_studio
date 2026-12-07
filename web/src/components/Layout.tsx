@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
   Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, ChevronDown, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
-  MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, Store, Sun, Target, Users, Wand2, X, Zap,
+  MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, SlidersHorizontal, Store, Sun, Target, Users, Wand2, X, Zap,
 } from "lucide-react";
 import { Instagram } from "./icons";
 import { api, mockEnabled } from "../lib/api";
@@ -33,6 +33,7 @@ export const NAV: NavGroup[] = [
       { to: "/clips", label: "Clips", icon: <Scissors className="size-4" /> },
       { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-4" /> },
       { to: "/library", label: "Library", icon: <LayoutGrid className="size-4" /> },
+      { to: "/brand-settings", label: "Brand settings", icon: <SlidersHorizontal className="size-4" /> },
     ],
   },
   {

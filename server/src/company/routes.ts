@@ -55,7 +55,7 @@ async function state(): Promise<CompanyState> {
     approvals: (await pendingApprovals()).length,
     paused: s.paused(),
     blocked: blocked(),
-    runsOn: llmMode(),
+    runsOn: db.companyView(() => llmMode()),
     spentToday: s.spentOn(),
     dailyLimit: s.dailyLimit(),
     queue: jobs.filter((j) => j.status === "queued").length,
@@ -64,7 +64,7 @@ async function state(): Promise<CompanyState> {
 }
 const settings = (): CompanySettings => ({
   paused: s.paused(), dailyLimit: s.dailyLimit(), email: ownerEmail(), emailReady: !emailProblem(), emailMissing: mailProvider().missing, emailError: db.getSetting("companyEmailError"),
-  runsOn: llmMode(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.timezone(), ...reportSettings(),
+  runsOn: db.companyView(() => llmMode()), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.companyView(() => db.getSettings().anthropicModel), timezone: db.timezone(), ...reportSettings(),
 });
 
 export function registerCompanyRoutes(app: Express) {

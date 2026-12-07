@@ -18,6 +18,7 @@ import { dailyStatus, feedOf, seriesNeedsApproval, seriesOf } from "./dailyjobs.
 import { commentQueue, quizApproved, thanksApproved, thanksOf } from "./engage.ts";
 import { HIJRI_MONTHS_EN, hijriOf, upcomingOccasions, type Occasion } from "./hijri.ts";
 import { listReports, pageTotals, saveReport } from "./trends.ts";
+import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
@@ -306,7 +307,7 @@ export async function digestTick(now = new Date()) {
   try {
     for (const b of db.listBrands()) {
       if (!digestDue(dailyEmailOf(b), now)) continue;
-      await sendDigest(b.id, now).catch((e) => console.warn(`[daily-email] ${b.id}: ${e?.message ?? e}`));
+      await asBrandOwner(b.id, () => sendDigest(b.id, now)).catch((e) => console.warn(`[daily-email] ${b.id}: ${e?.message ?? e}`));
     }
   } finally {
     busy = false;
