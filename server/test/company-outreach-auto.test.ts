@@ -221,6 +221,14 @@ test("about 2 a minute at most, at most the chosen number a day, and one click s
   assert.equal(server.delivered.length, n + 2); // the day's number, no more
   const times = O.all().filter((l) => ["Oscar Eyes", "Papa Eyes"].includes(l.name) && l.triedAt).map((l) => Date.parse(l.triedAt!));
   assert.ok(Math.abs(times[0] - times[1]) >= 25_000); // at least 25 seconds apart
+  // an email booked for later moves up when an earlier time is free (here: its booked time was far off)
+  const q1 = O.all("new").find((l) => l.name === "Quebec Eyes")!;
+  if (q1.sendAt) {
+    const late = new Date(Date.parse(q1.sendAt) + 3600_000).toISOString();
+    O.change(q1.id, { sendAt: late });
+    await A.autoSend();
+    assert.ok(O.get(q1.id).sendAt! < late);
+  }
   // the third is written ahead for the next day, with its own time in their office hours
   const quebec = O.all("new").find((l) => l.name === "Quebec Eyes")!;
   assert.ok(quebec.readyAt && quebec.sendAt);

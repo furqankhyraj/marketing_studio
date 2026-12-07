@@ -132,6 +132,18 @@ function schedule(now: number) {
     b.perDay.set(dayAt(t), (b.perDay.get(dayAt(t)) ?? 0) + 1);
     change(l.id, { sendAt: new Date(t).toISOString() });
   }
+  // booked emails move up to an earlier free time: after one is dropped, or when the gap between sends got shorter
+  for (const l of readyLeads().filter((x) => x.sendAt && Date.parse(x.sendAt) > now).sort((x, y) => x.sendAt!.localeCompare(y.sendAt!))) {
+    const was = Date.parse(l.sendAt!);
+    const i = b.taken.indexOf(was);
+    if (i >= 0) b.taken.splice(i, 1);
+    b.perDay.set(dayAt(was), (b.perDay.get(dayAt(was)) ?? 1) - 1);
+    const t = freeSlot(l, now, b);
+    const at = t !== undefined && t < was ? t : was;
+    b.taken.push(at);
+    b.perDay.set(dayAt(at), (b.perDay.get(dayAt(at)) ?? 0) + 1);
+    if (at !== was) change(l.id, { sendAt: new Date(at).toISOString() });
+  }
 }
 /** Tries for a sending day: at most twice the day's number, as before. */
 const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
