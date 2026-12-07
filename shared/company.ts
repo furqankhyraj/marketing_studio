@@ -287,15 +287,16 @@ export interface Signals {
   analytics?: string;           // Google Analytics or Tag Manager
   popup?: string;               // a signup or abandoned-cart popup tool, like Privy
 }
-export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner";
+export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "ebook";
 export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
 export interface PitchStat { by: "offer" | "angle" | "segment" | "email"; key: string; label: string; sent: number; replied: number }
-export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner" }
+export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string } // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings {
   address: string;
   dailyLimit: number;
-  auto: boolean;                // first emails go out without the owner's approval
+  auto: boolean;                // automatic sending: written first emails are booked and go out without the owner's approval
+  autoWrite?: boolean;          // automatic writing: leads are found, checked and written even while sending is off (default on; owner, 8 Dec 2026)
   autoLimit: number;            // of those, a day
   leadTarget?: number;          // new leads to find a day, UK and US together (default 1,000). Not a sending number
   autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
@@ -349,6 +350,7 @@ export interface OutreachQueue {
   failed: number;
   bounced: number;
   next: { id: string; at: string; name: string; trade: string; country: string }[];
+  written: { id: string; at: string; name: string; trade: string; country: string }[]; // written and checked, no send time: shown while sending is off
   waiting?: { why: string; until: string }; // writing more waits for a usage limit or the budget
   stopped?: string;                          // why nothing is going out right now
 }

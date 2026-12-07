@@ -64,32 +64,29 @@ export function scan(s: Signals, html: string, $: cheerio.CheerioAPI, url = "") 
   if (/connect\.facebook\.net\/[^"']*fbevents\.js|fbq\(\s*['"]init/i.test(code)) s.pixel = true;
   const links = $("a[href],iframe[src],script[src],form[action]").toArray().map((x) => $(x).attr("href") ?? $(x).attr("src") ?? $(x).attr("action") ?? "").join(" ");
   s.booking ??= find(BOOKING, `${links} ${code}`);
+  // a booking page of their own, or a booking button: counts as booking, so booking is never offered to a business that has it (master, 8 Dec 2026)
+  s.booking ??= $("a[href]").toArray().some((a) => /\/(?:book|booking|book-?online|book-?now|appointments?|schedule|request-an-appointment)(?:[\/?#.]|$)/i.test(($(a).attr("href") ?? "").replace(/^https?:\/\/[^/]+/i, "")) || /^(?:book (?:online|now|an appointment|a visit|your (?:appointment|visit))|request an appointment|schedule (?:an appointment|a visit|online))$/i.test($(a).text().replace(/\s+/g, " ").trim())) ? "a booking page" : undefined;
   s.reviews ??= find(REVIEWS, code);
   s.newsletter ??= find(NEWSLETTER, code) ?? ($("input[type=email]").length && /newsletter|subscribe|sign up for|join our (?:mailing )?list/i.test($("form").text()) ? "an email signup form" : undefined);
   if ($("a[href]").toArray().some((a) => /\/(?:blog|news|articles|journal|insights)(?:\/|$)/i.test($(a).attr("href") ?? "") || /^(?:blog|news|articles|journal)$/i.test($(a).text().trim()))) s.blog = true;
 }
 export const noSignals = (): Signals => ({ at: new Date().toISOString(), pages: 0 });
 
-/** The signals in plain sentences, added below their website's text: the writer may quote them and the fact check verifies them like the text. */
+/** What the code shows is there, in plain sentences, added below their website's text: the writer may quote them and the fact check verifies them like the text.
+ * Only what is there: a missing feature may decide the offer, but never goes in the email, as the pages read may not show everything (master, 8 Dec 2026). */
 export function notes(s: Signals, chat?: string): string {
-  const read = s.pages === 1 ? "the page Studio read" : `the ${s.pages} pages Studio read`;
   const social = [s.instagram && "Instagram", s.facebook && "Facebook", s.tiktok && "TikTok"].filter(Boolean) as string[];
   return [
     s.platform && `The website runs on ${s.platform}.`,
-    social.length ? `The website links to their ${social.join(" and ")}.` : `None of ${read} link to Instagram, Facebook or TikTok.`,
-    s.pixel ? "The website runs the Meta pixel." : `The Meta pixel isn't on ${read}.`,
-    chat ? `The website has a chat tool (${chat}).` : `No chat tool was found on ${read}.`,
-    s.booking ? `The website takes bookings through ${s.booking}.` : `No online booking tool was found on ${read}.`,
-    s.reviews ? `The website shows reviews through ${s.reviews}.` : s.platform === "Shopify" || s.platform === "WooCommerce" ? `No reviews widget was found on ${read}.` : "",
-    s.newsletter ? `The website has an email signup (${s.newsletter}).` : `No email signup was found on ${read}.`,
-    s.blog ? "The website has a blog or news section." : `No blog or news section was found on ${read}.`,
-    s.https === false ? "The website doesn't load over https." : "",
-    s.viewport === false ? "The home page has no viewport tag, so it isn't set up for phone screens." : "",
-    s.description === false ? "The home page has no meta description for search results." : "",
-    s.schema ? "" : `No schema.org business details were found on ${read}.`,
-    s.copyright ? `The newest copyright year on the website is ${s.copyright}.` : "",
-    s.analytics ? `The website runs ${s.analytics}.` : `No Google Analytics or Tag Manager was found on ${read}.`,
-    s.contactForm ? "The website has a contact form." : `No contact form was found on ${read}.`,
+    social.length ? `The website links to their ${social.join(" and ")}.` : "",
+    s.pixel ? "The website runs the Meta pixel." : "",
+    chat ? `The website has a chat tool (${chat}).` : "",
+    s.booking ? `The website takes bookings through ${s.booking}.` : "",
+    s.reviews ? `The website shows reviews through ${s.reviews}.` : "",
+    s.newsletter ? `The website has an email signup (${s.newsletter}).` : "",
+    s.blog ? "The website has a blog or news section." : "",
+    s.analytics ? `The website runs ${s.analytics}.` : "",
+    s.contactForm ? "The website has a contact form." : "",
   ].filter(Boolean).map((x) => `- ${x}`).join("\n");
 }
 export const NOTES_HEAD = "What Studio saw in the website's code:";
@@ -107,6 +104,7 @@ export const SERVICES: Record<Service, { offer: string; does: string; about: str
   lead_magnet: { offer: "Email signup with a free guide", does: "writes and designs a short guide people swap their email address for, and sets up the signup", about: "a free guide people swap their email for" },
   chat_booking: { offer: "Online booking with WhatsApp replies", does: "sets up online booking and quick WhatsApp replies to new enquiries", about: "online booking and quick WhatsApp replies" },
   white_label: { offer: "Social media content for your clients", does: "makes social media posts and reels for the agency's clients, under the agency's name, so it can take on more work without hiring", about: "social media content for your clients" },
+  ebook: { offer: "A short e-book for your clients", does: "writes and designs a short e-book in the business's name, so the people they help can download it from their website", about: "a short e-book for your clients" },
   ai_partner: { offer: "AI tools for your clients", does: "builds and looks after AI automations for the agency's clients, under the agency's name or alongside it", about: "AI tools for your clients" },
 };
 /** Offered as a partner, never as a customer: firms that sell what we sell (owner, 8 Dec 2026). */
@@ -175,6 +173,9 @@ export const ANGLES: { id: string; industry: Industry | "any"; services: Service
   { id: "any-search", industry: "any", services: ["local_seo"], idea: "A business that doesn't show up well in local searches is easy to miss" },
   { id: "any-ai", industry: "any", services: ["automation"], idea: "Repeat admin takes up time that AI tools could handle" },
   { id: "any-booking", industry: "any", services: ["chat_booking"], idea: "An enquiry that waits for a reply may go somewhere else" },
+  { id: "coach-ebook", industry: "coach", services: ["ebook"], idea: "People who aren't ready to book a coach often look for a guide or an example first" },
+  { id: "coach-ebook-trust", industry: "coach", services: ["ebook"], idea: "A short guide lets someone get a feel for a coach's way of working before they get in touch" },
+  { id: "any-ebook", industry: "any", services: ["ebook"], idea: "A free download gives a first-time visitor a reason to come back" },
 ];
 
 /** How often each service and angle was used in emails written today. */
@@ -190,39 +191,38 @@ export function usedToday(list: Lead[], day: string) {
 }
 
 const APPOINTMENTS: Industry[] = ["salon", "dental", "clinic", "coach", "trades"];
-/** The one service the signals justify, and why. Close calls go to the service used least today, so the day's emails differ. */
-export function match(l: Pick<Lead, "trade">, s: Signals, chat: string | undefined, used = usedToday([], "")): Pitch {
+/** Clinics, dentists, physios, chiropractors and opticians: no store or sales offers, even when the site runs WooCommerce (master, 8 Dec 2026). */
+const CARE: Industry[] = ["clinic", "dental"];
+/** The one service a real gap on their website justifies, and why, with what it costs them. Close calls go to the service used least today, so the day's emails differ.
+ * No real gap: undefined, and the lead is held rather than given a made-up reason (master, 8 Dec 2026). */
+export function match(l: Pick<Lead, "trade">, s: Signals, chat: string | undefined, used = usedToday([], "")): Pitch | undefined {
   const industry = industryOf(l.trade, s);
-  const social = [s.instagram && "Instagram", s.facebook && "Facebook", s.tiktok && "TikTok"].filter(Boolean).join(" and ");
+  const social = !!(s.instagram || s.facebook || s.tiktok);
+  const care = CARE.includes(industry);
   const c: [Service, number, string][] = [];
   // firms that sell what we sell get a partner offer, not a customer pitch (owner, 8 Dec 2026)
   if (industry === "agency") return pick(industry, [["white_label", 10, "A marketing or social media agency, so the offer is to do content work for their clients, not to sell to them directly"]], used, "partner");
   if (industry === "webagency") return pick(industry, [["ai_partner", 10, "A web or IT agency, so the offer is to build and look after AI tools for their clients, alongside them"]], used, "partner");
-  const shop = s.platform === "Shopify" || s.platform === "WooCommerce" || industry === "ecommerce";
   const local = ["salon", "dental", "clinic", "restaurant", "trades", "finance"].includes(industry);
   const old = s.copyright && s.copyright <= new Date().getUTCFullYear() - 2 ? s.copyright : 0;
   // website health first: whatever else they need, an insecure or phone-unfriendly site comes before it
-  if (s.https === false) c.push(["website", 9, "Their website doesn't use a secure connection (https)"]);
-  if (s.viewport === false) c.push(["website", 8, "Their home page isn't set up for phone screens"]);
-  if (old) c.push(["website", 4, `Their website's footer still says © ${old}`]);
-  if (shop) {
+  if (s.https === false) c.push(["website", 9, "Their website doesn't use a secure connection (https), so browsers warn visitors it isn't safe"]);
+  if (s.viewport === false) c.push(["website", 8, "Their home page isn't set up for phone screens, which is how many visitors will see it"]);
+  if (old) c.push(["website", 4, `Their website's footer still says © ${old}, which can make visitors wonder if the business is still running`]);
+  if (industry === "ecommerce") {
     if (!s.pixel) c.push(["meta_ads", 9, `Their ${s.platform ?? "online"} store doesn't run the Meta pixel, so ads can't be traced to sales`]);
-    if (s.platform === "Shopify" && !s.reviews) c.push(["shopify", 7, "Their Shopify store shows no product reviews"]);
+    if (s.platform === "Shopify" && !s.reviews) c.push(["shopify", 7, "Their Shopify store has no product reviews, and many shoppers look for them before buying"]);
     if (!s.newsletter && !s.popup) c.push(["lead_magnet", 6, "Their store has no email signup, so visitors who don't buy can't be reached again"]);
-    c.push(social ? ["reels", 5, `Their store links to ${social}, so short product videos would fit`] : ["social", 6, "Their store doesn't link to any social media"]);
+    if (!social) c.push(["social", 6, "Their store doesn't link to any social media, so shoppers have nowhere to see the products in use"]);
   } else {
     if (industry === "startup") c.push(["automation", 8, "A young tech company, which could save its team time with AI tools set up and looked after for them"]);
-    if (industry === "charity") c.push(["social", 7, "A charity, so regular posts could show supporters what their donations did"]);
-    c.push(social ? ["social", 5, `Their website links to ${social}`] : ["social", 8, "Their website doesn't link to any social media"]);
-    if (social) c.push(["reels", 5, `Their website links to ${social}, so short videos would have somewhere to go`]);
-    if (s.pixel) c.push(["meta_ads", 6, "They already run the Meta pixel, so ads are part of how they find customers"]);
-    else if (!s.analytics) c.push(["analytics", local ? 5 : 4, "Their website runs no Google Analytics, Tag Manager or Meta pixel, so there's no way to see where visitors come from"]);
-    else if (local) c.push(["meta_ads", 4, "For a local business, ads with tracking would show which ones bring customers in"]);
-    if (local && !s.schema) c.push(["local_seo", s.description === false ? 7 : 5, s.description === false ? "Their home page has no search-result description and doesn't tell Google basic details like opening hours or address" : "Their website doesn't tell Google basic details like opening hours or address"]);
-    if (!s.blog && !s.newsletter && ["coach", "clinic", "dental", "charity", "finance"].includes(industry)) c.push(["lead_magnet", 6, "Their website has no blog or email signup to keep in touch with visitors"]);
-    if (APPOINTMENTS.includes(industry) && !s.booking && !chat) c.push(["chat_booking", 6, `Their website has no online booking and no chat${s.contactForm ? "" : ", and no contact form"}, so every booking needs a call or an email`]);
+    if (!social) c.push(["social", care ? 6 : 8, "Their website doesn't link to any social media, so people checking them out can't see their recent posts from there"]);
+    if (!care && !s.analytics && !s.pixel) c.push(["analytics", local ? 5 : 4, "Their website runs no Google Analytics, Tag Manager or Meta pixel, so there's no way to see where visitors come from"]);
+    if (local && !s.schema) c.push(["local_seo", care ? 7 : s.description === false ? 7 : 5, s.description === false ? "Their home page has no search-result description and doesn't tell Google basic details like opening hours or address, which helps a business show up in nearby searches" : "Their website doesn't tell Google basic details like opening hours or address, which helps a business show up in nearby searches"]);
+    if (!s.blog && !s.newsletter && ["coach", "clinic", "dental", "charity", "finance"].includes(industry)) c.push(["lead_magnet", 6, care ? "Their website has no patient guides, blog or email signup, so people reading up before they choose have nothing of theirs to read" : "Their website has no blog or email signup, so visitors who aren't ready yet leave with no way to hear from them again"]);
+    if (APPOINTMENTS.includes(industry) && !s.booking && !chat) c.push(["chat_booking", 6, "Their website has no online booking or chat, so every booking takes a call or an email"]);
   }
-  return pick(industry, c, used, "customer");
+  return c.length ? pick(industry, c, used, "customer") : undefined;
 }
 function pick(industry: Industry, c: [Service, number, string][], used: ReturnType<typeof usedToday>, kind: Pitch["kind"]): Pitch {
   const top = Math.max(...c.map((x) => x[1]));
@@ -230,5 +230,10 @@ function pick(industry: Industry, c: [Service, number, string][], used: ReturnTy
   const fits = ANGLES.filter((a) => a.services.includes(service) && a.industry === industry);
   const angle = (fits.length ? fits : ANGLES.filter((a) => a.services.includes(service) && a.industry === "any")).sort((a, b) => (used.angles.get(a.id) ?? 0) - (used.angles.get(b.id) ?? 0))[0];
   return { service, offer: SERVICES[service].offer, why, industry, angle: angle.id, kind };
+}
+/** A coach found with an e-book idea gets the e-book, when their website has no free guide or signup of its own: the gap it fills. */
+export function ebookPitch(l: Pick<Lead, "trade">, s: Signals, idea: string, used = usedToday([], "")): Pitch | undefined {
+  if (s.newsletter || s.popup) return;
+  return { ...pick(industryOf(l.trade, s), [["ebook", 10, "Their website has no free guide or email signup, so visitors who aren't ready to book leave with nothing of theirs to read"]], used, "customer"), idea };
 }
 export const angleIdea = (id: string) => ANGLES.find((a) => a.id === id)?.idea ?? "";

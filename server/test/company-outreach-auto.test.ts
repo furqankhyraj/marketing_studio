@@ -69,6 +69,8 @@ net.get = async (url, o) => {
 };
 const page = (name: string, more = "") => `<html><head><meta name="viewport" content="width=device-width"><meta name="description" content="Test data"></head><body><h1>${name}</h1><p>We offer children’s eye tests every Saturday.</p><p>${FILL}</p><footer>${more}</footer></body></html>`;
 
+/** A page with business details for Google, a blog and online booking: only social media is missing, so social is the offer. */
+const onlySocial = (name: string) => page(name, `<script type="application/ld+json">{"@context":"https://schema.org","@type":"LocalBusiness"}</script><a href="/blog">Blog</a> <a href="https://calendly.com/test-data">Book</a>`);
 const add = (x: object) => {
   const l = { id: `t${O.all().length}`, state: "new" as const, at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "optical", city: "Testville", phone: "", company: "", found: "", offer: "Website chat", jobs: "", name: "", website: "", email: "", ...x } as any;
   if (l.country === "UK" && l.company && !("ukCheck" in x)) l.ukCheck = { at: l.at, ok: true }; // confirmed on the register (its own test below)
@@ -104,9 +106,15 @@ test("it's off until the owner switches it on, and needs a mailbox and an addres
   assert.throws(() => on(), /postal address/);
   O.saveOutreach({ address: "1 Test Street, Testford" });
   lead("Alpha Eyes");
+  O.saveOutreach({ autoWrite: false });
   await go();
   assert.equal(server.delivered.length, 0);
-  assert.equal(api.requests.length, 0);
+  assert.equal(api.requests.length, 0); // writing and sending both off: nothing is written
+  O.saveOutreach({ autoWrite: true });
+  await go();
+  assert.equal(server.delivered.length, 0); // writing on, sending off: written and checked, and it waits
+  assert.ok(O.get("t0").readyAt, JSON.stringify(O.get("t0")) + JSON.stringify(A.queue()));
+  assert.equal(O.get("t0").sendAt, undefined);
 });
 
 test("a checked email goes out by itself; drafts that were waiting still need the owner", async () => {
@@ -158,11 +166,19 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
   O.change(id, { skip: "Test data", tries: 0 });
   mock.timers.tick(11 * 60_000);
   write();
+  // a website that can't be read: never written, from the old offer or anything else (master, 8 Dec 2026)
+  const skipped = async (name: string, why: RegExp) => {
+    const id = lead(name);
+    await go();
+    const l = O.get(id);
+    assert.deepEqual([l.state, l.body], ["new", undefined], `${name}: ${JSON.stringify(l)}`);
+    assert.match(l.skip ?? "", why);
+  };
   sites["foxtrot.example"] = 403;
-  await held("Foxtrot Eyes", /refused this reader/);
+  await skipped("Foxtrot Eyes", /couldn't be read: the site blocked Studio/);
   sites["golf.example"] = page("Golf Eyes");
   sites["golf.example/robots.txt"] = "User-agent: *\nDisallow: /";
-  await held("Golf Eyes", /robots\.txt/);
+  await skipped("Golf Eyes", /couldn't be read: the site blocked Studio/);
   assert.ok(!visited.includes("golf.example"));
   sites["hotel.example"] = page("Another Shop");
   await held("Hotel Eyes", /doesn't mention/);
@@ -248,9 +264,10 @@ test("about 2 a minute at most, at most the chosen number a day, and one click s
   mock.timers.setTime(Date.parse("2026-12-09T15:00:00Z"));
   on({ autoLimit: 2 });
   O.change(quebec.id, { readyAt: undefined, sendAt: undefined, forDay: undefined, autoAt: undefined });
-  api.facts = ((old) => (p: string) => (O.saveOutreach({ auto: false }), old!(p)))(api.facts);
+  api.facts = ((old) => (p: string) => (O.saveOutreach({ auto: false, autoWrite: false }), old!(p)))(api.facts);
   await go();
   facts();
+  O.saveOutreach({ autoWrite: true });
   assert.equal(server.delivered.length, n + 2);
   assert.equal(O.get(quebec.id).readyAt, undefined);
   assert.equal(O.all("new").filter((l) => l.name === "Quebec Eyes").length, 1);
@@ -405,10 +422,12 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   facts({ aboutThem: "yes", quote: "" }, 3); // the checker takes our sentence for a claim about them: code made sure it isn't
   assert.match((await sent("Beryl Eyes")).body!, /\n\nWe can add a website chat that answers common questions\.\n\n/);
   facts({ aboutThem: "yes", quote: "" }, 5);
-  assert.match((await sent("Coral Eyes")).subject!, /^Social media management\??$/); // the service their website's signals justify
+  const coral = await sent("Coral Eyes");
+  assert.equal(coral.subject!.replace(/\?$/, ""), coral.pitch!.offer); // the service their website's signals justify
   facts();
   write({ subject: "URGENT: your booking" });
-  assert.match((await sent("Denim Eyes")).subject!, /ocial media management/);
+  const denim = await sent("Denim Eyes");
+  assert.equal(denim.subject!.replace(/\?$/, ""), denim.pitch!.offer);
   // a line that says anything about them is never used: the writer must try again
   let n = 0;
   api.mail = (p) => ({ ...GOOD, line: n++ ? GOOD.line : "We can answer your patients." });
@@ -891,7 +910,10 @@ test("the fixer waits while outreach still has emails to write, but not for ever
   assert.equal(A.outreachFirst(now + 6.5 * 3600_000), undefined); // the fixer's hour
   assert.match(A.outreachFirst(now + 7 * 3600_000)!, /still writing/);
   O.saveOutreach({ auto: false });
+  assert.match(A.outreachFirst(now + 7.25 * 3600_000)!, /still writing/); // sending off: writing goes on
+  O.saveOutreach({ autoWrite: false });
   assert.equal(A.outreachFirst(now + 7.5 * 3600_000), undefined);
+  O.saveOutreach({ autoWrite: true });
 });
 
 test("the watchdog: far fewer sent and booked than the owner's number tells the owner once, with the cause; a stall goes to the fixer", async () => {
@@ -1086,6 +1108,8 @@ test("no two emails written on one day open with the same line, and the timeline
   W.rules.oneOpening = true;
   write();
   facts();
+  sites["opal.example"] = onlySocial("Opal Eyes");
+  sites["onyx.example"] = onlySocial("Onyx Eyes");
   const one = lead("Opal Eyes");
   for (let i = 0; i < 3 && !O.get(one).readyAt && O.get(one).state === "new"; i++) await go();
   assert.ok(O.get(one).readyAt || O.get(one).state === "sent", O.get(one).warning);
@@ -1131,6 +1155,7 @@ test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new a
   both();
   facts();
   W.rules.followUps = true;
+  sites["thread.example"] = onlySocial("Thread Eyes");
   const id = lead("Thread Eyes");
   for (let i = 0; i < 30 && O.get(id).state !== "sent"; i++) await go(11);
   assert.equal(O.get(id).state, "sent", O.get(id).warning);
@@ -1185,4 +1210,22 @@ test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new a
   W.rules.followUps = false;
   write();
   O.saveOutreach({ auto: false });
+});
+
+test("the opening is something their website has: never a missing feature, never “Your website…”, and no treatment their website doesn't name", async () => {
+  mock.timers.setTime(Date.parse("2027-04-05T15:00:00Z")); // a Monday, after every earlier test's clock
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  facts();
+  const refused = async (name: string, x: object, why: RegExp) => {
+    write(x);
+    const id = lead(name);
+    await go(11);
+    assert.match(O.get(id).warning ?? "", why, JSON.stringify(O.get(id)));
+    assert.equal(O.get(id).body, undefined);
+    O.change(id, { skip: "Test data" });
+  };
+  await refused("Lack Eyes", { fact: "Your website has no contact form.", quote: "We offer children's eye tests every Saturday." }, /never something it lacks/);
+  await refused("Site Eyes", { fact: "Your website mentions children's eye tests every Saturday." }, /Don't start with “Your website”/);
+  await refused("Topaz Eyes", { line: "We can add a website chat that answers questions about hearing tests." }, /Don't mention hearing tests?: their website doesn't/);
+  write();
 });

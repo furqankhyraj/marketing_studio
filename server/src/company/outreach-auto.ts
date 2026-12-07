@@ -13,17 +13,17 @@ import { alertOwner } from "../approvals.ts";
 import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
-import { places } from "./lead-source.ts";
+import { FINDER_TRADES, ONLINE_STORE, places } from "./lead-source.ts";
 import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
-import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
+import { bookIdea, composeBook, composeFollowUp, due, sampleLine, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, writeParts, writeTouch } from "./outreach-write.ts";
-import { ANGLES, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
+import { ANGLES, ebookPitch, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
@@ -35,9 +35,31 @@ const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
 writer.prepare = (l) => prepare(l, true); // the owner's "Draft email" gets the same website read, fact check and wording check
+/** Once: the Finder also looks for agencies, web firms, accountants, HR firms and online stores (master, 8 Dec 2026). */
+function addFinderTrades() {
+  if (db.getSetting("outreachAddedTrades")) return;
+  if (!db.getSetting("companyOutreach")) return void db.setSetting("outreachAddedTrades", nowIso()); // a new install: the owner picks the trades
+  const s = outreachSettings();
+  db.setSetting("companyOutreach", JSON.stringify({ ...JSON.parse(db.getSetting("companyOutreach") ?? "{}"), autoTrades: [...new Set([...s.autoTrades, ...FINDER_TRADES])] }));
+  db.setSetting("outreachAddedTrades", nowIso());
+}
+/** Once: e-book drafts for coaches that weren't sent are written again by the one writer (master, 8 Dec 2026: every path uses it). */
+function rewriteOldBooks() {
+  if (db.getSetting("outreachRewroteBooks")) return;
+  let n = 0;
+  for (const l of all()) {
+    if (!bookIdea(l) || l.pitch || l.edited || l.sentAt || l.follow || !l.body || !["new", "drafted"].includes(l.state)) continue;
+    put({ ...l, state: "new", tries: 0, ...Object.fromEntries(["hook", "subject", "body", "warning", "heldAt", "heldWhy", "autoAt", "proof", "auto", "approved", "readyAt", "sendAt", "forDay"].map((k) => [k, undefined])) });
+    n++;
+  }
+  db.setSetting("outreachRewroteBooks", nowIso());
+  if (n) say(undefined, WHO, `${n === 1 ? "1 e-book email" : `${n} e-book emails`} for coaches will be written again, each with an offer that fits what their website shows`, "info", "/company/outreach");
+}
 /** Emails written before the offer was matched to each lead's website (owner, 8 Dec 2026: "haan filhal rok do"): written again by the
  *  new writer before any can go out. Booked or held ones only; sent, approved, edited and the owner's own drafts stay as they are. Runs once. */
 export function rewriteOldStyle(): number {
+  addFinderTrades();
+  rewriteOldBooks();
   if (db.getSetting("outreachRewroteOld")) return 0;
   let n = 0;
   for (const l of all()) {
@@ -63,9 +85,18 @@ export function contacted(): Set<string> {
   for (const l of all()) if (l.state !== "new" || l.triedAt || l.readyAt || l.sale || (l.email && barred(l.email))) businessKeys(l).forEach((k) => keys.add(k));
   return keys;
 }
+/** Why nothing may go out on its own now. */
 function off(): string | undefined {
-  const m = mailSettings();
   if (!outreachSettings().auto) return "Automatic sending was switched off";
+  return stuck();
+}
+/** Why nothing may be written on its own now. Writing has its own switch: with sending off, written emails wait for the owner (owner, 8 Dec 2026). */
+function offWrite(): string | undefined {
+  if (!outreachSettings().autoWrite) return "Automatic writing was switched off";
+  return stuck();
+}
+function stuck(): string | undefined {
+  const m = mailSettings();
   if (paused()) return "The agents are paused";
   if (m.error || !m.checkedAt || Date.now() - Date.parse(m.checkedAt) > 30 * 60_000) return "Studio couldn't check your mailbox for replies"; // a "stop" may be waiting there
 }
@@ -94,7 +125,7 @@ async function check(l: Lead, list: string[], site: string, mine = false): Promi
   return runAgent<Checked[]>(run, {
     system: CHECKER, schema: SCHEMA, check: (x) => x.sentences, runMs: EMAIL_RUN_MS,
     prompt: `${part("website", site)}\n\n${part("offers", l.offer)}\n\n${part("email", list.map((s, i) => `${i + 1}. ${s}`).join("\n"))}\n\nCheck all ${list.length} sentences.`,
-  }, () => mine || !off());
+  }, () => mine || !offWrite()); // checking is part of writing: it runs while sending is off
 }
 const factCheck = async (l: Lead, list: string[], site: string) => faults(list, await check(l, list, site), site, l.name).find(Boolean);
 
@@ -254,8 +285,8 @@ export async function autoSend(now = Date.now()) {
 export async function autoNext(now = Date.now()) {
   const s = outreachSettings();
   await autoSend(now);
-  if (busy || !s.auto || workerMode()) return;
-  const stop = off() ?? problem();
+  if (busy || !s.autoWrite || workerMode()) return;
+  const stop = offWrite() ?? problem();
   if (stop) return rest(stop);
   busy = true;
   try {
@@ -263,11 +294,14 @@ export async function autoNext(now = Date.now()) {
     if (now < wait) return rest(`${lastWait?.until === wait ? lastWait.why : "Waiting after an error"}, until ${new Date(wait).toISOString()}`);
     if (!llmMode()) return rest("Claude isn't set up");
     // the one follow-up to an e-book idea is still written when it's due, and sent at once
-    const due1 = all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+    const sending = s.auto && !off(); // follow-ups go out as soon as they're written: only while sending is on
+    const due1 = sending && all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due1 && free()) return void (await attempt(due1, () => followUp(due1, now), now));
     // the day 3 and day 7 follow-ups to a matched offer come before new first emails: most replies come from them (owner, 8 Dec 2026)
-    const due2 = all("sent").find((x) => touchDue(x, now) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+    const due2 = sending && all("sent").find((x) => touchDue(x, now) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due2 && free()) return void (await attempt(due2, () => touchUp(due2, now), now));
+    // with sending off, written emails wait for the owner: no more than two days' worth pile up
+    if (!s.auto && readyLeads().filter((l) => !l.sendAt).length >= s.autoLimit * 2) return rest("Enough written emails are waiting for you or for sending to be switched on");
     const next = nextToWrite(now);
     if (!next) return rest("No lead can be written for a free send time now");
     idle = undefined;
@@ -299,7 +333,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
       lastWait = { why: String(e.message), until: wait };
       return;
     }
-    if (get(l.id).state !== l.state || off()) return;
+    if (get(l.id).state !== l.state || offWrite()) return;
     const why = String(e?.message ?? e).slice(0, 300);
     change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email. ${why}${/[.!?)]$/.test(why) ? "" : "."}` });
     if (e?.status !== 504) wait = now + 10 * 60_000; // one stuck run: the next lead gets its turn at once
@@ -318,7 +352,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
 let yieldingSince = 0;
 export function outreachFirst(now = Date.now()): string | undefined {
   const s = outreachSettings();
-  const why = !s.auto || off() || problem() || !llmMode() ? undefined
+  const why = !s.autoWrite || offWrite() || problem() || !llmMode() ? undefined
     : lastWait && lastWait.until > now ? "outreach is waiting for Claude's limit to reset"
     : (() => {
         const q = queue(now);
@@ -422,6 +456,7 @@ export function queue(now = Date.now()) {
     failed: leads.filter((l) => l.autoAt && dayOf(l.autoAt) === d && /^Couldn't write or check/.test(l.warning ?? "")).length,
     bounced: leads.filter((l) => l.bouncedAt && dayOf(l.bouncedAt) === d).length,
     next: ready.filter((l) => l.sendAt).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!)).slice(0, 8).map((l) => ({ id: l.id, at: l.sendAt!, name: l.name, trade: l.trade, country: l.country })),
+    written: ready.filter((l) => !l.sendAt).sort((a, b) => (b.readyAt ?? "").localeCompare(a.readyAt ?? "")).slice(0, 30).map((l) => ({ id: l.id, at: l.readyAt ?? l.at, name: l.name, trade: l.trade, country: l.country })),
     waiting: w ? { why: plainWait(w.why), until: new Date(w.until).toISOString() } : undefined,
     stopped: notSendingWhy(now),
   };
@@ -445,7 +480,7 @@ export function shortfall(now: number) {
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
-export async function prepare(l: Lead, mine = false): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof" | "signals" | "pitch">; why?: string; first?: string; machine?: boolean }> {
+export async function prepare(l: Lead, mine = false): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean }> {
   let site: Site | undefined;
   let why: string | undefined;
   if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
@@ -455,23 +490,20 @@ export async function prepare(l: Lead, mine = false): Promise<{ skip: string } |
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
     if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
     else if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
-    else if (!fitsTrade(site.text, l.trade)) why = `Too little of their website could be read to tell it's a ${l.trade} business`;
+    else if (!fitsTrade(site.text, l.trade)) return { skip: `Too little of their website could be read to tell it's a ${l.trade} business` };
   } catch (e: any) {
-    why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
+    // nothing true can be written without their website: never an email from the old offer instead (master, 8 Dec 2026)
+    return { skip: unread(String(e?.message ?? e)) };
   }
-  const text = site?.text.slice(0, TEXT);
-  if (bookIdea(l)) {
-    if (why) return { skip: why }; // without their website there is nothing true to write
-    const { claims, ...w } = await composeBook(l, { ...site!, text: text! });
-    return { w, why: (await factCheck(l, claims, text!)) ?? (await human(w, "a business coach")) };
-  }
-  at("writing the email");
-  if (why) return { w: await compose(l), why };
-  // the one service their website's code justifies, and the notes the writer may quote and the fact check verifies (owner, 8 Dec 2026)
-  const signals = site!.signals ?? noSignals();
+  const text = site.text.slice(0, TEXT);
+  // every email, a coach's too, comes from the one writer: the one service their website's code justifies, and the notes the writer may quote and the fact check verifies (owner, 8 Dec 2026)
+  const signals = site.signals ?? noSignals();
   const leads = all();
-  const pitch = match(l, signals, site!.chat, usedToday(leads, today()));
-  const page = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site!.chat)}`;
+  const used = usedToday(leads, today());
+  const idea = bookIdea(l);
+  const pitch = (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used);
+  if (!pitch) return { skip: NO_GAP };
+  const page = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site.chat)}`;
   const taken = openingsToday(leads, today());
   const lx = { ...l, offer: pitch.offer };
   let first: string | undefined;
@@ -480,18 +512,23 @@ export async function prepare(l: Lead, mine = false): Promise<{ skip: string } |
     const p = await writeParts(lx, page, pitch, last, taken);
     at("checking the facts");
     const r = judge(p, await check(lx, claims(p), page, mine), page, l.name);
-    const w = { ...email(r.parts, l.name, page, l), signals, pitch };
+    const w = { ...email(r.parts, l.name, page, l), signals, pitch, offer: pitch.idea ? l.offer : pitch.offer };
+    const sample = pitch.service === "ebook" ? sampleLine() : "";
+    if (sample) w.body = w.body.replace(`\n\n${r.parts.line}\n\n`, `\n\n${r.parts.line} ${sample}\n\n`); // the owner's sample, from Settings: ours, not checked against their website // the offer it was written with: an "E-book idea" stays only when the e-book was offered (an order is matched to it)
     at("checking the wording");
-    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => mine || !off()); // the owner's own request isn't stopped by automatic sending being off
-    const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
-    if (!n) first = why;
-    if (!why) return { w, first };
+    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => mine || !offWrite()); // the owner's own request isn't stopped by automatic writing being off
+    const fault = r.why ?? (tells.length ? machineLike(tells) : undefined);
+    if (!n) first = fault;
+    if (!fault) return { w, first, why }; // why: a reason found on their website for the owner to decide (no sales emails, another name)
     // what the check or the auditor found goes back to the writer, word for word; the bar stays the same
-    if (n >= REWRITES) return { w, why, first, machine: !r.why };
-    last = { ...p, why };
+    if (n >= REWRITES) return { w, why: fault, first, machine: !r.why };
+    last = { ...p, why: fault };
   }
 }
 /** Writes and checks one lead's email for a sending day. It passes: ready, with a send time. It doesn't: held for the owner, as before. */
+/** Why their website couldn't be read, in plain words: the technical text stays out of the owner's way. */
+const unread = (e: string) => `Their website couldn't be read: ${/robots|refused|\b40[13]\b|forbidden|blocked/i.test(e) ? "the site blocked Studio" : /instagram|facebook|linktr\.ee|social/i.test(e) ? "the site is only a social media page" : "the site didn't load"}`;
+export const NO_GAP = "Nothing on their website points to something one of your services could help with, so no email was written";
 export const NO_MAIL = "Their mail server doesn't exist, so the email would bounce";
 export const NO_DNS = "Couldn't check their mail server after 3 tries";
 const GONE = ["ENOTFOUND", "ENODATA"]; // a clear "no"; anything else (a timeout, a failing server) is "unsure"
@@ -565,7 +602,7 @@ async function write(l: Lead, day: string) {
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   const mine = forOwnerWhy(fresh);
-  if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || stopped(fresh) || (blocked(fresh) && !mine) || off()) return;
+  if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || stopped(fresh) || (blocked(fresh) && !mine) || offWrite()) return;
   const next = { ...fresh, ...r.w, warning: undefined };
   const why = r.why ?? mine ?? ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return void put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
@@ -587,7 +624,7 @@ async function followUp(l: Lead, now: number) {
  *  opt-out ends the thread (the lead leaves "sent"), and so does an address that may not be emailed. */
 const TOUCH_DAYS = { 2: 3, 3: 7 } as const;
 export function touchDue(l: Lead, now: number): boolean {
-  if (!rules.followUps || l.state !== "sent" || !l.pitch || bookIdea(l) || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
+  if (!rules.followUps || l.state !== "sent" || !l.pitch || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
   const touch = ((l.touch ?? 1) + 1) as 2 | 3;
   if (touch > 3) return false;
   const first = Date.parse(l.earlier?.[0]?.sentAt ?? l.sentAt);
@@ -617,7 +654,7 @@ async function touchUp(l: Lead, now: number) {
   let w: { subject: string; body: string } | undefined;
   for (let n = 0, last: Parameters<typeof writeTouch>[5]; ; n++) {
     at(n ? "writing the follow-up again" : "writing the follow-up");
-    const t = await writeTouch(l, l.pitch!, angle, touch, thread, last);
+    const t = await writeTouch(l, l.pitch!, angle, touch, thread, last, page);
     w = touchEmail(t, l.earlier?.[0]?.sentText ?? l.sentText!, l.subject ?? l.pitch!.offer, SERVICES[l.pitch!.service]?.about ?? l.pitch!.offer.toLowerCase(), touch);
     if (why) break;
     at("checking the facts");
@@ -706,6 +743,7 @@ export async function research() {
         markRead(ownDomain(draft.website)!);
         const site = await readSite(draft.website).catch(() => undefined);
         if (!site || site.noSales || !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade)) return; // someone else's website: not this business
+        if (ONLINE_STORE.test(draft.trade) && !["Shopify", "WooCommerce"].includes(site.signals?.platform ?? "")) return; // a shop without an online store
         draft.email = freeEmail(site);
         draft.company = (draft.country === "UK" && companyOnSite(site.text, draft.name)) || "";
         // a UK business is stored without its register check: the register check (ukTick) decides before anything is written
@@ -796,9 +834,9 @@ function usualOffer(list: Lead[], trade: string): string {
 export async function autoTick(now = Date.now()) {
   const s = outreachSettings();
   shortfall(now);
-  if (s.auto && s.autoTrades.includes(COACHES) && !off() && !workerMode() && llmMode()) {
+  if (s.autoWrite && s.autoTrades.includes(COACHES) && !offWrite() && !workerMode() && llmMode()) { // the coach finder runs with writing, not with sending
     ensureSample();
-    void findCoaches(() => !off());
+    void findCoaches(() => !offWrite());
   }
   await Promise.all([autoNext(now), research()]);
 }

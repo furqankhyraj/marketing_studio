@@ -80,7 +80,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
       </div>
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
-      {!!total && v.settings.auto && <Queue open={(id) => set("lead", id)} />}
+      {!!total && (v.settings.auto || v.settings.autoWrite) && <Queue sending={v.settings.auto} open={(id) => set("lead", id)} />}
       {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} redo={() => act("redo", async () => `${(await request<{ count: number }>("POST", `${API}/redo`)).count} drafts will be written again`)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
       {!!v.replies.length && (
         <section>
@@ -163,7 +163,7 @@ function Auto({ v, busy, open, redo, off }: { v: OutreachView; busy: string; ope
     return s.stopped ? (
       <Note>Automatic sending stopped: {s.stopped}. <button className="font-medium underline" onClick={open}>Open sending</button></Note>
     ) : (
-      <p className="text-sm text-zinc-500">Automatic sending is off. Every email waits for your approval.</p>
+      <p className="text-sm text-zinc-500">{s.autoWrite ? "Sending is off. Studio still finds leads and writes and checks their emails, and each one waits for you." : "Writing and sending are both off. Studio won't write or send anything on its own."}</p>
     );
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
@@ -258,7 +258,7 @@ function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
   );
 }
 /** The day's automatic emails: written ahead of time, each with its send time. */
-function Queue({ open }: { open: (id: string) => void }) {
+function Queue({ open, sending }: { open: (id: string) => void; sending: boolean }) {
   const { data: q } = useApi(() => request<OutreachQueue>("GET", `${API}/queue`), [], { poll: () => 30000 });
   if (!q) return null;
   const have = q.scheduledToday + q.sentToday;
@@ -277,7 +277,7 @@ function Queue({ open }: { open: (id: string) => void }) {
       <div className="flex flex-wrap gap-x-6 gap-y-3">
         {box(q.sentToday, "Sent today")}
         {box(q.scheduled, "Waiting for their office hours")}
-        {box(q.ready, "Checked, send time not set")}
+        {box(q.ready, sending ? "Checked, send time not set" : "Written, waiting")}
         {box(q.drafting, "Being written")}
         {box(q.held, "Held for you")}
         {!!q.failed && box(q.failed, "Couldn't write")}
@@ -288,6 +288,23 @@ function Queue({ open }: { open: (id: string) => void }) {
         <p className="text-zinc-600 dark:text-zinc-400">
           {q.stopped}.{q.waiting && ` Studio can write more again at ${fmtTime(q.waiting.until)} (${q.waiting.why}).`}
         </p>
+      )}
+      {!sending && !!q.written.length && (
+        <div>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">Written, waiting</h3>
+          <p className="mt-1 text-zinc-500">Sending is off, so these wait. Open one to read it, change it, send it or hold it back. When sending goes back on, the rest are booked for each business's office hours.</p>
+          <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
+            {q.written.map((n) => (
+              <li key={n.id}>
+                <button className="flex w-full gap-3 py-1.5 text-start hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(n.id)} title="Read the email">
+                  <span className="w-24 shrink-0 tabular-nums text-zinc-500">{fmtDateTime(n.at)}</span>
+                  <span dir="auto" className="content-text truncate underline decoration-zinc-300 underline-offset-2">{n.name}</span>
+                  <span className="ms-auto shrink-0 text-zinc-500">{n.trade}, {n.country}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {!!q.next.length && (
         <div>
@@ -443,6 +460,8 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const [limit, setLimit] = useState(String(s.dailyLimit));
   const [was] = useState(s.auto); // it may stop by itself while this window is open
   const [auto, setAuto] = useState(was);
+  const [wroteWas] = useState(s.autoWrite ?? true);
+  const [autoWrite, setAutoWrite] = useState(wroteWas);
   const [autoLimit, setAutoLimit] = useState(String(s.autoLimit));
   const [autoTrades, setAutoTrades] = useState(s.autoTrades);
   const [sample, setSample] = useState(s.sample);
@@ -452,7 +471,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, payment, ...(auto !== was ? { auto } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, payment, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -468,14 +487,21 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
         <Field label="Emails a day" hint="Approved emails go out one at a time, at least 5 minutes apart. More than 20 a day can get your mailbox marked as spam"><Input type="number" min={0} max={100} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
         <div className="flex items-start justify-between gap-4">
           <div>
+            <p className="text-sm font-medium">Write automatically: {autoWrite ? "on" : "off"}</p>
+            <p className="mt-1 text-sm text-zinc-500">Studio finds leads, reads their websites and writes each first email, with the fact check and the human-feel check. With sending off, every email it writes waits for you.</p>
+          </div>
+          <Toggle checked={autoWrite} onChange={setAutoWrite} label="Write automatically" />
+        </div>
+        <div className="flex items-start justify-between gap-4">
+          <div>
             <p className="text-sm font-medium">Send automatically: {auto ? "on" : "off"}</p>
-            <p className="mt-1 text-sm text-zinc-500">Studio writes and sends first emails without asking you. Each one is checked against the lead's own website first. If anything can't be confirmed, it waits for your approval.</p>
+            <p className="mt-1 text-sm text-zinc-500">Written emails go out in the business's office hours without asking you. Anything Studio isn't sure about, and every bank or fintech email, still waits for your approval.</p>
           </div>
           <Toggle checked={auto} onChange={setAuto} label="Send automatically" />
         </div>
-        {auto && <Field label="Automatic emails a day" hint={`Up to ${limit || 0}. They go out Monday to Friday, 9:00 to 16:00 where the lead is`}><Input type="number" min={1} max={Number(limit) || 1} value={autoLimit} onChange={(e) => setAutoLimit(e.target.value)} aria-label="Automatic emails a day" /></Field>}
-        {auto && (
-          <Field label="Send automatically to" hint="Every email to the others waits for your approval">
+        {(auto || autoWrite) && <Field label="Automatic emails a day" hint={`Up to ${limit || 0}. They go out Monday to Friday, 9:00 to 16:00 where the lead is`}><Input type="number" min={1} max={Number(limit) || 1} value={autoLimit} onChange={(e) => setAutoLimit(e.target.value)} aria-label="Automatic emails a day" /></Field>}
+        {(auto || autoWrite) && (
+          <Field label="Write and send automatically to" hint="Every email to the others waits for your approval">
             <div className="space-y-2">{[...new Set([COACHES, ...trades])].map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
           </Field>
         )}

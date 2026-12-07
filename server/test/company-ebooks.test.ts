@@ -59,8 +59,18 @@ const draft = async (name: string) => {
 };
 const first = { firstName: "Pat", fact: "Your work helps family bakeries plan their week", quote: "We help family bakeries plan their week.", title: "The Calm Week", readers: "bakery owners" };
 let wrong: object = {};
-api.any = (system) =>
-  system.startsWith("You fill in the parts of a short first email") ? { ...first, ...wrong }
+const realPrepare = O.writer.prepare; // the Draft tests below cover the e-book writer's own checks; automatic emails use the one writer
+// what the one writer answers for a coach offered the e-book, and its follow-ups
+const parts = { fact: "Your work helps family bakeries plan their week.", quote: "We help family bakeries plan their week.", problem: "People who aren't ready to book often want something useful to read first.", line: "We can write and design a short e-book called The Calm Week for bakery owners to download.", ask: "Would you like me to send one over?", subject: "An e-book for bakery owners" };
+const touch2 = { problem: "A short guide lets someone get a feel for a coach's way of working before they get in touch.", line: "We can write and design it, with a draft to check first.", ask: "Shall I send a couple of ideas?" };
+const touch3 = { problem: "Something to download gives a first-time visitor a reason to come back.", line: "We can write it from what is already on the website.", ask: "Is it worth sending a couple of ideas, or better to leave it there?" };
+const touch = (prompt: string) => (/This is the last email/.test(prompt) ? touch3 : touch2);
+const NEW = /^You fill in the parts of a short first email from a small agency/;
+const FOLLOW = /^You write one short follow-up in a thread/;
+api.any = (system, prompt) =>
+  NEW.test(system) ? parts
+  : FOLLOW.test(system) ? touch(prompt)
+  : system.startsWith("You fill in the parts of a short first email") ? { ...first, ...wrong }
   : system.startsWith("You help with one follow-up") ? { title: "The Calm Week", parts: ["List the week's jobs", "Choose who does each one", "Check it on Friday"] }
   : undefined;
 
@@ -73,13 +83,14 @@ test("a new list waits for the owner's approval even when automatic sending is o
   for (let i = 0; i < 3; i++) await later();
   assert.equal(server.delivered.length, 0);
   // a trade not on the automatic list: written and held for the owner (owner, 7 Dec 2026)
-  assert.equal(of("Coach Sample").state, "drafted");
+  assert.equal(of("Coach Sample").state, "drafted", of("Coach Sample").warning);
   assert.ok(of("Coach Sample").heldAt);
   O.saveOutreach({ auto: false, autoTrades: [] });
-  for (const n of ["Coach Sample", "Plain Sample"]) O.change(of(n).id, { state: "new", ...Object.fromEntries(["heldAt", "heldWhy", "warning", "subject", "body", "hook", "proof", "autoAt", "forDay", "skip"].map((k) => [k, undefined])) }); // as it was, for the tests below
+  for (const n of ["Coach Sample", "Plain Sample"]) O.change(of(n).id, { state: "new", ...Object.fromEntries(["heldAt", "heldWhy", "warning", "subject", "body", "hook", "proof", "autoAt", "forDay", "skip", "pitch", "signals"].map((k) => [k, undefined])) }); // as it was, for the tests below
 });
 
 test("the first email relies on a passage of their website and mentions a sample only if there is one", async () => {
+  O.writer.prepare = undefined;
   wrong = { quote: "We won a prize for our bakery plans." };
   await draft("Coach Sample");
   assert.match(of("Coach Sample").warning!, /isn't on their website word for word/);
@@ -132,6 +143,7 @@ test("an answer cancels the follow-up that was waiting", async () => {
   await later();
   assert.equal(server.delivered.length, n);
   assert.equal(of("Second Sample").state, "replied");
+  O.writer.prepare = realPrepare;
 });
 
 test("a ticked type is automatic: coaches are found, written to and followed up once, and only what their website proves goes out", async () => {
@@ -144,6 +156,8 @@ test("a ticked type is automatic: coaches are found, written to and followed up 
   const coach = (name: string) => ({ name: "Fine Coaching", website: `https://${name}.example`, city: "Testville", state: "OH", title: "The Calm Week", about: "Plan a bakery's week" });
   api.any = (system, prompt) =>
     system.startsWith("You find independent business coaches") ? (searches++, { coaches: ["fine", "personal", "nosales", "missing", "fine"].map(coach) })
+    : NEW.test(system) ? parts
+    : FOLLOW.test(system) ? touch(prompt)
     : system.startsWith("You fill in the parts") ? first
     : system.startsWith("You help with one follow-up") ? { title: "The Calm Week", parts: ["List the week's jobs", "Choose who does each one", "Check it on Friday"] }
     : system.startsWith("You check a first email") ? (checked.push(prompt), { sentences: [...prompt.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? proof : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no" })) })
@@ -166,20 +180,23 @@ test("a ticked type is automatic: coaches are found, written to and followed up 
   for (let i = 0; i < 4 && of("Fine Coaching").state === "new"; i++) await run();
   assert.equal(of("Fine Coaching").state, "sent", of("Fine Coaching").warning);
   assert.match(of("Fine Coaching").sentText!, /We've made a 14-page sample called "Test Book"\./);
-  assert.match(checked.at(-1)!, /1\. Your work helps family bakeries plan their week\.\n2\. Your work is for bakery owners\.\n3\. We can write/);
+  assert.match(checked.find((c) => /1\. Your work/.test(c))!, /1\. Your work helps family bakeries plan their week\.\n2\. People who aren't ready/);
+  assert.equal(of("Fine Coaching").pitch?.service, "ebook");
+  assert.match(of("Fine Coaching").offer, /^E-book idea:/); // a yes is still matched to the e-book
   const after1 = server.delivered.length;
   assert.ok(after1 > n);
-  // five working days later the follow-up goes out, once
+  // the day 3 and day 7 follow-ups, threaded under it, and no more
   mock.timers.setTime(Date.parse("2027-01-14T15:30:00Z"));
   for (let i = 0; i < 6; i++) await run();
   assert.equal(of("Fine Coaching").follow, true);
-  assert.equal(of("Fine Coaching").state, "sent");
-  assert.match(of("Fine Coaching").sentText!, /Subject: An e-book idea: The Calm Week/);
+  assert.equal(of("Fine Coaching").state, "sent", of("Fine Coaching").warning);
+  assert.match(of("Fine Coaching").sentText!, /Subject: Re: An e-book for bakery owners/);
+  assert.match(of("Fine Coaching").sentText!, /I wrote a few days ago about a short e-book for your clients\./);
   const mine = () => server.delivered.filter((d) => d.to.includes("fine.example")).length;
   assert.equal(mine(), 2);
   mock.timers.setTime(Date.parse("2027-01-27T15:30:00Z"));
   for (let i = 0; i < 3; i++) await run();
-  assert.equal(mine(), 2);
+  assert.equal(mine(), 3, of("Fine Coaching").warning);
   // what their website doesn't prove waits for the owner
   mock.timers.setTime(Date.parse("2027-01-27T19:30:00Z")); // without a state, it must be office hours from New York to Hawaii
   proof = "We won a prize.";

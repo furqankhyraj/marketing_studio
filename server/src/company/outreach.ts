@@ -2,6 +2,7 @@
 // - An email goes out only if the owner approved exactly that text, and stopped() (blocked() for automatic ones) is checked again just before.
 //   The one exception is automatic sending (outreach-auto.ts), which the owner switches on.
 // - A matched offer gets two follow-ups, on day 3 and day 7, each from a new angle; any reply, bounce or opt-out ends it. An e-book idea gets one.
+import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
 import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
@@ -79,7 +80,7 @@ let parsed: { raw: string; s: Partial<OutreachSettings> } | undefined; // read f
 export const outreachSettings = (): OutreachSettings => {
   const raw = db.getSetting("companyOutreach") ?? "{}";
   if (parsed?.raw !== raw) parsed = { raw, s: JSON.parse(raw) };
-  return { address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", prices: "", ...parsed.s };
+  return { address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", prices: "", ...parsed.s, autoWrite: parsed.s.autoWrite ?? true };
 };
 export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
@@ -97,16 +98,19 @@ export function saveOutreach(b: any): OutreachSettings {
   if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.prices === "string") s.prices = b.prices.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.payment === "string") s.payment = b.payment.trim().slice(0, 600);
-  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || all().some((l) => l.trade === t));
+  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || FINDER_TRADES.includes(t) || all().some((l) => l.trade === t));
   const was = s.auto;
   if (typeof b.auto === "boolean") s.auto = b.auto;
+  const wrote = s.autoWrite;
+  if (typeof b.autoWrite === "boolean") s.autoWrite = b.autoWrite;
   if (s.auto && !was) {
     const bad = !mailSettings().passwordSet ? "Connect your mailbox in Company → Settings first" : !s.address ? "Add your postal address first: it must be under every email" : undefined;
     if (bad) throw httpErr(409, bad);
     s.stopped = undefined;
   }
   db.setSetting("companyOutreach", JSON.stringify(s));
-  if (s.auto !== was) say(undefined, "You", s.auto ? "Switched automatic outreach on" : "Switched automatic outreach off");
+  if (s.auto !== was) say(undefined, "You", s.auto ? "Switched automatic sending on" : "Switched automatic sending off");
+  if (s.autoWrite !== wrote) say(undefined, "You", s.autoWrite ? "Switched automatic writing on" : "Switched automatic writing off");
   return s;
 }
 /** Something went wrong that the owner must look at before more goes out by itself. */
@@ -467,7 +471,7 @@ export async function compose(l: Lead): Promise<{ hook: Hook; subject: string; b
   return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() };
 }
 async function draft(l: Lead) {
-  if (!bookIdea(l) && writer.prepare) {
+  if (writer.prepare) { // every draft, a coach's too, from the one writer and its checks (master, 8 Dec 2026)
     const r = await writer.prepare(l);
     const now = get(l.id); // the owner may have written one meanwhile
     if (!now.want || now.state !== "new") return;

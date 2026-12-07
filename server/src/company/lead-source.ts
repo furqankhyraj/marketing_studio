@@ -13,7 +13,15 @@ const CODE = { UK: "GB", US: "US" };
 const KINDS: [RegExp, RegExp][] = [
   [/^(?:eyewear_store|optometry|optometrist|optician)$/, /optic|optom|eye/], [/^(?:dental_clinic|.*_dentistry|dentist|orthodontist)$/, /dent/], [/^chiropract/, /chiro/], [/^(?:physical_therapy|physiotherap\w*)$/, /physio|physical/],
   [/^podiatr/, /podiat|chiropod/], [/^(?:audiolog|hearing)/, /audio|hearing/], [/^dermatolog/, /derma/],
+  // partners and growth-only firms, and small online stores (master, 8 Dec 2026). Ids checked against Overture's taxonomy (2026-10-21.0)
+  [/^(?:marketing_agency|advertising_agency|social_media_agency)$/, /^marketing agency$/], [/^(?:web_designer|software_development|it_consultant)$/, /^web design agency$/],
+  [/^(?:accountant|bookkeeper|payroll_service)$/, /^accountant$/], [/^b2b_human_resource_service$/, /^hr services$/],
+  [/^(?:clothing_store|fashion_boutique|womens_clothing_store|mens_clothing_store|childrens_clothing_store|jewelry_store|gift_shop|beauty_supply_store|cosmetics_and_fragrance_store)$/, /^online store$/],
 ];
+/** Trades the Finder looks for even before any lead has them: agencies and web firms get a partner offer, accountants and HR firms growth offers only. */
+export const FINDER_TRADES = ["Marketing agency", "Web design agency", "Accountant", "HR services", "Online store"];
+/** An online store lead is kept only when its website runs Shopify or WooCommerce: a shop with no online store isn't one. */
+export const ONLINE_STORE = /^online store$/i;
 export const tradeOf = (kind: string, trades: string[]) => trades.find((t) => t.toLowerCase().replace(/\s+/g, "_") === kind || KINDS.some(([theirs, ours]) => theirs.test(kind) && ours.test(t.toLowerCase())));
 
 async function get(url: string, range?: string): Promise<ArrayBuffer> {

@@ -16,7 +16,7 @@ const SYSTEM = `You fill in the parts of a short first email from a small agency
 
 The email offers one service, chosen for this business from what its website shows: the one in <lead>, nothing else.
 
-- fact: the opening line. One short, true, specific thing about this business that you can see on its website, ideally linked to the service, such as what they sell, a service they're known for, how they take bookings, or one of the notes under "What Studio saw in the website's code". Start with "Your", or with "I noticed" or "I couldn't find" for a note about what the site lacks. Never just where they are, their name said back to them, or a thing every business of their kind has. No praise and no opinion. Only what the quote says.
+- fact: the opening line. One short, true, specific thing that IS on their website, quoted or closely paraphrased: a service or treatment they name, a page, a product, the title of a recent post, the area they cover, or how they take bookings. Never something missing or lacking, and nothing about what the site doesn't have. Never just where they are, their name said back to them, or a thing every business of their kind has. No praise and no opinion. Only what the quote says. Don't start with "Your website" or "Your site": start from the thing itself, for example "Saw the page on …", "Noticed you offer …", "Your … service", "The … on your site", "Read your post on …", or "You cover …".
 - quote: the passage copied exactly from <website> (15 to 200 characters), including the notes, that alone proves everything in the fact.
 - problem: one sentence in your own words of the idea under "Problem", as a general point about businesses like theirs. Never about this business: no "you", "your" or their name. Keep a general claim modest ("can", "may"). No numbers, time spans or statistics, no "always", "never" or "every", and no scare words.
 - line: one sentence that starts with "We can" and says in plain words what the service does for a business like theirs, using "What the service does". Only about the service: no "you" or "your", nothing about their staff, website or customers.
@@ -47,6 +47,13 @@ export const openingsToday = (list: Lead[], day: string) => new Set(!rules.oneOp
 const risky = (s: string, name: string) => /[\d@$£€]/.test(s) || /douze\s?suite|payroll|\btax(?:es)?\b/i.test(s) || // DouzeSuite serves Pakistan and the Gulf only: never offered or implied to US/UK leads (owner, 8 Dec 2026)
    new RegExp(URL_RE, "i").test(s) || new RegExp(GAP).test(s) || mentions(s, name) || !!claimProblem(s, name);
 
+/** A missing feature never opens an email: the pages read may not show everything (Rawlings: "no contact form", but it had one; master, 8 Dec 2026). */
+const MISSING = /\b(?:no|not|none|without|lacks?|lacking|missing|absent|nowhere)\b|n['’]t\b|\bcannot\b|\bunable\b/i;
+/** The first three words of the openings already used today: at most two emails a day start the same way. */
+const sameStart = (fact: string, taken: Set<string>) => ((k) => [...taken].filter((t) => t.split(" ").slice(0, 3).join(" ") === k).length >= 2)(flat(fact).split(" ").slice(0, 3).join(" "));
+/** Treatments and services the problem, line or question may name only when their website does (an optician got "hearing"; master, 8 Dec 2026). */
+const TOPICS = /\b(?:hearing(?: aids?| tests?)?|audiolog\w*|implants?|whitening|invisalign|aligners?|veneers?|braces|botox|fillers?|laser\w*|physio\w*|chiropract\w*|massage|acupuncture|orthodont\w*|contact lenses|glasses|eye tests?|eye exams?|weddings?|catering|delivery|takeaway|emergency|same-day|24\/7|financing|insurance)\b/gi;
+const unseen = (s: string, site: string) => [...s.matchAll(TOPICS)].map((m) => m[0]).find((w) => !flat(site).includes(flat(w)));
 /** `last`: the version that was refused, and why. */
 export async function writeParts(l: Lead, site: string, pitch: Pitch, last?: Parts & { why: string }, taken = new Set<string>()): Promise<Parts> {
   const hook = last?.hook ?? nextHook(l, true);
@@ -54,19 +61,23 @@ export async function writeParts(l: Lead, site: string, pitch: Pitch, last?: Par
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<Omit<Parts, "hook" | "offer">>(run, {
     system: SYSTEM, schema: SCHEMA, runMs: EMAIL_RUN_MS,
-    prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\nCountry: ${l.country}\nThe service: ${pitch.offer}\nWhat the service does: ${SERVICES[pitch.service].does}\nWhy this service: ${pitch.why}${pitch.kind === "partner" ? "\nThis is a partner offer: they sell similar services, so offer to work with them for their clients, never pitch them as a customer." : ""}\nProblem: ${angleIdea(pitch.angle)}`)}\n\n${boxed("website", site)}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name, whatever the example shows.${last ? `\n\nYour last version was refused. Write it again: change what was refused, or open with another fact.\nRefused: ${last.why}\nFact: ${last.fact}` : ""}`,
+    prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\nCountry: ${l.country}\nThe service: ${pitch.offer}\nWhat the service does: ${SERVICES[pitch.service].does}\nWhy this service: ${pitch.why}${pitch.kind === "partner" ? "\nThis is a partner offer: they sell similar services, so offer to work with them for their clients, never pitch them as a customer." : ""}\nProblem: ${angleIdea(pitch.angle)}${pitch.idea ? `\nThe e-book idea (you may name it in the line): ${pitch.idea}` : ""}`)}\n\n${boxed("website", site)}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name, whatever the example shows.${last ? `\n\nYour last version was refused. Write it again: change what was refused, or open with another fact.\nRefused: ${last.why}\nFact: ${last.fact}` : ""}`,
     check: (x) => {
       for (const k of PARTS) x[k] = String(x[k] ?? "").replace(/\s+/g, " ").trim();
       const quote = flat(x.quote);
       const bad =
         quote.length < 15 || !flat(site).includes(quote) ? "The quote isn't on their website word for word"
-        : !/^(?:your|i noticed|i couldn['’]t find|i could not find)\b/i.test(x.fact) || x.fact.length > 200 || /[.!?]\s/.test(x.fact) ? "Write the fact as one short sentence that starts with “Your”, “I noticed” or “I couldn't find”"
+        : x.fact.length > 200 || /[.!?]\s/.test(x.fact) || /^(?:hi|hello|dear|hope|i hope|i came across|i was|i'm|i am|great|love|loved|amazing|congrat)/i.test(x.fact) ? "Write the fact as one short sentence about something on their website, with no greeting or praise"
+        : MISSING.test(x.fact) ? "Open with something their website has, never something it lacks"
+        : /^your (?:web)?site\b/i.test(x.fact) ? "Don't start with “Your website”: start from the service, page, post or detail itself"
         : taken.has(flat(end(x.fact))) ? "Another email today opens with the same line: open with a different fact about this business"
+        : sameStart(x.fact, taken) ? "Two emails today already open with the same words: start this one differently"
         : (x.fact.match(/\d+/g) ?? []).some((n: string) => !quote.includes(n)) ? "Use only numbers that are in the quote"
         : new RegExp(URL_RE, "i").test(x.fact) || new RegExp(GAP).test(x.fact) || /[@$£€]/.test(x.fact) ? "Leave out prices, links and contact details"
         : problemProblem(x.problem, l.name) ? "Write the problem as one sentence about businesses like theirs in general: no “you”, “your” or their name, no numbers, and no “always”, “never” or “every”"
         : lineProblem(x.line, l.name) ? "Write the line as one sentence that starts with “We can” and is only about the service: no “you” or “your”, nothing about their staff, website or customers, no numbers"
         : askProblem(x.ask, l.name) ? "Write the ask as one short question that only asks if they'd like to see how it would work: nothing about their staff, customers or how things are now, and no numbers or names"
+        : unseen(`${x.problem} ${x.line} ${x.ask}`, site) ? `Don't mention ${unseen(`${x.problem} ${x.line} ${x.ask}`, site)}: their website doesn't`
         : words(x.fact, x.problem, x.line, x.ask) > 80 ? "Keep the four sentences under 80 words together"
         : claimProblem(x.fact, l.name);
       if (bad) throw new Error(bad);
@@ -92,7 +103,7 @@ const FOLLOW_PARTS = ["problem", "line", "ask"] as const;
 const STOCK = /\b(?:just following up|following up|circling back|circle back|bump(?:ing)? this|touching base|touch base|checking in|as per my last|per my last|gentle reminder|friendly reminder|any thoughts)\b/i;
 export type Touch = Record<(typeof FOLLOW_PARTS)[number], string>;
 /** `touch` 3 is the last: its question lets them say no as easily as yes. */
-export async function writeTouch(l: Lead, pitch: Pitch, angle: string, touch: 2 | 3, thread: string, last?: Touch & { why: string }): Promise<Touch> {
+export async function writeTouch(l: Lead, pitch: Pitch, angle: string, touch: 2 | 3, thread: string, last?: Touch & { why: string }, site = ""): Promise<Touch> {
   const boxed = (tag: string, s: string) => ((id) => `<${tag}-${id}>\n${s}\n</${tag}-${id}>`)(nanoid(10));
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const most = touch === 2 ? 50 : 40;
@@ -108,6 +119,7 @@ export async function writeTouch(l: Lead, pitch: Pitch, angle: string, touch: 2 
         : touch === 3 && (!x.ask.endsWith("?") || x.ask.length > 140 || /\b(?:call|meeting|zoom|demo|schedule)\b/i.test(x.ask) || risky(x.ask, l.name)) ? "Write the ask as one short question that makes it as easy to say no as yes, with no call or meeting"
         : FOLLOW_PARTS.some((k) => STOCK.test(x[k])) ? "Leave out stock follow-up phrases such as “just following up” or “checking in”"
         : FOLLOW_PARTS.some((k) => flat(thread).includes(flat(x[k]).slice(0, 40))) ? "Don't repeat a sentence from the earlier email"
+        : site && unseen(`${x.problem} ${x.line} ${x.ask}`, site) ? `Don't mention ${unseen(`${x.problem} ${x.line} ${x.ask}`, site)}: their website doesn't`
         : words(x.problem, x.line, x.ask) > most ? `Keep the three sentences under ${most} words together`
         : undefined;
       if (bad) throw new Error(bad);

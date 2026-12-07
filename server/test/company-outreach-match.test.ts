@@ -23,31 +23,30 @@ test("signals: the platform, social profiles, pixel, booking, reviews, signup an
   assert.equal(read(`<html><body><script src="https://cdn.judge.me/test.js"></script></body></html>`).reviews, "Judge.me");
 });
 
-test("notes say only what was seen, and what wasn't seen is said as not found on the pages read", () => {
+test("notes say only what is there: a missing feature may pick the offer but never goes in the email", () => {
   const n = notes({ ...read(SHOP), pages: 3 });
   assert.match(n, /The website runs on Shopify\./);
   assert.match(n, /The website links to their Instagram\./);
-  assert.match(n, /The Meta pixel isn't on the 3 pages Studio read\./);
-  assert.match(n, /No reviews widget was found on the 3 pages Studio read\./);
-  assert.doesNotMatch(notes(read("<html><body></body></html>")), /reviews/); // not a shop: reviews aren't mentioned
+  assert.doesNotMatch(n, /isn't|doesn't|\bno\b|not found|wasn't/i);
+  assert.equal(notes(read("<html><body></body></html>")), "");
 });
 
 test("the offer follows the signals: chat or booking only when the site has neither, and close calls rotate", () => {
   const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
   const bare: Signals = { ...noSignals(), pages: 2 };
-  assert.equal(match(l("clothing store"), read(SHOP), undefined).service, "meta_ads"); // a store without the pixel
-  assert.equal(match(l("clothing store"), { ...read(SHOP), pixel: true }, undefined).service, "shopify"); // pixel there, no reviews
-  assert.equal(match(l("dentist"), bare, undefined).service, "social"); // no social links at all
-  const withChat = match(l("dentist"), { ...bare, instagram: "https://www.instagram.com/test" }, "Tidio");
+  assert.equal(match(l("clothing store"), read(SHOP), undefined)!.service, "meta_ads"); // a store without the pixel
+  assert.equal(match(l("clothing store"), { ...read(SHOP), pixel: true }, undefined)!.service, "shopify"); // pixel there, no reviews
+  assert.equal(match(l("plumber"), { ...bare, schema: true, booking: "Jobber", analytics: "Google Analytics" }, undefined)!.service, "social"); // no social links at all
+  const withChat = match(l("dentist"), { ...bare, instagram: "https://www.instagram.com/test" }, "Tidio")!;
   assert.notEqual(withChat.service, "chat_booking");
-  const booked = match(l("hair salon"), { ...bare, instagram: "https://www.instagram.com/test", booking: "Fresha" }, undefined);
+  const booked = match(l("hair salon"), { ...bare, instagram: "https://www.instagram.com/test", booking: "Fresha" }, undefined)!;
   assert.notEqual(booked.service, "chat_booking");
-  assert.equal(match(l("software startup"), bare, undefined).service, "automation");
+  assert.equal(match(l("software startup"), bare, undefined)!.service, "automation");
   // close calls go to the service used least today
-  const s: Signals = { ...bare, instagram: "https://www.instagram.com/test" };
-  const first = match(l("dentist"), s, undefined);
+  const s: Signals = { ...bare, instagram: "https://www.instagram.com/test", schema: true };
+  const first = match(l("dentist"), s, undefined)!;
   const used = usedToday([{ pitch: first, autoAt: "2026-12-08T10:00:00Z" } as Lead, { pitch: first, autoAt: "2026-12-08T11:00:00Z" } as Lead], "2026-12-08");
-  assert.notEqual(match(l("dentist"), s, undefined, used).service, first.service);
+  assert.notEqual(match(l("dentist"), s, undefined, used)!.service, first.service);
   // every pitch says why, names a real service and an angle for it
   for (const p of [first, withChat, booked]) {
     assert.ok(p.why.length > 10 && SERVICES[p.service].offer === p.offer);
@@ -69,25 +68,25 @@ test("website health: no https, no phone setup, an old footer, no analytics and 
   const s = noSignals();
   scan(s, home, cheerio.load(home), "http://plumbing.example/");
   assert.deepEqual([s.https, s.viewport, s.title, s.description, s.h1, s.copyright, s.analytics, s.schema], [false, false, true, false, true, 2019, undefined, undefined]);
-  assert.equal(match(l("plumber"), s, undefined).service, "website");
-  assert.match(notes(s), /doesn't load over https[\s\S]*no viewport tag[\s\S]*no meta description[\s\S]*copyright year on the website is 2019/);
+  assert.equal(match(l("plumber"), s, undefined)!.service, "website");
+  assert.doesNotMatch(notes(s), /https|viewport|description|2019/); // what's wrong picks the offer; the email opens with something they have
   const fine = noSignals();
   const good = `<html><head><meta name="viewport" content="width=device-width"><meta name="description" content="Test data"><script async src="https://www.googletagmanager.com/gtag/js?id=G-TEST0000"></script><script type="application/ld+json">{"@context":"https://schema.org","@type":"Plumber"}</script></head><body><form><textarea></textarea></form><footer>© ${new Date().getFullYear()}</footer></body></html>`;
   scan(fine, good, cheerio.load(good), "https://plumbing.example/");
   assert.deepEqual([fine.https, fine.viewport, fine.description, fine.analytics, fine.schema, fine.contactForm], [true, true, true, "Google Analytics", true, true]);
-  assert.notEqual(match(l("plumber"), fine, undefined).service, "website");
+  assert.notEqual(match(l("plumber"), fine, undefined)?.service, "website");
   const noSearch = { ...fine, schema: undefined, description: false, instagram: "https://www.instagram.com/test" };
-  assert.equal(match(l("dentist"), noSearch, undefined).service, "local_seo");
+  assert.equal(match(l("dentist"), noSearch, undefined)!.service, "local_seo");
 });
 
 test("firms that sell what we sell get a partner offer; HR, payroll and accounting firms get only what fits their own growth", () => {
   const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
   const s: Signals = { ...noSignals(), pages: 2, viewport: true, https: true, instagram: "https://www.instagram.com/test" };
-  const mk = match(l("Social media marketing agency"), s, undefined);
+  const mk = match(l("Social media marketing agency"), s, undefined)!;
   assert.deepEqual([mk.service, mk.kind], ["white_label", "partner"]);
-  const web = match(l("Web design and development"), s, undefined);
+  const web = match(l("Web design and development"), s, undefined)!;
   assert.deepEqual([web.service, web.kind], ["ai_partner", "partner"]);
-  const acct = match(l("Payroll and bookkeeping services"), s, undefined);
+  const acct = match(l("Payroll and bookkeeping services"), s, undefined)!;
   assert.equal(acct.industry, "finance");
   assert.equal(acct.kind, "customer");
   assert.ok(!["automation", "chat_booking", "white_label", "ai_partner"].includes(acct.service), acct.service);
@@ -110,4 +109,24 @@ test("replies are counted by offer, angle, kind of business and email in the thr
   assert.deepEqual([get("offer", "social")?.sent, get("offer", "social")?.replied], [4, 2]);
   assert.deepEqual([get("email", "1")?.sent, get("email", "1")?.replied, get("email", "2")?.sent, get("email", "2")?.replied], [4, 1, 2, 1]);
   assert.deepEqual([get("angle", "dental-friendly")?.replied, get("angle", "any-social")?.replied], [1, 1]);
+});
+
+test("clinics get no store or sales offers, a booking tool or page rules out booking, and no real gap means no email", () => {
+  const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
+  const woo: Signals = { ...noSignals(), pages: 3, platform: "WooCommerce", https: true, viewport: true, instagram: "https://www.instagram.com/test" };
+  for (const trade of ["Family dentist", "Chiropractor", "Physiotherapy clinic", "Optician"]) {
+    const p = match(l(trade), woo, undefined)!;
+    assert.ok(!["meta_ads", "shopify", "analytics"].includes(p.service), `${trade}: ${p.service}`);
+    assert.doesNotMatch(p.why, /store|sale|pixel/i);
+  }
+  const jane = read(`<html><body><a href="https://testclinic.janeapp.com/">Book online</a></body></html>`);
+  assert.equal(jane.booking, "Jane");
+  const own = read(`<html><body><a href="/book-online">Book now</a></body></html>`);
+  assert.equal(own.booking, "a booking page");
+  assert.notEqual(match(l("Chiropractor"), { ...own, instagram: "https://www.instagram.com/test", schema: true }, undefined)?.service, "chat_booking");
+  // everything a plumber needs is there: no made-up reason
+  const all: Signals = { ...noSignals(), pages: 3, https: true, viewport: true, schema: true, analytics: "Google Analytics", booking: "Jobber", instagram: "https://www.instagram.com/test", copyright: new Date().getUTCFullYear() };
+  assert.equal(match(l("plumber"), all, undefined), undefined);
+  // links to social media are not a gap
+  assert.ok(!match(l("plumber"), { ...all, booking: undefined }, undefined)?.why.match(/links to/));
 });

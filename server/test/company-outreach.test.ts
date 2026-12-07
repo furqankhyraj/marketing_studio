@@ -24,6 +24,7 @@ U.register.get = async (url) => (url.endsWith("/company/00000000") ? { status: 2
 const { offeredNo } = await import("../src/company/mail-text.ts");
 const { pendingApprovals } = await import("../src/approvals.ts");
 const { registerCompanyRoutes } = await import("../src/company/routes.ts");
+O.writer.prepare = undefined; // these tests cover the draft checks of the plain writer; every live draft goes through the one writer, tested in company-outreach-auto.test.ts
 const express = (await import("express")).default;
 
 let http: any;

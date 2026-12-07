@@ -31,7 +31,7 @@ const FIRST = `You fill in the parts of a short first email that suggests an e-b
 - readers: the people the coach helps, who would download it: a plural of 1 to 4 words, like "families" or "salon owners". The website must say it.
 Simple words, American English. No numbers unless they are in the quote.`;
 /** What the emails say about a sample: the owner's sentence, or Studio's own sample once it's finished. */
-function sampleLine(): string {
+export function sampleLine(): string {
   const b = sampleBook();
   const n = b ? b.pages.length + (b.sources.length ? 4 : 3) : 0;
   return outreachSettings().sample || (b ? `We've made ${/^(?:8|11|18)$|^8\d$/.test(String(n)) ? "an" : "a"} ${n}-page sample called "${b.title}".` : "");
@@ -89,7 +89,7 @@ function workingDays(from: number, to: number): number {
   for (let t = from + 86400_000; t <= to; t += 86400_000) if (new Date(t).getUTCDay() % 6) n++;
   return n;
 }
-export const due = (l: Lead, now: number) => !!bookIdea(l) && !l.follow && !!l.sentText && !!l.sentAt && !l.bouncedAt && (l.tries ?? 0) < 3 && !blocked(l) && workingDays(Date.parse(l.sentAt), now) >= WAIT_DAYS;
+export const due = (l: Lead, now: number) => !!bookIdea(l) && !l.pitch && !l.follow && !!l.sentText && !!l.sentAt && !l.bouncedAt && (l.tries ?? 0) < 3 && !blocked(l) && workingDays(Date.parse(l.sentAt), now) >= WAIT_DAYS;
 export async function composeFollowUp(l: Lead): Promise<BookEmail> {
   const w = await runAgent<{ title: string; parts: string[] }>(run(), {
     system: NEXT, schema: schema({ title: text, parts: { type: "array", items: text } }), prompt: boxed("email", l.sentText!), runMs: EMAIL_RUN_MS,
