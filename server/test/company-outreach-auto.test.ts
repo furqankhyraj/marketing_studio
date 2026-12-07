@@ -255,7 +255,7 @@ test("about 2 a minute at most, at most the chosen number a day, and one click s
   assert.equal(O.saveOutreach({ autoLimit: 50 }).autoLimit, 20); // never above the limit for all emails
 });
 
-test("bounces bar the address without stopping it; complaints and refusals stop it, and a no opts the lead out at once", async () => {
+test("bounces and complaints bar the address and tell the owner without stopping it, and a no opts the lead out at once", async () => {
   const arrives = async (x: Parameters<typeof mail>[0]) => {
     server.add(mail(x));
     mock.timers.tick(6 * 60_000);
@@ -276,9 +276,9 @@ test("bounces bar the address without stopping it; complaints and refusals stop 
   assert.deepEqual([O.outreachSettings().auto, O.outreachSettings().stopped], [true, undefined]);
   assert.ok(M.barred("sent0@sample.example"));
   await arrives({ from: "info@oscar.example", subject: "Re: Chat for parents", text: "This is spam. Remove us from your list." });
-  assert.match(O.outreachSettings().stopped!, /complained/);
+  assert.deepEqual([O.outreachSettings().auto, O.outreachSettings().stopped], [true, undefined]); // the owner hears; sending goes on (owner, 7 Dec 2026)
+  assert.ok(events().some((e) => /^Spam warning: Oscar Eyes replied that your email is spam/.test(e.text)));
   assert.ok(M.barred("info@oscar.example"));
-  on();
   api.mail = undefined;
   await arrives({ from: "info@papa.example", subject: "Re: Chat for parents", text: "Sounds good. What does it cost?" });
   write();

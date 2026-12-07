@@ -19,6 +19,7 @@ import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
 import { autoSend, autoTick, mxTick, outreachFirst, queue } from "./outreach-auto.ts";
+import { deliverabilityTick } from "./deliverability.ts";
 import { ukTick } from "./uk-register.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
@@ -320,7 +321,7 @@ export function startCompanyWorkers() {
   recoverMail();
   recoverOutreach();
   recoverEbooks();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), liveTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(() => ukTick()), db.outsideUser(() => mxTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), liveTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(() => ukTick()), db.outsideUser(() => mxTick()), db.outsideUser(() => deliverabilityTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
   setInterval(() => void db.outsideUser(() => autoSend()).catch((e) => console.warn("[company]", e?.message ?? e)), 5_000).unref?.(); // sending never waits for writing; every 5 seconds, so a 25 to 35 second gap is kept, not rounded up to a minute

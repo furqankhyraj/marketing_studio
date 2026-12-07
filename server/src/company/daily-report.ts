@@ -10,6 +10,7 @@ import { sendMail } from "../digest-email.ts";
 import { ideas } from "./ideas.ts";
 import { issues } from "./health.ts";
 import { ukCounts } from "./uk-register.ts";
+import { lastDeliverability } from "./deliverability.ts";
 import { planToday } from "./outreach-auto.ts";
 import { dailyLimit, httpErr, listRuns, listTasks, openJobs, paused, say, spentOn } from "./store.ts";
 
@@ -89,6 +90,13 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
     if (p.on) r.done.push({ text: `Outreach aaj: ${p.target} mein se ${p.sent} bheji gayin, ${p.bookedToday} aaj ke liye booked, ${p.later} agle dino ke liye tayyar`, note: p.why });
     const uk = ukCounts(since);
     if (uk.checked) r.done.push({ text: `UK: ${uk.checked} Companies House par check hue, ${leads.filter((l) => l.country === "UK" && recent(l.sentAt)).length} ko email bhej di gayi, ${uk.skipped} skip (registered company nahi)` });
+    const back = leads.filter((l) => l.hardBounce && recent(l.bouncedAt)).length;
+    if (back) r.done.push({ text: `Bounce: ${back} email${back === 1 ? "" : "s"} wapas aayin (address dobara use nahi hoga)` });
+    const d = lastDeliverability();
+    if (d) {
+      const bad = d.list.filter((c) => c.ok === false);
+      r.done.push({ text: `Email delivery check (${d.domain}): ${bad.length ? `${bad.length} ${bad.length === 1 ? "problem hai" : "problems hain"} (${bad.map((c) => c.what).join(", ")})` : "SPF, DMARC aur blocklists theek"}` });
+    }
   });
 
   part(r.trouble, "Agents ke masle", () => {
