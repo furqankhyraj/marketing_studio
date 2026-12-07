@@ -340,6 +340,17 @@ function gapWhy(q: ReturnType<typeof queue>, have: number, stalled = false, ur =
   ].filter(Boolean).join(" ");
 }
 /** For the owner's daily email: today's sent against their number, what's booked ahead, and why there's a gap. */
+/** US leads ready for automatic email, by the westmost time zone they may be in (the daily email). */
+export function usableByZone(): { zone: string; n: number }[] {
+  const NAME: Record<string, string> = { "America/New_York": "Eastern", "America/Chicago": "Central", "America/Denver": "Mountain", "America/Phoenix": "Mountain", "America/Los_Angeles": "Pacific" };
+  const n = new Map<string, number>();
+  for (const l of all("new")) if (l.country === "US" && usable.is(l)) {
+    const zones = zonesOf(l);
+    const zone = l.region && zones.length <= 2 ? NAME[zones.at(-1)!] ?? "Alaska/Hawaii" : "State unknown";
+    n.set(zone, (n.get(zone) ?? 0) + 1);
+  }
+  return ["Eastern", "Central", "Mountain", "Pacific", "Alaska/Hawaii", "State unknown"].filter((z) => n.get(z)).map((zone) => ({ zone, n: n.get(zone)! }));
+}
 export function planToday(now = Date.now()) {
   const s = outreachSettings();
   const q = queue(now);

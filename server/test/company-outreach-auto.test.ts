@@ -1010,3 +1010,11 @@ test("every lead has a stage, and its timeline says who moved it and why", async
   assert.equal(O.leads({}).leads.find((x) => x.id === id)?.log, undefined); // the list stays light: the timeline is on the lead itself
   O.saveOutreach({ auto: false });
 });
+
+test("the daily email counts US leads ready to email by time zone", () => {
+  const of = (z: string) => A.usableByZone().find((x) => x.zone === z)?.n ?? 0;
+  const before = { pacific: of("Pacific"), central: of("Central"), unknown: of("State unknown") };
+  const ids = [lead("Westcoast Eyes", { region: "CA" }), lead("Prairie Eyes", { region: "IL" }), lead("Nowhere Eyes", { region: undefined })];
+  assert.deepEqual([of("Pacific") - before.pacific, of("Central") - before.central, of("State unknown") - before.unknown], [1, 1, 1]);
+  for (const id of ids) O.change(id, { skip: "Test data: done" });
+});

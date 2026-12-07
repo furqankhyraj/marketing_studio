@@ -11,7 +11,7 @@ import { ideas } from "./ideas.ts";
 import { issues } from "./health.ts";
 import { ukCounts } from "./uk-register.ts";
 import { lastDeliverability } from "./deliverability.ts";
-import { planToday } from "./outreach-auto.ts";
+import { planToday, usableByZone } from "./outreach-auto.ts";
 import { dailyLimit, httpErr, listRuns, listTasks, openJobs, paused, say, spentOn } from "./store.ts";
 
 const WHO = "Daily email";
@@ -88,6 +88,8 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
     count(r.done, "Naye leads", leads.filter((l) => recent(l.at)).length);
     const p = planToday();
     if (p.on) r.done.push({ text: `Outreach aaj: ${p.target} mein se ${p.sent} bheji gayin, ${p.bookedToday} aaj ke liye booked, ${p.later} agle dino ke liye tayyar`, note: p.why });
+    const zones = usableByZone();
+    if (zones.length) r.done.push({ text: `US leads email ke liye tayyar, time zone ke hisaab se: ${zones.map((z) => `${z.zone} ${z.n}`).join(", ")}` });
     const uk = ukCounts(since);
     if (uk.checked) r.done.push({ text: `UK: ${uk.checked} Companies House par check hue, ${leads.filter((l) => l.country === "UK" && recent(l.sentAt)).length} ko email bhej di gayi, ${uk.skipped} registered company nahi, woh UK Manual Review and Send mein aap ke liye` });
     const back = leads.filter((l) => l.hardBounce && recent(l.bouncedAt)).length;

@@ -41,8 +41,12 @@ async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
   const links = (await json(`${base}collection.json`)).links.filter((l: any) => l.rel === "item");
   const [w, s, e, n] = BOX[country];
   const items = (await Promise.all(links.map((l: any) => json(new URL(l.href, `${base}collection.json`).href)))).filter((i: any) => i.bbox[0] < e && i.bbox[2] > w && i.bbox[1] < n && i.bbox[3] > s);
-  for (let left = 4; items.length && left; left--) {
-    const item: any = items.splice(Math.floor(Math.random() * items.length), 1)[0];
+  // US: two reads in three come from west of the Eastern states, so the evening hours here (Central, Mountain and Pacific
+  // offices still open) have leads to write (8 Dec 2026). Where the files aren't split by area, this changes nothing.
+  const west = country === "US" && Math.random() < 2 / 3 ? items.filter((i: any) => (i.bbox[0] + i.bbox[2]) / 2 < -87) : [];
+  const pool = west.length ? west : items;
+  for (let left = 4; pool.length && left; left--) {
+    const item: any = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
     const url: string = (item.assets.azure ?? item.assets.aws).href;
     const head = await fetchSize(url);
     const file = { byteLength: head, slice: (a: number, b = head) => get(url, `bytes=${a}-${b - 1}`) };
