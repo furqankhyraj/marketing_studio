@@ -88,10 +88,10 @@ export function stopped(l: Lead): string | undefined {
   if (!l.email) return "No email address";
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.sale) return "Already bought from you";
+  if (l.country === "UK" && !l.ukCheck?.ok) return "Not confirmed yet as an active company on the UK register"; // checked automatically (uk-register.ts)
 }
 /** Studio doesn't send these itself. The owner may, after reading the email and this reason (owner, 7 Dec 2026). */
 export function ownerRule(l: Lead): string | undefined {
-  if (l.country === "UK" && !l.company) return "This looks like a sole trader, not a company. In the UK, sole traders need to have said yes before they get a sales email, unless they bought from you before. An opt-out line isn't enough (ICO guidance). Send it only if you're happy to take that risk.";
   if (l.country !== "UK" && l.country !== "US") return "Studio only sends to UK and US businesses on its own. It doesn't know the rules for other countries yet.";
 }
 /** Not sent automatically. */

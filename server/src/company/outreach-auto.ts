@@ -316,11 +316,9 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   try {
     site = await readSite(l.website);
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
-    const company = l.country === "UK" ? companyOnSite(site.text, l.name) : "";
     if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
     else if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
     else if (!fitsTrade(site.text, l.trade)) why = `Too little of their website could be read to tell it's a ${l.trade} business`;
-    else if (company === undefined && l.company) why = "Their website doesn't show that they're a registered company"; // not marked as one: held for the owner anyway
   } catch (e: any) {
     why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
   }

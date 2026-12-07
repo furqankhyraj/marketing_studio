@@ -9,6 +9,7 @@ import * as db from "../db.ts";
 import { sendMail } from "../digest-email.ts";
 import { ideas } from "./ideas.ts";
 import { issues } from "./health.ts";
+import { ukCounts } from "./uk-register.ts";
 import { dailyLimit, httpErr, listRuns, listTasks, openJobs, paused, say, spentOn } from "./store.ts";
 
 const WHO = "Daily email";
@@ -83,6 +84,8 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
     count(r.done, "Emails bheji gayin", leads.filter((l) => recent(l.sentAt)).length + mail.filter((m) => recent(m.sentAt)).length);
     count(r.done, "Leads ke jawab aaye", leads.filter((l) => recent(l.reply?.at)).length);
     count(r.done, "Naye leads", leads.filter((l) => recent(l.at)).length);
+    const uk = ukCounts(since);
+    if (uk.checked) r.done.push({ text: `UK: ${uk.checked} Companies House par check hue, ${leads.filter((l) => l.country === "UK" && recent(l.sentAt)).length} ko email bhej di gayi, ${uk.skipped} skip (registered company nahi)` });
   });
 
   part(r.trouble, "Agents ke masle", () => {

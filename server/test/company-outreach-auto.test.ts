@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { startStandIn } from "./standin-api.ts";
 import { mail, startMail } from "./mail-standin.ts";
 
@@ -63,7 +64,8 @@ net.get = async (url, o) => {
 const page = (name: string, more = "") => `<html><body><h1>${name}</h1><p>We offer children’s eye tests every Saturday.</p><p>${FILL}</p><footer>${more}</footer></body></html>`;
 
 const add = (x: object) => {
-  const l = { id: `t${O.all().length}`, state: "new" as const, at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "optical", city: "Testville", phone: "", company: "", found: "", offer: "Website chat", jobs: "", name: "", website: "", email: "", ...x };
+  const l = { id: `t${O.all().length}`, state: "new" as const, at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "optical", city: "Testville", phone: "", company: "", found: "", offer: "Website chat", jobs: "", name: "", website: "", email: "", ...x } as any;
+  if (l.country === "UK" && l.company && !("ukCheck" in x)) l.ukCheck = { at: l.at, ok: true }; // confirmed on the register (its own test below)
   O.put(l);
   O.saveOutreach({ autoTrades: ["optical"] });
   return l.id;
@@ -161,13 +163,13 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
   assert.equal(server.delivered.length, 1);
 });
 
-test("UK businesses need to show they're a company at that moment; office hours are the lead's own", async () => {
+test("UK businesses are only written to once the register confirms them; office hours are the lead's own", async () => {
   const n = server.delivered.length;
   sites["india.example"] = page("India Eyes");
-  const india = lead("India Eyes", { country: "UK", region: undefined, company: "India Eyes Ltd" });
+  const india = lead("India Eyes", { country: "UK", region: undefined, company: "India Eyes Ltd", ukCheck: undefined }); // not checked yet
   mock.timers.setTime(Date.parse("2026-12-03T08:40:00Z"));
-  await go(); // 8:46 in London: written and checked ahead of time, nothing goes out before 9:00
-  assert.match(O.get(india).warning!, /registered company/);
+  await go(); // 8:46 in London
+  assert.equal([O.get(india).autoAt, O.get(india).readyAt].join(), ","); // nothing is written before the register confirms it
   assert.equal(server.delivered.length, n);
   await go(20);
   sites["juliet.example"] = page("Juliet Eyes", "Juliet Eyes Limited. Registered in England no. 00000000");
@@ -686,27 +688,81 @@ test("the next day's emails are written in the evening and go out at their time 
   O.saveOutreach({ auto: false });
 });
 
-test("UK sole traders get a written and checked email too, held for the owner to send", async () => {
-  on({ autoLimit: 2 });
-  const n = server.delivered.length;
-  const uma = lead("Uma Eyes", { country: "UK", region: undefined, company: undefined, score: 9 });
-  assert.ok(A.forOwner(O.get(uma)));
-  await go();
-  await go();
-  const l = O.get(uma);
-  assert.equal(l.state, "drafted");
-  assert.match(l.heldWhy!, /sole traders need to have said yes/);
-  assert.ok(l.body);
-  assert.equal(server.delivered.length, n);
-  assert.match((await pendingApprovals()).find((x) => x.id === uma)!.warning!, /sole traders need to have said yes/); // the owner sees it, with the reason
-  assert.ok(A.queue().heldWhy.some((h) => h.why === "a UK sole trader, the owner decides"));
-  O.saveOutreach({ auto: false });
+test("UK leads are checked on Companies House's free bulk file when there's no API key: companies go ahead, the rest are skipped quietly", async () => {
+  const U = await import("../src/company/uk-register.ts");
+  const t0 = Date.now();
+  U.register.key = () => "";
+  // a made-up bulk file, zipped as Companies House does: one CSV, headers with spaces and dotted names
+  const csv = [
+    'CompanyName, CompanyNumber,RegAddress.CareOf,RegAddress.PostTown,RegAddress.PostCode,CompanyCategory,CompanyStatus,IncorporationDate,SICCode.SicText_1',
+    '"UMA EYES LIMITED",00000001,,TESTFORD,TF1 1AA,Private Limited Company,Active,01/06/2026,47782 - Retail sale by opticians',
+    '"UMA EYES LIMITED",00000002,,ELSEWHERE,EL1 1AA,Private Limited Company,Active,01/06/2020,', // the same name in another town
+    '"VERA, EYES LTD",00000003,,TESTFORD,TF1 1AA,Private Limited Company,Dissolved,,',
+    '"XENA EYES LLP",OC000004,,TESTFORD,TF1 1AA,Limited Liability Partnership,Active,,',
+    '"YARA EYES",LP000005,,TESTFORD,TF1 1AA,Limited Partnership,Active,,',
+    '"PIA EYES LTD",00000006,,ELSEWHERE,EL2 2BB,Private Limited Company,Active,,', // registered at their accountant's, in another town
+    '"QUILL EYES LIMITED",00000007,,ELSEWHERE,EL3 3CC,Private Limited Company,Active,,',
+  ].join("\r\n") + "\r\n";
+  const data = zlib.deflateRawSync(Buffer.from(csv));
+  const name = Buffer.from("BasicCompanyDataAsOneFile-2027-01-01.csv");
+  const head = Buffer.alloc(30);
+  head.writeUInt32LE(0x04034b50, 0);
+  head.writeUInt16LE(8, 8);
+  head.writeUInt16LE(name.length, 26);
+  const zip = Buffer.concat([head, name, data, Buffer.from("PK\x01\x02 Test data: the zip's directory")]);
+  const fetched: string[] = [];
+  U.register.fetch = async (url: string) => (fetched.push(url), url.endsWith(".zip") ? new Response(zip) : new Response('<a href="BasicCompanyDataAsOneFile-2027-01-01.zip">Company data as one file</a>'));
+  U.ENOUGH.companies = 1; // a real file has millions
+  const uk = (n: string, x: object = {}) => lead(n, { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: undefined, ...x });
+  const uma = uk("Uma Eyes");
+  sites["uma2.example"] = page("Uma Eyes");
+  const other = uk("Other Town Eyes", { name: "Uma Eyes", city: "Nowhere", website: "https://uma2.example", email: "info@uma2.example" }); // the name matches, the town doesn't, the website doesn't help
+  const vera = uk("Vera Eyes");
+  const xena = uk("Xena Eyes");
+  const yara = uk("Yara Eyes");
+  const zoe = uk("Zoe Eyes"); // not on the register: a sole trader
+  const site = uk("Site Eyes", { company: "Company no. OC000004 (on their website)" }); // the website gives the number
+  sites["pia.example"] = page("Pia Eyes", "Pia Eyes Ltd, 2 Sample Road, Elsewhere EL2 2BB");
+  const pia = uk("Pia Eyes");
+  await U.ukTick(); // the register isn't in yet: nothing is decided
+  assert.equal(O.get(uma).ukCheck, undefined);
+  for (let i = 0; i < 200 && !U.registerDb(); i++) await new Promise((r) => setTimeout(r, 20)); // that tick started reading the file in
+  assert.ok(U.registerDb());
+  await U.ukTick();
+  assert.deepEqual([O.get(uma).ukCheck?.ok, O.get(uma).company], [true, "UMA EYES LIMITED (Companies House no. 00000001)"]); // same name, same town
+  assert.deepEqual([O.get(site).ukCheck?.ok, O.get(site).ukCheck?.no], [true, "OC000004"]);
+  assert.equal(O.get(xena).ukCheck?.ok, true); // an LLP is a company
+  assert.equal(O.get(pia).ukCheck?.no, "00000006"); // their own website shows the registered postcode
+  for (const id of [other, vera, yara, zoe]) assert.equal(O.get(id).skip, U.NOT_COMPANY, O.get(id).name); // another town, dissolved, a limited partnership, not there
+  assert.equal(fetched.filter((u) => u.endsWith(".zip")).length, 1);
+  assert.ok(A.forOwner(O.get(zoe)) === false && !O.blocked(O.get(uma))); // never the owner's to check; the company may get an automatic email
+  assert.ok(events().some((e) => /^Checked \d+ UK businesses on the Companies House register: \d+ are registered companies, \d+ skipped\.$/.test(e.text)));
+  // the stored register is used again; the file isn't fetched again until there's a newer one
+  mock.timers.tick(4 * 3600_000);
+  await U.refresh();
+  assert.equal(fetched.filter((u) => u.endsWith(".zip")).length, 1);
+  // a lookup that fails (their website can't be read) is tried again later, and skipped after 3 tries
+  const late = uk("Quill Eyes");
+  sites["quill.example"] = 500;
+  for (let i = 0; i < 3; i++) {
+    mock.timers.tick(4 * 3600_000);
+    await U.ukTick();
+  }
+  assert.deepEqual([O.get(late).ukCheck?.tries, O.get(late).skip], [3, U.NOT_CHECKED]);
+  // UK emails held earlier for the owner to look at the website leave their approvals and go back through the check
+  const held = uk("Held Eyes", { state: "drafted", heldAt: new Date().toISOString(), subject: "Test data", body: "Test data", warning: "Their website doesn't show that they're a registered company" });
+  assert.ok(!(await pendingApprovals()).some((x) => x.id === held));
+  assert.equal(U.resetHeld(), 1);
+  assert.deepEqual([O.get(held).state, O.get(held).heldAt, O.get(held).body], ["new", undefined, undefined]);
+  for (const id of [uma, other, vera, xena, yara, zoe, site, pia, late, held]) O.change(id, { skip: "Test data: done" });
+  mock.timers.setTime(t0);
 });
 
-test("the fixer waits while outreach still has emails to write, but not for ever", () => {
+test("the fixer waits while outreach still has emails to write, but not for ever", async () => {
+  await M.mailTick();
   on({ autoLimit: 100 });
   const now = Date.now();
-  lead("Victor Eyes", { country: "UK", region: undefined, company: undefined, score: 9 }); // one more email to write
+  lead("Victor Eyes", { score: 9 }); // one more email to write
   assert.match(A.outreachFirst(now)!, /still writing/);
   assert.match(A.outreachFirst(now + 5 * 3600_000)!, /still writing/);
   assert.equal(A.outreachFirst(now + 6.5 * 3600_000), undefined); // the fixer's hour
@@ -720,7 +776,7 @@ test("the watchdog: far fewer sent and booked than the owner's number tells the 
   mock.timers.setTime(Date.parse("2027-01-22T11:00:00Z")); // a Friday, in UK office hours
   await M.mailTick();
   on({ autoLimit: 100 });
-  lead("Walter Eyes", { country: "UK", region: undefined, company: undefined, score: 9 }); // one to write, but nothing written for hours
+  lead("Walter Eyes", { score: 9 }); // one to write, but nothing written for hours
   const sent: string[][] = [];
   H.onAlert((subject, text) => sent.push([subject, text]));
   H.checkHealth();
