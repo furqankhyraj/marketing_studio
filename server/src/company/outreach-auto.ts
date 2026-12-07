@@ -10,7 +10,7 @@ import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
 import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
-import { runAgent } from "./agent.ts";
+import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { places } from "./lead-source.ts";
 import { businessKeys, companyOnSite, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
@@ -73,7 +73,7 @@ async function check(l: Lead, list: string[], site: string): Promise<Checked[]> 
   const part = (tag: string, text: string) => `<${tag}-${id}>\n${text}\n</${tag}-${id}>`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "reviewer", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   return runAgent<Checked[]>(run, {
-    system: CHECKER, schema: SCHEMA, check: (x) => x.sentences,
+    system: CHECKER, schema: SCHEMA, check: (x) => x.sentences, runMs: EMAIL_RUN_MS,
     prompt: `${part("website", site)}\n\n${part("offers", l.offer)}\n\n${part("email", list.map((s, i) => `${i + 1}. ${s}`).join("\n"))}\n\nCheck all ${list.length} sentences.`,
   }, () => !off());
 }
@@ -252,7 +252,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     if (get(l.id).state !== l.state || off()) return;
     const why = String(e?.message ?? e).slice(0, 300);
     change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email: ${why}` });
-    wait = now + 10 * 60_000;
+    if (e?.status !== 504) wait = now + 10 * 60_000; // one stuck run: the next lead gets its turn at once
     if (++failed !== 3) return; // the owner hears once, until one works again
     say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed");
     void alertOwner("Automatic outreach isn't working", `Studio couldn't write or check an email for the last 3 leads, so nothing was sent to them. It keeps trying with other leads.\n\nThe last error: ${why}`);

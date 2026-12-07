@@ -3,7 +3,7 @@
 import { nanoid } from "nanoid";
 import type { CompanyRun, Lead } from "../../../shared/company.ts";
 import { nowIso } from "../config.ts";
-import { runAgent } from "./agent.ts";
+import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { sampleBook, sampleLink } from "./ebooks.ts";
 import { readSite, type Site } from "./lead-site.ts";
 import { GAP, URL_RE } from "./mail-text.ts";
@@ -51,7 +51,7 @@ export async function composeBook(l: Lead, read?: Site): Promise<BookEmail> {
   const lead = `Business: ${searchLabel(l.name, l.trade, l.city ?? "") ? "name not known" : l.name}\nNotes: ${l.found}\nE-book idea: ${bookIdea(l)}`;
   const known = flat(`${lead}\n${site.text}`);
   const w = await runAgent<Record<"firstName" | "fact" | "quote" | "title" | "readers", string>>(run(), {
-    system: FIRST, schema: schema({ firstName: text, fact: text, quote: text, title: text, readers: text }),
+    system: FIRST, schema: schema({ firstName: text, fact: text, quote: text, title: text, readers: text }), runMs: EMAIL_RUN_MS,
     prompt: `${boxed("lead", lead)}\n\n${boxed("website", site.text.slice(0, 20_000))}`,
     check: (x) => {
       for (const k of Object.keys(x)) x[k] = x[k].replace(/\s+/g, " ").trim();
@@ -92,7 +92,7 @@ function workingDays(from: number, to: number): number {
 export const due = (l: Lead, now: number) => !!bookIdea(l) && !l.follow && !!l.sentText && !!l.sentAt && !l.bouncedAt && (l.tries ?? 0) < 3 && !blocked(l) && workingDays(Date.parse(l.sentAt), now) >= WAIT_DAYS;
 export async function composeFollowUp(l: Lead): Promise<BookEmail> {
   const w = await runAgent<{ title: string; parts: string[] }>(run(), {
-    system: NEXT, schema: schema({ title: text, parts: { type: "array", items: text } }), prompt: boxed("email", l.sentText!),
+    system: NEXT, schema: schema({ title: text, parts: { type: "array", items: text } }), prompt: boxed("email", l.sentText!), runMs: EMAIL_RUN_MS,
     check: (x) => {
       x.parts = x.parts.map((p: string) => p.replace(/\s+/g, " ").replace(/\.$/, "").trim());
       if (!x.title.trim() || !l.sentText!.includes(x.title)) throw new Error("Copy the title exactly from the email");

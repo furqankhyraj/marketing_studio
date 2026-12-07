@@ -30,6 +30,8 @@ const FETCH_TOKENS = 6_000;
 const MAX_TURNS = 8;
 const WEB_TURNS = 10; // more for an agent that searches and reads
 
+/** One outreach email's write, fact check or audit normally takes about a minute: a run past this is stuck. */
+export const EMAIL_RUN_MS = 5 * 60_000;
 export interface AgentJob<T> {
   system: string;
   prompt: string;
@@ -39,6 +41,7 @@ export interface AgentJob<T> {
   schema: Record<string, unknown>; // JSON schema of the finished work (strict)
   check: (work: any) => T | Promise<T>; // throws with a readable reason when the work isn't good enough
   preview?: (work: T) => { label: string; jpeg: Buffer }[]; // images the agent may look at before handing in
+  runMs?: number; // the most one run may take before it is stopped (default 30 minutes)
 }
 
 /** The most the next call could cost: everything sent, the web results it may read, and a full-length answer. */

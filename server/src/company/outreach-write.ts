@@ -4,7 +4,7 @@
 import { nanoid } from "nanoid";
 import type { CompanyRun, Hook, Lead } from "../../../shared/company.ts";
 import { nowIso } from "../config.ts";
-import { runAgent } from "./agent.ts";
+import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { faults, flat, mentions, type Checked } from "./lead-site.ts";
 import { GAP, URL_RE } from "./mail-text.ts";
 import { claimProblem, HOOKS, hookProblem, nextHook, subjectProblem } from "./outreach.ts";
@@ -45,7 +45,7 @@ export async function writeParts(l: Lead, site: string, last?: Parts & { why: st
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const list = offers(l);
   const w = await runAgent<Omit<Parts, "hook">>(run, {
-    system: SYSTEM, schema: SCHEMA,
+    system: SYSTEM, schema: SCHEMA, runMs: EMAIL_RUN_MS,
     prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\nCountry: ${l.country}\nWe could offer:\n${list.map((s) => `- ${s}`).join("\n")}`)}\n\n${boxed("website", site)}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name, whatever the example shows.${last ? `\n\nYour last version was refused. Write it again: change what was refused, or use another fact or another service.\nRefused: ${last.why}\nFact: ${last.fact}\nService: ${last.offer}` : ""}`,
     check: (x) => {
       for (const k of PARTS) x[k] = String(x[k] ?? "").replace(/\s+/g, " ").trim();

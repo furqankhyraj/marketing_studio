@@ -142,3 +142,9 @@ test("a used-up subscription's message says when it resets", () => {
   assert.equal(S.resetsAt("Your Claude subscription has reached its usage limit", now), undefined);
   assert.equal(S.resetsAt("resets 1pm (Not/AZone)", now), undefined);
 });
+
+test("a run past its own time limit is stopped with the reason", async () => {
+  const started = Date.now();
+  await assert.rejects(runAgent<any>(newRun("slow"), { system: "Test", prompt: "hang", schema, check: (w) => w, runMs: 1_000 }, () => true), (e: any) => e.status === 504 && /took more than/.test(e.message));
+  assert.ok(Date.now() - started < 15_000);
+});

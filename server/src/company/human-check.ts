@@ -3,7 +3,7 @@
 import { nanoid } from "nanoid";
 import type { CompanyRun } from "../../../shared/company.ts";
 import { nowIso } from "../config.ts";
-import { runAgent } from "./agent.ts";
+import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 
 const AUDITOR = `You read one piece of writing just before a real person gets it. You didn't write it and know nothing else about it. Your one job: decide whether that person would think a machine or a mail-merge wrote it, and if so, what gives it away.
 
@@ -35,7 +35,7 @@ export async function aiTells(text: string, reader: string, normal: string, more
   const id = nanoid(10);
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "reviewer", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const r = await runAgent<{ verdict: "person" | "machine"; tells: { quote: string; why: string }[] }>(run, {
-    system: AUDITOR, schema: SCHEMA,
+    system: AUDITOR, schema: SCHEMA, runMs: EMAIL_RUN_MS,
     prompt: `It goes to ${reader}.\n\n<normal>\n${normal}\n</normal>\n\n<text-${id}>\n${text}\n</text-${id}>`,
     check: (x) => x,
   }, more);
