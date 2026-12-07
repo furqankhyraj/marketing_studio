@@ -255,7 +255,7 @@ test("about 2 a minute at most, at most the chosen number a day, and one click s
   assert.equal(O.saveOutreach({ autoLimit: 50 }).autoLimit, 20); // never above the limit for all emails
 });
 
-test("bounces, complaints and refusals stop it, and a no opts the lead out at once", async () => {
+test("bounces bar the address without stopping it; complaints and refusals stop it, and a no opts the lead out at once", async () => {
   const arrives = async (x: Parameters<typeof mail>[0]) => {
     server.add(mail(x));
     mock.timers.tick(6 * 60_000);
@@ -270,14 +270,11 @@ test("bounces, complaints and refusals stop it, and a no opts the lead out at on
   await bounce("info@kilo.example");
   assert.equal(M.barred("info@kilo.example"), true); // a hard bounce: never written to again
   assert.equal(M.barred("info@papa.example"), false); // a soft one may still arrive
-  assert.match(O.outreachSettings().stopped!, /^3 emails came back today, before 20 had gone out$/); // under 20 sent today: 3 is enough
-  on();
+  // hard bounces don't stop sending (owner, 7 Dec 2026): each address is barred, and the daily email counts them
   for (let i = 0; i < 20; i++) O.put({ ...O.get(add({ name: `Test Sent ${i}`, email: `sent${i}@sample.example` })), state: "sent", triedAt: new Date().toISOString(), sentAt: new Date().toISOString(), messageId: `<test-${i}@example.test>` });
   await bounce("sent0@sample.example");
-  assert.match(O.outreachSettings().stopped!, /^4 of today's \d+ emails came back\. That's over the 5% limit$/);
-  assert.equal(O.outreachSettings().auto, false);
-  on();
-  assert.equal(O.outreachSettings().stopped, undefined);
+  assert.deepEqual([O.outreachSettings().auto, O.outreachSettings().stopped], [true, undefined]);
+  assert.ok(M.barred("sent0@sample.example"));
   await arrives({ from: "info@oscar.example", subject: "Re: Chat for parents", text: "This is spam. Remove us from your list." });
   assert.match(O.outreachSettings().stopped!, /complained/);
   assert.ok(M.barred("info@oscar.example"));

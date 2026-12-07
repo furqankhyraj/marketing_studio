@@ -21,8 +21,6 @@ import { barAddress, barred, mailSettings, onAutoReply, onNewMail, openReplies, 
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
-const BOUNCE_MIN = 20; // emails sent today before the bounce share counts
-const BOUNCE_SHARE = 0.05; // more of today's emails than this coming back stops automatic sending
 const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
 const jitter = () => 20_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
 let gap = GAP_MS;
@@ -522,14 +520,7 @@ onNewMail((m: Mail) => {
     change(l.id, { bouncedAt: nowIso(), ...(hard ? { hardBounce: true } : {}), warning: "The email came back: this address may not work" });
     if (hard) barAddress(l.email!, "The email came back: this address doesn't work"); // never written to again
     if (/\b5\.7\.\d|black ?list|block ?list|blocked|reputation|\bspam\b/i.test(m.text)) stopAuto(`${l.name}'s mail server refused the email as unwanted`);
-    else if (hard) {
-      // more than 5% of today's emails came back, once at least 20 went out (owner, 7 Dec 2026)
-      const day = (iso?: string) => !!iso && localDate(new Date(iso), db.getSettings().timezone) === today();
-      const sentToday = all().filter((x) => day(x.triedAt)).length;
-      const back = all().filter((x) => x.hardBounce && day(x.bouncedAt)).length;
-      if (sentToday < BOUNCE_MIN && back >= 3) stopAuto(`${back} emails came back today, before ${BOUNCE_MIN} had gone out`); // the first ones of a day are guarded too
-      else if (sentToday >= BOUNCE_MIN && back / sentToday > BOUNCE_SHARE) stopAuto(`${back} of today's ${sentToday} emails came back. That's over the ${BOUNCE_SHARE * 100}% limit`);
-    }
+    // hard bounces no longer stop sending (owner, 7 Dec 2026): the address is barred above, and the daily email counts them
     return;
   }
   const ids = [m.inReplyTo, ...m.references];
