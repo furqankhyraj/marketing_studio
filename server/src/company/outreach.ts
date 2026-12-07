@@ -32,7 +32,8 @@ const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, re
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
 
 db.db.exec("CREATE TABLE IF NOT EXISTS company_leads (id TEXT PRIMARY KEY, state TEXT NOT NULL, data TEXT NOT NULL)");
-const save = (l: Lead) => void db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l));
+let saves = 0; // bumped on every lead write: the page's board and stats are worked out again only when something changed
+const save = (l: Lead) => void (saves++, db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l)));
 /** Saves a lead with its stage; a new stage is added to its timeline, with who moved it and why. */
 export function put(l: Lead) {
   const row = db.db.prepare("SELECT data FROM company_leads WHERE id = ?").get(l.id) as any;
@@ -265,7 +266,7 @@ export function leads(q: any): OutreachView {
   return {
     leads: match.sort((a, b) => (q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
     total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: { ...leadsToday(), found: every.filter((l) => onDay(l, "found", today)).length }, // one definition: leads added today that can be written to
-    board: board(every, today, onDay), health: pipeline.health?.() ?? [], counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), pitches: pitchStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
 function forUkManual(every: Lead[]): UkManual[] {
@@ -277,6 +278,15 @@ function forUkManual(every: Lead[]): UkManual[] {
 /** Set by outreach-auto.ts: how the Finder, Checker, Writer and Scheduler are doing. */
 export const pipeline: { health?: () => AgentHealth[] } = {};
 const BOARD: Stage[] = ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"];
+/** The board, the parts' health and the reply stats, kept for up to 5 seconds while no lead changes: the page asks every 10 seconds (8 Dec 2026). */
+let stats: { key: string; at: number; v: Pick<OutreachView, "board" | "health" | "hooks" | "pitches"> } | undefined;
+function pageStats(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean) {
+  const bars = db.db.prepare("SELECT COUNT(*) AS n, MAX(at) AS at FROM company_no_email").get() as { n: number; at?: string }; // opt-outs change the counts too
+  const key = `${saves}|${bars.n}|${bars.at}|${today}|${db.getSetting("companyOutreach")}|${db.getSetting("companyPaused")}`;
+  const at = performance.now();
+  if (stats?.key !== key || at - stats.at > 5000) stats = { key, at, v: { board: board(every, today, onDay), health: pipeline.health?.() ?? [], hooks: hookStats(every), pitches: pitchStats(every) } };
+  return stats.v;
+}
 function board(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean): BoardColumn[] {
   return BOARD.map((stage) => {
     const list = every.filter((l) => (stage === "sent" ? onDay(l, "sent", today) : l.stage === stage));

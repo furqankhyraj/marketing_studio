@@ -23,7 +23,10 @@ import { deliverabilityTick } from "./deliverability.ts";
 import { ukTick } from "./uk-register.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
-import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
+import { all as allLeads, changeLead, put as putLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
+import { clearMarket, filterOf, forLeads, linkLead, market, SIGNALS } from "./businesses.ts";
+import { nanoid } from "nanoid";
+import type { Lead } from "../../../shared/company.ts";
 import * as s from "./store.ts";
 import { listJobs, startJob } from "../core/jobs.ts";
 
@@ -279,6 +282,37 @@ export function registerCompanyRoutes(app: Express) {
     owner(req);
     unbar(id(req));
     res.json(mailView());
+  });
+  // ----- market data: every business the Finder read (owner, 8 Dec 2026) -----
+  app.get("/api/company/market", (req, res) => {
+    owner(req);
+    res.json(market(filterOf(req.query)));
+  });
+  app.post("/api/company/market/leads", (req, res) => {
+    owner(req);
+    const f = filterOf(req.body?.filter);
+    const offer = typeof req.body?.offer === "string" ? req.body.offer.trim().slice(0, 200) : "";
+    const known = new Set(allLeads().map((l) => l.email.toLowerCase()).filter(Boolean));
+    let added = 0;
+    for (const b of forLeads(f, 500)) {
+      if (known.has(String(b.email).toLowerCase())) continue;
+      const l: Lead = { id: nanoid(12), state: "new", at: new Date().toISOString(), score: 0, country: b.country, region: b.region ?? undefined, trade: b.trade, name: b.name, city: b.city ?? "", website: b.website, email: b.email, phone: b.phone ?? "", company: "", found: "", offer: offer || "Chosen when the email is written, from what their website shows", jobs: "" };
+      putLead(l);
+      linkLead(b.key, l.id);
+      known.add(String(b.email).toLowerCase());
+      added++;
+    }
+    if (added) s.say(undefined, "Outreach", `${added.toLocaleString("en-GB")} ${added === 1 ? "business" : "businesses"} from Market data added as leads${offer ? ` for "${offer}"` : ""}`, "info", "/company/outreach");
+    res.json({ added });
+  });
+  app.post("/api/company/market/clear", (req, res) => {
+    owner(req);
+    const f = filterOf(req.body?.filter);
+    const n = clearMarket(f, Number(req.body?.confirm));
+    const label = (k?: string) => SIGNALS.find(([x]) => x === k)?.[1] ?? k;
+    const said = [f.country, f.trade, f.platform && (f.platform === "none" ? "no known platform" : `on ${f.platform}`), f.has && `with ${label(f.has)}`, f.no && `without ${label(f.no)}`, f.olderThan && `last read over ${f.olderThan} days ago`].filter(Boolean).join(", ");
+    s.say(undefined, "You", `Deleted ${n.toLocaleString("en-GB")} ${n === 1 ? "business" : "businesses"} from Market data${said ? ` (${said})` : " (all of them)"}`, "info");
+    res.json({ deleted: n });
   });
   // ----- outreach: approving an email goes through the approvals above -----
   app.get("/api/company/outreach", (req, res) => res.json(leads(req.query)));

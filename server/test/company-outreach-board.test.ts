@@ -63,3 +63,25 @@ test("each part reports its state, what it did lately and its problems", () => {
   assert.deepEqual(w.recent.map((r) => r.id).sort(), [written, held].sort());
   assert.equal(h.find((a) => a.agent === "Scheduler")!.state, "stopped"); // sending is off on a new install
 });
+
+test("Market data filters every business read by country, kind, platform and what the website has, and only the owner's confirmed clear deletes", async () => {
+  const B = await import("../src/company/businesses.ts");
+  const sig = (x: object) => ({ at: ago(1), pages: 2, ...x });
+  B.keepBusiness({ overtureId: "m1", domain: "m1.example", name: "Sample Dental One", trade: "Dentist", country: "US", city: "Testford", website: "https://m1.example", email: "hello@m1.example", signals: sig({ booking: "Calendly" }), why: undefined });
+  B.keepBusiness({ overtureId: "m2", domain: "m2.example", name: "Sample Dental Two", trade: "Dentist", country: "US", city: "Testford", website: "https://m2.example", email: "hello@m2.example", signals: sig({}), why: "Read after today's lead target was reached" });
+  B.keepBusiness({ overtureId: "m3", domain: "m3.example", name: "Sample Shop", trade: "Online store", country: "UK", city: "Testtown", website: "https://m3.example", signals: sig({ platform: "Shopify" }), why: "No email on their own website" });
+  B.keepBusiness({ overtureId: "m3", domain: "m3.example", name: "Sample Shop", trade: "Online store", country: "UK", city: "Testtown", website: "https://m3.example", signals: sig({ platform: "Shopify", pixel: true }), why: "No email on their own website" }); // read again: one row, updated
+  assert.equal(B.market({}).all, 3);
+  assert.equal(B.market({ country: "US", trade: "Dentist", no: "booking" }).total, 1);
+  assert.equal(B.market({ platform: "Shopify", has: "pixel" }).total, 1);
+  assert.equal(B.market({ country: "US", trade: "Dentist" }).withEmail, 2);
+  assert.equal(B.market({ has: "pixel'; DROP TABLE company_businesses; --" }).total, 3); // only known signals are filtered on
+  const [row] = B.forLeads({ no: "booking", country: "US" }, 10);
+  B.linkLead(row.key, "lead-1");
+  assert.equal(B.market({ country: "US", lead: "no" }).total, 1);
+  assert.throws(() => B.clearMarket({ country: "UK" }, 5), /count changed to 1/);
+  assert.equal(B.market({}).all, 3);
+  assert.equal(B.clearMarket({ country: "UK" }, 1), 1);
+  assert.equal(B.market({}).all, 2);
+  assert.deepEqual(B.filterOf({ country: "US", olderThan: "abc", lead: "maybe" }), { country: "US", trade: undefined, platform: undefined, has: undefined, no: undefined, lead: undefined, email: undefined, olderThan: undefined });
+});

@@ -406,3 +406,14 @@ declare module "./types.ts" {
     ownerApproval?: { hash: string; by: string; at: string };
   }
 }
+/** Every business the Finder read, lead or not, for the Market data view (owner, 8 Dec 2026). */
+export interface MarketView {
+  total: number;                // that match the filter
+  all: number;                  // kept in all
+  withEmail: number;            // matching ones with an email on their own site that aren't leads yet
+  rows: { key: string; name: string; trade: string; place: string; country: string; website: string; email: boolean; platform?: string; why?: string; leadId?: string; at: string }[];
+  countries: { k: string; n: number }[];
+  trades: { k: string; n: number }[];
+  platforms: { k: string; n: number }[];
+  signals: { key: string; label: string; has: number; no: number }[];
+}

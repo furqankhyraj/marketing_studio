@@ -7,6 +7,7 @@ import { request } from "../lib/api";
 import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
+import { MarketData } from "./MarketData";
 import { COACHES, type AgentHealth, type BoardColumn, type LeadDetail, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
@@ -180,6 +181,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
           )}
         </>
       )}
+      <MarketData changed={refresh} />
       {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} sending={v.settings.auto} onClose={() => set("lead", "")} changed={refresh} />}
       {settings && <Sending s={v.settings} trades={v.trades} onClose={() => setSettings(false)} saved={refresh} />}
     </div>

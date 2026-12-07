@@ -758,14 +758,14 @@ export async function research() {
           } catch {} // keeping it is a bonus: finding leads goes on either way
         };
         if (!site) return keep();
-        why = site.noSales ? "Their website says no sales emails" : !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade) ? "The website doesn't seem to be this business's" // someone else's website: not this business
-          : ONLINE_STORE.test(draft.trade) && !["Shopify", "WooCommerce"].includes(site.signals?.platform ?? "") ? "A shop without a Shopify or WooCommerce store" : undefined;
+        why = site.noSales ? "Their website says no sales emails" : !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade) ? "The website doesn't seem to belong to this business" // someone else's website: not this business
+          : ONLINE_STORE.test(draft.trade) && !["Shopify", "WooCommerce"].includes(site.signals?.platform ?? "") ? "An online shop that isn't on Shopify or WooCommerce" : undefined;
         if (why) return keep();
         draft.email = freeEmail(site);
         draft.company = (draft.country === "UK" && companyOnSite(site.text, draft.name)) || "";
         // a UK business is stored without its register check: the register check (ukTick) decides before anything is written
         if (!usable.is(draft.country === "UK" ? { ...draft, ukCheck: { at: nowIso(), ok: true } } : draft) || met()) {
-          why = met() ? "Read after the day's number of leads was found" : draft.email ? "Its email didn't pass the checks" : "No email on their own website";
+          why = met() ? "Read after today's lead target was reached" : draft.email ? "Its email address failed a check" : "No email on their own website";
           return keep();
         }
         put({ ...draft, at: nowIso() });
