@@ -177,11 +177,11 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "hashtags": string[] (3-5, no #, MAX 5 = Instagram's limit; specific niche keywords, no generic tags like love/instagood/reels),
  "style": one of the given style ids, "captionStyle": one of the given caption style ids,
  "scenes": [ {"headline": string (<= 7 words, big on-screen text), "subtext"?: string, "bullets"?: string[],
-              "voiceoverText": string (1 natural spoken sentence), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll)} ],
+              "voiceoverText": string (a short spoken line, <= 12 words; "" on a scene the pictures and music carry), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll of the thing being shown)} ],
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)} } ] }
-Reels: 5-7 scenes, first scene is the hook. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
-Match the brand voice, respect claimsToAvoid, vary formats (tips, myths, behind-the-scenes, social proof, offers). Never repeat existing titles.
+Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
+Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
 ${REEL_STRUCTURE}
 ${COPY_RULES}
 ${OWN_VOICE_RULE}`;

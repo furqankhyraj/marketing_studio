@@ -5,7 +5,7 @@ Workflow:
 2. Audit: run_audit (or get_latest_audit) to find strengths, weaknesses and the first reels to make.
 3. Plan/create: plan_content for a quick auto-plan, or write content yourself with create_reel / create_story / create_carousel (Remotion styles from list_styles), create_reel_from_html_template or create_html_reel (HyperFrames HTML+GSAP). Media: list_assets, upload_asset (local path), search_stock + add_stock_asset.
    - Before writing: list_hook_formulas + score_hook (aim 7+), lint_copy on caption/narration, research_top_reels for proven shapes. For reach add opener {kind: "fakeout" | "loading" | "beads"}.
-   - Hook in the first 1.5s, 5–7 scenes, ALWAYS fill voiceoverText on every scene (auto Kokoro voiceover + word-timed captions) and set captionStyle; end with a CTA keyword ("Comment GROW") and a matching create_automation.
+   - Default reel: a selling hook with the proof visible in the first 1.5s (show, don't explain), 4–7 scenes of short on-screen text, few narrated words (voiceoverText gives an auto Kokoro voiceover + word-timed captions; leave it empty where music and pictures carry the scene), set captionStyle, one clear CTA keyword ("Comment GROW") with a matching create_automation. Numbered lists and open loops are options, not the default.
 4. wait_for_render → show the user the rendered media URL/thumbnail.
 5. The user decides: approve (approve_post, optional scheduledAt), request_change (then wait_for_render again), or skip/delete.
 6. Schedule: approved posts auto-publish at their scheduled time; check get_calendar.
@@ -20,10 +20,11 @@ Resources: social-mcp://guides/reelspec (how to write great reels), social-mcp:/
 export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 
 ## Structure (create_reel)
-- **Hook in the first 1.5 seconds.** Scene 1 headline IS the hook: a bold claim, a question, a "stop doing X", a number ("3 mistakes…"). durationSec ≤ 2.
-- **5–7 scenes total**, ~15–30s. One idea per scene. 1.5–4s each (the server stretches durations to fit the narration).
-- **Headlines ≤ 7 words.** Use subtext for one supporting line; bullets (2–4) only on list scenes.
-- **voiceoverText on EVERY scene** — conversational, ~2.5 words/second. The server generates a free local Kokoro voiceover and word-timed captions from it, and fits scene durations to the narration.
+- **Default shape: sell first, show the proof.** Scene 1 is a hook that sells (the result, the problem it solves, the product doing its job) with the proof already on screen: the product in use, the finished work, a before → after, a real screen. durationSec ≤ 2. Show, don't explain: the reel should make sense with the sound off.
+- **4–7 scenes**, ~10–30s. Each scene shows one thing happening. 1.5–4s each (the server stretches durations to fit the narration).
+- **Short on-screen text.** Headlines of a few words (≤ 7). Subtext only when it adds something; bullets (2–4) only on list scenes.
+- **Few narrated words.** voiceoverText is optional per scene: a short conversational line (~2.5 words/second) where a voice helps. The server makes a free local Kokoro voiceover and word-timed captions from it and fits scene durations to it. Music-led reels (little or no narration, the pictures carry it) are a good fit for products, food, crafts, places and transformations.
+- **One clear CTA** at the end. One ask, not three.
 - **Always set captionStyle** (see list_styles) so the captions are burned in.
 - **Final CTA:** cta {text, keyword}, e.g. {text: "Comment GUIDE and I'll DM you the free checklist", keyword: "GUIDE"}. Then create_automation with the same keyword.
 - **Media:** use the brand's own photos/videos (list_assets → mediaAssetId) — product shots beat stock. No media? search_stock + add_stock_asset, or leave media empty (pure motion graphics in brand colors).
@@ -32,8 +33,8 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 - **Anticipation.** Show what is ABOUT to happen and make them wait. opener: {kind: "loading", label, reveal, text, payoff} (a bar stalls at 99% until the missing piece drops in). opener: {kind: "beads", text: "<dhikr>", payoff} (the last tasbih beads cross one by one, the 33rd hesitates) for dhikr and faith content only.
 - **Pattern break.** Something breaks a rule of the feed. opener: {kind: "fakeout", text: "<hook>", payoff} (the reel scrolls itself away, then snaps back: "Not yet.").
 - **Borrow the principle, never the execution.** A winning reel tells you WHICH principle worked (waiting, a broken rule, an open question). Design a new scene for this brand around it. Do not recreate another creator's visual, props or wording; the countdown and spill openers are studies kept for reference and are not for a brand's feed.
-- **Open loops.** hook → promise → value → open loop → value → open loop → value → CTA. Say the count in the hook ("5 tools…") so viewers track progress; tease the last item early.
-- **Proof on screen.** A number, a before/after, a demo. Not adjectives.
+- **Proof on screen, first.** A demo, a before/after, the result, a real number from the brand brain. Not adjectives, and not a promise of proof later.
+- **Open loops (one option).** hook → value → "the last one matters most" → value → payoff → CTA. Use it only when the last item really is the strongest, and pay it off. A numbered list ("5 tools…", count said in the hook) is another option for practical tips. Neither is the default: most reels should simply show the thing.
 - **Comment keyword CTA.** "Comment GUIDE and I'll DM you…" plus a matching automation: comments drive reach.
 - **Sound.** Whooshes on cuts, matching sounds on the opener, a pop on the end card are added automatically (soundEffects: false turns them off).
 
@@ -43,13 +44,15 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 3. research_top_reels: reuse shapes that already beat their account's average in this niche.
 4. beat_sheet {scenes} (or {postId} after create_reel): scene timings (estimates until rendered) and advice on a slow hook, long scenes, stretches with no number or name, and an ending that doesn't come back to the hook. Advice only; fix what you agree with.
 
-## Pattern library
-- Problem → agitation → solution → proof → CTA
-- "3 things I wish I knew about <niche>" (listicle, one per scene)
+## Pattern library (mix them across a plan)
+- Result first → how it was made → CTA (show, don't explain; often music-led)
 - Before / after
-- Myth vs fact
+- Product in use / demo
 - Behind the scenes / how it's made (great for Etsy makers)
 - Student result / transformation (great for academies — no invented testimonials or results)
+- Problem → solution shown → CTA
+- Myth vs fact
+- "3 things I wish I knew about <niche>" (numbered list, one per scene): sometimes, not every time
 
 ## Copy rules
 - Write in the brand brain's voice; follow claimsToAvoid strictly (no fake guarantees, income claims, medical claims).
@@ -62,13 +65,12 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 ## Stories (create_story)
 - 1–3 scenes, 5–15s, direct and casual; a poll-style question or a link CTA works well.
 
-## Example scene list
-1. headline "Your Etsy photos are losing sales" — voiceoverText "If your Etsy photos look like this, you're losing sales."
-2. headline "Shoot near a window" subtext "Soft light, no flash"
-3. headline "Use one prop, not five"
-4. headline "Show it in hand" subtext "Scale sells"
-5. headline "Before → After" (mediaAssetId of a product photo)
-6. cta {text: "Comment PHOTO for my free shot list", keyword: "PHOTO"}
+## Example scene list (proof first, few words)
+1. headline "Same mug. Better photo." (mediaAssetId of the before/after shot) — voiceoverText "Same mug, two photos. Guess which one sold."
+2. headline "Window light" (mediaAssetId: the mug by a window), no narration
+3. headline "One prop" (mediaAssetId: the mug with one prop), no narration
+4. headline "In hand = scale" (mediaAssetId: the mug held) — voiceoverText "Show it in a hand so people see the size."
+5. cta {text: "Comment PHOTO for my free shot list", keyword: "PHOTO"}
 `;
 
 export const HYPERFRAMES_FALLBACK_GUIDE = `# HyperFrames authoring guide (short)

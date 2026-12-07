@@ -12,7 +12,7 @@ import { imageHeuristicChange } from "./imagepost.ts";
 const CHANGE_SYSTEM = `You revise Instagram post render specs based on the owner's plain-words feedback.
 You get {post: {type, title, hook, caption, hashtags, spec}, request, styles, captionStyles}.
 Return JSON {"title": string, "hook": string, "caption": string, "hashtags": string[], "spec": <revised spec, same schema>}.
-Keep everything the request doesn't ask to change. Keep width/height/fps/brand. For reels keep 5-7 scenes (stories 1-3), carousels 5-8 slides.
+Keep everything the request doesn't ask to change. Keep width/height/fps/brand. For reels keep 4-7 scenes (stories 1-3), carousels 5-8 slides.
 If you change scene text also update its voiceoverText. If the spec has engine "hyperframes", edit its html carefully and keep it valid.
 Use only the listed style ids.
 Image posts (spec.kind "image", one 1080x1350 graphic): keep kind/width/height/brand.name; edit headline, eyebrow, body, bullets (max 4), cta, options, author, price, oldPrice, badge, design (quote|tip|product|offer|testimonial|question|before-after|fact), style, brand.colors. Never invent reviews, prices or statistics.

@@ -37,7 +37,7 @@ Loop: call pinterest_claim_next${brand ? ` {brandId: "${brand}"}` : ""}. If it s
         `Plan next week's Instagram content for the brand "${brand}" in Social MCP Studio.
 1. Find the brand (list_brands), read its brain (get_brand) and the latest audit (get_latest_audit; run_audit if none).
 2. Propose ${reels || "3"} reels, 1 carousel and 2 stories${focus ? ` focused on: ${focus}` : ""}, spread over the brand's best times (brain.bestTimes) — give me a short table (day/time, format, hook, pillar) first.
-3. After I OK the plan, write each one yourself with create_reel / create_carousel / create_story (follow social-mcp://guides/reelspec: hook in 1.5s, 5–7 scenes, voiceoverText on every scene, captionStyle set, CTA keyword) using the brand's own assets (list_assets) where possible.
+3. After I OK the plan, write each one yourself with create_reel / create_carousel / create_story (follow social-mcp://guides/reelspec: a selling hook with the proof visible in 1.5s, 4–7 scenes that show rather than explain, short on-screen text, few narrated words, captionStyle set, one CTA keyword; numbered lists only when they suit the post) using the brand's own assets (list_assets) where possible.
 4. wait_for_render for each, then ${APPROVAL}
 5. Set up a create_automation for each CTA keyword (confirm the wording with me).`,
       ),
@@ -59,7 +59,7 @@ Loop: call pinterest_claim_next${brand ? ` {brandId: "${brand}"}` : ""}. If it s
         `Make a reel for "${brand}" from this idea: ${idea}
 - Read the brand brain (get_brand) and list_styles${style ? `; use style "${style}" if it fits` : "; pick the best style and caption style for the idea"}.
 - Write 3 alternative hooks (≤ 7 words, scroll-stopping), pick the strongest and tell me why.
-- Build 5–7 scenes with voiceoverText on each, a captionStyle, and a CTA with a comment keyword. Respect claimsToAvoid.
+- Build 4–7 scenes: a selling hook with the proof visible first, short on-screen text, short voiceoverText where a voice helps (music-led where the pictures carry it), a captionStyle, and one CTA with a comment keyword. Respect claimsToAvoid.
 - create_reel, then wait_for_render. ${APPROVAL}`,
       ),
   );
@@ -103,7 +103,7 @@ ${photosFolder ? `First upload the product photos from ${photosFolder} with uplo
       msg(
         `Promote this course for "${brand}": ${course}${deadline ? ` — enrolment closes / starts ${deadline}` : ""}.
 - get_brand + get_latest_audit. Value-first: 2 reels that teach one quick lesson from the course (hook = the outcome or a common mistake), 1 reel on who it's for + what's inside, 1 carousel "curriculum at a glance", 1 story countdown${deadline ? " to the deadline" : ""}.
-- Every reel: 5–7 scenes, voiceoverText on each, captionStyle set, CTA "Comment LEARN for the details". No invented testimonials, student results or income claims; follow claimsToAvoid.
+- Every reel: 4–7 scenes, proof shown first (show, don't explain), short on-screen text and narration, captionStyle set, CTA "Comment LEARN for the details". No invented testimonials, student results or income claims; follow claimsToAvoid.
 - create_automation keyword LEARN with a DM containing ${enrolUrl ? enrolUrl : "the enrolment link (ask me)"} — confirm wording with me.
 - wait_for_render for each. ${APPROVAL}`,
       ),

@@ -15,7 +15,7 @@ export function registerResources(server: McpServer) {
     "social-mcp://guides/reelspec",
     {
       title: "How to write great reels (ReelSpec guide)",
-      description: "Hook in the first 1.5s, 5–7 scenes, voiceoverText on every scene, captionStyle, CTA keyword + automation, carousel and story tips.",
+      description: "Selling hook with visible proof in the first 1.5s, show don't explain, short on-screen text, few narrated words, captionStyle, one CTA keyword + automation, carousel and story tips.",
       mimeType: "text/markdown",
     },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: REELSPEC_GUIDE }] }),

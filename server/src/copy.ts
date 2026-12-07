@@ -133,5 +133,8 @@ export const COPY_RULES = `Copy rules (strict):
 - Sound like a person. Never write: "it's not X, it's Y", "not just X but Y", em dashes, "game-changer", "unlock", "unleash", "elevate", "supercharge", "delve", "seamless", "leverage", "in today's fast-paced world", "look no further", "here's the thing", "take it to the next level", "whether you're X or Y".
 - Short sentences. Concrete nouns and real numbers from the brand brain only (never invented).`;
 
-export const REEL_STRUCTURE = `Reel structure: hook (stops the scroll) → promise (what they get by the end) → value → open loop ("the last one matters most") → value → open loop → value → CTA.
-Keep at least one open loop before the middle so viewers have a reason to stay; pay every loop off before the CTA. A numbered reel says the count in the hook ("5 tools…") so viewers track progress.`;
+export const REEL_STRUCTURE = `Reel structure (default): show, don't explain.
+- Scene 1 sells: a hook that names the result or the problem, with the proof already visible (the product in use, the finished work, a before → after, a real screen). The viewer should see why it matters with the sound off.
+- Then more proof, not a lecture: each scene shows one thing happening. On-screen text is short (a few words per scene); narration is optional and brief, and a music-led reel with no narration is fine when the pictures carry it.
+- One clear CTA at the end (one ask, not three).
+Other shapes, used only when they suit the post better: a numbered list ("3 ways…", say the count in the hook and keep it), an open loop (only if the last item really is the strongest; pay it off), a story (problem → turning point → result), myth vs fact, or a talking-head tip. Vary the shape across a plan; never make every reel a numbered "stay till the end" list.`;

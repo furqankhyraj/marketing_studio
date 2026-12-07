@@ -837,7 +837,7 @@ export function buildTools(): ChatTool[] {
     {
       name: "create_reel",
       description:
-        "Write a full reel and queue its render. Hook in the first 1.5s; 5–7 scenes; short headlines; ALWAYS fill voiceoverText and set captionStyle; end with a cta keyword. Respect the brand voice and claimsToAvoid.",
+        "Write a full reel and queue its render. Scene 1 is a selling hook with the proof visible in the first 1.5s (show, don't explain); 4–7 scenes; short headlines; short voiceoverText where a voice helps (empty where music and pictures carry it); ALWAYS set captionStyle; end with one cta keyword. Numbered lists and open loops are options, not the default. Respect the brand voice and claimsToAvoid.",
       input_schema: obj(
         {
           brandId: S.brandId,
