@@ -1018,3 +1018,49 @@ test("the daily email counts US leads ready to email by time zone", () => {
   assert.deepEqual([of("Pacific") - before.pacific, of("Central") - before.central, of("State unknown") - before.unknown], [1, 1, 1]);
   for (const id of ids) O.change(id, { skip: "Test data: done" });
 });
+
+test("a name that only says what and where, or a website that already runs a chat assistant, is dropped with the reason", async () => {
+  assert.deepEqual(["Dentist in Oregon", "Dental Clinic", "Emergency Dentist Near Me", "Portland Family Dental", "Smile Bright Dental"].map((n) => S.genericName(n, "Portland", "OR")), [true, true, true, false, false]);
+  on({ autoLimit: 20 });
+  const plain = lead("Dentist in Oregon", { region: "OR", city: "Salem" });
+  sites["chatty.example"] = page("Chatty Eyes", '<script src="https://code.tidio.co/test-data.js"></script>');
+  const chatty = lead("Chatty Eyes"); // offered a website chat, and already has one
+  for (let i = 0; i < 12 && [plain, chatty].some((id) => !O.get(id).skip && O.get(id).state === "new" && !O.get(id).readyAt); i++) await go();
+  assert.equal(O.get(plain).skip, A.generic("Dentist in Oregon"));
+  assert.match(O.get(chatty).skip!, /already has a chat tool \(Tidio\) that does what you'd be offering/);
+  assert.equal((await S.readSite("https://chatty.example")).chat, "Tidio");
+  O.saveOutreach({ auto: false });
+});
+
+test("the owner can read a written email before its send time, hold it, change it or send it now, and have any lead written with the same checks", async () => {
+  const Ap = await import("../src/approvals.ts");
+  const at = new Date(Date.now() + 3600_000).toISOString();
+  const id = lead("Readme Eyes", { readyAt: new Date().toISOString(), sendAt: at, subject: "Test data: a question", body: "Test data: the written email" });
+  const d = O.lead(id);
+  assert.match(d.text!, /Test data: the written email[\s\S]*1 Test Street/);
+  O.changeLead(id, { hold: true });
+  assert.deepEqual([O.get(id).state, O.get(id).sendAt, O.get(id).readyAt, O.get(id).heldWhy], ["drafted", undefined, undefined, O.HELD_BY_YOU]);
+  const sent = server.delivered.length;
+  const was = O.outreachSettings().dailyLimit;
+  O.saveOutreach({ dailyLimit: 100 }); // the earlier tests used up today's emails
+  mock.timers.setTime(Math.max(Date.now(), ...O.all().filter((l) => l.triedAt).map((l) => Date.parse(l.triedAt!) + 60_000))); // an earlier test set the clock back
+  await Ap.approve("outreach", id, O.lead(id).contentHash, "owner"); // "Send now"
+  for (let i = 0; i < 3 && O.get(id).state !== "sent"; i++) await go();
+  assert.equal(O.get(id).state, "sent");
+  assert.equal(server.delivered.length, sent + 1);
+  O.saveOutreach({ dailyLimit: was });
+  // an edit takes a written email out of the automatic queue: it waits for the owner's approval
+  const ed = lead("Editme Eyes", { readyAt: new Date().toISOString(), sendAt: at, subject: "Test data", body: "Test data" });
+  O.changeLead(ed, { subject: "Test data: mine", body: "Test data: my words" });
+  assert.deepEqual([O.get(ed).state, O.get(ed).sendAt, O.get(ed).readyAt], ["drafted", undefined, undefined]);
+  O.change(ed, { state: "new", skip: "Test data: done", subject: undefined, body: undefined });
+  // "Draft email" on any lead: written from their website and fact checked, like the automatic ones
+  const mine = lead("Pickme Eyes", { skip: "Test data: dropped earlier" });
+  const checks = api.requests.length;
+  O.wantDrafts([mine]);
+  for (let i = 0; i < 5 && O.get(mine).state === "new"; i++) await go();
+  assert.equal(O.get(mine).state, "drafted", JSON.stringify(O.get(mine)));
+  assert.ok(api.requests.slice(checks).some((r) => /did not write it/.test(r.system)));
+  assert.ok(O.get(mine).proof);
+  await Ap.reject("outreach", mine, "owner");
+});

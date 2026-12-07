@@ -80,7 +80,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
       </div>
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
-      {!!total && v.settings.auto && <Queue />}
+      {!!total && v.settings.auto && <Queue open={(id) => set("lead", id)} />}
       {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} redo={() => act("redo", async () => `${(await request<{ count: number }>("POST", `${API}/redo`)).count} drafts will be written again`)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
       {!!v.replies.length && (
         <section>
@@ -243,7 +243,7 @@ function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
   );
 }
 /** The day's automatic emails: written ahead of time, each with its send time. */
-function Queue() {
+function Queue({ open }: { open: (id: string) => void }) {
   const { data: q } = useApi(() => request<OutreachQueue>("GET", `${API}/queue`), [], { poll: () => 30000 });
   if (!q) return null;
   const have = q.scheduledToday + q.sentToday;
@@ -279,10 +279,12 @@ function Queue() {
           <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">Next to go out</h3>
           <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
             {q.next.map((n) => (
-              <li key={n.id} className="flex gap-3 py-1.5">
-                <span className="w-24 shrink-0 tabular-nums text-zinc-500">{fmtDateTime(n.at)}</span>
-                <span dir="auto" className="content-text truncate">{n.name}</span>
-                <span className="ms-auto shrink-0 text-zinc-500">{n.trade}, {n.country}</span>
+              <li key={n.id}>
+                <button className="flex w-full gap-3 py-1.5 text-start hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(n.id)} title="Read the email">
+                  <span className="w-24 shrink-0 tabular-nums text-zinc-500">{fmtDateTime(n.at)}</span>
+                  <span dir="auto" className="content-text truncate underline decoration-zinc-300 underline-offset-2">{n.name}</span>
+                  <span className="ms-auto shrink-0 text-zinc-500">{n.trade}, {n.country}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -331,6 +333,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
   const decide = (what: "approve" | "reject", ok: string) => act(what, () => request("POST", `/api/company/approvals/outreach/${id}/${what}`, { contentHash: l?.contentHash }), ok);
   if (!l) return <Drawer open onClose={onClose} title="Lead">{error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />}</Drawer>;
   const open = l.state === "new" || l.state === "drafted";
+  const ready = l.state === "new" && !!l.readyAt && !!l.text; // written and checked, waiting for its send time
   const facts: [string, ReactNode][] = [
     ["Trade", l.trade], ["Place", [l.city, l.country].filter(Boolean).join(", ")], ["Phone", l.phone], ["Email", !open && l.email], ["Company", !open && l.company],
     ["Found by an automatic check", l.found], ["We could offer", l.offer],
@@ -352,7 +355,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
           </section>
         ) : l.text ? (
           <section>
-            <h3 className="font-semibold">{l.state === "approved" ? "Approved: it goes out when its turn comes" : l.follow ? "Follow-up" : "First email"}</h3>
+            <h3 className="font-semibold">{ready ? (l.sendAt ? `Written and checked. It goes out ${fmtDateTime(l.sendAt)} your time` : "Written and checked. It waits for a send time in their office hours") : l.state === "approved" ? "Approved: it goes out when its turn comes" : l.follow ? "Follow-up" : "First email"}</h3>
             <Plain>{l.text}</Plain>
             {l.proof && <p className="mt-3 text-zinc-500">Their website says: “{l.proof}”</p>}
             {l.state === "drafted" && !l.proof && !l.follow && l.found && <p className="mt-3 text-amber-800 dark:text-amber-300">The finding about their website comes from an automatic check. Look at the website before you approve.</p>}
@@ -361,6 +364,9 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
               {l.state === "drafted" && <Button disabled={!!busy} onClick={() => setEdit({ subject: l.subject ?? "", body: l.body ?? "" })}>Edit</Button>}
               {l.state === "drafted" && <Button variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject", "Draft deleted")}>Delete draft</Button>}
               {l.state === "approved" && <Button loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject", "Taken back. It won't be sent")}>Take back</Button>}
+              {ready && <Button variant="success" loading={busy === "now"} disabled={!!busy} onClick={() => act("now", async () => { const d = await request<LeadDetail>("PATCH", `${API}/${id}`, { hold: true }); await request("POST", `/api/company/approvals/outreach/${id}/approve`, { contentHash: d.contentHash }); }, "Queued. It goes out in a moment, after any email ahead of it")}>Send now</Button>}
+              {ready && <Button disabled={!!busy} onClick={() => setEdit({ subject: l.subject ?? "", body: l.body ?? "" })}>Edit</Button>}
+              {ready && <Button variant="ghost" loading={busy === "hold"} disabled={!!busy} onClick={() => patch("hold", { hold: true }, "Held. It waits for you in your approvals")}>Hold it</Button>}
             </div>
           </section>
         ) : l.state === "new" && !l.blocked ? (

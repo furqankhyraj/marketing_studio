@@ -14,15 +14,15 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { places } from "./lead-source.ts";
-import { businessKeys, companyOnSite, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
+import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable } from "./outreach.ts";
+import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
-import { claims, email, judge, writeParts } from "./outreach-write.ts";
+import { claims, email, judge, offers, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
@@ -33,6 +33,7 @@ export const DROPPED = "Its email still read as machine-written after a rewrite,
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
+writer.prepare = (l) => prepare(l, true); // the owner's "Draft email" gets the same website read, fact check and wording check
 usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok);
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
@@ -69,14 +70,14 @@ const SCHEMA = {
   type: "object", additionalProperties: false, required: ["sentences"],
   properties: { sentences: { type: "array", items: { type: "object", additionalProperties: false, required: ["n", "aboutThem", "quote", "offer", "offered", "haveIt"], properties: { n: { type: "integer" }, aboutThem: yesNo, quote: { type: "string" }, offer: yesNo, offered: yesNo, haveIt: yesNo } } } },
 };
-async function check(l: Lead, list: string[], site: string): Promise<Checked[]> {
+async function check(l: Lead, list: string[], site: string, mine = false): Promise<Checked[]> {
   const id = nanoid(10);
   const part = (tag: string, text: string) => `<${tag}-${id}>\n${text}\n</${tag}-${id}>`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "reviewer", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   return runAgent<Checked[]>(run, {
     system: CHECKER, schema: SCHEMA, check: (x) => x.sentences, runMs: EMAIL_RUN_MS,
     prompt: `${part("website", site)}\n\n${part("offers", l.offer)}\n\n${part("email", list.map((s, i) => `${i + 1}. ${s}`).join("\n"))}\n\nCheck all ${list.length} sentences.`,
-  }, () => !off());
+  }, () => mine || !off());
 }
 const factCheck = async (l: Lead, list: string[], site: string) => faults(list, await check(l, list, site), site, l.name).find(Boolean);
 
@@ -423,13 +424,16 @@ export function shortfall(now: number) {
   void alertOwner(`Only ${have} of ${s.autoLimit} outreach emails are ready for today`, `Studio writes and checks the day's emails ahead of time. For today, ${have} of the ${s.autoLimit} you asked for are ready, each with its send time.${why}\n\nStudio keeps writing more while there's time today. The Outreach page shows the queue.`);
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
-export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string; machine?: boolean }> {
+export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
+export async function prepare(l: Lead, mine = false): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string; machine?: boolean }> {
   let site: Site | undefined;
   let why: string | undefined;
+  if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
   try {
     at("reading their website");
     site = await readSite(l.website);
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
+    if (site.chat && offers(l).some((o) => CHATTY.test(o))) return { skip: site.chat === "a chat widget" ? "Their website already has a chat widget that does what you'd be offering" : `Their website already has a chat tool (${site.chat}) that does what you'd be offering` };
     if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
     else if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
     else if (!fitsTrade(site.text, l.trade)) why = `Too little of their website could be read to tell it's a ${l.trade} business`;
@@ -449,10 +453,10 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
     at(n ? "writing the email again" : "writing the email");
     const p = await writeParts(l, text!, last);
     at("checking the facts");
-    const r = judge(p, await check(l, claims(p), text!), text!, l.name);
+    const r = judge(p, await check(l, claims(p), text!, mine), text!, l.name);
     const w = email(r.parts, l.name, text!, l);
     at("checking the wording");
-    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
+    const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => mine || !off()); // the owner's own request isn't stopped by automatic sending being off
     const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
     if (!n) first = why;
     if (!why) return { w, first };
@@ -604,7 +608,7 @@ export async function research() {
         const domain = ownDomain(p.website);
         const offer = usualOffer(list, p.trade);
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };
-        if (!domain || !offer || businessKeys(draft).some((k) => seen.has(k)) || readLately(domain)) continue;
+        if (!domain || !offer || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || readLately(domain)) continue;
         businessKeys(draft).forEach((k) => seen.add(k));
         fresh.push(draft);
       }

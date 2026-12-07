@@ -257,6 +257,8 @@ function forUkManual(every: Lead[]): UkManual[] {
     .sort((a, b) => (a.heldAt ?? a.at).localeCompare(b.heldAt ?? b.at))
     .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning }));
 }
+/** Set by outreach-auto.ts: the checked writer, for the owner's "Draft email" too. */
+export const writer: { prepare?: (l: Lead) => Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string }> } = {};
 /** Set by outreach-auto.ts. */
 export const usable: { is: (l: Lead) => boolean } = { is: () => false };
 function waitingReplies(every: Lead[]) {
@@ -290,9 +292,10 @@ function days(every: Lead[]): OutreachDay[] {
   }
   return [...out.values()];
 }
+export const HELD_BY_YOU = "You held it so you could read it first";
 export function lead(id: string): LeadDetail {
   const l = get(id);
-  const d = !!l.body && ["drafted", "approved", "sending"].includes(l.state);
+  const d = !!l.body && (["drafted", "approved", "sending"].includes(l.state) || (l.state === "new" && !!l.readyAt)); // a written email waiting for its send time can be read too
   return { ...l, state: state(l), blocked: stopped(l), ...(d ? { text: shown(l), contentHash: hash(l) } : {}) };
 }
 export function changeLead(id: string, b: any): LeadDetail {
@@ -308,6 +311,11 @@ export function changeLead(id: string, b: any): LeadDetail {
     return lead(id);
   }
   if (l.state !== "new" && l.state !== "drafted") throw httpErr(409, l.state === "approved" ? "This email is approved. Take it back first" : "This lead was already emailed");
+  if (b.hold === true) {
+    if (l.state !== "new" || !l.readyAt || !l.body) throw httpErr(409, "This email isn't waiting to go out");
+    change(id, { state: "drafted", readyAt: undefined, sendAt: undefined, forDay: undefined, heldAt: nowIso(), heldWhy: HELD_BY_YOU });
+    return lead(id);
+  }
   const x: Partial<Lead> = {};
   if (typeof b.name === "string") {
     x.name = b.name.replace(/\s+/g, " ").trim().slice(0, 300);
@@ -324,7 +332,7 @@ export function changeLead(id: string, b: any): LeadDetail {
     x.subject = String(b.subject ?? l.subject ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
     x.body = String(b.body ?? l.body ?? "").trim().slice(0, 5000);
     if (!x.subject || !x.body) throw httpErr(400, "Write the subject and the email");
-    Object.assign(x, { state: "drafted", edited: true, want: false, warning: undefined, hook: x.subject === l.subject ? l.hook : undefined });
+    Object.assign(x, { state: "drafted", edited: true, want: false, warning: undefined, hook: x.subject === l.subject ? l.hook : undefined, readyAt: undefined, sendAt: undefined, forDay: undefined });
   }
   change(id, x);
   return lead(id);
@@ -436,6 +444,13 @@ export async function compose(l: Lead): Promise<{ hook: Hook; subject: string; b
   return { hook, subject: w.subject.replace(/\s+/g, " ").trim(), body: w.email.trim() };
 }
 async function draft(l: Lead) {
+  if (!bookIdea(l) && writer.prepare) {
+    const r = await writer.prepare(l);
+    const now = get(l.id); // the owner may have written one meanwhile
+    if (!now.want || now.state !== "new") return;
+    if ("skip" in r) return void put({ ...now, want: false, warning: `Studio didn't write it: ${r.skip}` });
+    return void put({ ...now, ...r.w, state: "drafted", want: false, warning: r.why ? `${r.why}. Change that before you approve it` : undefined });
+  }
   const { claims, ...w } = bookIdea(l) ? await composeBook(l) : { ...(await compose(l)), claims: [] };
   const tells = await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade || "small"} business`, NORMAL.first);
   const now = get(l.id); // the owner may have written one meanwhile

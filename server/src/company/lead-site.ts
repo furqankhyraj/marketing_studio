@@ -4,7 +4,7 @@ import * as cheerio from "cheerio";
 import { htmlToText } from "../answer-core.ts";
 import { politeGet } from "../web/read.ts";
 
-export interface Site { text: string; emails: string[]; noSales: boolean }
+export interface Site { text: string; emails: string[]; noSales: boolean; chat?: string } // chat: the chat assistant their pages run, if Studio knows it
 const PAGES = 4;
 const SHARED = /(?:^|\.)(?:facebook|instagram|linkedin|twitter|x|yell|yelp|linktr|google|wixsite|weebly|blogspot|wordpress|squarespace|godaddysites|business|nhs|tripadvisor|booksy|fresha)\.(?:com|ee|site|uk|co\.uk)$/;
 const FREE = /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|btinternet|btconnect|sky|talktalk|virginmedia|ntlworld|protonmail|proton|gmx|comcast|att|sbcglobal|verizon|cox|bellsouth|charter)\./;
@@ -31,6 +31,7 @@ export async function readSite(website: string): Promise<Site> {
   const emails = new Set<string>();
   const todo = [start];
   const seen = new Set<string>();
+  let chat: string | undefined;
   for (let n = 0; todo.length && n < PAGES; n++) {
     const url = todo.shift()!;
     seen.add(url);
@@ -47,6 +48,7 @@ export async function readSite(website: string): Promise<Site> {
     }
     if (!/html/i.test(r.type || "text/html")) continue;
     const $ = cheerio.load(r.body);
+    chat ??= chatOn($("script[src],iframe[src]").toArray().map((x) => $(x).attr("src") ?? "").join(" ") + " " + $("script:not([src])").text().slice(0, 200_000));
     $("script,style,noscript,svg,template").remove();
     for (const a of $("a[href]").toArray()) {
       const href = ($(a).attr("href") ?? "").trim();
@@ -74,9 +76,29 @@ export async function readSite(website: string): Promise<Site> {
   return {
     text,
     emails: [...emails].filter((e) => ROLE.test(e.split("@")[0]) && mailDomain(e) === domain),
+    ...(chat ? { chat } : {}),
     noSales: /\bunsolicited (?:sales |marketing |commercial )?(?:e-?mails?|mail|contact|approaches|calls)|\bno (?:sales|marketing|cold)[ -](?:e-?mails?|calls)|(?:do not|don['’]t) (?:send|accept) (?:us )?(?:sales|marketing)/i.test(text),
   };
 }
+/** Chat assistants a website runs from a script: removed with the scripts before the text is read, so looked for here (8 Dec 2026). */
+const CHATS: [RegExp, string][] = [
+  [/tidio/i, "Tidio"], [/intercom(?:cdn)?\.(?:io|com)|widget\.intercom/i, "Intercom"], [/js\.driftt\.com|drift\.com\/include/i, "Drift"], [/livechatinc\.com|cdn\.livechat/i, "LiveChat"],
+  [/zopim|static\.zdassets\.com/i, "Zendesk chat"], [/client\.crisp\.chat/i, "Crisp"], [/embed\.tawk\.to/i, "tawk.to"], [/js\.usemessages\.com/i, "HubSpot chat"], [/olark/i, "Olark"],
+  [/podium\.com/i, "Podium"], [/birdeye\.com/i, "Birdeye"], [/getweave\.com/i, "Weave"], [/chatbase\.co/i, "Chatbase"], [/botpress/i, "Botpress"], [/voiceflow/i, "Voiceflow"],
+  [/landbot\.io/i, "Landbot"], [/wchat\.freshchat|freshchat/i, "Freshchat"], [/liveperson|lpcdn\.lpsnmedia/i, "LivePerson"], [/userlike/i, "Userlike"], [/chatra\.io/i, "Chatra"],
+  [/jivosite|jivochat/i, "JivoChat"], [/smartsupp/i, "Smartsupp"], [/gorgias/i, "Gorgias"], [/kommunicate/i, "Kommunicate"], [/ada\.support/i, "Ada"], [/manychat/i, "ManyChat"],
+  [/chatbot|chat-widget|chatwidget|live-chat|webchat/i, "a chat widget"],
+];
+export const chatOn = (scripts: string): string | undefined => CHATS.find(([re]) => re.test(scripts))?.[1];
+/** An offer a chat assistant already covers: chat, answering questions, replies. */
+export const CHATTY = /chat|assistant|answer|repl(?:y|ies)|respon|messag|receptionist|\bAI\b/i;
+const PLACES = new Set("alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada hampshire jersey mexico york carolina dakota ohio oklahoma oregon pennsylvania rhode island tennessee texas utah vermont virginia washington west wisconsin wyoming new north south east district columbia england scotland wales britain united kingdom states usa america".split(" "));
+const FILLER = /^(?:emergency|best|top|near|me|affordable|cosmetic|local|general|walk|ins?|same|day|open|now|24|hours?|appointments?|dentistry|orthodontist|orthodontics|optometry|chiropractor|chiropractors|podiatrist|podiatry|audiologist|dermatologist)$/;
+/** A name from the map data that only says what and where ("Dentist in Oregon", "Dental Clinic"): not the business's own name (8 Dec 2026). */
+export const genericName = (name: string, city = "", region = "") => {
+  const here = new Set([...words(city), region.toLowerCase()]);
+  return words(name).every((w) => PLACES.has(w) || here.has(w) || FILLER.test(w));
+};
 const safeDecode = (s: string) => {
   try {
     return decodeURIComponent(s);

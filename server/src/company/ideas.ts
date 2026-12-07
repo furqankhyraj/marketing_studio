@@ -181,6 +181,7 @@ const HELD: [RegExp, string][] = [
   [/^(?:Automatic sending was (?:interrupted|switched off)|The agents are paused|Studio couldn't check your mailbox)/, "sending stopped before it went"],
   [/^Your signature, address or mailbox changed/, "changed after approval"],
   [/^This looks like a sole trader, not a company/, "a UK sole trader, the owner decides"],
+  [/^You held it so you could read it first$/, "the owner held it to read"],
   [/^For UK Manual Review and Send\./, "UK register didn't confirm it, the owner sends it"],
   [/^Studio only sends to UK and US businesses on its own/, "outside the UK and US"],
   [/ isn't on your list of trades for automatic emails$/, "trade not on the automatic list"],
