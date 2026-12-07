@@ -50,7 +50,7 @@ function PlanInner({ brandId }: { brandId: string }) {
 
   return (
     <div>
-      <PageHeader icon={<Wand2 className="size-5" />} title="Plan my week" subtitle={`Pick how much to post — we'll write, design and schedule it at ${brand?.name ?? "your brand"}'s best times.`} />
+      <PageHeader icon={<Wand2 className="size-5" />} title="Weekly plan" subtitle={`Pick how much to post — we'll write, design and schedule it at ${brand?.name ?? "your brand"}'s best times.`} />
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="space-y-3">
           <Counter icon={<Film className="size-5" />} label="Reels" hint="9:16 videos · best for reach" value={reels} onChange={setReels} />

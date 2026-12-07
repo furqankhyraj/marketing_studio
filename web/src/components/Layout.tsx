@@ -1,67 +1,90 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
-  Bot, Brain, CalendarDays, Check, ChevronDown, ClipboardCheck, Heart, Home, LayoutGrid, Megaphone, Menu, MessageSquareReply, Moon,
-  Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, Sparkles, Store, Sun, Wand2, X, Zap,
+  BookOpen, Bot, Brain, Building2, CalendarDays, Check, ChevronDown, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
+  MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, Store, Sun, Target, Users, Wand2, X, Zap,
 } from "lucide-react";
-import { Building2 } from "lucide-react";
 import { Instagram } from "./icons";
 import { api, mockEnabled } from "../lib/api";
 import { cx } from "../lib/format";
 import { useBrands } from "../state/brand";
 import { useTheme } from "../state/theme";
+import { isOwner, useMe } from "../state/me";
 import { AssistantLauncher } from "./chat/Assistant";
 
-type NavItem = { to: string; label: string; icon: ReactNode };
-const NAV: { group: string; items: NavItem[] }[] = [
+type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean };
+type NavGroup = { group?: string; ownerOnly?: boolean; items: NavItem[] };
+/** The menu. Groups marked ownerOnly (DouzeTech's own sales and company work) are shown to the Studio owner only. */
+export const NAV: NavGroup[] = [
   {
-    group: "Create",
     items: [
-      { to: "/", label: "Home", icon: <Home className="size-4" /> },
-      { to: "/company", label: "Company", icon: <Building2 className="size-4" /> },
-      { to: "/assistant", label: "Assistant", icon: <Sparkles className="size-4" /> },
+      { to: "/", label: "Home", icon: <Home className="size-4" />, end: true },
+      { to: "/approve", label: "Approvals", icon: <Heart className="size-4" /> },
+    ],
+  },
+  {
+    group: "Brand",
+    items: [
       { to: "/brain", label: "Brand Brain", icon: <Brain className="size-4" /> },
-      { to: "/audit", label: "Audit", icon: <ClipboardCheck className="size-4" /> },
-      { to: "/plan", label: "Plan my week", icon: <Wand2 className="size-4" /> },
+      { to: "/plan", label: "Weekly plan", icon: <Wand2 className="size-4" /> },
       { to: "/autopilot", label: "Autopilot", icon: <Rocket className="size-4" /> },
+      { to: "/styles", label: "Styles", icon: <Palette className="size-4" /> },
       { to: "/clips", label: "Clips", icon: <Scissors className="size-4" /> },
+      { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-4" /> },
+      { to: "/library", label: "Library", icon: <LayoutGrid className="size-4" /> },
+    ],
+  },
+  {
+    group: "Channels",
+    items: [
+      { to: "/instagram", label: "Instagram", icon: <Instagram className="size-4" /> },
+      { to: "/linkedin", label: "LinkedIn", icon: <Send className="size-4" /> },
+      { to: "/pinterest", label: "Pinterest", icon: <Pin className="size-4" /> },
+      { to: "/ads", label: "Meta Ads", icon: <Megaphone className="size-4" /> },
       { to: "/etsy", label: "Etsy shop", icon: <Store className="size-4" /> },
     ],
   },
   {
-    group: "Publish",
+    group: "Growth",
     items: [
-      { to: "/approve", label: "Approve", icon: <Heart className="size-4" /> },
-      { to: "/library", label: "Library", icon: <LayoutGrid className="size-4" /> },
-      { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-4" /> },
-      { to: "/styles", label: "Styles", icon: <Palette className="size-4" /> },
-    ],
-  },
-  {
-    group: "Grow",
-    items: [
-      { to: "/research", label: "Market research", icon: <Radar className="size-4" /> },
       { to: "/automations", label: "Automations", icon: <MessageSquareReply className="size-4" /> },
-      { to: "/instagram", label: "Instagram", icon: <Instagram className="size-4" /> },
-      { to: "/ads", label: "Meta Ads", icon: <Megaphone className="size-4" /> },
-      { to: "/linkedin", label: "LinkedIn", icon: <Send className="size-4" /> },
-      { to: "/pinterest", label: "Pinterest", icon: <Pin className="size-4" /> },
+      { to: "/audit", label: "Audit", icon: <ClipboardCheck className="size-4" /> },
+      { to: "/research", label: "Market research", icon: <Radar className="size-4" /> },
     ],
   },
   {
-    group: "Setup",
+    group: "Sales",
+    ownerOnly: true,
     items: [
-      { to: "/claude", label: "Use in Claude", icon: <Bot className="size-4" /> },
+      { to: "/company/outreach", label: "Outreach", icon: <Target className="size-4" /> },
+      { to: "/company/email", label: "Mailbox", icon: <Mail className="size-4" /> },
+      { to: "/company/ebooks", label: "E-books", icon: <BookOpen className="size-4" /> },
+    ],
+  },
+  {
+    group: "Company",
+    ownerOnly: true,
+    items: [
+      { to: "/company", label: "Task board", icon: <Building2 className="size-4" />, end: true },
+      { to: "/company/team", label: "Team", icon: <Users className="size-4" /> },
+      { to: "/company/ideas", label: "Ideas", icon: <Lightbulb className="size-4" /> },
+      { to: "/company/github", label: "GitHub", icon: <GitBranch className="size-4" /> },
+    ],
+  },
+  {
+    group: "Admin",
+    items: [
       { to: "/settings", label: "Settings", icon: <Settings className="size-4" /> },
+      { to: "/claude", label: "Connect to Claude", icon: <Bot className="size-4" /> },
     ],
   },
 ];
-const MOBILE_TABS: NavItem[] = [
-  { to: "/", label: "Home", icon: <Home className="size-5" /> },
-  { to: "/company", label: "Company", icon: <Building2 className="size-5" /> },
-  { to: "/approve", label: "Approve", icon: <Heart className="size-5" /> },
-  { to: "/library", label: "Library", icon: <LayoutGrid className="size-5" /> },
+export const navFor = (owner: boolean) => NAV.filter((g) => owner || !g.ownerOnly);
+const mobileTabs = (owner: boolean): NavItem[] => [
+  { to: "/", label: "Home", icon: <Home className="size-5" />, end: true },
+  { to: "/approve", label: "Approvals", icon: <Heart className="size-5" /> },
   { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-5" /> },
+  owner ? { to: "/company/outreach", label: "Outreach", icon: <Target className="size-5" /> } : { to: "/library", label: "Library", icon: <LayoutGrid className="size-5" /> },
 ];
 
 export function Logo({ compact }: { compact?: boolean }) {
@@ -72,8 +95,7 @@ export function Logo({ compact }: { compact?: boolean }) {
       </div>
       {!compact && (
         <div className="leading-tight">
-          <div className="text-sm font-bold tracking-tight">Social MCP Studio</div>
-          <div className="text-[11px] text-zinc-500 dark:text-zinc-400">AI social autopilot</div>
+          <div className="text-sm font-bold tracking-tight">Studio</div>
         </div>
       )}
     </div>
@@ -81,17 +103,18 @@ export function Logo({ compact }: { compact?: boolean }) {
 }
 
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
+  const owner = isOwner(useMe());
   return (
-    <nav className="flex flex-col gap-5">
-      {NAV.map((g) => (
-        <div key={g.group}>
-          <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{g.group}</div>
+    <nav className="flex flex-col gap-5" aria-label="Main">
+      {navFor(owner).map((g, gi) => (
+        <div key={g.group ?? gi}>
+          {g.group && <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{g.group}</div>}
           <div className="flex flex-col gap-0.5">
             {g.items.map((it) => (
               <NavLink
                 key={it.to}
                 to={it.to}
-                end={it.to === "/"}
+                end={it.end}
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cx(
@@ -218,6 +241,7 @@ export function Layout() {
   const { theme, toggle } = useTheme();
   const loc = useLocation();
   const mock = mockEnabled();
+  const owner = isOwner(useMe());
   useEffect(() => setDrawer(false), [loc.pathname]);
 
   return (
@@ -229,15 +253,6 @@ export function Layout() {
         </div>
         <div className="mt-7 flex-1 overflow-y-auto">
           <SideNav />
-        </div>
-        <div className="mt-4 rounded-2xl bg-gradient-to-br from-violet-50 to-pink-50 p-3.5 text-xs text-zinc-700 dark:from-violet-950/50 dark:to-pink-950/30 dark:text-zinc-300">
-          <div className="mb-1 flex items-center gap-1.5 font-semibold">
-            <Sparkles className="size-3.5 text-fuchsia-500" /> Drive it from Claude
-          </div>
-          Connect the MCP server and ask Claude to plan, edit and approve posts for you.
-          <NavLink to="/claude" className="mt-2 block font-semibold text-violet-700 dark:text-violet-300">
-            Set it up →
-          </NavLink>
         </div>
       </aside>
 
@@ -293,12 +308,12 @@ export function Layout() {
 
       {/* Mobile bottom tabs */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95">
-        <div className="grid grid-cols-6">
-          {MOBILE_TABS.map((t) => (
+        <div className="grid grid-cols-5">
+          {mobileTabs(owner).map((t) => (
             <NavLink
               key={t.to}
               to={t.to}
-              end={t.to === "/"}
+              end={t.end}
               className={({ isActive }) => cx("flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium", isActive ? "text-violet-600 dark:text-violet-300" : "text-zinc-500")}
             >
               {t.icon}

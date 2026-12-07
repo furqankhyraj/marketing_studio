@@ -139,7 +139,7 @@ export default function Home() {
               AI that runs your <span className="brand-text">social media</span>
             </h1>
             <p className="mt-4 max-w-xl text-lg text-zinc-600 dark:text-zinc-400">
-              Drop in a few photos and tell us what you do. Social MCP Studio learns your brand, audits your account, makes the reels, and posts them — you just swipe yes.
+              Add a few photos and say what you do. Studio learns your brand, checks your account and makes your reels. You approve each one before it posts.
             </p>
             <ul className="mt-8 hidden space-y-4 lg:block">
               {STEPS.map((s) => (

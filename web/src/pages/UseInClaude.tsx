@@ -27,7 +27,7 @@ export default function UseInClaude() {
 
   return (
     <div>
-      <PageHeader icon={<Bot className="size-5" />} title="Use in Claude" subtitle="Drive Social MCP Studio from Claude Desktop — plan, write, edit and approve posts by chatting." />
+      <PageHeader icon={<Bot className="size-5" />} title="Connect to Claude" subtitle="Run Studio from Claude Desktop and handle your posts in a chat." />
       <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
         <div className="space-y-6">
           <Card className="p-6">
