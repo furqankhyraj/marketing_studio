@@ -196,7 +196,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
   } catch (e: any) {
     if (e instanceof WaitError) {
       change(l.id, { autoAt: l.autoAt, forDay: l.forDay }); // the agents' limit is used up: the lead keeps its turn
-      wait = now + 30 * 60_000;
+      wait = e.until && e.until > now ? e.until + 60_000 : now + 30 * 60_000; // the limit's own reset time, when Claude says it
       lastWait = { why: String(e.message), until: wait };
       return;
     }

@@ -111,9 +111,28 @@ export const dailyLimit = () => {
 /** The limit (or the Claude subscription) is used up, or the owner paused the agents: the job waits, it hasn't failed. */
 export class WaitError extends Error {
   reason: "budget" | "paused" | "usage";
-  constructor(reason: "budget" | "paused" | "usage", msg: string) {
+  until?: number; // when it can be tried again, if known
+  constructor(reason: "budget" | "paused" | "usage", msg: string, until?: number) {
     super(msg);
     this.reason = reason;
+    this.until = until;
+  }
+}
+/** When a Claude limit resets, from its message, like "resets 1pm (UTC)" or "resets 3:30am (Asia/Karachi)". The next such time, or undefined. */
+export function resetsAt(said: string, now = Date.now()): number | undefined {
+  const m = /resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(?:\s*\(([\w/+-]+)\))?/i.exec(said);
+  if (!m) return;
+  const want = ((Number(m[1]) % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0)) * 60 + Number(m[2] ?? 0);
+  let f: Intl.DateTimeFormat;
+  try {
+    f = new Intl.DateTimeFormat("en-GB", { timeZone: m[4] ?? "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  } catch {
+    return;
+  }
+  const start = now - (now % 60_000) + 60_000;
+  for (let t = start; t < start + 86400_000; t += 60_000) {
+    const [h, mi] = f.format(t).split(":").map(Number);
+    if (h * 60 + mi === want) return t;
   }
 }
 /** Hold the most a call could cost before making it, so parallel runs can't overspend together. Returns the hold's id. */

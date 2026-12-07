@@ -13,7 +13,7 @@ import { getSettings, secrets } from "../db.ts";
 import { cliPath } from "../llm.ts";
 import { webTools } from "../web/tools.ts";
 import type { AgentJob } from "./agent.ts";
-import { httpErr, paused, reserve, runCost, settle, WaitError } from "./store.ts";
+import { httpErr, paused, reserve, resetsAt, runCost, settle, WaitError } from "./store.ts";
 
 const RUN_USD = 1; // most one run may use, counted at API prices
 const RUN_MS = 30 * 60_000;
@@ -175,7 +175,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
   const said = String(result?.result ?? err).slice(0, 300);
   if (result?.subtype === "error_max_budget_usd") throw httpErr(502, "The agent used its allowance for one run without finishing");
   if (result?.is_error || !result) {
-    if (result?.api_error_status === 429 || /\b(usage|session|weekly|rate) limit|hit your .*limit/i.test(said)) throw new WaitError("usage", "Your Claude subscription has reached its usage limit");
+    if (result?.api_error_status === 429 || /\b(usage|session|weekly|rate) limit|hit your .*limit/i.test(said)) throw new WaitError("usage", "Your Claude subscription has reached its usage limit", resetsAt(said));
     if (result?.api_error_status === 401 || /authenticat|invalid.*token|log ?in/i.test(said)) throw httpErr(401, "Claude didn't accept the subscription token. Run `claude setup-token` and save the new one in Settings");
     throw Object.assign(httpErr(502, `Claude Code stopped: ${said || "no answer"}`), { temporary: true });
   }

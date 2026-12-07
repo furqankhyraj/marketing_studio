@@ -133,3 +133,12 @@ test("the real Claude Code CLI finds the tools and hands in work", { skip: !proc
     api.closeAllConnections();
   }
 });
+
+test("a used-up subscription's message says when it resets", () => {
+  const now = Date.parse("2026-12-07T09:26:00Z");
+  assert.equal(S.resetsAt("You've hit your limit · resets 1pm (UTC)", now), Date.parse("2026-12-07T13:00:00Z"));
+  assert.equal(S.resetsAt("resets 3:30am (Asia/Karachi)", now), Date.parse("2026-12-07T22:30:00Z")); // tomorrow 03:30 in Karachi
+  assert.equal(S.resetsAt("resets 9am (UTC)", now), Date.parse("2026-12-08T09:00:00Z")); // already past today
+  assert.equal(S.resetsAt("Your Claude subscription has reached its usage limit", now), undefined);
+  assert.equal(S.resetsAt("resets 1pm (Not/AZone)", now), undefined);
+});
