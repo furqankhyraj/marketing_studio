@@ -163,7 +163,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
   const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
   const list = all("new")
-    .filter((l) => usable.is(l) && !l.readyAt && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
+    .filter((l) => usable.is(l) && !l.readyAt && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < MX_RETRY_MS) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
     .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
   const b = booked();
   const tried = new Set<string>();
@@ -187,7 +187,7 @@ async function sendDue(now: number) {
   if (!l) return;
   const domain = mailDomain(l.email);
   if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
-  if (domain && !(await mailDns.takes(domain))) return void change(l.id, { ...NOT_READY, skip: NO_MAIL });
+  if (domain && (await mailDns.takes(domain)) === "no") return void change(l.id, { ...NOT_READY, skip: NO_MAIL });
   await release({ ...l, readyAt: undefined, sendAt: undefined }, undefined, now);
 }
 let sendBusy = false;
@@ -397,29 +397,69 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   }
 }
 /** Writes and checks one lead's email for a sending day. It passes: ready, with a send time. It doesn't: held for the owner, as before. */
-export const NO_MAIL = "Its email address's domain doesn't take email, so it would bounce";
-/** Whether a domain takes email: its MX records, or an address record when it has none (RFC 5321). Only a clear "no" counts: a slow or failing lookup says yes. */
+export const NO_MAIL = "Their mail server doesn't exist, so the email would bounce";
+export const NO_DNS = "Couldn't check their mail server after 3 tries";
+const GONE = ["ENOTFOUND", "ENODATA"]; // a clear "no"; anything else (a timeout, a failing server) is "unsure"
+type Takes = "yes" | "no" | "unsure";
+async function hostUp(host: string): Promise<Takes> {
+  const one = (f: () => Promise<string[]>): Promise<Takes> => f().then((a) => (a.length ? "yes" : "no"), (e) => (GONE.includes(e?.code) ? "no" : "unsure"));
+  const v4 = await one(() => dnsp.resolve4(host));
+  if (v4 === "yes") return v4;
+  const v6 = await one(() => dnsp.resolve6(host));
+  return v6 === "yes" ? v6 : v4 === "unsure" || v6 === "unsure" ? "unsure" : "no";
+}
+/** Whether a domain takes email: at least one of its mail servers (MX) has an address. No MX at all is a "no" too, to be safe (7 Dec 2026). No SMTP probing. */
 export const mailDns = {
-  takes: async (domain: string): Promise<boolean> => {
+  takes: async (domain: string): Promise<Takes> => {
+    let mx: { exchange: string }[];
     try {
-      const mx = await dnsp.resolveMx(domain);
-      if (mx.some((m) => m.exchange && m.exchange !== ".")) return true;
-      if (mx.length) return false; // a "null MX": the domain says it takes no email
+      mx = await dnsp.resolveMx(domain);
     } catch (e: any) {
-      if (!["ENOTFOUND", "ENODATA"].includes(e?.code)) return true;
+      return GONE.includes(e?.code) ? "no" : "unsure";
     }
-    try {
-      return (await dnsp.resolve4(domain)).length > 0;
-    } catch (e: any) {
-      return !["ENOTFOUND", "ENODATA"].includes(e?.code);
+    const hosts = mx.map((m) => m.exchange).filter((h) => h && h !== ".");
+    let unsure = false;
+    for (const h of hosts) {
+      const r = await hostUp(h);
+      if (r === "yes") return r;
+      if (r === "unsure") unsure = true;
     }
+    return unsure ? "unsure" : "no"; // every mail server it lists is gone: today's two bounces were these
   },
 };
+const MX_TRIES = 3;
+const MX_RETRY_MS = 3 * 3600_000;
+/** Checks one lead's mail server and keeps the answer: true when it may be written to. */
+async function mxOk(l: Lead, now = Date.now()): Promise<boolean> {
+  if (l.mx?.ok) return true;
+  const domain = mailDomain(l.email);
+  if (!domain) return false;
+  const r = await mailDns.takes(domain);
+  if (r === "yes") return change(l.id, { mx: { at: nowIso(), ok: true } }), true;
+  if (r === "no") return change(l.id, { mx: { at: nowIso(), ok: false }, skip: NO_MAIL }), false;
+  const tries = (l.mx?.tries ?? 0) + 1;
+  change(l.id, { mx: { at: new Date(now).toISOString(), tries }, ...(tries >= MX_TRIES ? { skip: NO_DNS } : {}) });
+  return false;
+}
+let mxBusy = false;
+/** Checks the waiting leads' mail servers ahead of time, a batch a minute: no Claude, no cost. */
+export async function mxTick(now = Date.now()) {
+  if (mxBusy) return;
+  mxBusy = true;
+  try {
+    const due = all("new").filter((l) => usable.is(l) && !l.mx?.ok && !(l.mx?.tries && now - Date.parse(l.mx.at) < MX_RETRY_MS)).slice(0, 40);
+    let gone = 0;
+    for (const l of due) if (!(await mxOk(l, now)) && get(l.id).skip === NO_MAIL) gone++;
+    if (gone) say(undefined, WHO, `Skipped ${gone} lead${gone === 1 ? "" : "s"} whose mail server doesn't exist, so nothing bounces`, "info");
+  } finally {
+    mxBusy = false;
+  }
+}
 async function write(l: Lead, day: string) {
   change(l.id, { autoAt: nowIso(), forDay: day, warning: undefined });
   const domain = mailDomain(l.email);
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
-  if (domain && !(await mailDns.takes(domain))) return void change(l.id, { skip: NO_MAIL }); // free, before any Claude run
+  if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
   const r = await prepare(l);
   if ("skip" in r) return void change(l.id, { skip: r.skip });
   failed = 0;

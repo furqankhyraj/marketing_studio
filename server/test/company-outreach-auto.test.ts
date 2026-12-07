@@ -37,7 +37,7 @@ const M = await import("../src/company/mailbox.ts");
 const O = await import("../src/company/outreach.ts");
 const A = await import("../src/company/outreach-auto.ts");
 const noMail = new Set<string>(); // made-up domains that take no email
-A.mailDns.takes = async (d) => !noMail.has(d); // no DNS in tests
+A.mailDns.takes = async (d) => (noMail.has(d) ? "no" : "yes"); // no DNS in tests
 const S = await import("../src/company/lead-site.ts");
 const P = await import("../src/company/lead-source.ts");
 const { net } = await import("../src/web/read.ts");
@@ -268,6 +268,8 @@ test("bounces, complaints and refusals stop it, and a no opts the lead out at on
   assert.equal(O.outreachSettings().auto, true);
   await arrives({ from: "mailer-daemon@example.test", subject: "Delayed", text: "452 4.2.2 mailbox full: info@papa.example" }); // soft: doesn't count
   await bounce("info@kilo.example");
+  assert.equal(M.barred("info@kilo.example"), true); // a hard bounce: never written to again
+  assert.equal(M.barred("info@papa.example"), false); // a soft one may still arrive
   assert.match(O.outreachSettings().stopped!, /^3 emails came back today, before 20 had gone out$/); // under 20 sent today: 3 is enough
   on();
   for (let i = 0; i < 20; i++) O.put({ ...O.get(add({ name: `Test Sent ${i}`, email: `sent${i}@sample.example` })), state: "sent", triedAt: new Date().toISOString(), sentAt: new Date().toISOString(), messageId: `<test-${i}@example.test>` });
@@ -568,6 +570,20 @@ test("a lead whose email domain takes no email is skipped before anything is wri
   api.mail = old;
   assert.equal(O.get(id).skip, A.NO_MAIL);
   assert.equal(asked, 0); // no Claude run was spent on it
+  // the pool is checked ahead of time; a lookup that times out is tried again later, and skipped after 3 tries
+  noMail.add("gonemail.example");
+  const gone = lead("Gonemail Eyes");
+  const slow = lead("Slowdns Eyes");
+  const takes = A.mailDns.takes;
+  A.mailDns.takes = async (d) => (d === "slowdns.example" ? "unsure" : takes(d));
+  await A.mxTick();
+  assert.equal(O.get(gone).skip, A.NO_MAIL);
+  assert.deepEqual([O.get(slow).skip, O.get(slow).mx?.tries], [undefined, 1]);
+  await A.mxTick(); // too soon: not tried again
+  assert.equal(O.get(slow).mx?.tries, 1);
+  for (let i = 0; i < 2; i++) await A.mxTick(Date.now() + (i + 1) * 4 * 3600_000);
+  assert.equal(O.get(slow).skip, A.NO_DNS);
+  A.mailDns.takes = takes;
   noMail.clear();
   O.saveOutreach({ auto: false });
 });

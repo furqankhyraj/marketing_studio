@@ -209,6 +209,7 @@ export interface Lead {
   email: string;
   phone: string;
   company: string;              // UK: how we know it's a registered company (the Companies House register has the last word)
+  mx?: { at: string; ok?: boolean; tries?: number }; // its email domain has a mail server that exists: checked before any Claude run
   ukCheck?: { at: string; ok?: boolean; no?: string; tries?: number }; // UK: the register check. ok = an active ltd, plc or llp: only then emailed
   region?: string;              // US state, like "OH": decides the time zone
   found: string;

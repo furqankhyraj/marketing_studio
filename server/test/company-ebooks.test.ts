@@ -18,7 +18,7 @@ const M = await import("../src/company/mailbox.ts");
 const O = await import("../src/company/outreach.ts");
 const A = await import("../src/company/outreach-auto.ts");
 const noMail = new Set<string>(); // made-up domains that take no email
-A.mailDns.takes = async (d) => !noMail.has(d); // no DNS in tests
+A.mailDns.takes = async (d) => (noMail.has(d) ? "no" : "yes"); // no DNS in tests
 const E = await import("../src/company/ebooks.ts");
 const { approve, pendingApprovals, reject } = await import("../src/approvals.ts");
 const R = await import("../src/company/ebook-orders.ts");

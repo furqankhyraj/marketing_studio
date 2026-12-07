@@ -173,9 +173,9 @@ test("a reply is matched to its lead; a no from a colleague stops both addresses
   const id = of("Sample Dental").messageId!;
   api.mail = () => ({ sort: "reply", why: "Asks", stop: "no", reply: "Hi,\n\nSure." });
   server.add(mail({ from: "Desk <hello@dental.example>", subject: "Away", text: "We're closed", head: `In-Reply-To: ${id}\nAuto-Submitted: auto-replied` }));
-  server.add(mail({ from: "MAILER-DAEMON@example.test", subject: "Undelivered", text: "Couldn't deliver to hello@dental.example" }));
+  server.add(mail({ from: "MAILER-DAEMON@example.test", subject: "Undelivered", text: "Couldn't deliver to hello@dental.example yet: mailbox full, we will try again later" }));
   await checkMail();
-  assert.equal(of("Sample Dental").state, "sent");
+  assert.equal(of("Sample Dental").state, "sent"); // a soft bounce: a hard one bars the address (company-outreach-auto test)
   assert.match(of("Sample Dental").warning!, /came back/);
   server.add(mail({ from: "Pat <pat@dental.example>", subject: "Re: Online booking", text: "How does it work?", head: `In-Reply-To: ${id}` }));
   await checkMail();

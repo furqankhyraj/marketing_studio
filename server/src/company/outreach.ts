@@ -24,7 +24,7 @@ const WHO = "Outreach";
 const BOUNCE_MIN = 20; // emails sent today before the bounce share counts
 const BOUNCE_SHARE = 0.05; // more of today's emails than this coming back stops automatic sending
 const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
-const jitter = () => 25_000 + Math.floor(Math.random() * 15_000);
+const jitter = () => 20_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
 let gap = GAP_MS;
 const MAX_A_DAY = 100; // the owner's number, 5 Dec 2026
 const PAGE = 100;
@@ -510,6 +510,8 @@ onAutoReply(
   () => (paused() ? "Studio is paused" : outreachSettings().auto ? undefined : outreachSettings().stopped ? `Automatic sending stopped (${outreachSettings().stopped})` : "Automatic sending is switched off"),
   (m) => ((l) => !!l && officeHours(Date.now(), zonesOf(l)))(all().find((x) => x.email && x.email === m.lead?.email)),
 );
+// emails that came back before every hard bounce was barred (7 Dec 2026)
+for (const l of all()) if (l.hardBounce && l.email && !barred(l.email)) barAddress(l.email, "The email came back: this address doesn't work");
 onNewMail((m: Mail) => {
   const sent = all().filter((l) => l.messageId);
   if (/feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? m.text : ""}`)) stopAuto("Someone reported an email as spam");
@@ -518,6 +520,7 @@ onNewMail((m: Mail) => {
     if (!l) return;
     const hard = !/\b4\.\d{1,3}\.\d{1,3}\b|\b4[25]\d\b|temporar|try again later|mailbox (?:is )?full|over quota|deferred/i.test(m.text); // a soft bounce may still arrive later
     change(l.id, { bouncedAt: nowIso(), ...(hard ? { hardBounce: true } : {}), warning: "The email came back: this address may not work" });
+    if (hard) barAddress(l.email!, "The email came back: this address doesn't work"); // never written to again
     if (/\b5\.7\.\d|black ?list|block ?list|blocked|reputation|\bspam\b/i.test(m.text)) stopAuto(`${l.name}'s mail server refused the email as unwanted`);
     else if (hard) {
       // more than 5% of today's emails came back, once at least 20 went out (owner, 7 Dec 2026)
