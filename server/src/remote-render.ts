@@ -133,7 +133,10 @@ export function registerWorkerRoutes(app: Express) {
     if (!db.getPost(id)) throw httpErr(404, "Post not found");
     const rel = String(req.query.path ?? "").replace(/\\/g, "/");
     if (!rel.startsWith(`renders/${id}/`)) throw httpErr(400, "Files of a job go under its own render folder");
-    const size = await receiveFile(req, safeJoin(DATA_DIR, rel));
+    const abs = safeJoin(DATA_DIR, rel);
+    // checked again after resolving, so "renders/<id>/../<other>/" can't write into another post's folder
+    if (!abs.startsWith(path.resolve(DATA_DIR, "renders", id) + path.sep)) throw httpErr(400, "Files of a job go under its own render folder");
+    const size = await receiveFile(req, abs);
     res.json({ ok: true, size });
   });
 
