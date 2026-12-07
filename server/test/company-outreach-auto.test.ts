@@ -918,3 +918,11 @@ test("the queue says why nothing is being written", async () => {
   db.setSetting("companyPaused", "false");
   O.saveOutreach({ auto: false });
 });
+
+test("a lead with a free email address (gmail and the like) gets its mail server checked, so it isn't picked again every minute", async () => {
+  mock.timers.setTime(Date.parse("2026-12-22T15:00:00Z"));
+  sites["zebra.example"] = page("Zebra Eyes");
+  const id = lead("Zebra Eyes", { email: "zebraeyes.test@gmail.com" });
+  await A.mxTick();
+  assert.equal(O.get(id).mx?.ok, true);
+});

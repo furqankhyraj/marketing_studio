@@ -465,8 +465,8 @@ const MX_RETRY_MS = 3 * 3600_000;
 /** Checks one lead's mail server and keeps the answer: true when it may be written to. */
 async function mxOk(l: Lead, now = Date.now()): Promise<boolean> {
   if (l.mx?.ok) return true;
-  const domain = mailDomain(l.email);
-  if (!domain) return false;
+  const domain = l.email.split("@")[1]?.toLowerCase(); // the address's own domain, a gmail.com or hotmail.com one too
+  if (!domain) return void change(l.id, { skip: "Its email address has no domain" }), false;
   const r = await mailDns.takes(domain);
   if (r === "yes") return change(l.id, { mx: { at: nowIso(), ok: true } }), true;
   if (r === "no") return change(l.id, { mx: { at: nowIso(), ok: false }, skip: NO_MAIL }), false;
