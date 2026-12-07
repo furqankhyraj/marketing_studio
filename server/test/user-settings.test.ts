@@ -121,6 +121,29 @@ test("clearing a value brings the company value back", async () => {
 });
 
 
+test("the company token and API key are sealed when saved, and old plain ones are sealed in place without changing", () => {
+  const raw = (k: string) => (db.db.prepare("SELECT value FROM settings WHERE key = ?").get(k) as { value: string }).value;
+  assert.ok(raw("claudeOauthToken").startsWith("sealed:") && !raw("claudeOauthToken").includes("COMP"));
+  assert.equal(db.outsideUser(() => db.secrets.claudeOauth()), COMPANY);
+  const KEY = `sk-ant-api03-${"k".repeat(30)}KEYZ`;
+  db.db.prepare("INSERT INTO settings(key, value) VALUES('anthropicApiKey', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(KEY); // saved before sealing existed
+  assert.deepEqual(db.sealCompanySecrets(), ["anthropicApiKey"]);
+  assert.ok(!raw("anthropicApiKey").includes("KEYZ"));
+  assert.equal(db.outsideUser(() => db.anthropicKey()), KEY);
+  assert.deepEqual(db.sealCompanySecrets(), []); // nothing left to do
+  db.db.prepare("UPDATE settings SET value = 'sealed:bm90LWEtcmVhbC1ibG9i' WHERE key = 'anthropicApiKey'").run(); // sealed with another server's key
+  assert.equal(db.outsideUser(() => db.anthropicKey()), undefined);
+  assert.ok(logged.some((l) => l.includes("anthropicApiKey can't be opened")));
+  db.setSetting("anthropicApiKey", undefined);
+  // the owner's own token, which is the company's (e114ce1): sealed at rest, real last 4 on the settings page, the Writer reads it
+  U.updateFor(OWNER.id, { claudeOauthToken: TOKEN_B });
+  assert.ok(raw("claudeOauthToken").startsWith("sealed:") && !raw("claudeOauthToken").includes("TSTB"));
+  assert.deepEqual(U.viewFor(OWNER.id).claudeOauthToken, { set: true, last4: "TSTB" });
+  assert.equal(db.outsideUser(() => db.companyView(() => db.secrets.claudeOauth())), TOKEN_B);
+  assert.ok(!logged.some((l) => l.includes("TSTB") || l.includes("KEYZ")));
+  db.setSetting("claudeOauthToken", COMPANY);
+});
+
 test("a brand job whose owner and company have no Claude token says so in its Health row", async () => {
   const J = await import("../src/core/jobs.ts");
   const saved = db.getSetting("claudeOauthToken");
@@ -136,5 +159,5 @@ test("a brand job whose owner and company have no Claude token says so in its He
 });
 
 test("no token ever reaches the log", () => {
-  for (const line of logged) for (const t of [TOKEN_A, TOKEN_B, COMPANY]) assert.ok(!line.includes(t), line);
+  for (const line of logged) for (const t of [TOKEN_A, TOKEN_B, COMPANY, "KEYZ"]) assert.ok(!line.includes(t), line);
 });

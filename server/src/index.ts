@@ -47,6 +47,7 @@ const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤
 app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$|^\/api\/company\/mail\/send$|^\/mcp$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next)); // email attachments come as base64 too, also through /mcp
 app.use(ownershipGuard); // hosted: every brand / post / job id a request names must belong to the caller
 registerAccountRoutes(app, HOSTED); // /api/me, personal tokens, and the owner's team page
+for (const k of db.sealCompanySecrets()) console.log(`[settings] the company ${k} is now stored encrypted`); // once, for keys saved before this
 registerUserSettingsRoutes(app); // /api/me/settings: each login's own Claude token, keys and defaults
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
 app.use((req, _res, next) => {

@@ -6,6 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { DB_PATH, DEFAULT_MODEL, IG_REDIRECT_URI } from "./config.ts";
 import { capHashtags } from "./hashtags.ts";
+import { seal, unseal } from "./vault.ts";
 import type { Brand, Asset, Audit, Post, Automation, CommentLog, Settings, PostEvent } from "../../shared/types.ts";
 
 export const db = new DatabaseSync(DB_PATH);
@@ -71,15 +72,56 @@ export interface ServerSettings extends Settings {
 }
 
 let readSetting: ReturnType<typeof db.prepare> | undefined; // prepared once: settings are read very often
-export function getSetting(key: string): string | undefined {
+// the company's Claude token and API key are kept sealed (vault.ts): see settingValue()
+const SEALED = "sealed:";
+const SEALED_SETTINGS = new Set(["claudeOauthToken", "anthropicApiKey"]);
+/** The value as stored: a sealed key stays sealed. Only this file and sealCompanySecrets need it. */
+function rawSetting(key: string): string | undefined {
   const r = (readSetting ??= db.prepare("SELECT value FROM settings WHERE key = ?")).get(key) as Row | undefined;
   return r?.value ?? undefined;
+}
+/** A setting's value. The company's Claude token and API key are stored sealed and come back opened, so every reader
+ *  gets the real value without knowing they are encrypted. */
+export function getSetting(key: string): string | undefined {
+  return SEALED_SETTINGS.has(key) ? settingValue(key) : rawSetting(key);
 }
 export function setSetting(key: string, value: string | undefined | null) {
   if (key === "timezone") tz = undefined;
   if (value === undefined || value === null || value === "") db.prepare("DELETE FROM settings WHERE key = ?").run(key);
-  else
+  else {
+    if (SEALED_SETTINGS.has(key) && !value.startsWith(SEALED)) value = SEALED + seal(value);
     db.prepare("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  }
+}
+// ---------- the company's Claude token and API key: encrypted in the database (vault.ts), opened only when used ----------
+const unreadable = new Set<string>();
+/** A setting that may be sealed. One that can't be opened (the server key changed) reads as not set, with one warning
+ *  that names the setting and never its value. */
+function settingValue(key: string): string | undefined {
+  const raw = rawSetting(key);
+  if (!raw || !raw.startsWith(SEALED)) return raw;
+  try {
+    return unseal(raw.slice(SEALED.length));
+  } catch {
+    if (!unreadable.has(key)) console.warn(`[settings] the company ${key} can't be opened with this server's key: enter it again in Settings`);
+    unreadable.add(key);
+    return undefined;
+  }
+}
+/** Seals company keys still stored as plain text (from before they were encrypted). The value itself doesn't change. */
+export function sealCompanySecrets(): string[] {
+  const done: string[] = [];
+  for (const k of SEALED_SETTINGS) {
+    const raw = rawSetting(k);
+    if (!raw || raw.startsWith(SEALED)) continue;
+    setSetting(k, raw);
+    if (settingValue(k) !== raw) {
+      db.prepare("UPDATE settings SET value = ? WHERE key = ?").run(raw, k); // couldn't read it back: leave it as it was
+      continue;
+    }
+    done.push(k);
+  }
+  return done;
 }
 // ---------- per-user values ----------
 // A signed-in person can keep their own Claude token, keys and defaults (core/user-settings.ts fills in this resolver).
