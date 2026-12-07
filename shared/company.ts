@@ -217,7 +217,7 @@ export interface Lead {
   stage?: Stage;                // where it is in outreach, kept up to date on every save
   log?: StageStep[];            // the stages it went through, newest last
   mx?: { at: string; ok?: boolean; tries?: number }; // its email domain has a mail server that exists: checked before any Claude run
-  ukCheck?: { at: string; ok?: boolean; no?: string; tries?: number }; // UK: the register check. ok = an active ltd, plc or llp: only then emailed
+  ukCheck?: { at: string; ok?: boolean; no?: string; tries?: number; why?: string }; // UK: the register check. ok = an active ltd, plc or llp: only then emailed automatically. ok false: the owner reads it and sends it, why says what the register showed
   region?: string;              // US state, like "OH": decides the time zone
   found: string;
   offer: string;
@@ -333,7 +333,10 @@ export interface OutreachView {
   settings: OutreachSettings;
   sentToday: number;
   problem?: string;             // why nothing can be sent
+  ukManual: UkManual[];         // UK emails the register didn't confirm, written and checked, for the owner to read and send
 }
+/** A card in "UK Manual Review and Send". */
+export interface UkManual { id: string; name: string; email: string; website: string; why: string; subject: string; body: string; text: string; contentHash: string; state: LeadState; warning?: string }
 export interface MailSettings {
   address: string;
   name: string;

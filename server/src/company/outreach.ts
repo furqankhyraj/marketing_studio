@@ -4,7 +4,7 @@
 // - Each lead gets one email. Only an e-book idea gets a follow-up, and only one.
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, Stage, StageBy } from "../../../shared/company.ts";
+import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -52,7 +52,7 @@ export function stageOf(l: Lead): Stage {
   return usable.is(l) ? "checked" : "found";
 }
 const stageBy = (s: Stage, l: Lead): StageBy =>
-  s === "found" ? "Finder" : s === "checked" ? "Checker" : s === "written" ? "Writer" : s === "booked" || s === "sent" ? "Scheduler" : s === "replied" ? "Mailbox" : s === "held" ? (l.heldAt ? "Writer" : "You") : l.autoAt ? "Writer" : "Checker";
+  s === "found" ? "Finder" : s === "checked" ? "Checker" : s === "written" ? "Writer" : s === "booked" || s === "sent" ? (l.state !== "new" && !l.auto ? "You" : "Scheduler") : s === "replied" ? "Mailbox" : s === "held" ? (l.heldAt ? "Writer" : "You") : l.autoAt ? "Writer" : "Checker";
 const stageWhy = (s: Stage, l: Lead): string | undefined => (s === "dropped" ? l.skip ?? (l.email && barred(l.email) ? "Asked not to be emailed" : undefined) : s === "held" ? l.heldWhy : s === "found" ? l.warning : undefined);
 /** Once, after a restart: leads saved before stages existed get theirs (outreach-auto.ts calls it once its checks are set). */
 export function sortStages() {
@@ -130,12 +130,16 @@ export function stopped(l: Lead): string | undefined {
   if (!l.email) return "No email address";
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.sale) return "Already bought from you";
-  if (l.country === "UK" && !l.ukCheck?.ok) return "Not confirmed yet as an active company on the UK register"; // checked automatically (uk-register.ts)
+  if (l.country === "UK" && l.ukCheck?.ok === undefined) return "Not confirmed yet as an active company on the UK register"; // checked automatically (uk-register.ts)
 }
 /** Studio doesn't send these itself. The owner may, after reading the email and this reason (owner, 7 Dec 2026). */
 export function ownerRule(l: Lead): string | undefined {
+  if (ukManual(l)) return `For ${UK_MANUAL}. ${l.ukCheck!.why ?? "The UK company register didn't confirm it as an active company"}`;
   if (l.country !== "UK" && l.country !== "US") return "Studio only sends to UK and US businesses on its own. It doesn't know the rules for other countries yet.";
 }
+/** UK leads the register didn't confirm: written and checked like the others, then only the owner sends them (owner, 8 Dec 2026). */
+export const UK_MANUAL = "UK Manual Review and Send";
+export const ukManual = (l: Lead) => l.country === "UK" && l.ukCheck?.ok === false;
 /** Not sent automatically. */
 export const blocked = (l: Lead): string | undefined => stopped(l) ?? ownerRule(l);
 /** What stops a send the owner approved, and what stops an automatic one. */
@@ -236,8 +240,14 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
-    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
+}
+function forUkManual(every: Lead[]): UkManual[] {
+  return every
+    .filter((l) => ukManual(l) && !l.follow && (l.state === "drafted" || l.state === "approved" || l.state === "sending"))
+    .sort((a, b) => (a.heldAt ?? a.at).localeCompare(b.heldAt ?? b.at))
+    .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning }));
 }
 /** Set by outreach-auto.ts. */
 export const usable: { is: (l: Lead) => boolean } = { is: () => false };
@@ -496,6 +506,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
         error = undefined;
         gap = jitter();
         change(l.id, { state: "sent", sentAt: nowIso(), sentText, approved: undefined });
+        if (!l.auto) say(undefined, WHO, `Sent the email you approved to ${l.name}`, "done");
       } catch (e: any) {
         if (started) {
           change(l.id, { state: "drafted", approved: undefined, auto: undefined, warning: `It may not have gone out: ${e?.message ?? e}. Look in your Sent folder before approving it again` });

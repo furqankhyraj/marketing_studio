@@ -1,7 +1,8 @@
 // The UK company register (Companies House), checked automatically for every UK lead before any email (owner, 7 Dec 2026).
 // In the UK, sole traders and partnerships need to have said yes before a sales email (PECR); companies don't. So a UK lead is
-// only emailed once the official register shows an active ltd, plc or llp that is this business. No match, a sole trader or a
-// partnership: skipped quietly, with the reason on the lead. A lookup that fails is tried again, and skipped after 3 tries.
+// only emailed automatically once the official register shows an active ltd, plc or llp that is this business. No match, a sole
+// trader or a partnership, or a lookup that failed 3 times: the email is still written and checked, then waits in "UK Manual
+// Review and Send" for the owner to read and send it (owner, 8 Dec 2026).
 // Two official sources: the Companies House API when there is a key (COMPANIES_HOUSE_KEY, free from Companies House), else
 // Companies House's own free bulk file of live companies, downloaded from them when a new one is out. Nothing else is read.
 import fs from "node:fs";
@@ -18,8 +19,13 @@ import { DatabaseSync } from "node:sqlite";
 
 export interface Reg { no: string; name: string; status: string; type: string; town: string; postcode?: string }
 const WHO = "Outreach";
-export const NOT_COMPANY = "Not on the UK company register as an active company. UK sole traders and partnerships aren't emailed without their yes";
-export const NOT_CHECKED = "Couldn't check the UK company register after 3 tries";
+export const NOT_COMPANY = "The UK company register doesn't show it as an active company, so it may be a sole trader or a partnership";
+export const NOT_CHECKED = "Studio couldn't check the UK company register after 3 tries";
+/** The reasons UK leads were skipped with before 8 Dec 2026. */
+const OLD = new Map([
+  ["Not on the UK company register as an active company. UK sole traders and partnerships aren't emailed without their yes", NOT_COMPANY],
+  ["Couldn't check the UK company register after 3 tries", NOT_CHECKED],
+]);
 const TRIES = 3;
 const RETRY_MS = 3 * 3600_000;
 
@@ -60,12 +66,12 @@ export function decide(l: Pick<Lead, "name" | "city" | "company">, found: Reg[],
 }
 
 // ---------- the leads to check ----------
-export const waiting = () => all("new").filter((l) => l.country === "UK" && !l.ukCheck?.ok && !l.skip && !!l.email && (!l.ukCheck?.at || Date.now() - Date.parse(l.ukCheck.at) > RETRY_MS || !l.ukCheck.tries));
+export const waiting = () => all("new").filter((l) => l.country === "UK" && l.ukCheck?.ok === undefined && !l.skip && !!l.email && (!l.ukCheck?.at || Date.now() - Date.parse(l.ukCheck.at) > RETRY_MS || !l.ukCheck.tries));
 function result(l: Lead, found: Reg[] | Error, site?: string) {
   const tries = (l.ukCheck?.tries ?? 0) + 1;
-  if (found instanceof Error) return void change(l.id, tries >= TRIES ? { skip: NOT_CHECKED, ukCheck: { at: nowIso(), tries } } : { ukCheck: { at: nowIso(), tries } });
+  if (found instanceof Error) return void change(l.id, tries >= TRIES ? { ukCheck: { at: nowIso(), tries, ok: false, why: NOT_CHECKED } } : { ukCheck: { at: nowIso(), tries } });
   const r = decide(l, found, site);
-  change(l.id, r ? { company: `${r.name} (Companies House no. ${r.no})`, ukCheck: { at: nowIso(), ok: true, no: r.no } } : { skip: NOT_COMPANY, ukCheck: { at: nowIso(), ok: false } });
+  change(l.id, r ? { company: `${r.name} (Companies House no. ${r.no})`, ukCheck: { at: nowIso(), ok: true, no: r.no } } : { ukCheck: { at: nowIso(), ok: false, why: NOT_COMPANY } });
 }
 
 // ---------- source 1: the Companies House API ----------
@@ -276,19 +282,26 @@ export async function ukTick(now = Date.now()) {
   if (waiting().length || !run.checked) return;
   const { checked, ok } = run;
   run = { checked: 0, ok: 0 };
-  say(undefined, WHO, `Checked ${checked} UK ${checked === 1 ? "business" : "businesses"} on the Companies House register: ${ok} ${ok === 1 ? "is a registered company" : "are registered companies"}${checked - ok ? `, ${checked - ok} skipped` : ""}.`, "info");
+  say(undefined, WHO, `Checked ${checked} UK ${checked === 1 ? "business" : "businesses"} on the Companies House register: ${ok} ${ok === 1 ? "is a registered company" : "are registered companies"}${checked - ok ? `, ${checked - ok} left for you in UK Manual Review and Send` : ""}.`, "info");
 }
 
 /** The day's numbers for the daily email: checked, confirmed, skipped. */
 export function ukCounts(since: string) {
-  const checked = all().filter((l) => l.country === "UK" && l.ukCheck?.at && l.ukCheck.at > since && (l.ukCheck.ok !== undefined || l.skip === NOT_CHECKED));
+  const checked = all().filter((l) => l.country === "UK" && l.ukCheck?.at && l.ukCheck.at > since && l.ukCheck.ok !== undefined);
   return { checked: checked.length, ok: checked.filter((l) => l.ukCheck!.ok).length, skipped: checked.filter((l) => !l.ukCheck!.ok).length };
 }
 /** UK emails written before this check and held for the owner to look at their website: they go back through the check
  * instead, and leave the owner's approvals (owner, 7 Dec 2026). Their email is written again once the register confirms them. */
 export function resetHeld(): number {
-  const list = all("drafted").filter((l) => l.country === "UK" && l.heldAt && !l.ukCheck?.ok && !l.follow);
+  const list = all("drafted").filter((l) => l.country === "UK" && l.heldAt && l.ukCheck?.ok === undefined && !l.follow);
   for (const l of list) put({ ...l, state: "new", heldAt: undefined, heldWhy: undefined, warning: undefined, subject: undefined, body: undefined, hook: undefined, proof: undefined, autoAt: undefined, forDay: undefined, readyAt: undefined, sendAt: undefined, approved: undefined });
   return list.length;
 }
 resetHeld();
+/** Once: UK leads skipped before 8 Dec 2026 because the register didn't confirm them get written for the owner instead. */
+export function unskip(): number {
+  const list = all("new").filter((l) => l.country === "UK" && OLD.has(l.skip ?? ""));
+  for (const l of list) put({ ...l, skip: undefined, ukCheck: { ...l.ukCheck, at: l.ukCheck?.at ?? nowIso(), ok: false, why: OLD.get(l.skip!) } });
+  return list.length;
+}
+unskip();

@@ -80,19 +80,19 @@ test("import reads the columns, skips duplicates and keeps track of who was writ
   assert.match(of('Sample "Best" Eyes, Ltd').blocked!, /Not confirmed yet as an active company on the UK register/);
   await U.ukTick();
   assert.deepEqual([of('Sample "Best" Eyes, Ltd').ukCheck?.ok, of('Sample "Best" Eyes, Ltd').company], [true, "SAMPLE BEST EYES LIMITED (Companies House no. 00000000)"]);
-  for (const n of ["Sole Sample", "Marked Sole"]) assert.deepEqual([of(n).ukCheck?.ok, of(n).skip], [false, U.NOT_COMPANY]);
+  for (const n of ["Sole Sample", "Marked Sole"]) assert.deepEqual([of(n).ukCheck?.ok, of(n).ukCheck?.why, of(n).skip], [false, U.NOT_COMPANY, undefined]);
 });
 
 test("search and filters", () => {
   const names = (q: object) => O.leads(q).leads.map((l) => l.name);
   assert.deepEqual(names({ q: "dental testville", country: "US", state: "new" }), ["Sample Dental", "No Mail Dental"]);
   assert.deepEqual(names({ email: "no" }), ["No Mail Dental"]);
-  assert.deepEqual(names({ email: "can", state: "new" }), ['Sample "Best" Eyes, Ltd', "Sample Dental", "Sample Lunettes"]); // the owner may send to other countries; in the UK only to registered companies
+  assert.deepEqual(names({ email: "can", state: "new" }).sort(), ["Marked Sole", 'Sample "Best" Eyes, Ltd', "Sample Dental", "Sample Lunettes", "Sole Sample"]); // the owner may send to other countries, and to UK businesses the register didn't confirm
   assert.deepEqual(names({ trade: "optical", email: "yes", country: "France" }), ["Sample Lunettes"]);
 });
 
-test("leads without an email, who asked not to be emailed, or aren't a UK registered company can't get one; other countries wait for the owner", async () => {
-  for (const [n, re] of [["No Mail Dental", /No email/], ["Gone Dental", /not to be emailed/], ["Sole Sample", /UK register/], ["Marked Sole", /UK register/]] as const) {
+test("leads without an email or who asked not to be emailed can't get one; other countries and UK businesses the register didn't confirm wait for the owner", async () => {
+  for (const [n, re] of [["No Mail Dental", /No email/], ["Gone Dental", /not to be emailed/]] as const) {
     assert.match(of(n).blocked!, re);
     assert.equal((await call("POST", "/outreach/draft", { ids: [of(n).id] })).status, 409);
   }
@@ -104,9 +104,12 @@ test("leads without an email, who asked not to be emailed, or aren't a UK regist
   assert.match(item.warning, /only sends to UK and US businesses on its own/);
   await call("POST", `/approvals/outreach/${of("Sample Lunettes").id}/reject`, {});
   assert.equal(of("Sample Lunettes").state, "new");
-  // a UK sole trader is never in the owner's approvals, even with an email written
+  // a UK business the register didn't confirm: never sent automatically, the owner reads it and sends it (UK Manual Review and Send)
+  for (const n of ["Sole Sample", "Marked Sole"]) assert.ok(!of(n).blocked && /^For UK Manual Review and Send\. The UK company register doesn't show it/.test(O.blocked(of(n))!), n);
   await call("PATCH", `/outreach/${of("Sole Sample").id}`, { subject: "Hello", body: "Hi" });
-  assert.ok(!(await call("GET", "/approvals")).body.some((x: any) => x.id === of("Sole Sample").id));
+  assert.match((await call("GET", "/approvals")).body.find((x: any) => x.id === of("Sole Sample").id).warning, /UK Manual Review and Send/);
+  assert.equal(O.leads({}).ukManual.map((u) => u.name).join(), "Sole Sample");
+  await call("POST", `/approvals/outreach/${of("Sole Sample").id}/reject`, {});
 });
 
 test("a draft uses only the lead's facts and waits for approval of its exact text", async () => {

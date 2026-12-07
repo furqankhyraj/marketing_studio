@@ -19,7 +19,7 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, usable } from "./outreach.ts";
+import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
@@ -196,12 +196,12 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
     if (t - now < SOON_MS) return { l, day: dayAt(t) }; // a lead whose office is open soon goes first: tomorrow's leads don't take tonight's turns
     later ??= { l, day: dayAt(t) };
   }
-  if (later) return later;
-  // nothing to write for sending now: the leads only the owner sends to, at most the day's number of them
+  // the leads only the owner sends to, at most the day's number of them. UK ones the register didn't confirm come before
+  // tomorrow's automatic leads, so the owner has them to read in UK hours; the rest only when nothing else is to write
   const owner = `owner:${today()}`;
-  if (triesFor(owner) >= s.autoLimit) return;
-  const l = all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => b.score - a.score)[0];
-  return l && { l, day: owner };
+  const mine = triesFor(owner) < s.autoLimit ? all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => Number(ukManual(b)) - Number(ukManual(a)) || b.score - a.score)[0] : undefined;
+  if (mine && (ukManual(mine) || !later)) return { l: mine, day: owner };
+  return later;
 }
 /** Sends the ready email whose time has come. Needs no Claude. */
 async function sendDue(now: number) {

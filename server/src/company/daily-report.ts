@@ -89,7 +89,7 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
     const p = planToday();
     if (p.on) r.done.push({ text: `Outreach aaj: ${p.target} mein se ${p.sent} bheji gayin, ${p.bookedToday} aaj ke liye booked, ${p.later} agle dino ke liye tayyar`, note: p.why });
     const uk = ukCounts(since);
-    if (uk.checked) r.done.push({ text: `UK: ${uk.checked} Companies House par check hue, ${leads.filter((l) => l.country === "UK" && recent(l.sentAt)).length} ko email bhej di gayi, ${uk.skipped} skip (registered company nahi)` });
+    if (uk.checked) r.done.push({ text: `UK: ${uk.checked} Companies House par check hue, ${leads.filter((l) => l.country === "UK" && recent(l.sentAt)).length} ko email bhej di gayi, ${uk.skipped} registered company nahi, woh UK Manual Review and Send mein aap ke liye` });
     const back = leads.filter((l) => l.hardBounce && recent(l.bouncedAt)).length;
     if (back) r.done.push({ text: `Bounce: ${back} email${back === 1 ? "" : "s"} wapas aayin (address dobara use nahi hoga)` });
     const d = lastDeliverability();

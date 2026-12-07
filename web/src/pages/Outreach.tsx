@@ -7,7 +7,7 @@ import { request } from "../lib/api";
 import { fmtDateTime, fmtTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachQueue, type OutreachSettings, type OutreachView } from "../../../shared/company.ts";
+import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachQueue, type OutreachSettings, type OutreachView, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -95,6 +95,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
           </Card>
         </section>
       )}
+      {!!v.ukManual.length && <UkManualSection list={v.ukManual} changed={refresh} />}
       {!total ? (
         <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email or switch on automatic sending.</EmptyState>
       ) : (
@@ -173,8 +174,74 @@ const HELD_SAY: Record<string, [string, string]> = {
   "changed after approval": ["changed after you approved it", "changed after you approved them"],
   "a UK sole trader, the owner decides": ["is a UK sole trader", "are UK sole traders"],
   "outside the UK and US": ["is outside the UK and US", "are outside the UK and US"],
+  "UK register didn't confirm it, the owner sends it": ["is a UK business for you to review and send", "are UK businesses for you to review and send"],
   "trade not on the automatic list": ["is in a trade not on your automatic list", "are in trades not on your automatic list"],
 };
+/** UK businesses the company register didn't confirm: Studio wrote and checked the email, the owner reads it and sends it (owner, 8 Dec 2026). */
+function UkManualSection({ list, changed }: { list: UkManual[]; changed: () => Promise<void> }) {
+  return (
+    <section>
+      <h2 className="font-semibold">UK Manual Review and Send</h2>
+      <p className="mt-1 text-sm text-zinc-500">The UK company register didn't confirm these businesses, so Studio won't send to them on its own. Each email passed the fact check and the human-feel check. Read it, change it if you like, then send it or skip it.</p>
+      <div className="mt-2 space-y-3">{list.map((u) => <UkCard key={u.id} u={u} changed={changed} />)}</div>
+    </section>
+  );
+}
+function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
+  const { toast, fail } = useToast();
+  const [edit, setEdit] = useState<{ subject: string; body: string }>();
+  const [busy, setBusy] = useState("");
+  const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(what);
+    try {
+      await fn();
+      toast("success", ok);
+      setEdit(undefined);
+    } catch (e) {
+      fail(e, "That didn't work");
+    }
+    await changed();
+    setBusy("");
+  };
+  const decide = (what: "approve" | "reject", ok: string) => act(what, () => request("POST", `/api/company/approvals/outreach/${u.id}/${what}`, { contentHash: u.contentHash }), ok);
+  const queued = u.state === "approved" || u.state === "sending";
+  return (
+    <Card className="space-y-3 p-4 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <b dir="auto" className="content-text">{u.name}</b>
+          <span className="block break-all text-zinc-500">{u.email}</span>
+          {u.website && <a href={u.website} target="_blank" rel="noreferrer" className="block break-all underline">{u.website}</a>}
+        </div>
+        {queued && <Badge tone="violet">{u.state === "sending" ? "Sending" : "Goes out in its turn"}</Badge>}
+      </div>
+      <p><span className="text-zinc-500">Register: </span>{u.why}</p>
+      {u.warning && <Note>{u.warning}</Note>}
+      {edit ? (
+        <div className="space-y-3">
+          <Field label="Subject"><Input value={edit.subject} onChange={(e) => setEdit({ ...edit, subject: e.target.value })} aria-label="Subject" /></Field>
+          <Field label="Email" hint="Your signature, postal address and opt-out line are added under it"><Textarea dir="auto" className="content-text min-h-56" value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} aria-label="Email" /></Field>
+          <div className="flex gap-2"><Button variant="primary" loading={busy === "save"} disabled={!edit.subject.trim() || !edit.body.trim() || !!busy} onClick={() => act("save", () => request("PATCH", `${API}/${u.id}`, edit), "Saved")}>Save changes</Button><Button variant="ghost" onClick={() => setEdit(undefined)}>Cancel</Button></div>
+        </div>
+      ) : (
+        <Plain>{u.text}</Plain>
+      )}
+      {!edit && (
+        <div className="flex flex-wrap gap-2">
+          {queued ? (
+            u.state === "approved" && <Button loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject", "Taken back. It won't be sent")}>Take back</Button>
+          ) : (
+            <>
+              <Button variant="success" loading={busy === "approve"} disabled={!!busy} onClick={() => decide("approve", "Queued. It goes out in a moment, after any email ahead of it")}>Send</Button>
+              <Button disabled={!!busy} onClick={() => setEdit({ subject: u.subject, body: u.body })}>Edit</Button>
+              <Button variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject", "Skipped. It won't be sent")}>Skip</Button>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 /** The day's automatic emails: written ahead of time, each with its send time. */
 function Queue() {
   const { data: q } = useApi(() => request<OutreachQueue>("GET", `${API}/queue`), [], { poll: () => 30000 });

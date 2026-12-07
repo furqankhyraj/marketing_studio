@@ -794,10 +794,10 @@ test("UK leads are checked on Companies House's free bulk file when there's no A
   assert.deepEqual([O.get(site).ukCheck?.ok, O.get(site).ukCheck?.no], [true, "OC000004"]);
   assert.equal(O.get(xena).ukCheck?.ok, true); // an LLP is a company
   assert.equal(O.get(pia).ukCheck?.no, "00000006"); // their own website shows the registered postcode
-  for (const id of [other, vera, yara, zoe]) assert.equal(O.get(id).skip, U.NOT_COMPANY, O.get(id).name); // another town, dissolved, a limited partnership, not there
+  for (const id of [other, vera, yara, zoe]) assert.deepEqual([O.get(id).skip, O.get(id).ukCheck?.ok, O.get(id).ukCheck?.why], [undefined, false, U.NOT_COMPANY], O.get(id).name); // another town, dissolved, a limited partnership, not there: for the owner
   assert.equal(fetched.filter((u) => u.endsWith(".zip")).length, 1);
-  assert.ok(A.forOwner(O.get(zoe)) === false && !O.blocked(O.get(uma))); // never the owner's to check; the company may get an automatic email
-  assert.ok(events().some((e) => /^Checked \d+ UK businesses on the Companies House register: \d+ are registered companies, \d+ skipped\.$/.test(e.text)));
+  assert.ok(A.forOwner(O.get(zoe)) && !!O.blocked(O.get(zoe)) && !O.blocked(O.get(uma))); // the owner reads and sends it; the company may get an automatic email
+  assert.ok(events().some((e) => /^Checked \d+ UK businesses on the Companies House register: \d+ are registered companies, \d+ left for you in UK Manual Review and Send\.$/.test(e.text)));
   // the stored register is used again; the file isn't fetched again until there's a newer one
   mock.timers.tick(4 * 3600_000);
   await U.refresh();
@@ -809,7 +809,7 @@ test("UK leads are checked on Companies House's free bulk file when there's no A
     mock.timers.tick(4 * 3600_000);
     await U.ukTick();
   }
-  assert.deepEqual([O.get(late).ukCheck?.tries, O.get(late).skip], [3, U.NOT_CHECKED]);
+  assert.deepEqual([O.get(late).ukCheck?.tries, O.get(late).ukCheck?.ok, O.get(late).ukCheck?.why, O.get(late).skip], [3, false, U.NOT_CHECKED, undefined]);
   // an email written before the check waits for it at its send time, instead of being skipped
   const early = uk("Early Eyes", { readyAt: new Date().toISOString(), sendAt: new Date().toISOString(), subject: "Test data", body: "Test data" });
   await M.mailTick();
@@ -824,6 +824,48 @@ test("UK leads are checked on Companies House's free bulk file when there's no A
   assert.deepEqual([O.get(held).state, O.get(held).heldAt, O.get(held).body], ["new", undefined, undefined]);
   for (const id of [uma, other, vera, xena, yara, zoe, site, pia, late, held]) O.change(id, { skip: "Test data: done" });
   mock.timers.setTime(t0);
+});
+
+test("UK Manual Review and Send: a UK business the register didn't confirm is written and checked, never sent by Studio, and goes out when the owner sends it", async () => {
+  const U = await import("../src/company/uk-register.ts");
+  const Ap = await import("../src/approvals.ts");
+  // a lead skipped before 8 Dec 2026 comes back for the owner, once
+  const old = lead("Oldskip Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false }, skip: "Not on the UK company register as an active company. UK sole traders and partnerships aren't emailed without their yes" });
+  assert.equal(U.unskip(), 1);
+  assert.deepEqual([O.get(old).skip, O.get(old).ukCheck?.why], [undefined, U.NOT_COMPANY]);
+  assert.ok(!U.waiting().some((l) => l.id === old)); // not checked on the register again
+  O.change(old, { skip: "Test data: done" });
+  on({ autoLimit: 20 });
+  const sent = server.delivered.length;
+  const id = lead("Solemanual Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false, why: U.NOT_COMPANY } });
+  assert.ok(A.forOwner(O.get(id)) && O.blocked(O.get(id)) && !O.stopped(O.get(id)));
+  const checks = api.requests.length;
+  for (let i = 0; i < 12 && O.get(id).state === "new" && !O.get(id).skip; i++) await go();
+  const l = O.get(id);
+  assert.equal(l.state, "drafted", JSON.stringify(l));
+  assert.match(l.heldWhy!, /^Not sent automatically\. For UK Manual Review and Send\. The UK company register doesn't show it/);
+  assert.ok(api.requests.slice(checks).some((r) => /did not write it/.test(r.system))); // the fact check ran on it
+  const card = O.leads({}).ukManual.find((u) => u.id === id)!;
+  assert.deepEqual([card.name, card.email, card.website, card.why, card.warning], ["Solemanual Eyes", "info@solemanual.example", "https://solemanual.example", U.NOT_COMPANY, undefined]);
+  assert.match(card.text, /To: info@solemanual\.example[\s\S]*1 Test Street/);
+  for (let i = 0; i < 3; i++) await go(); // Studio never sends it by itself
+  assert.equal(server.delivered.filter((d) => d.to === "info@solemanual.example").length, 0);
+  // the owner changes it, then sends it: it goes out once, logged as theirs
+  O.changeLead(id, { subject: "Test data: edited", body: "Test data: the owner's words" });
+  await Ap.approve("outreach", id, O.leads({}).ukManual.find((u) => u.id === id)!.contentHash, "owner");
+  for (let i = 0; i < 3; i++) await go();
+  assert.equal(server.delivered.filter((d) => d.to === "info@solemanual.example").length, 1);
+  assert.equal(server.delivered.length, sent + 1);
+  assert.deepEqual([O.get(id).state, O.get(id).log!.at(-1)!.by], ["sent", "You"]);
+  assert.ok(events().some((e) => e.text === "Sent the email you approved to Solemanual Eyes"));
+  assert.ok(!O.leads({}).ukManual.some((u) => u.id === id));
+  // skipped by the owner: never written again
+  const skip = lead("Skipmanual Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false, why: U.NOT_CHECKED } });
+  for (let i = 0; i < 12 && O.get(skip).state === "new" && !O.get(skip).skip; i++) await go();
+  assert.equal(O.get(skip).state, "drafted");
+  await Ap.reject("outreach", skip, "owner");
+  assert.deepEqual([O.get(skip).state, O.get(skip).skip], ["new", "You didn't want the email"]);
+  O.saveOutreach({ auto: false });
 });
 
 test("the fixer waits while outreach still has emails to write, but not for ever", async () => {
