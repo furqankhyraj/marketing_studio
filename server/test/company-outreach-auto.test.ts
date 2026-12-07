@@ -202,7 +202,8 @@ test("never twice to one business, nor to anyone written to before or who opted 
   sites["november.example"] = page("November Eyes", "No unsolicited sales emails please.");
   const november = lead("November Eyes");
   await go();
-  assert.match(O.get(november).skip!, /no sales emails/);
+  assert.deepEqual([O.get(november).state, O.get(november).skip], ["drafted", undefined]); // held for the owner to decide
+  assert.match(O.get(november).heldWhy!, /no sales emails/);
   assert.equal(server.delivered.length, n);
 });
 
@@ -682,5 +683,22 @@ test("the next day's emails are written in the evening and go out at their time 
   A.shortfall(Date.now());
   A.shortfall(Date.now());
   assert.equal(events().filter((e) => /Only 1 of 2 emails are ready for today/.test(e.text)).length, 1);
+  O.saveOutreach({ auto: false });
+});
+
+test("UK sole traders get a written and checked email too, held for the owner to send", async () => {
+  on({ autoLimit: 2 });
+  const n = server.delivered.length;
+  const uma = lead("Uma Eyes", { country: "UK", region: undefined, company: undefined, score: 9 });
+  assert.ok(A.forOwner(O.get(uma)));
+  await go();
+  await go();
+  const l = O.get(uma);
+  assert.equal(l.state, "drafted");
+  assert.match(l.heldWhy!, /sole traders need to have said yes/);
+  assert.ok(l.body);
+  assert.equal(server.delivered.length, n);
+  assert.match((await pendingApprovals()).find((x) => x.id === uma)!.warning!, /sole traders need to have said yes/); // the owner sees it, with the reason
+  assert.ok(A.queue().heldWhy.some((h) => h.why === "a UK sole trader, the owner decides"));
   O.saveOutreach({ auto: false });
 });

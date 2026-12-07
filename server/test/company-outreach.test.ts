@@ -78,18 +78,25 @@ test("search and filters", () => {
   const names = (q: object) => O.leads(q).leads.map((l) => l.name);
   assert.deepEqual(names({ q: "dental testville", country: "US", state: "new" }), ["Sample Dental", "No Mail Dental"]);
   assert.deepEqual(names({ email: "no" }), ["No Mail Dental"]);
-  assert.deepEqual(names({ email: "can", state: "new" }), ['Sample "Best" Eyes, Ltd', "Sample Dental"]);
+  assert.deepEqual(names({ email: "can", state: "new" }), ['Sample "Best" Eyes, Ltd', "Sole Sample", "Sample Dental", "Sample Lunettes", "Marked Sole"]); // the owner may send to UK sole traders and other countries
   assert.deepEqual(names({ trade: "optical", email: "yes", country: "France" }), ["Sample Lunettes"]);
 });
 
-test("UK leads not marked as companies, other countries and leads without an email can't get one", async () => {
-  for (const [n, re] of [["Sole Sample", /sole traders/i], ["Marked Sole", /sole traders/i], ["No Mail Dental", /No email/], ["Sample Lunettes", /Only UK and US/], ["Gone Dental", /not to be emailed/]] as const) {
+test("leads without an email, or who asked not to be emailed, can't get one; UK sole traders and other countries wait for the owner", async () => {
+  for (const [n, re] of [["No Mail Dental", /No email/], ["Gone Dental", /not to be emailed/]] as const) {
     assert.match(of(n).blocked!, re);
     assert.equal((await call("POST", "/outreach/draft", { ids: [of(n).id] })).status, 409);
   }
-  // not even with an email the owner wrote
+  for (const [n, re] of [["Sole Sample", /sole traders need to have said yes/i], ["Marked Sole", /sole traders need to have said yes/i], ["Sample Lunettes", /only sends to UK and US businesses on its own/]] as const) {
+    assert.equal(of(n).blocked, undefined);
+    assert.match(O.blocked(of(n))!, re); // never sent automatically
+  }
+  // an email to a sole trader shows the owner the UK rule before they approve it
   await call("PATCH", `/outreach/${of("Sole Sample").id}`, { subject: "Hello", body: "Hi" });
-  assert.match((await approve("Sole Sample")).body.error, /sole traders/i);
+  const item = (await call("GET", "/approvals")).body.find((x: any) => x.id === of("Sole Sample").id);
+  assert.match(item.warning, /sole traders need to have said yes before they get a sales email/);
+  await call("POST", `/approvals/outreach/${of("Sole Sample").id}/reject`, {});
+  assert.equal(of("Sole Sample").state, "new");
 });
 
 test("a draft uses only the lead's facts and waits for approval of its exact text", async () => {

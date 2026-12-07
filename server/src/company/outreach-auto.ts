@@ -16,7 +16,7 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, problem, put, sendNext, usable } from "./outreach.ts";
+import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, stopped, usable } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
@@ -32,6 +32,10 @@ const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
 usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
+/** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
+const forOwnerWhy = (l: Lead): string | undefined => ownerRule(l) ?? (outreachSettings().autoTrades.includes(l.trade) ? undefined : `${l.trade} isn't on your list of trades for automatic emails`);
+export const forOwner = (l: Lead): boolean =>
+  l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !stopped(l) && !!forOwnerWhy(l);
 /** Every business that was emailed, has an email waiting, or asked not to be emailed. */
 export function contacted(): Set<string> {
   const keys = new Set(noEmailList().map((n) => mailDomain(n.address)).filter(Boolean));
@@ -130,7 +134,7 @@ function schedule(now: number) {
 /** Tries for a sending day: at most twice the day's number, as before. */
 const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
 /** The next lead worth writing now, with the send time it would get. */
-function nextToWrite(now: number): { l: Lead; t: number } | undefined {
+function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const s = outreachSettings();
   const done = contacted();
   const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
@@ -148,8 +152,13 @@ function nextToWrite(now: number): { l: Lead; t: number } | undefined {
     const t = freeSlot(l, now, b);
     if (t === undefined || triesFor(dayAt(t)) >= s.autoLimit * 2) continue;
     if (dayAt(t) !== today() && !evening) continue; // a later day's emails are written in the evening and night
-    return { l, t };
+    return { l, day: dayAt(t) };
   }
+  // nothing to write for sending now: the leads only the owner sends to, at most the day's number of them
+  const owner = `owner:${today()}`;
+  if (triesFor(owner) >= s.autoLimit) return;
+  const l = all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => b.score - a.score)[0];
+  return l && { l, day: owner };
 }
 /** Sends the ready email whose time has come. Needs no Claude. */
 async function sendDue(now: number) {
@@ -173,7 +182,7 @@ export async function autoNext(now = Date.now()) {
     if (due1 && free()) return void (await attempt(due1, () => followUp(due1, now), now));
     const next = nextToWrite(now);
     if (!next) return;
-    await attempt(next.l, () => write(next.l, dayAt(next.t)), now);
+    await attempt(next.l, () => write(next.l, next.day), now);
     schedule(now);
     if (free()) await sendDue(now);
   } finally {
@@ -262,12 +271,12 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   let why: string | undefined;
   try {
     site = await readSite(l.website);
-    if (site.noSales) return { skip: "Their website says no sales emails" };
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
     const company = l.country === "UK" ? companyOnSite(site.text, l.name) : "";
-    if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
+    if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
+    else if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
     else if (!fitsTrade(site.text, l.trade)) why = `Too little of their website could be read to tell it's a ${l.trade} business`;
-    else if (company === undefined) why = "Their website doesn't show that they're a registered company";
+    else if (company === undefined && l.company) why = "Their website doesn't show that they're a registered company"; // not marked as one: held for the owner anyway
   } catch (e: any) {
     why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
   }
@@ -301,9 +310,10 @@ async function write(l: Lead, day: string) {
   failed = 0;
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
-  if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || blocked(fresh) || off()) return;
+  const mine = forOwnerWhy(fresh);
+  if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || stopped(fresh) || (blocked(fresh) && !mine) || off()) return;
   const next = { ...fresh, ...r.w, warning: undefined };
-  const why = r.why ?? ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
+  const why = r.why ?? mine ?? ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return void put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
   put({ ...next, readyAt: nowIso() });
 }

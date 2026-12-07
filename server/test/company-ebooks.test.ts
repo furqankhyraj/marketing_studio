@@ -62,7 +62,7 @@ api.any = (system) =>
   : system.startsWith("You help with one follow-up") ? { title: "The Calm Week", parts: ["List the week's jobs", "Choose who does each one", "Check it on Friday"] }
   : undefined;
 
-test("a new list waits for approval even when automatic sending is on", async () => {
+test("a new list waits for the owner's approval even when automatic sending is on", async () => {
   await M.saveMailSettings({ address: "owner@example.test", name: "Test Owner", password: "test-password", imapHost: "127.0.0.1", imapPort: server.imapPort, smtpHost: "127.0.0.1", smtpPort: server.smtpPort, signature: "Test Owner" });
   O.saveOutreach({ address: "1 Test Street, Testville", auto: true });
   O.importLeads(CSV("Coach Sample", "E-book idea: The Calm Week: plan a bakery's week", "Business coach"));
@@ -70,8 +70,11 @@ test("a new list waits for approval even when automatic sending is on", async ()
   assert.deepEqual(O.outreachSettings().autoTrades, []);
   for (let i = 0; i < 3; i++) await later();
   assert.equal(server.delivered.length, 0);
-  assert.equal(of("Coach Sample").state, "new");
+  // a trade not on the automatic list: written and held for the owner (owner, 7 Dec 2026)
+  assert.equal(of("Coach Sample").state, "drafted");
+  assert.ok(of("Coach Sample").heldAt);
   O.saveOutreach({ auto: false, autoTrades: [] });
+  for (const n of ["Coach Sample", "Plain Sample"]) O.change(of(n).id, { state: "new", ...Object.fromEntries(["heldAt", "heldWhy", "warning", "subject", "body", "hook", "proof", "autoAt", "forDay", "skip"].map((k) => [k, undefined])) }); // as it was, for the tests below
 });
 
 test("the first email relies on a passage of their website and mentions a sample only if there is one", async () => {

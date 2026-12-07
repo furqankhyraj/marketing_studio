@@ -1,5 +1,5 @@
 // Outreach: leads from a CSV, one drafted first email each, and sending from the connected mailbox a few a day.
-// - An email goes out only if the owner approved exactly that text, and every rule in blocked() is checked again just before.
+// - An email goes out only if the owner approved exactly that text, and stopped() (blocked() for automatic ones) is checked again just before.
 //   The one exception is automatic sending (outreach-auto.ts), which the owner switches on.
 // - Each lead gets one email. Only an e-book idea gets a follow-up, and only one.
 import { nanoid } from "nanoid";
@@ -83,13 +83,21 @@ export function problem(): string | undefined {
 
 // ---------- who may be emailed ----------
 /** Why this lead may not get a first email, or undefined when it may. */
-export function blocked(l: Lead): string | undefined {
+/** Never emailed, by anyone. */
+export function stopped(l: Lead): string | undefined {
   if (!l.email) return "No email address";
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.sale) return "Already bought from you";
-  if (l.country === "UK" && !l.company) return "Not marked as a company. UK sole traders must agree before you email them";
-  if (l.country !== "UK" && l.country !== "US") return "Only UK and US leads can be emailed: the rules for other countries aren't set up";
 }
+/** Studio doesn't send these itself. The owner may, after reading the email and this reason (owner, 7 Dec 2026). */
+export function ownerRule(l: Lead): string | undefined {
+  if (l.country === "UK" && !l.company) return "This looks like a sole trader, not a company. In the UK, sole traders need to have said yes before they get a sales email, unless they bought from you before. An opt-out line isn't enough (ICO guidance). Send it only if you're happy to take that risk.";
+  if (l.country !== "UK" && l.country !== "US") return "Studio only sends to UK and US businesses on its own. It doesn't know the rules for other countries yet.";
+}
+/** Not sent automatically. */
+export const blocked = (l: Lead): string | undefined => stopped(l) ?? ownerRule(l);
+/** What stops a send the owner approved, and what stops an automatic one. */
+const sendBlock = (l: Lead) => (l.auto ? blocked(l) : stopped(l));
 export const state = (l: Lead): LeadState => (l.email && barred(l.email) ? "out" : l.state);
 
 // ---------- import ----------
@@ -173,7 +181,7 @@ export function importLeads(csv: string): { added: number; duplicates: number; n
 
 // ---------- the list ----------
 export function leads(q: any): OutreachView {
-  const every = all().map((l) => ({ ...l, state: state(l), blocked: blocked(l) }));
+  const every = all().map((l) => ({ ...l, state: state(l), blocked: stopped(l) }));
   const words = String(q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const match = every.filter(
     (l) =>
@@ -216,7 +224,7 @@ function days(every: Lead[]): OutreachDay[] {
 export function lead(id: string): LeadDetail {
   const l = get(id);
   const d = !!l.body && ["drafted", "approved", "sending"].includes(l.state);
-  return { ...l, state: state(l), blocked: blocked(l), ...(d ? { text: shown(l), contentHash: hash(l) } : {}) };
+  return { ...l, state: state(l), blocked: stopped(l), ...(d ? { text: shown(l), contentHash: hash(l) } : {}) };
 }
 export function changeLead(id: string, b: any): LeadDetail {
   const l = get(id);
@@ -255,7 +263,7 @@ export function changeLead(id: string, b: any): LeadDetail {
 
 // ---------- drafting ----------
 export function wantDrafts(ids: unknown): number {
-  const list = (Array.isArray(ids) ? ids : []).slice(0, 20).map((i) => get(String(i))).filter((l) => l.state === "new" && !blocked(l));
+  const list = (Array.isArray(ids) ? ids : []).slice(0, 20).map((i) => get(String(i))).filter((l) => l.state === "new" && !stopped(l));
   if (!list.length) throw httpErr(409, "None of these leads can get a draft");
   for (const l of list) put({ ...l, want: true, tries: 0, warning: undefined });
   return list.length;
@@ -378,15 +386,15 @@ registerApprovalSource({
   id: "outreach",
   ownEmail: true, // no email to the owner for each draft
   pending: () =>
-    all("drafted").filter((l) => !blocked(l)).map((l) => ({
+    all("drafted").filter((l) => !stopped(l)).map((l) => ({
       source: "outreach", id: l.id, kind: "message" as const, title: `${l.follow ? "Follow-up" : "First email"} to ${l.name}`, text: shown(l), imageUrls: [], contentHash: hash(l), createdAt: l.at, detailUrl: `/company/outreach?lead=${l.id}`, canSendBack: false,
-      warning: [l.warning ?? (l.triedAt && !l.follow && "An email to them may already have gone out. Look in your Sent folder"), problem(), checkFirst(l)].filter(Boolean).join(". ") || undefined,
+      warning: [ownerRule(l), l.warning ?? (l.triedAt && !l.follow && "An email to them may already have gone out. Look in your Sent folder"), problem(), checkFirst(l)].filter(Boolean).join(". ") || undefined,
     })),
   approve: (id, seen) => {
     const l = get(id);
     if (l.state !== "drafted") throw httpErr(409, "This email isn't waiting for approval any more");
     if (hash(l) !== seen) throw httpErr(409, "This email changed since you opened it. Read the new version, then approve");
-    const bad = blocked(l) ?? (mailSettings().passwordSet && outreachSettings().address ? undefined : problem()) ?? subjectProblem(l.subject ?? "") ?? (GAP.test(shown(l)) ? "Fill in the parts in [[double brackets]] first" : undefined);
+    const bad = stopped(l) ?? (mailSettings().passwordSet && outreachSettings().address ? undefined : problem()) ?? subjectProblem(l.subject ?? "") ?? (GAP.test(shown(l)) ? "Fill in the parts in [[double brackets]] first" : undefined);
     if (bad) throw httpErr(409, bad);
     put({ ...l, state: "approved", approved: seen, auto: undefined, warning: undefined });
   },
@@ -418,7 +426,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
     for (const l of all("approved")) {
       const mine = auto?.id === l.id ? auto : undefined;
       if (auto && !mine) continue;
-      const bad = blocked(l) ?? (l.follow && (mailSettings().error || !mailSettings().checkedAt) ? "Studio couldn't check your mailbox for an answer" : undefined) ?? (l.auto ? (mine ? mine.stop() : "Automatic sending was interrupted") : undefined) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
+      const bad = sendBlock(l) ?? (l.follow && (mailSettings().error || !mailSettings().checkedAt) ? "Studio couldn't check your mailbox for an answer" : undefined) ?? (l.auto ? (mine ? mine.stop() : "Automatic sending was interrupted") : undefined) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
       if (bad) {
         put({ ...l, state: "drafted", approved: undefined, auto: undefined, heldAt: l.auto ? nowIso() : l.heldAt, heldWhy: l.auto ? bad : l.heldWhy, warning: bad });
         continue;
@@ -428,7 +436,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
       let started = false;
       try {
         await sendFirst({ to: l.email, subject: l.subject!, text: text(l), messageId }, () => {
-          const bad = get(l.id).state !== "approved" || blocked(get(l.id)) || mine?.stop(); // taken back or opted out in the last seconds
+          const bad = get(l.id).state !== "approved" || sendBlock(get(l.id)) || mine?.stop(); // taken back or opted out in the last seconds
           if (bad) throw new Error("changed");
           started = true;
           change(l.id, { state: "sending", triedAt: nowIso(), messageId }); // saved first, so a crash can't lead to a second email
@@ -458,7 +466,7 @@ async function draftAll() {
   drafting = true;
   try {
     for (let l; !paused() && (l = all("new").find((x) => x.want)); ) {
-      const bad = blocked(l);
+      const bad = stopped(l);
       if (bad) put({ ...l, want: false });
       else
         try {

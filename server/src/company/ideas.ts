@@ -180,6 +180,9 @@ const HELD: [RegExp, string][] = [
   [/^Their website says no sales emails$/, "their website says no sales emails"],
   [/^(?:Automatic sending was (?:interrupted|switched off)|The agents are paused|Studio couldn't check your mailbox)/, "sending stopped before it went"],
   [/^Your signature, address or mailbox changed/, "changed after approval"],
+  [/^This looks like a sole trader, not a company/, "a UK sole trader, the owner decides"],
+  [/^Studio only sends to UK and US businesses on its own/, "outside the UK and US"],
+  [/ isn't on your list of trades for automatic emails$/, "trade not on the automatic list"],
 ];
 export const heldType = (warning = ""): string => {
   if (!warning) return "reason not kept, the owner already acted on it"; // held before Studio kept the reason, and the warning is gone

@@ -170,6 +170,9 @@ const HELD_SAY: Record<string, [string, string]> = {
   "their website says no sales emails": ["has a website that says no sales emails", "have a website that says no sales emails"],
   "sending stopped before it went": ["was stopped before it went", "were stopped before they went"],
   "changed after approval": ["changed after you approved it", "changed after you approved them"],
+  "a UK sole trader, the owner decides": ["is a UK sole trader", "are UK sole traders"],
+  "outside the UK and US": ["is outside the UK and US", "are outside the UK and US"],
+  "trade not on the automatic list": ["is in a trade not on your automatic list", "are in trades not on your automatic list"],
 };
 /** The day's automatic emails: written ahead of time, each with its send time. */
 function Queue() {
