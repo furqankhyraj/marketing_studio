@@ -36,7 +36,7 @@ export async function readSite(website: string): Promise<Site> {
     seen.add(url);
     let r;
     try {
-      r = await politeGet(url, { patient: true });
+      r = await politeGet(url, { patient: true, maxWaitMs: n ? 30_000 : 120_000 }); // a long crawl-delay skips the extra pages rather than holding up writing
     } catch (e) {
       if (!n) throw e; // the first page decides; a missing contact page doesn't
       continue;

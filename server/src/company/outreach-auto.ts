@@ -95,6 +95,10 @@ let busy = false;
 let wait = 0; // Claude can't be used before then (a usage limit, the budget or errors); sending goes on
 let failed = 0; // leads in a row that Studio couldn't write to or check
 let drafting: string | undefined; // the lead being written now
+const WRITE_MS = 20 * 60_000; // one email normally takes a few minutes: after this the next lead gets its turn
+const TOO_SLOW = "Writing this email took more than 20 minutes, so Studio moved on to the next lead";
+const gaveUp = new Set<string>(); // leads whose writing ran out of time: a late result is thrown away
+const SOON_MS = 6 * 3600_000; // a send time this close counts as "soon"
 let lastWait: { why: string; until: number } | undefined;
 // a usage limit Claude reported before a restart still holds: no run is wasted finding that out again
 try {
@@ -167,14 +171,17 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
     .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
   const b = booked();
   const tried = new Set<string>();
-  for (const l of list.slice(0, 40)) {
+  let later: { l: Lead; day: string } | undefined;
+  for (const l of list.slice(0, 200)) {
     const zone = zonesOf(l).join();
     if (tried.has(zone)) continue; // the same time zone gets the same answer
     tried.add(zone);
     const t = freeSlot(l, now, b);
     if (t === undefined || triesFor(dayAt(t)) >= s.autoLimit * 2) continue;
-    return { l, day: dayAt(t) };
+    if (t - now < SOON_MS) return { l, day: dayAt(t) }; // a lead whose office is open soon goes first: tomorrow's leads don't take tonight's turns
+    later ??= { l, day: dayAt(t) };
   }
+  if (later) return later;
   // nothing to write for sending now: the leads only the owner sends to, at most the day's number of them
   const owner = `owner:${today()}`;
   if (triesFor(owner) >= s.autoLimit) return;
@@ -224,8 +231,17 @@ export async function autoNext(now = Date.now()) {
 }
 async function attempt(l: Lead, run: () => Promise<void>, now: number) {
   drafting = l.id;
+  gaveUp.delete(l.id);
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await run();
+    const job = run();
+    job.catch(() => {}); // a run that ran out of time may still fail later: nobody waits for it then
+    const slow = new Promise<"slow">((ok) => (timer = setTimeout(ok, WRITE_MS, "slow")));
+    if ((await Promise.race([job, slow])) === "slow") {
+      gaveUp.add(l.id); // if it finishes later, its email is thrown away
+      change(l.id, { tries: (get(l.id).tries ?? 0) + 1, warning: TOO_SLOW });
+      return;
+    }
   } catch (e: any) {
     if (e instanceof WaitError) {
       change(l.id, { autoAt: l.autoAt, forDay: l.forDay }); // the agents' limit is used up: the lead keeps its turn
@@ -241,6 +257,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed");
     void alertOwner("Automatic outreach isn't working", `Studio couldn't write or check an email for the last 3 leads, so nothing was sent to them. It keeps trying with other leads.\n\nThe last error: ${why}`);
   } finally {
+    clearTimeout(timer);
     drafting = undefined;
   }
 }
@@ -464,6 +481,7 @@ async function write(l: Lead, day: string) {
   if ("skip" in r) return void change(l.id, { skip: r.skip });
   failed = 0;
   if (r.machine) return void change(l.id, { skip: DROPPED }); // not held for the owner: the next lead gets written instead
+  if (gaveUp.delete(l.id)) return; // it took too long and the next lead already had its turn
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   const mine = forOwnerWhy(fresh);
@@ -480,6 +498,7 @@ async function followUp(l: Lead, now: number) {
   const w = await composeFollowUp(l);
   const why = site.noSales ? "Their website says no sales emails" : (await factCheck(l, w.claims, site.text.slice(0, TEXT))) ?? (await human(w, "a business coach"));
   failed = 0;
+  if (gaveUp.delete(l.id)) return;
   const fresh = get(l.id);
   if (fresh.state !== "sent" || !due(fresh, now) || off()) return;
   await release(withFollowUp(fresh, w), why, now);

@@ -31,21 +31,21 @@ export function robotsOf(origin: string): Promise<Robots> {
 
 const next = new Map<string, number>(); // when each site may be asked again
 /** Before every request: is it allowed, and is it this site's turn? */
-async function knock(u: URL, patient: boolean) {
+async function knock(u: URL, patient: boolean, maxWaitMs = Infinity) {
   const r = await robotsOf(u.origin);
   if (r === UNKNOWN) throw new Error(`Couldn't check whether ${u.hostname} allows automated reading, so it's left alone`);
   if (!r.allows(u.pathname + u.search)) throw new Error(`${u.hostname} doesn't allow automated reading of this page (robots.txt)`);
   const now = Date.now();
   const at = Math.max(now, next.get(u.hostname) ?? 0);
-  if (!patient && at - now > MAX_WAIT) throw new Error(`${u.hostname} wants to be read slowly: try again later`);
+  if (at - now > (patient ? maxWaitMs : MAX_WAIT)) throw new Error(`${u.hostname} wants to be read slowly: try again later`);
   if (next.size > 5000) for (const [h, t] of next) if (t < now) next.delete(h);
   next.set(u.hostname, at + Math.max(net.gapMs, r.delay * 1000));
   if (at > now) await new Promise((ok) => setTimeout(ok, at - now));
 }
 
 /** Any public text (a feed, a sitemap, a page's HTML), politely. `patient`: background work that can wait its turn. */
-export async function politeGet(url: string, o: { patient?: boolean; maxBytes?: number } = {}): Promise<Fetched> {
-  const r = await net.get(url, { maxBytes: o.maxBytes, onHop: (u) => knock(u, !!o.patient) });
+export async function politeGet(url: string, o: { patient?: boolean; maxBytes?: number; maxWaitMs?: number } = {}): Promise<Fetched> {
+  const r = await net.get(url, { maxBytes: o.maxBytes, onHop: (u) => knock(u, !!o.patient, o.maxWaitMs) });
   const host = new URL(r.url).hostname;
   if (r.status === 401 || r.status === 402) throw new Error(`${host} needs a login or subscription`);
   if ([403, 429, 451, 503].includes(r.status)) throw new Error(`${host} refused this reader (HTTP ${r.status})`);

@@ -860,3 +860,27 @@ test("the watchdog: far fewer sent and booked than the owner's number tells the 
   O.saveOutreach({ auto: false });
   H.onAlert(() => {});
 });
+
+test("leads whose office is open now are written before tomorrow's, even with a lower score", async () => {
+  mock.timers.setTime(Date.parse("2027-02-03T19:00:00Z")); // Wednesday: 14:00 in New York, London closed
+  on({ autoLimit: 5 });
+  sites["uniform.example"] = page("Uniform Eyes", "Uniform Eyes Limited. Registered in England no. 00000000");
+  const uk = lead("Uniform Eyes", { country: "UK", region: undefined, company: "Uniform Eyes Ltd", score: 99 });
+  const us = lead("Victor Eyes", { score: 2 });
+  await go();
+  await A.autoNext();
+  assert.equal(O.get(uk).autoAt, undefined); // tomorrow's, though its score is highest
+  assert.ok(O.all().some((l) => l.country === "US" && l.autoAt && Date.now() - Date.parse(l.autoAt) < 3600_000), "a lead open now was written instead");
+  O.saveOutreach({ auto: false });
+});
+
+test("a website that asks for a long crawl-delay is read from its first page only, without holding up writing", async () => {
+  sites["whiskey.example"] = page("Whiskey Eyes", `<a href="/contact">Contact us</a>`);
+  sites["whiskey.example/robots.txt"] = "User-agent: *\nCrawl-delay: 600";
+  sites["whiskey.example/contact"] = page("Whiskey Eyes contact");
+  const started = performance.now();
+  const site = await S.readSite("https://whiskey.example");
+  assert.ok(performance.now() - started < 5_000);
+  assert.match(site.text, /Whiskey Eyes/);
+  assert.ok(!visited.includes("whiskey.example/contact"));
+});
