@@ -18,6 +18,7 @@ import * as db from "./db.ts";
 import { cloudConfig } from "./cloud-config.ts";
 import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, remoteProgress } from "./render.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
+import { isReelSpec } from "./posts.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const MAX_FILE = 1024 * 1024 * 1024; // 1 GB per file
@@ -83,6 +84,20 @@ export function workerCaps(): WorkerCaps | undefined {
   }
 }
 
+/** A cover the render PC uploaded with a job: only a file that arrived inside that post's own render folder. Anything
+ *  else is ignored (the render still counts; the post just keeps its previous cover). */
+export function coverUrlOf(postId: string, v: unknown): string | undefined {
+  if (typeof v !== "string" || !v.startsWith(`${SERVER_URL}/files/renders/${postId}/`)) return undefined;
+  try {
+    const rel = decodeURIComponent(v.slice((SERVER_URL + "/files/").length).split(/[?#]/)[0]);
+    const abs = safeJoin(DATA_DIR, rel);
+    const own = path.resolve(DATA_DIR, "renders", postId) + path.sep; // after resolving: no ".." into another post's folder
+    return abs.startsWith(own) && fs.existsSync(abs) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function registerWorkerRoutes(app: Express) {
   if (!HOSTED) return;
   const worker = (req: Request) => String(req.body?.worker ?? req.query.worker ?? "").slice(0, 80) || "worker";
@@ -135,6 +150,7 @@ export function registerWorkerRoutes(app: Express) {
       spec: b.spec && typeof b.spec === "object" ? b.spec : undefined,
       mediaUrls,
       thumbnailUrl: typeof b.thumbnailUrl === "string" && b.thumbnailUrl.startsWith(SERVER_URL + "/files/") ? b.thumbnailUrl : undefined,
+      coverUrl: coverUrlOf(String(req.params.id), b.coverUrl),
     });
     res.json(out);
   });
@@ -298,8 +314,13 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
     const done = db.getPost(id)!;
     if (done.status === "failed" || !done.mediaUrls?.length) throw new Error(done.error || "render produced no media");
 
-    // 3. upload what the finished post points at, then hand the post back with the server's addresses
-    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl });
+    // 3. the branded reel cover: the hosted Studio has no renderer, so it is made here with the render. A cover that
+    //    fails doesn't fail the job: the post goes back without one and Instagram uses a frame of the video.
+    const coverUrl = await coverFor(done);
+
+    // 4. upload what the finished post points at, then hand the post back with the server's addresses. An older
+    //    hosted Studio ignores coverUrl (the uploaded cover file just sits in the post's render folder).
+    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl, ...(coverUrl ? { coverUrl } : {}) });
     for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
     const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
     const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
@@ -307,6 +328,18 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
   } catch (e: any) {
     console.warn(`[render-worker] job ${id} failed: ${e?.message ?? e}`);
     await call(cfg, "POST", `${jobPath}/fail`, { worker: WORKER_ID, error: String(e?.message ?? e) }).catch(() => undefined);
+  }
+}
+
+async function coverFor(done: Post): Promise<string | undefined> {
+  if (done.type !== "reel" || !isReelSpec(done.spec) || /^(0|false|off|no)$/i.test(process.env.AUTO_COVER ?? "")) return undefined;
+  try {
+    const { renderCover } = await import("./growth.ts");
+    const withCover = await renderCover(done.id);
+    return withCover.coverRevision === done.revision ? withCover.coverUrl : undefined;
+  } catch (e: any) {
+    console.warn(`[render-worker] cover for ${done.id} skipped: ${e?.message ?? e}`);
+    return undefined;
   }
 }
 

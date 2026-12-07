@@ -90,7 +90,7 @@ export function remoteProgress(id: string, worker: string, p: number): boolean {
   progress(id, Math.min(0.99, p));
   return true;
 }
-export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string }): { ok: boolean; requeued?: boolean } {
+export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string }): { ok: boolean; requeued?: boolean } {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return { ok: false };
   leases.delete(id);
@@ -103,6 +103,12 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
   }
   if (r.spec) updatePost(id, (x) => void (x.spec = r.spec));
   finish(id, r.mediaUrls, r.thumbnailUrl);
+  // the branded cover the render PC made with this render (newer workers only; older ones send none)
+  if (r.coverUrl)
+    updatePost(id, (x) => {
+      x.coverUrl = r.coverUrl;
+      x.coverRevision = x.revision;
+    });
   return { ok: true };
 }
 export function remoteFail(id: string, worker: string, error: string): boolean {

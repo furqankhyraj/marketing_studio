@@ -179,7 +179,9 @@ The server refuses to start without the password and tokens. Everything except `
 
 **Disk space.** As soon as Instagram confirms a post, Studio deletes that post's rendered files from the server and keeps only a 400 px thumbnail; the caption and the Instagram link stay with the post. For an as-is post it also deletes the uploaded originals. Media that another unpublished post, an automation, a pin or an Etsy listing still uses is kept, as are the rendered files while Pinterest may still make a pin from the post. Failed posts are never touched. Settings → Storage turns this off (`cleanupAfterPublish`, on by default). Brand-library photos used inside template reels stay. Anything left over is covered by the older rule: a published post's video is deleted 30 days after it goes live (Settings → Storage changes the number; 0 keeps everything). Every cleanup is logged in the post's history and the server log.
 
-Not hosted yet, still PC-only: HTML template reels, stock search, cover re-renders, Pinterest pin images and clips cut from long videos.
+Reel covers: the render PC makes the branded cover with each reel it renders and sends it back with the video (an older render PC sends none, and Instagram then uses a frame of the video). The hosted Studio never tries to render one itself.
+
+Not hosted yet, still PC-only: HTML template reels, stock search, a cover re-render on its own (re-render the reel instead), Pinterest pin images, clips cut from long videos, and transcribing reels for the voice profile.
 
 </details>
 

@@ -10,7 +10,7 @@ import { beatSheet } from "./beats.ts";
 import { suggestForPost, suggestRewrites } from "./rewrite.ts";
 import { measuredRate, ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { normalizeLanguage, specLanguage } from "./language.ts";
-import { RENDERS_DIR, fileUrlFor, localPathForUrl, publicUrlFor } from "./config.ts";
+import { HOSTED, RENDERS_DIR, fileUrlFor, localPathForUrl, publicUrlFor } from "./config.ts";
 import { getBrand, getPost, getSettings, listPosts, updatePost } from "./db.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { loadRenderer, tryLoad } from "./engines.ts";
@@ -235,20 +235,35 @@ export function coverSpec(p: Post, brandName?: string): ReelSpec | undefined {
   };
 }
 
+/** What a hosted Studio answers when asked to render a cover: it has no renderer, the render PC makes covers. */
+export const HOSTED_COVER_MESSAGE =
+  "This Studio is hosted, so covers are made by the render PC together with each reel render. Re-render the reel (or apply a new hook) and the PC sends a fresh cover with it.";
+
+// One cover at a time. The render PC's job runner and the cover watcher can both ask for one: they wait their turn.
 let coverBusy = false;
+let coverChain: Promise<unknown> = Promise.resolve();
 export async function renderCover(postId: string): Promise<Post> {
   const p = postOr404(postId);
   if (p.type !== "reel") throw httpErr(400, "Covers are for reels only");
   const spec = coverSpec(p, getBrand(p.brandId)?.name);
   if (!spec) throw httpErr(400, "Branded covers need a Remotion reel spec (HyperFrames reels use thumb_offset instead)");
+  if (HOSTED) throw httpErr(409, HOSTED_COVER_MESSAGE);
   const r = await tryLoad(loadRenderer);
   if (!r?.renderStill) throw httpErr(503, "Renderer with renderStill is not available");
-  if (coverBusy) throw httpErr(409, "Another cover is rendering — try again in a few seconds");
+  const turn = coverChain.then(() => renderCoverNow(p.id, r.renderStill!));
+  coverChain = turn.catch(() => undefined);
+  return turn;
+}
+
+async function renderCoverNow(postId: string, renderStill: NonNullable<Awaited<ReturnType<typeof loadRenderer>>["renderStill"]>): Promise<Post> {
+  const p = postOr404(postId); // re-read: it may have changed while waiting
+  const spec = coverSpec(p, getBrand(p.brandId)?.name);
+  if (!spec) throw httpErr(400, "Branded covers need a Remotion reel spec (HyperFrames reels use thumb_offset instead)");
   coverBusy = true;
   try {
     const out = path.join(RENDERS_DIR, p.id, `r${p.revision}`, "cover.jpg");
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    const file = await r.renderStill(spec, Math.round(spec.fps * 1.6), out); // 1.6s: entrance animations have settled
+    const file = await renderStill(spec, Math.round(spec.fps * 1.6), out); // 1.6s: entrance animations have settled
     const url = fileUrlFor(file) + `?v=${Date.now().toString(36)}`;
     return updatePost(p.id, (x) => {
       x.coverUrl = url;
@@ -260,12 +275,27 @@ export async function renderCover(postId: string): Promise<Post> {
 }
 
 /** Minimal post-render hook without touching render.ts: when the render queue is idle, render a cover for one
- *  finished Remotion reel whose cover is missing/stale. Disable with AUTO_COVER=0. */
+ *  finished Remotion reel whose cover is missing/stale. Disable with AUTO_COVER=0.
+ *  Not on a hosted Studio: it has no renderer, and the render PC sends the cover with each reel it renders
+ *  (remote-render.ts). A local Studio without a renderer stops looking after the first try instead of retrying.
+ *  Returns false when the watcher doesn't run. */
 const coverFailed = new Set<string>();
-export function startCoverWatcher(intervalMs = 45_000) {
-  if (/^(0|false|off|no)$/i.test(process.env.AUTO_COVER ?? "")) return;
+export function startCoverWatcher(intervalMs = 45_000, o: { hosted?: boolean; renderer?: () => Promise<{ renderStill?: unknown } | undefined> } = {}): boolean {
+  if (/^(0|false|off|no)$/i.test(process.env.AUTO_COVER ?? "")) return false;
+  if (o.hosted ?? HOSTED) {
+    console.log("[growth] hosted: reel covers come from the render PC with each render");
+    return false;
+  }
+  const renderer = o.renderer ?? (() => tryLoad(loadRenderer));
+  let timer: ReturnType<typeof setInterval> | undefined;
   const tick = async () => {
     if (coverBusy) return;
+    if (!(await renderer())?.renderStill) {
+      // no renderer on this machine: trying again every 45 s would only fill the log
+      if (timer) clearInterval(timer);
+      console.warn("[growth] auto covers are off: this machine has no renderer with renderStill");
+      return;
+    }
     const q = queueState();
     if (q.running || q.queued.length) return;
     const due = listPosts({ type: "reel" }).find(
@@ -284,7 +314,9 @@ export function startCoverWatcher(intervalMs = 45_000) {
       console.warn(`[growth] auto cover failed for ${due.id}: ${e?.message ?? e}`);
     }
   };
-  setInterval(() => void tick().catch(() => undefined), intervalMs).unref?.();
+  timer = setInterval(() => void tick().catch(() => undefined), intervalMs);
+  timer.unref?.();
+  return true;
 }
 
 // ================= Options + preview =================
