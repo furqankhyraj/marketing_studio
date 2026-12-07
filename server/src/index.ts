@@ -26,6 +26,7 @@ import { decodeBase64Upload, downloadPublic, safeName } from "./fetch-asset.ts";
 import { IG_AUTH_MODES, parseState, type IgAuthMode } from "./igauth.ts";
 import { startWorkers } from "./workers.ts";
 import { registerGrowthRoutes } from "./growth.ts";
+import { registerVoiceProfileRoutes } from "./voice-profile.ts";
 
 assertHostedConfig();
 const app = express();
@@ -690,6 +691,7 @@ app.get("/api/brands/:id/instagram/insights", async (req, res) => {
 });
 
 registerGrowthRoutes(app); // growth: hooks, alt text, covers, trial/collab/audio options
+registerVoiceProfileRoutes(app); // the owner's voice from their own reels, approved in Brand Brain
 (await import("./dailyjobs.ts")).registerDailyJobRoutes(app); // daily feed drafts + pre-approved recurring series
 (await import("./meta-ads/routes.ts")).registerMetaAdsRoutes(app); // Meta (Facebook/Instagram) Ads per brand: accounts, performance, campaigns/ad sets/ads, creatives
 (await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base

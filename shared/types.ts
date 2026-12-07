@@ -30,8 +30,27 @@ export interface BrandBrain {
   competitors?: string[];       // similar creators/brands
   bestTimes?: string[];         // e.g. ["Tue 18:00","Thu 12:30","Sat 10:00"] local time
   language?: string;            // default "en". "ur" = Urdu script (Piper Urdu voice + Nastaliq captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
+  voiceProfile?: VoiceProfile;  // the owner-approved voice from their own reels (voice-profile.ts); prompts use it only once approved
   wordsWeKeep?: string[];       // words and names the owner uses on purpose: rewrite suggestions never suggest replacing them
   voiceId?: string;             // optional per-brand narration voice (e.g. "ur_fasih", "ur_aegis_female", or a Kokoro id); default: settings.voice / ur_fasih for Urdu
+}
+
+/** How the owner really talks, from transcripts of their own reels, edited and approved by the owner. */
+export interface VoiceProfile {
+  sourceAssetIds: string[];     // the library videos it was made from (empty when made from pasted transcripts)
+  wordsPerSec?: number;         // measured speaking rate from whisper word timings (absent when it couldn't be measured)
+  wordsUsed: string[];          // words and phrases they actually say
+  wordsNeverSaid: string[];     // words they would never use
+  emoji: string[];              // emoji they use in captions (owner-filled; speech has none)
+  swearing?: string;            // e.g. "never", "mild"
+  pace?: string;                // e.g. "fast, short sentences"
+  sampleLines: string[];        // short lines in their voice (no numbers or results)
+  excerpts: string[];           // verbatim transcript excerpts the profile was based on
+  proof: string[];              // proof the owner says they can use: owner-entered only, never filled from transcripts
+  language?: string;
+  by: "llm" | "heuristic" | "owner";
+  createdAt: string;
+  approvedAt?: string;          // set only by the owner approving it in Brand Brain
 }
 
 export interface Brand {
@@ -43,6 +62,7 @@ export interface Brand {
   driveLink?: string;
   description?: string;         // "What your business does" free text
   brain?: BrandBrain;           // undefined until analysis has run
+  voiceProfileDraft?: VoiceProfile; // a voice profile waiting for the owner to edit and approve; no prompt reads it
   analysisStatus: "idle" | "running" | "done" | "failed";
   analysisError?: string;
   igConnected: boolean;         // token present (token itself is never returned by the API)

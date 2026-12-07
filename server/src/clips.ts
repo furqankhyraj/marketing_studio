@@ -51,6 +51,7 @@ import {
   whisperFile,
   type ChunkResult,
 } from "./clips-transcribe.ts";
+import { ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { LLM_SYSTEM, llmChunks, overlaps, pickHeuristic, rangeText, sentences, snapRange } from "./clips-pick.ts";
 
 export const CLIPS_DIR = path.join(DATA_DIR, "clips");
@@ -471,9 +472,9 @@ async function pickMoments(job: ClipJob, t: ClipTranscript, brand: Brand | undef
     for (let k = 0; k < chunks.length; k++) {
       setStage(job.id, "pick", { progress: 0.1 + (0.8 * k) / chunks.length, detail: `Claude is reading part ${k + 1}/${chunks.length}` });
       const r = await askJson<{ clips?: any[] }>(
-        LLM_SYSTEM,
+        ownVoiceForPrompt(b) ? `${LLM_SYSTEM}\n${OWN_VOICE_RULE}` : LLM_SYSTEM,
         JSON.stringify({
-          brand: { name: brand?.name, niche: b?.niche, audience: b?.audience, voice: b?.voice, keywords: b?.keywords?.slice(0, 12), ctas: b?.ctas?.slice(0, 2), claimsToAvoid: b?.claimsToAvoid },
+          brand: { name: brand?.name, niche: b?.niche, audience: b?.audience, voice: b?.voice, keywords: b?.keywords?.slice(0, 12), ctas: b?.ctas?.slice(0, 2), claimsToAvoid: b?.claimsToAvoid, ...(ownVoiceForPrompt(b) ? { ownVoice: ownVoiceForPrompt(b) } : {}) },
           minSec,
           maxSec,
           count: per,

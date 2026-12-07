@@ -8,6 +8,7 @@ import { COPY_RULES, HOOK_FORMULAS, formulaOf, hasNumber, isWeakOpener, lintCopy
 import { checkCaption } from "./caption-check.ts";
 import { beatSheet } from "./beats.ts";
 import { suggestForPost, suggestRewrites } from "./rewrite.ts";
+import { measuredRate, ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { normalizeLanguage, specLanguage } from "./language.ts";
 import { RENDERS_DIR, fileUrlFor, localPathForUrl, publicUrlFor } from "./config.ts";
 import { getBrand, getPost, getSettings, listPosts, updatePost } from "./db.ts";
@@ -116,10 +117,11 @@ Return {"variants":[{"text":string,"scores":{"curiosity":n,"specificity":n,"clar
 
 /** HOOK_SYSTEM plus, when the current hook follows a known formula, that formula's trap as a note for the writer.
  *  The note is only there to steer the writing: it is not a scoring rule. */
-export function hookSystemFor(currentHook: string): string {
+export function hookSystemFor(currentHook: string, ownVoice = false): string {
   const f = currentHook ? formulaOf(currentHook) : undefined;
-  if (!f) return HOOK_SYSTEM;
-  return `${HOOK_SYSTEM}
+  const base = ownVoice ? `${HOOK_SYSTEM}\n${OWN_VOICE_RULE}` : HOOK_SYSTEM;
+  if (!f) return base;
+  return `${base}
 Writer note (for writing only; never score against it): the current hook uses the "${f.name}" shape. How that shape gets ruined: ${f.trap}. If a variant uses the same shape, avoid that.`;
 }
 
@@ -132,9 +134,9 @@ export async function generateHooks(postId: string, count = 3): Promise<{ varian
     try {
       const scenes = isReelSpec(p.spec) ? p.spec.scenes.map((s) => s.headline) : isCarouselSpec(p.spec) ? p.spec.slides.map((s) => s.headline) : [];
       const raw = await askJson<any>(
-        hookSystemFor(p.hook),
+        hookSystemFor(p.hook, !!ownVoiceForPrompt(brain)),
         JSON.stringify({
-          brand: { name: brand.name, niche: brain.niche, audience: brain.audience, voice: brain.voice, keywords: brain.keywords, claimsToAvoid: brain.claimsToAvoid },
+          brand: { name: brand.name, niche: brain.niche, audience: brain.audience, voice: brain.voice, keywords: brain.keywords, claimsToAvoid: brain.claimsToAvoid, ...(ownVoiceForPrompt(brain) ? { ownVoice: ownVoiceForPrompt(brain) } : {}) },
           post: { type: p.type, title: p.title, hook: p.hook, caption: p.caption, scenes },
           count: n,
         }),
@@ -405,12 +407,15 @@ export function registerGrowthRoutes(app: Express) {
   app.get("/api/posts/:id/beats", (req, res) => {
     const p = postOr404(id(req));
     if (!isReelSpec(p.spec)) throw httpErr(400, "Beat sheets are for scene-based reels and stories (not carousels, images or HTML reels)");
-    res.json(beatSheet(p.spec, { hook: p.hook, targetSec: Number(req.query.target) || undefined }));
+    // the owner's measured speaking rate (approved voice profile) for the estimate, when there is one
+    const wps = measuredRate(getBrand(p.brandId)?.brain);
+    res.json(beatSheet(p.spec, { hook: p.hook, targetSec: Number(req.query.target) || undefined, ...(wps ? { wps } : {}) }));
   });
   app.post("/api/beats", (req, res) => {
     const spec = req.body?.spec;
     if (!spec || !Array.isArray(spec.scenes) || !spec.scenes.length) throw httpErr(400, "spec with scenes is required");
-    res.json(beatSheet(spec, { hook: typeof req.body?.hook === "string" ? req.body.hook : undefined, targetSec: Number(req.body?.targetSec) || undefined }));
+    const wps = Number(req.body?.wps) > 0 ? Number(req.body.wps) : typeof req.body?.brandId === "string" ? measuredRate(getBrand(req.body.brandId)?.brain) : undefined;
+    res.json(beatSheet(spec, { hook: typeof req.body?.hook === "string" ? req.body.hook : undefined, targetSec: Number(req.body?.targetSec) || undefined, ...(wps ? { wps } : {}) }));
   });
   app.post("/api/posts/:id/hooks", async (req, res) => res.json(await generateHooks(id(req), Number(req.body?.count) || 3)));
   app.post("/api/posts/:id/hooks/apply", async (req, res) => res.json(await applyHook(id(req), { text: req.body?.text, index: req.body?.index })));

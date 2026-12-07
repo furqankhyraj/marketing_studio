@@ -8,6 +8,7 @@ import { loadRenderer } from "./engines.ts";
 import { fileUrlFor } from "./config.ts";
 import { brandLanguage, languageGuide } from "./language.ts";
 import { brandKind, capHashtags, heuristicHashtags, keywordFirstCaption, shortTopic, smartLower, type BrandKind } from "./hashtags.ts";
+import { ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 
 export const IMAGE_DESIGNS: ImageDesign[] = ["quote", "tip", "product", "offer", "testimonial", "question", "before-after", "fact"];
 export const IMAGE_DESIGN_INFO: Record<ImageDesign, string> = {
@@ -278,7 +279,7 @@ export async function llmImageIdeas(
   const guide = languageGuide(brandLanguage(brand));
   const input = {
     brand: { name: brand.name, website: brand.website, instagram: brand.instagramHandle },
-    brain: { summary: brain.summary, products: brain.products, audience: brain.audience, voice: brain.voice, niche: brain.niche, claimsToAvoid: brain.claimsToAvoid, differentiators: brain.differentiators, ctas: brain.ctas, keywords: brain.keywords },
+    brain: { summary: brain.summary, products: brain.products, audience: brain.audience, voice: brain.voice, niche: brain.niche, claimsToAvoid: brain.claimsToAvoid, differentiators: brain.differentiators, ctas: brain.ctas, keywords: brain.keywords, ...(ownVoiceForPrompt(brain) ? { ownVoice: ownVoiceForPrompt(brain) } : {}) },
     count: n,
     existingTitles: ctx.existingTitles ?? [],
     pillar: ctx.pillar,
@@ -286,7 +287,8 @@ export async function llmImageIdeas(
     topic: ctx.topic,
     facts: ctx.facts,
   };
-  const out = await askJson<{ posts: any[] }>(guide ? `${IMAGE_SYSTEM}\n${guide.replace(/"voiceoverText"/g, '"headline"')}` : IMAGE_SYSTEM, JSON.stringify(input), 6000);
+  const system = ownVoiceForPrompt(brain) ? `${IMAGE_SYSTEM}\n${OWN_VOICE_RULE}` : IMAGE_SYSTEM;
+  const out = await askJson<{ posts: any[] }>(guide ? `${system}\n${guide.replace(/"voiceoverText"/g, '"headline"')}` : system, JSON.stringify(input), 6000);
   const posts = Array.isArray(out?.posts) ? out.posts : [];
   return posts
     .filter((p) => p && typeof p.headline === "string" && p.headline.trim())

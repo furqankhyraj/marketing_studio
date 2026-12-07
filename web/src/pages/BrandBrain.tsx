@@ -9,6 +9,7 @@ import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { AssetThumb, Dropzone, NeedBrand, StockDialog, validateFiles } from "../components/media";
 import { Badge, Button, Card, ChipInput, Field, Input, PageHeader, Progress, SectionTitle, Select, Skeleton, Textarea } from "../components/ui";
+import { VoiceProfileCard } from "../components/VoiceProfileCard";
 
 // Brand language → narration voice + captions (server/src/language.ts mirrors this normalisation).
 const LANGUAGES = [
@@ -296,6 +297,8 @@ function BrainEditor({ brandId }: { brandId: string }) {
           </Card>
         </div>
       </div>
+
+      {brand.brain && <VoiceProfileCard brandId={brandId} videos={(assetsQ.data ?? []).filter((a) => a.kind === "video")} />}
 
       <Card className="mt-6 p-5">
         <SectionTitle

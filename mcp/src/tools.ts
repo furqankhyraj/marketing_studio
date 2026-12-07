@@ -190,10 +190,51 @@ export function registerTools(server: McpServer) {
               `Best times: ${br.bestTimes?.join(", ") || "-"}`,
               `Language: ${br.language || "en"}${br.voiceId ? ` (voice ${br.voiceId})` : ""}${/^ar/i.test(br.language ?? "") ? " — write voiceoverText, headlines and caption in Modern Standard Arabic (Arabic script)" : ""}${/^ur/i.test(br.language ?? "") ? " — write voiceoverText in Urdu script" + (/roman/i.test(br.language ?? "") ? ", headlines + captionText in Roman Urdu" : ", headlines in Urdu script") : ""}`,
               `Colors: ${Object.entries(br.colors).map(([k, v]) => `${k} ${v}`).join(", ")}`,
+              ...(br.wordsWeKeep?.length ? [`Words we keep (never suggest replacing): ${br.wordsWeKeep.join(", ")}`] : []),
+              ...(br.voiceProfile?.approvedAt ? [`Own voice (approved, from their reels): uses ${br.voiceProfile.wordsUsed.slice(0, 10).join(", ") || "-"}; never says ${br.voiceProfile.wordsNeverSaid.slice(0, 10).join(", ") || "-"}${br.voiceProfile.pace ? `; pace ${br.voiceProfile.pace}` : ""}${br.voiceProfile.wordsPerSec ? ` (${br.voiceProfile.wordsPerSec} words/s)` : ""}`] : []),
             ].join("\n")
           : "No brand brain yet — run analyze_brand (or fill it with update_brand_brain).",
       ].join("\n");
       return ok(text, b);
+    }),
+  );
+
+  server.registerTool(
+    "voice_profile",
+    {
+      title: "Voice profile from the owner's own reels",
+      description:
+        "How the owner really talks, learned from up to 3 of their own videos in the brand library: words they use, words they never say, pace (measured words per second), sample lines. action 'get' shows the approved profile and any draft; action 'draft' transcribes the given library videos (assetIds, 3 works best; runs in the background on the PC, call 'get' to follow it) or uses pasted transcripts. A draft is used nowhere until the owner edits and approves it in Studio → Brand Brain → Your voice; this tool cannot approve it. Numbers and results are never taken from transcripts. A hosted Studio can't transcribe (it needs the PC); pass transcripts there.",
+      inputSchema: {
+        brandId,
+        action: z.enum(["get", "draft"]).default("get"),
+        assetIds: z.array(z.string()).max(3).optional().describe("Up to 3 video asset ids from the brand library (list_assets)."),
+        transcripts: z.array(z.string()).max(3).optional().describe("Instead of videos: the words of up to 3 of the owner's reels."),
+      },
+    },
+    safe(async ({ brandId, action, assetIds, transcripts }) => {
+      type VP = { wordsUsed: string[]; wordsNeverSaid: string[]; emoji: string[]; pace?: string; wordsPerSec?: number; sampleLines: string[]; excerpts: string[]; approvedAt?: string };
+      type View = { approved: VP | null; draft: VP | null; job: { state: string; step: string; error?: string } | null; hosted?: boolean; hostedNote?: string };
+      const path = `/brands/${encodeURIComponent(brandId)}/voice-profile`;
+      const r =
+        action === "draft"
+          ? await post<View>(`${path}/draft`, stripUndefined({ assetIds, transcripts }))
+          : await get<View>(path);
+      const show = (label: string, v: VP | null) =>
+        v
+          ? [
+              `${label}:`,
+              `  uses: ${v.wordsUsed.join(", ") || "-"}`,
+              `  never says: ${v.wordsNeverSaid.join(", ") || "-"}`,
+              `  pace: ${v.pace ?? "-"}${v.wordsPerSec ? ` (${v.wordsPerSec} words/s measured)` : ""}`,
+              ...(v.sampleLines.length ? [`  sample lines: ${v.sampleLines.map((l) => `"${l}"`).join(" ")}`] : []),
+            ].join("\n")
+          : `${label}: none`;
+      const job = r.job ? `Job: ${r.job.state}, ${r.job.step}${r.job.error ? ` (${r.job.error})` : ""}` : "";
+      return ok(
+        [show("Approved (used by the planner, hooks and captions)", r.approved), show("Draft (waiting for the owner to approve in Brand Brain)", r.draft), job, r.hostedNote ?? ""].filter(Boolean).join("\n"),
+        r,
+      );
     }),
   );
 

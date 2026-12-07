@@ -1,6 +1,7 @@
 // Planner: post ideas → full ReelSpec / CarouselSpec / HtmlReelSpec, scheduled into best-time slots.
 import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, MediaRef, StyleMeta, CaptionStyleMeta } from "../../shared/types.ts";
 import { COPY_RULES, REEL_STRUCTURE } from "./copy.ts";
+import { brainForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { provenHooks } from "./research/outliers.ts";
 import { listAssets, listPosts, getSettings, savePost } from "./db.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
@@ -182,14 +183,15 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
 Reels: 5-7 scenes, first scene is the hook. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
 Match the brand voice, respect claimsToAvoid, vary formats (tips, myths, behind-the-scenes, social proof, offers). Never repeat existing titles.
 ${REEL_STRUCTURE}
-${COPY_RULES}`;
+${COPY_RULES}
+${OWN_VOICE_RULE}`;
 
 async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}): Promise<Idea[]> {
   const proven = provenHooks(brand.id);
   const existing = [...listPosts({ brandId: brand.id }).slice(-30).map((p) => p.title), ...(ctx.avoidTitles ?? []).slice(-40)];
   const input = {
     brand: { name: brand.name, website: brand.website, instagram: brand.instagramHandle },
-    brain,
+    brain: brainForPrompt(brain), // the approved voice profile as brain.ownVoice; never a draft
     make: { reel: counts.reel, carousel: counts.carousel, story: counts.story },
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),
