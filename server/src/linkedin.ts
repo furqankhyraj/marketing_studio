@@ -32,6 +32,7 @@ import { buildPostPrompt, checkPost, cleanCard, cleanSettings, companyPath, cont
 import { OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
+import { startJob } from "./core/jobs.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -594,20 +595,27 @@ export async function linkedinTick(now = new Date()) {
 }
 let busy = false;
 export function startLinkedIn() {
-  const tick = () => {
+  const tick = async () => {
     if (busy) return;
     busy = true;
-    void db.outsideUser(() => linkedinTick()).catch((e) => console.warn("[linkedin]", e?.message ?? e)).finally(() => (busy = false));
+    try {
+      await db.outsideUser(() => linkedinTick());
+    } finally {
+      busy = false;
+    }
   };
   let posting = false;
-  const due = () => {
+  const due = async () => {
     if (posting) return;
     posting = true;
-    void db.outsideUser(() => publishDue()).catch((e) => console.warn("[linkedin]", e?.message ?? e)).finally(() => (posting = false));
+    try {
+      await db.outsideUser(() => publishDue());
+    } finally {
+      posting = false;
+    }
   };
-  setInterval(due, 30_000).unref?.();
-  setTimeout(tick, 60_000).unref?.();
-  setInterval(tick, 5 * 60_000).unref?.();
+  startJob({ name: "linkedin-publish", label: "LinkedIn: publish due posts", everyMs: 30_000, skipsOnRenderPc: true, logTag: "linkedin" }, due);
+  startJob({ name: "linkedin-draft", label: "LinkedIn: daily drafts and expiry notices", everyMs: 5 * 60_000, firstMs: 60_000, skipsOnRenderPc: true, logTag: "linkedin" }, tick);
 }
 
 // ---------- routes ----------

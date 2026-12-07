@@ -28,3 +28,20 @@ describe("menu", () => {
     expect(isOwner({ hosted: true, user: { id: "u2", login: "b", name: "B", role: "member" } })).toBe(false);
   });
 });
+
+describe("background job status", async () => {
+  const { jobState, every } = await import("../src/pages/Health");
+  const base = { name: "j", label: "J", everyMs: 60_000, skipsOnRenderPc: false, running: false, runs: 1, failures: 0 };
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  test("states", () => {
+    expect(jobState({ ...base, runs: 0 }, now).label).toBe("Not run yet");
+    expect(jobState({ ...base, lastStartAt: ago(30_000), lastOkAt: ago(29_000) }, now).label).toBe("OK");
+    expect(jobState({ ...base, lastStartAt: ago(30_000), lastOkAt: ago(200_000), lastErrorAt: ago(29_000), lastError: "x" }, now).label).toBe("Last run failed");
+    expect(jobState({ ...base, lastStartAt: ago(30 * 60_000) }, now).label).toBe("Late");
+    expect(jobState({ ...base, running: true, lastStartAt: ago(5_000) }, now).label).toBe("Running");
+    expect(jobState({ ...base, running: true, lastStartAt: ago(60 * 60_000) }, now).label).toBe("Stuck");
+    expect(every(5_000)).toBe("5 s");
+    expect(every(12 * 3600_000)).toBe("12 h");
+  });
+});

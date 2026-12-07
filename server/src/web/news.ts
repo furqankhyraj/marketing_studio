@@ -8,6 +8,7 @@ import { parseFeed, type FeedItem } from "../linkedin-core.ts";
 import { hnUrl, parseHn, sameTitle, titleWords } from "../linkedin-trends.ts";
 import { fetchPublicText } from "../fetch-asset.ts";
 import { politeGet, readPage, robotsOf, type Page } from "./read.ts";
+import { startJob } from "../core/jobs.ts";
 
 const DAY = 86400_000;
 const KEEP_DAYS = 60;
@@ -158,9 +159,7 @@ export const collect = () =>
 export function startNewsWorker() {
   const set = (process.env.NEWS_INDEX ?? "").toLowerCase();
   if (/^(0|off|false|no)$/.test(set) || (!HOSTED && !/^(1|on|true|yes)$/.test(set))) return;
-  const tick = () => void collect().catch((e) => console.warn("[news]", e?.message ?? e));
-  setTimeout(tick, 60_000).unref();
-  setInterval(tick, 30 * 60_000).unref();
+  startJob({ name: "news", label: "Agents: collect news", everyMs: 30 * 60_000, firstMs: 60_000 }, collect);
 }
 
 /** Reads a page. When the site refuses, the text it published in its own feed is used instead; the page isn't asked for again. */

@@ -19,6 +19,7 @@ import { cloudConfig } from "./cloud-config.ts";
 import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, remoteProgress } from "./render.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
+import { startJob } from "./core/jobs.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const MAX_FILE = 1024 * 1024 * 1024; // 1 GB per file
@@ -376,5 +377,5 @@ async function tick() {
 export function startRenderWorker() {
   if (HOSTED) return;
   if (cloudConfig()) console.log(`[render-worker] rendering for ${cloudConfig()!.url}: scheduling and publishing are left to that server`);
-  setInterval(() => void tick(), 5_000).unref?.();
+  startJob({ name: "render-pull", label: "Rendering: render PC picks up jobs", everyMs: 5_000, logTag: "render-worker" }, tick);
 }

@@ -24,6 +24,7 @@ import {
   carouselItemExtras, carouselParentExtras, cleanAudioName, cleanCollaborators, disabledFromEnv, reelContainerExtras, shareToFeed,
   singleImageExtras, imageContainerBody, MAX_ALT_TEXT, type IgParamOptions,
 } from "./igparams.ts";
+import { startJob } from "./core/jobs.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 function postOr404(id: string): Post {
@@ -287,12 +288,12 @@ export function startCoverWatcher(intervalMs = 45_000, o: { hosted?: boolean; re
     return false;
   }
   const renderer = o.renderer ?? (() => tryLoad(loadRenderer));
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let stop: (() => void) | undefined;
   const tick = async () => {
     if (coverBusy) return;
     if (!(await renderer())?.renderStill) {
       // no renderer on this machine: trying again every 45 s would only fill the log
-      if (timer) clearInterval(timer);
+      stop?.();
       console.warn("[growth] auto covers are off: this machine has no renderer with renderStill");
       return;
     }
@@ -314,8 +315,7 @@ export function startCoverWatcher(intervalMs = 45_000, o: { hosted?: boolean; re
       console.warn(`[growth] auto cover failed for ${due.id}: ${e?.message ?? e}`);
     }
   };
-  timer = setInterval(() => void tick().catch(() => undefined), intervalMs);
-  timer.unref?.();
+  stop = startJob({ name: "covers", label: "Rendering: make reel covers (local Studio only)", everyMs: intervalMs, logTag: "growth" }, tick);
   return true;
 }
 
@@ -453,5 +453,4 @@ export function registerGrowthRoutes(app: Express) {
   app.post("/api/posts/:id/hooks/apply", async (req, res) => res.json(await applyHook(id(req), { text: req.body?.text, index: req.body?.index })));
   app.post("/api/posts/:id/alt-text", async (req, res) => res.json(await generateAltText(id(req))));
   app.post("/api/posts/:id/cover", async (req, res) => res.json(await renderCover(id(req))));
-  startCoverWatcher();
 }

@@ -25,6 +25,7 @@ import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import * as s from "./store.ts";
+import { listJobs, startJob } from "../core/jobs.ts";
 
 const id = (req: Request) => String(req.params.id);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -306,6 +307,10 @@ export function registerCompanyRoutes(app: Express) {
     res.json(changeLead(id(req), req.body ?? {}));
   });
   app.get("/api/company/clones", (_req, res) => res.json(cloneHistory()));
+  // every background timer in this server: last run, last error (owner only, like everything under /api/company)
+  app.get("/api/company/jobs", (_req, res) => {
+    res.json({ jobs: listJobs(), renderPc: workerMode() });
+  });
   app.post("/api/company/clones/sync", async (req, res) => {
     dashboardOnly(req);
     res.json(await syncClones());
@@ -316,13 +321,24 @@ export function startCompanyWorkers() {
   if (workerMode()) return;
   onFailure((subject, t) => void alertOwner(subject, t));
   onAlert((subject, t) => void alertOwner(subject, t));
-  setInterval(() => void reportTick().catch((e) => console.warn("[daily email]", e?.message ?? e)), 60_000).unref?.();
+  startJob({ name: "company-report", label: "Reports: daily progress email to the owner", everyMs: 60_000, skipsOnRenderPc: true, logTag: "daily email" }, reportTick);
   startCompany();
   recoverMail();
   recoverOutreach();
   recoverEbooks();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), liveTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(() => ukTick()), db.outsideUser(() => mxTick()), db.outsideUser(() => deliverabilityTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
-  setTimeout(tick, 20_000).unref?.();
-  setInterval(tick, 60_000).unref?.();
-  setInterval(() => void db.outsideUser(() => autoSend()).catch((e) => console.warn("[company]", e?.message ?? e)), 5_000).unref?.(); // sending never waits for writing; every 5 seconds, so a 25 to 35 second gap is kept, not rounded up to a minute
+  // the company's minute jobs: same timing as before (first run after 20 s, then every minute), each listed on its own
+  const minute = (name: string, label: string, fn: () => unknown) => startJob({ name, label, everyMs: 60_000, firstMs: 20_000, skipsOnRenderPc: true, logTag: "company" }, fn);
+  minute("approval-emails", "Approvals: email the owner new items", approvalEmailTick);
+  minute("github-clones", "GitHub: count clones", clonesTick);
+  minute("ideas-live", "Ideas: check what went live", liveTick);
+  minute("mailbox", "Mailbox: read and send", () => db.outsideUser(() => mailTick()));
+  minute("outreach-drafts", "Outreach: write emails", () => db.outsideUser(() => outreachTick()));
+  minute("outreach-auto", "Outreach: find and book leads", () => db.outsideUser(() => autoTick()));
+  minute("uk-register", "Outreach: check the UK company register", () => db.outsideUser(() => ukTick()));
+  minute("mx", "Outreach: check mail servers", () => db.outsideUser(() => mxTick()));
+  minute("deliverability", "Outreach: watch bounces and spam notices", () => db.outsideUser(() => deliverabilityTick()));
+  minute("ebook-orders", "E-books: handle orders", () => db.outsideUser(async () => orderTick()));
+  minute("health", "Health: report problems to the fixer", () => db.outsideUser(async () => healthTick()));
+  // sending never waits for writing; every 5 seconds, so a 25 to 35 second gap is kept, not rounded up to a minute
+  startJob({ name: "outreach-send", label: "Outreach: send booked emails", everyMs: 5_000, skipsOnRenderPc: true, logTag: "company" }, () => db.outsideUser(() => autoSend()));
 }

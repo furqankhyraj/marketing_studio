@@ -12,6 +12,7 @@ import { NO_ACCESS } from "./agent.ts";
 import { roleName } from "./roles.ts";
 import { advance, afterWork, work } from "./social.ts";
 import { claimJob, endJob, getTask, listRuns, listTasks, onWork, openJobs, paused, renewLease, requeueJob, saveRun, say, staleJobs, today, updateTask, WaitError, type Job } from "./store.ts";
+import { startJob } from "../core/jobs.ts";
 
 const AT_ONCE = 2;
 const TRIES = 2;
@@ -117,7 +118,5 @@ export function startCompany() {
   onWork(() => setImmediate(pump));
   recover(true);
   pump();
-  const tick = () => void companyTick().catch((e) => console.warn("[company]", e?.message ?? e));
-  setTimeout(tick, 10_000).unref?.();
-  setInterval(tick, 60_000).unref?.();
+  startJob({ name: "agent-queue", label: "Agents: run the team's queue", everyMs: 60_000, firstMs: 10_000, skipsOnRenderPc: true, logTag: "company" }, companyTick);
 }

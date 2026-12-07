@@ -19,6 +19,7 @@ import type { Express } from "express";
 import type { Post } from "../../shared/types.ts";
 import { HOSTED, RENDERS_DIR, UPLOADS_DIR, fileUrlFor, localPathForUrl } from "./config.ts";
 import * as db from "./db.ts";
+import { startJob } from "./core/jobs.ts";
 
 const HEAVY = /\.(mp4|mov|webm|mkv|wav|mp3|m4a|aac)$/i;
 const DAY = 86400_000;
@@ -291,13 +292,7 @@ export function registerStorageRoutes(app: Express) {
 
 /** Once a day, on a hosted Studio. */
 export function startCleanupWorker() {
-  const tick = () => {
-    try {
-      if (HOSTED && retentionDays() > 0) runCleanup(); // automatic on the server only: a PC keeps its own copies unless you press the button
-    } catch (e: any) {
-      console.warn("[cleanup]", e?.message ?? e);
-    }
-  };
-  setTimeout(tick, 10 * 60_000).unref?.();
-  setInterval(tick, DAY).unref?.();
+  startJob({ name: "cleanup", label: "Rendering: delete old videos", everyMs: DAY, firstMs: 10 * 60_000 }, () => {
+    if (HOSTED && retentionDays() > 0) runCleanup(); // automatic on the server only: a PC keeps its own copies unless you press the button
+  });
 }

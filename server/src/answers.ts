@@ -18,6 +18,7 @@ import type { AutoAnswerRecord, AutoAnswerSettings, Brand, CommentLog, KbFact } 
 import { nowIso, SERVER_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
+import { startJob } from "./core/jobs.ts";
 import { ANSWER_SYSTEM, buildAnswerPrompt, checkAnswer, riskReason, type Checked, type ModelAnswer } from "./answer-core.ts";
 import { looksLikeQuestion } from "./engage-core.ts";
 import { deleteComment, privateReply, replyToComment } from "./instagram.ts";
@@ -372,15 +373,11 @@ export async function kbRefreshTick() {
 }
 
 export function startAnswerWorkers() {
-  const safe = (fn: () => Promise<void>, name: string) => () => fn().catch((e) => console.warn(`[${name}]`, e?.message ?? e));
-  setTimeout(safe(facebookCommentTick, "fb-comments"), 45_000);
-  setInterval(safe(facebookCommentTick, "fb-comments"), 180_000);
-  setTimeout(safe(kbRefreshTick, "kb"), 90_000);
-  setInterval(safe(() => notifyOwnerTick(), "ask-owner"), 5 * 60_000);
-  const shopify = () => import("./shopify.ts").then((m) => m.shopifyResyncTick()); // full Shopify resync every 6 h (webhooks cover changes in between)
-  setTimeout(safe(shopify, "shopify"), 120_000);
-  setInterval(safe(shopify, "shopify"), 3600_000);
-  setInterval(safe(kbRefreshTick, "kb"), 3600_000);
+  startJob({ name: "fb-comments", label: "Facebook: answer Page comments", everyMs: 180_000, firstMs: 45_000, skipsOnRenderPc: true, keepAlive: true }, facebookCommentTick);
+  startJob({ name: "ask-owner", label: "Questions: email the owner any left unanswered", everyMs: 5 * 60_000, skipsOnRenderPc: true, keepAlive: true }, () => notifyOwnerTick());
+  // full Shopify resync every 6 h per store (webhooks cover changes in between); checked hourly
+  startJob({ name: "shopify", label: "Shopify: resync stores", everyMs: 3600_000, firstMs: 120_000, keepAlive: true }, () => import("./shopify.ts").then((m) => m.shopifyResyncTick()));
+  startJob({ name: "kb", label: "Brands: re-read websites for answers", everyMs: 3600_000, firstMs: 90_000, skipsOnRenderPc: true, keepAlive: true }, kbRefreshTick);
 }
 
 // ---------- routes ----------

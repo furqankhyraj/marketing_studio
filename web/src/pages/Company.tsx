@@ -9,11 +9,12 @@ import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { Ebooks } from "./Ebooks";
+import { Health } from "./Health";
 import { Ideas } from "./Ideas";
 import { Outreach } from "./Outreach";
 import type { ApprovalItem, ClaudeUsage, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
-const TABS = [["", "Board"], ["approvals", "Approvals"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["ebooks", "E-books"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
+const TABS = [["", "Board"], ["approvals", "Approvals"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["ebooks", "E-books"], ["team", "Team"], ["github", "GitHub"], ["health", "Health"], ["settings", "Settings"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   waiting: { label: "Needs you", tone: "amber" },
   failed: { label: "Failed", tone: "red" },
@@ -83,6 +84,7 @@ export default function CompanyPage() {
       {tab === "outreach" && <Outreach onChange={() => state.reload(true)} />}
       {tab === "team" && s && <Team s={s} />}
       {tab === "github" && <GitHub />}
+      {tab === "health" && <Health />}
       {tab === "settings" && <div className="space-y-8"><Settings onChange={() => state.reload(true)} /><Mailbox /></div>}
     </div>
   );

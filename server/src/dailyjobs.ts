@@ -26,6 +26,7 @@ import {
   fallbackFajr, feedHashtags, feedList, localDate, missingFields, parseHm, pickNextItem, renderCaption, seriesContentHash,
   seriesIndexFor, sha256File, slotDates, weekdayOf,
 } from "./dailyjobs-core.ts";
+import { startJob } from "./core/jobs.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const PENDING = new Set(["draft", "rendering", "ready", "changes_requested"]);
@@ -475,9 +476,7 @@ export async function dailyJobsTick(now = new Date()) {
   }
 }
 export function startDailyJobs() {
-  const tick = () => void db.outsideUser(() => dailyJobsTick()).catch((e) => console.warn("[daily-jobs]", e?.message ?? e));
-  setTimeout(tick, 20_000).unref?.();
-  setInterval(tick, 15 * 60_000).unref?.();
+  startJob({ name: "daily-jobs", label: "Autopilot: daily feed drafts and series", everyMs: 15 * 60_000, firstMs: 20_000 }, () => db.outsideUser(() => dailyJobsTick()));
 }
 
 // ---------- routes ----------

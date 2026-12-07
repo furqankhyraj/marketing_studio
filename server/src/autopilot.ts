@@ -11,6 +11,7 @@ import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
 import { enqueueRender, queueState } from "./render.ts";
 import { upcomingOccasions, type Occasion } from "./occasions.ts";
+import { startJob } from "./core/jobs.ts";
 
 export const FORMATS = ["reel", "carousel", "image", "story"] as const;
 type Format = (typeof FORMATS)[number];
@@ -319,17 +320,9 @@ export async function autopilotTick(now = new Date()) {
 export function startAutopilot() {
   if (/^(0|false|off|no)$/i.test(process.env.AUTOPILOT ?? "")) return;
   const every = Math.max(30_000, Number(process.env.AUTOPILOT_INTERVAL_MS) || 10 * 60_000);
-  const run = () => void autopilotTick().catch((e) => console.warn("[autopilot]", e?.message ?? e));
-  setTimeout(run, 90_000).unref?.();
-  setInterval(run, every).unref?.();
-  // keep the render queue fed between planning runs (staggered renders)
-  setInterval(() => {
-    try {
-      feedRenderQueue();
-    } catch {
-      /* ignore */
-    }
-  }, 60_000).unref?.();
+  startJob({ name: "autopilot", label: "Autopilot: plan posts", everyMs: every, firstMs: 90_000, skipsOnRenderPc: true }, autopilotTick);
+  // keep the render queue fed between planning runs (staggered renders); a failure here is kept on the list, not logged
+  startJob({ name: "render-feeder", label: "Rendering: feed the render queue", everyMs: 60_000, logTag: "render-feeder" }, () => feedRenderQueue());
 }
 
 // ---------------------------------------------------------------- digest

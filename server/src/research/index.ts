@@ -15,6 +15,7 @@ import { collectAds, summarizeAds } from "./ads.ts";
 import type { CompetitorSocial } from "../../../shared/types.ts";
 import { landscapeFrom, synthesizeStrategy } from "./strategy.ts";
 import { domainOf, normalizeSite, uniq, UA } from "./util.ts";
+import { startJob } from "../core/jobs.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
@@ -373,8 +374,7 @@ export function startResearchWorker() {
       }
     }
   };
-  setTimeout(() => void tick(), 90_000);
-  setInterval(() => void tick(), 6 * 3600_000);
+  startJob({ name: "research", label: "Research: weekly competitor refresh", everyMs: 6 * 3600_000, firstMs: 90_000, skipsOnRenderPc: true, keepAlive: true }, tick);
   // mark jobs interrupted by a restart
   for (const r of db.db.prepare("SELECT data FROM research_jobs WHERE status IN ('queued','running')").all() as Row[]) {
     const j = JSON.parse(r.data) as ResearchJob;

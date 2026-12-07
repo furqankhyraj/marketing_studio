@@ -12,6 +12,7 @@ import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender } from ".
 import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
+import { startJob } from "./core/jobs.ts";
 
 const queue: string[] = [];
 let running: string | undefined;
@@ -58,7 +59,7 @@ function expireLeases() {
     console.warn(`[render] ${id}: the render PC went quiet, job returned to the queue`);
   }
 }
-if (HOSTED) setInterval(expireLeases, 20_000).unref?.();
+if (HOSTED) startJob({ name: "render-leases", label: "Rendering: take back jobs when the render PC goes quiet", everyMs: 20_000, logTag: "render" }, expireLeases);
 
 /** The render PC asks for work. Returns the next post that needs rendering, or undefined. */
 export function claimRemote(worker: string, canRender: (p: Post) => boolean = () => true): Post | undefined {

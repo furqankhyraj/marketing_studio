@@ -23,6 +23,7 @@ import { loadRenderer } from "./engines.ts";
 import { tzParts, zonedTime } from "./schedule.ts";
 import { extractBenefits, formatPrice, listListings, productName, sentenceCase, shopFor } from "./etsy.ts";
 import { smartLower } from "./hashtags.ts";
+import { startJob } from "./core/jobs.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const LEASE_MIN = 30;
@@ -646,9 +647,7 @@ export async function pinterestTick() {
 }
 
 export function startPinterestWorker() {
-  const safe = () => pinterestTick().catch((e) => console.warn("[pinterest]", e?.message ?? e));
-  setTimeout(safe, 40_000);
-  setInterval(safe, 15 * 60_000);
+  startJob({ name: "pinterest", label: "Pinterest: make and queue pins", everyMs: 15 * 60_000, firstMs: 40_000, skipsOnRenderPc: true, keepAlive: true }, pinterestTick);
   // resume renders interrupted by a restart
   for (const p of listPins({ status: "rendering" })) enqueuePinRender(p.id);
 }

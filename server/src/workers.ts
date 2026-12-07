@@ -4,6 +4,7 @@ import type { Automation } from "../../shared/types.ts";
 import { nowIso } from "./config.ts";
 import { listPosts, getSettings, getBrand, listBrands, listAutomations, hasComment, saveComment, getIgCreds, updatePost } from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
+import { startJob } from "./core/jobs.ts";
 import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername, publishingQuota } from "./instagram.ts";
 import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
 import { engageActive, engageComment } from "./engage.ts";
@@ -157,13 +158,9 @@ async function pollBrand(brandId: string, autos: Automation[]) {
 }
 
 export function startWorkers() {
-  const safe = (fn: () => Promise<void>, name: string) => () => fn().catch((e) => console.warn(`[${name}]`, e?.message ?? e));
-  setTimeout(safe(schedulerTick, "scheduler"), 5_000);
-  setInterval(safe(schedulerTick, "scheduler"), 60_000);
-  setTimeout(safe(commentPollTick, "comments"), 15_000);
-  setInterval(safe(commentPollTick, "comments"), 120_000);
-  setTimeout(safe(refreshTokens, "ig-refresh"), 30_000);
-  setInterval(safe(refreshTokens, "ig-refresh"), 12 * 3600_000);
+  startJob({ name: "scheduler", label: "Instagram: publish approved posts", everyMs: 60_000, firstMs: 5_000, skipsOnRenderPc: true, keepAlive: true }, schedulerTick);
+  startJob({ name: "comments", label: "Instagram: read new comments", everyMs: 120_000, firstMs: 15_000, skipsOnRenderPc: true, keepAlive: true }, commentPollTick);
+  startJob({ name: "ig-refresh", label: "Instagram: refresh login tokens", everyMs: 12 * 3600_000, firstMs: 30_000, keepAlive: true }, refreshTokens);
   void import("./answers.ts").then((m) => m.startAnswerWorkers()); // Facebook Page comments + website re-reads for automatic answers
   void import("./linkedin.ts").then((m) => m.startLinkedIn()); // daily LinkedIn draft + connection expiry notices
   void import("./autopilot.ts").then((m) => m.startAutopilot()); // weekly content autopilot
@@ -171,11 +168,9 @@ export function startWorkers() {
   void import("./company/routes.ts").then((m) => m.startCompanyWorkers()); // the agent team, approval emails, GitHub clone counts
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands
   void import("./dailyjobs.ts").then((m) => m.startDailyJobs()); // daily feed drafts + pre-approved recurring series
+  void import("./growth.ts").then((m) => m.startCoverWatcher()); // reel covers on a local Studio (was started while registering routes)
   // weekly trend report + daily growth & plan email (each brand's own day/time; checked every 10 minutes)
-  const reportsTick = () =>
-    void Promise.all([import("./trends.ts"), import("./digest-email.ts")])
-      .then(([t, d]) => Promise.all([t.trendsTick(), d.digestTick()]))
-      .catch((e) => console.warn("[reports]", e?.message ?? e));
-  setTimeout(reportsTick, 60_000).unref?.();
-  setInterval(reportsTick, 10 * 60_000).unref?.();
+  startJob({ name: "reports", label: "Brands: trend report and daily email", everyMs: 10 * 60_000, firstMs: 60_000 }, () =>
+    Promise.all([import("./trends.ts"), import("./digest-email.ts")]).then(([t, d]) => Promise.all([t.trendsTick(), d.digestTick()])),
+  );
 }
