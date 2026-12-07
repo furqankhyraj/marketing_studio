@@ -342,6 +342,13 @@ test("research completes known leads and adds similar businesses from open data,
   assert.equal(O.usable.is(golf), false);
   assert.equal(O.leads({}).days[0].found, 2);
   assert.deepEqual([O.leads({}).leadsToday.found, O.leads({}).leadsToday.target], [2, 1000]);
+  // every business read is kept, lead or not, with what its website showed and why it isn't a lead (owner, 8 Dec 2026)
+  const kept = (name: string) => db.db.prepare("SELECT * FROM company_businesses WHERE name = ?").get(name) as any;
+  assert.equal(kept("Sierra Eyes").lead_id, found.find((l) => l.name === "Sierra Eyes")!.id);
+  assert.equal(kept("Sierra Eyes").why, null);
+  assert.deepEqual([kept("Tango Eyes").why, kept("Tango Eyes").country, kept("Tango Eyes").category, kept("Tango Eyes").city], ["No email on their own website", "US", "optometry", "Testville"]);
+  assert.ok(JSON.parse(kept("Tango Eyes").signals).pages >= 1);
+  assert.equal(kept("Uniform Eyes"), undefined); // never read: its data may not be used
   const n = visited.length;
   await A.research(); // nothing new to read: it rests for an hour
   assert.equal(visited.length, n);
@@ -350,6 +357,23 @@ test("research completes known leads and adds similar businesses from open data,
   await A.research(); // paused agents: nothing
   assert.equal(visited.length, n);
   db.setSetting("companyPaused", "false");
+  // a website read before anything was kept about it is read once more; one already kept is not
+  site("marmoset.example", "Marmoset Eyes", "jane.sample@marmoset.example");
+  db.db.prepare("INSERT INTO company_lead_seen (domain, at) VALUES ('marmoset.example', ?)").run(new Date().toISOString()); // read before anything was kept
+  rows.push(row("Marmoset Eyes"));
+  db.setSetting("companyLeadDay", "null");
+  const m = visited.length;
+  await A.research();
+  assert.ok(visited.slice(m).some((u) => u.includes("marmoset.example")));
+  assert.ok(!visited.slice(m).some((u) => u.includes("tango.example")));
+  assert.equal(kept("Marmoset Eyes").why, "No email on their own website");
+  // the read marks go after 90 days; what was kept about each business stays
+  db.db.prepare("INSERT OR REPLACE INTO company_lead_seen (domain, at) VALUES ('old.example', '2026-01-01T00:00:00Z')").run();
+  db.setSetting("outreachSeenCleaned", "");
+  A.forgetOldSeen();
+  assert.equal(db.db.prepare("SELECT 1 FROM company_lead_seen WHERE domain = 'old.example'").get(), undefined);
+  assert.ok(db.db.prepare("SELECT 1 FROM company_lead_seen WHERE domain = 'tango.example'").get());
+  assert.ok(kept("Tango Eyes"));
 });
 
 test("an error shows on the lead at once, the owner hears about several in a row, and a restart lets them be tried again", async () => {

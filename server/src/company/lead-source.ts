@@ -4,7 +4,7 @@
 import { zstdDecompressSync } from "node:zlib";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
 
-export interface Place { name: string; website: string; city: string; region?: string; country: "UK" | "US"; trade: string }
+export interface Place { name: string; website: string; city: string; region?: string; country: "UK" | "US"; trade: string; id?: string; category?: string; address?: string; phone?: string }
 const CATALOG = "https://stac.overturemaps.org";
 const HOSTS = /^https:\/\/(?:stac\.overturemaps\.org|overturemapswestus2\.blob\.core\.windows\.net|overturemaps-us-west-2\.s3\.(?:us-west-2\.)?amazonaws\.com)\//;
 const BOX = { UK: [-8.2, 49.8, 1.8, 59], US: [-124, 25, -67, 49] };
@@ -40,7 +40,7 @@ export function toPlace(r: any, country: "UK" | "US", trades: string[]): Place |
   const website = r.websites?.[0];
   if (!trade || !website || !r.names?.primary || a?.country !== CODE[country] || /closed/.test(r.operating_status ?? "") || r.confidence < 0.6) return;
   if (r.brand?.names?.primary || r.brand?.wikidata || (r.sources ?? []).some((s: any) => /foursquare/i.test(s.dataset) || !/^(?:CDLA-Permissive-2\.0|CC0-1\.0)$/i.test(s.license ?? ""))) return;
-  return { name: String(r.names.primary).slice(0, 300), website: String(website).slice(0, 500), city: String(a.locality ?? "").slice(0, 100), region: country === "US" ? /^US-([A-Z]{2})$/.exec(a.region ?? "")?.[1] : undefined, country, trade };
+  return { name: String(r.names.primary).slice(0, 300), website: String(website).slice(0, 500), city: String(a.locality ?? "").slice(0, 100), region: country === "US" ? /^US-([A-Z]{2})$/.exec(a.region ?? "")?.[1] : undefined, country, trade, id: r.id ? String(r.id).slice(0, 100) : undefined, category: r.taxonomy?.primary ? String(r.taxonomy.primary).slice(0, 100) : undefined, address: a.freeform ? String(a.freeform).slice(0, 300) : undefined, phone: r.phones?.[0] ? String(r.phones[0]).slice(0, 40) : undefined };
 }
 /** Businesses in these trades from a random part of the country. */
 async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
@@ -68,7 +68,7 @@ async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
     }).filter((g) => g.only);
     const g = any(groups);
     if (!g) continue;
-    const rows = await parquetReadObjects({ file, metadata, rowStart: g.start, rowEnd: g.end, columns: ["names", "taxonomy", "websites", "addresses", "operating_status", "sources", "brand", "confidence"], compressors: { ZSTD: (x) => new Uint8Array(zstdDecompressSync(x)) } });
+    const rows = await parquetReadObjects({ file, metadata, rowStart: g.start, rowEnd: g.end, columns: ["id", "names", "phones", "taxonomy", "websites", "addresses", "operating_status", "sources", "brand", "confidence"], compressors: { ZSTD: (x) => new Uint8Array(zstdDecompressSync(x)) } });
     return rows.map((r) => toPlace(r, country, trades)).filter((p) => !!p);
   }
   return [];

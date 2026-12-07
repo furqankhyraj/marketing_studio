@@ -13,7 +13,8 @@ import { alertOwner } from "../approvals.ts";
 import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
-import { FINDER_TRADES, ONLINE_STORE, places } from "./lead-source.ts";
+import { FINDER_TRADES, ONLINE_STORE, places, type Place } from "./lead-source.ts";
+import { keepBusiness, kept } from "./businesses.ts";
 import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, sampleLine, withFollowUp } from "./outreach-books.ts";
@@ -730,25 +731,45 @@ export async function research() {
     const seen = new Set([...contacted(), ...list.flatMap(businessKeys)]);
     for (let round = 0; round < 12 && trades.length && countries.length && !out() && !met(); round++) {
       const fresh: Lead[] = [];
+      const place = new Map<string, Place>();
       for (const p of await places.read(countries[round % countries.length], trades)) {
         const domain = ownDomain(p.website);
         const offer = usualOffer(list, p.trade) || "Chosen when the email is written, from what their website shows"; // match() picks the one service at writing time
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };
-        if (!domain || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || readLately(domain)) continue;
+        if (!domain || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || (readLately(domain) && kept(domain))) continue; // read before anything was kept about it: read again once
         businessKeys(draft).forEach((k) => seen.add(k));
+        place.set(draft.id, p);
         fresh.push(draft);
       }
       await pool(fresh, PARALLEL, () => out() || met(), async (draft) => {
         d.visits++;
         markRead(ownDomain(draft.website)!);
-        const site = await readSite(draft.website).catch(() => undefined);
-        if (!site || site.noSales || !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade)) return; // someone else's website: not this business
-        if (ONLINE_STORE.test(draft.trade) && !["Shopify", "WooCommerce"].includes(site.signals?.platform ?? "")) return; // a shop without an online store
+        let why: string | undefined;
+        let site: Site | undefined;
+        try {
+          site = await readSite(draft.website);
+        } catch (e: any) {
+          why = unread(String(e?.message ?? e));
+        }
+        const keep = (leadId?: string) => {
+          const p = place.get(draft.id)!;
+          try {
+            keepBusiness({ overtureId: p.id, domain: ownDomain(draft.website)!, name: draft.name, category: p.category, trade: draft.trade, address: p.address, city: draft.city, region: draft.region, country: draft.country, phone: p.phone, website: draft.website, email: draft.email || (site && freeEmail(site)) || undefined, signals: site?.signals, why, leadId });
+          } catch {} // keeping it is a bonus: finding leads goes on either way
+        };
+        if (!site) return keep();
+        why = site.noSales ? "Their website says no sales emails" : !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade) ? "The website doesn't seem to be this business's" // someone else's website: not this business
+          : ONLINE_STORE.test(draft.trade) && !["Shopify", "WooCommerce"].includes(site.signals?.platform ?? "") ? "A shop without a Shopify or WooCommerce store" : undefined;
+        if (why) return keep();
         draft.email = freeEmail(site);
         draft.company = (draft.country === "UK" && companyOnSite(site.text, draft.name)) || "";
         // a UK business is stored without its register check: the register check (ukTick) decides before anything is written
-        if (!usable.is(draft.country === "UK" ? { ...draft, ukCheck: { at: nowIso(), ok: true } } : draft) || met()) return;
+        if (!usable.is(draft.country === "UK" ? { ...draft, ukCheck: { at: nowIso(), ok: true } } : draft) || met()) {
+          why = met() ? "Read after the day's number of leads was found" : draft.email ? "Its email didn't pass the checks" : "No email on their own website";
+          return keep();
+        }
         put({ ...draft, at: nowIso() });
+        keep(draft.id);
         d.found++;
       });
     }
@@ -776,6 +797,12 @@ db.db.exec("CREATE TABLE IF NOT EXISTS company_lead_seen (domain TEXT PRIMARY KE
 const SEEN_DAYS = 90;
 const readLately = (domain: string) => !!db.db.prepare("SELECT 1 FROM company_lead_seen WHERE domain = ? AND at > ?").get(domain, new Date(Date.now() - SEEN_DAYS * 86400_000).toISOString());
 const markRead = (domain: string) => db.db.prepare("INSERT INTO company_lead_seen (domain, at) VALUES (?, ?) ON CONFLICT(domain) DO UPDATE SET at = excluded.at").run(domain, nowIso());
+/** Once a day: the marks on websites read more than 90 days ago go. They only stop a second read; what was learned about each business stays in company_businesses (owner, 8 Dec 2026). */
+export function forgetOldSeen(now = Date.now()) {
+  if (db.getSetting("outreachSeenCleaned") === today()) return;
+  db.db.prepare("DELETE FROM company_lead_seen WHERE at < ?").run(new Date(now - SEEN_DAYS * 86400_000).toISOString());
+  db.setSetting("outreachSeenCleaned", today());
+}
 const LEAD_TARGET = 1000; // new leads a day, UK and US together (owner, 7 Dec 2026). Not a sending number: that stays the owner's daily number
 const leadTarget = () => outreachSettings().leadTarget ?? LEAD_TARGET;
 const visitCap = () => Math.max(VISITS, leadTarget() * 25); // websites a day: about 1 in 20 gives a lead (8 Dec 2026)
@@ -838,6 +865,7 @@ export async function autoTick(now = Date.now()) {
     ensureSample();
     void findCoaches(() => !offWrite());
   }
+  forgetOldSeen(now);
   await Promise.all([autoNext(now), research()]);
 }
 /** For the speed test only. */
