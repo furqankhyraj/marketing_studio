@@ -13,7 +13,7 @@ import { getSettings, secrets } from "../db.ts";
 import { cliPath } from "../llm.ts";
 import { webTools } from "../web/tools.ts";
 import type { AgentJob } from "./agent.ts";
-import { httpErr, noteLimit, paused, reserve, resetsAt, runCost, settle, WaitError } from "./store.ts";
+import { httpErr, noteLimit, paused, reserve, resetsAt, runCost, settle, settleUnknown, WaitError } from "./store.ts";
 
 const RUN_USD = 1; // most one run may use, counted at API prices
 const RUN_MS = 30 * 60_000;
@@ -165,6 +165,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
     server.close();
     // without a result we don't know what was used, so the whole hold stays counted
     if (typeof result?.total_cost_usd === "number") settle(hold, result.total_cost_usd);
+    else settleUnknown(hold); // stopped without a result: counted as a usual run of its kind
     run.costUsd = runCost(run.id);
     const u = result?.usage ?? {};
     run.inputTokens += (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);

@@ -147,4 +147,6 @@ test("a run past its own time limit is stopped with the reason", async () => {
   const started = Date.now();
   await assert.rejects(runAgent<any>(newRun("slow"), { system: "Test", prompt: "hang", schema, check: (w) => w, runMs: 1_000 }, () => true), (e: any) => e.status === 504 && /^One step took more than \d+ minutes, so Studio stopped it$/.test(e.message));
   assert.ok(Date.now() - started < 15_000);
+  // it said nothing about what it used: it counts as a usual run of its kind (the earlier ones here cost $0 to $0.25), not the whole $1 hold
+  assert.ok(S.runCost("slow") > 0 && S.runCost("slow") < 0.3, `counted ${S.runCost("slow")}`);
 });

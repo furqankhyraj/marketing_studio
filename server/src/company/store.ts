@@ -26,6 +26,9 @@ try {
 try {
   sql.exec("ALTER TABLE company_spend ADD COLUMN at TEXT"); // when it was spent: older rows have none
 } catch {}
+try {
+  sql.exec("ALTER TABLE company_spend ADD COLUMN open INTEGER NOT NULL DEFAULT 0"); // 1: a hold whose run hasn't reported what it used yet
+} catch {}
 sql.exec("UPDATE company_spend SET what = 'Sorting and answering email' WHERE what = 'Writing replies'"); // the old label: most of it sorted incoming mail
 const LABELS: [RegExp, string][] = [
   [/outreach-(?:write|books)|outreach\.ts/, "Writing outreach emails"], [/outreach-auto/, "Checking outreach facts"], [/human-check/, "Checking how emails read"],
@@ -168,10 +171,21 @@ export function reserve(runId: string, usd: number): string {
   if (usd > limit) throw httpErr(400, `One step may cost up to $${usd.toFixed(2)}, more than the $${limit.toFixed(2)} daily limit. Raise the limit, then retry`);
   if (spent + usd > limit) throw new WaitError("budget", `Daily limit reached: $${spent.toFixed(2)} of $${limit.toFixed(2)} used, and the next step may cost up to $${usd.toFixed(2)}`);
   const id = nanoid(12);
-  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd, what, at) VALUES(?, ?, ?, ?, ?, ?)").run(id, runId, today(), usd, spender(), new Date().toISOString());
+  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd, what, at, open) VALUES(?, ?, ?, ?, ?, ?, 1)").run(id, runId, today(), usd, spender(), new Date().toISOString());
   return id;
 }
-export const settle = (holdId: string, usd: number) => void sql.prepare("UPDATE company_spend SET usd = ? WHERE id = ?").run(usd, holdId);
+export const settle = (holdId: string, usd: number) => void sql.prepare("UPDATE company_spend SET usd = ?, open = 0 WHERE id = ?").run(usd, holdId);
+/** A run that stopped without saying what it used (stopped for taking too long, or cut off by a restart): it counts as the
+ * average of the last 20 finished runs of the same kind, not the whole hold. With none to go by, the hold stays. */
+export function settleUnknown(holdId: string) {
+  const h = sql.prepare("SELECT what FROM company_spend WHERE id = ?").get(holdId) as any;
+  if (!h) return;
+  const r = sql.prepare("SELECT AVG(usd) AS a, COUNT(*) AS n FROM (SELECT usd FROM company_spend WHERE open = 0 AND usd < 1 AND what IS ? AND id != ? ORDER BY at DESC LIMIT 20)").get(h.what ?? null, holdId) as any;
+  if (r?.n) settle(holdId, r.a);
+  else sql.prepare("UPDATE company_spend SET open = 0 WHERE id = ?").run(holdId);
+}
+// holds left open by a restart: no run is going yet, so none of them will report
+for (const r of sql.prepare("SELECT id FROM company_spend WHERE open = 1").all() as any[]) settleUnknown(r.id);
 export const runCost = (runId: string): number => (sql.prepare("SELECT COALESCE(SUM(usd), 0) AS s FROM company_spend WHERE run_id = ?").get(runId) as any).s;
 
 // ---------- job queue ----------
