@@ -19,7 +19,7 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
+import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, offers, writeParts } from "./outreach-write.ts";
@@ -284,7 +284,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email. ${why}${/[.!?)]$/.test(why) ? "" : "."}` });
     if (e?.status !== 504) wait = now + 10 * 60_000; // one stuck run: the next lead gets its turn at once
     if (++failed !== 3) return; // the owner hears once, until one works again
-    say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed");
+    say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed", "/company/outreach");
     void alertOwner("Automatic outreach isn't working", `Studio couldn't write or check an email for the last 3 leads, so nothing was sent to them. It keeps trying with other leads.\n\nThe last error: ${why}`);
   } finally {
     clearTimeout(timer);
@@ -420,7 +420,7 @@ export function shortfall(now: number) {
   const have = q.scheduledToday + q.sentToday;
   if (have >= s.autoLimit) return;
   const why = q.waiting ? ` Studio can write more again at ${new Date(q.waiting.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.timezone() })} (${q.waiting.why}).` : q.held ? ` ${q.held} ${q.held === 1 ? "was" : "were"} held for you to check.` : "";
-  say(undefined, WHO, `Only ${have} of ${s.autoLimit} emails are ready for today.${why} Studio keeps writing more while there's time.`, "approval");
+  say(undefined, WHO, `Only ${have} of ${s.autoLimit} emails are ready for today.${why} Studio keeps writing more while there's time.`, "approval", "/company/outreach");
   void alertOwner(`Only ${have} of ${s.autoLimit} outreach emails are ready for today`, `Studio writes and checks the day's emails ahead of time. For today, ${have} of the ${s.autoLimit} you asked for are ready, each with its send time.${why}\n\nStudio keeps writing more while there's time today. The Outreach page shows the queue.`);
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
@@ -563,7 +563,7 @@ async function release(next: Lead, why: string | undefined, now: number) {
   put({ ...next, state: "approved", auto: true, approved: hash(next) });
   const from = Date.now();
   await sendNext(now, { id: next.id, stop: () => off() ?? (officeHours(now + Date.now() - from, zonesOf(next)) ? undefined : "Their office hours ended") });
-  if (get(next.id).state === "sent") say(undefined, WHO, `Sent a ${next.follow ? "follow-up" : "first email"} to ${next.name} automatically`, "done");
+  if (get(next.id).state === "sent") say(undefined, WHO, `Sent a ${next.follow ? "follow-up" : "first email"} to ${next.name} automatically`, "done", leadLink(next.id));
 }
 
 // ---------- new leads ----------

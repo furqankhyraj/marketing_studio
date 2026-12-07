@@ -117,12 +117,14 @@ export function stopAuto(reason: string) {
   void alertOwner("Automatic outreach has stopped", `${reason}.\n\nNothing more is sent on its own until you switch it on again in Company → Outreach → Sending.`);
 }
 /** Spam signals tell the owner and sending goes on (owner, 7 Dec 2026). One email a day for each kind; every one shows in the activity list. */
-export function spamAlert(kind: "complaint" | "refused", reason: string) {
-  say(undefined, WHO, `Spam warning: ${reason}. Sending carries on.`, "approval");
+export const leadLink = (id: string) => `/company/outreach?lead=${id}`;
+export const mailLink = (id: string) => `/company/email?mail=${encodeURIComponent(id)}`;
+export function spamAlert(kind: "complaint" | "refused", reason: string, link?: string) {
+  say(undefined, WHO, `Spam warning: ${reason}. Sending carries on.`, "approval", link);
   const key = `companySpamAlert:${kind}`;
   if (db.getSetting(key) === today()) return;
   db.setSetting(key, today());
-  void alertOwner(kind === "complaint" ? "Someone called an outreach email spam" : "A mail server rejected an outreach email as spam", `${reason}.\n\nSending carries on, and that address won't be emailed again. If more of these come in, your emails may be landing in spam. It's worth asking whoever looks after your email setup to check.`);
+  void alertOwner(kind === "complaint" ? "Someone called an outreach email spam" : "A mail server rejected an outreach email as spam", `${reason}.\n\nSending carries on, and that address won't be emailed again. If more of these come in, your emails may be landing in spam. It's worth asking whoever looks after your email setup to check.`, link);
 }
 let error: string | undefined; // the sending server's last refusal
 export function problem(): string | undefined {
@@ -529,11 +531,11 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
         error = undefined;
         gap = jitter();
         change(l.id, { state: "sent", sentAt: nowIso(), sentText, approved: undefined });
-        if (!l.auto) say(undefined, WHO, `Sent the email you approved to ${l.name}`, "done");
+        if (!l.auto) say(undefined, WHO, `Sent the email you approved to ${l.name}`, "done", leadLink(l.id));
       } catch (e: any) {
         if (started) {
           change(l.id, { state: "drafted", approved: undefined, auto: undefined, warning: `It may not have gone out: ${e?.message ?? e}. Look in your Sent folder before approving it again` });
-          say(undefined, WHO, `The email to ${l.name} may not have gone out: ${e?.message ?? e}`, "failed");
+          say(undefined, WHO, `The email to ${l.name} may not have gone out: ${e?.message ?? e}`, "failed", leadLink(l.id));
         } else if (e?.message !== "changed") {
           if (!error) say(undefined, WHO, `Couldn't send from the mailbox: ${e?.message ?? e}`, "failed");
           error = String(e?.message ?? e);
@@ -596,14 +598,18 @@ onAutoReply(
 for (const l of all()) if (l.hardBounce && l.email && !barred(l.email)) barAddress(l.email, "The email came back: this address doesn't work");
 onNewMail((m: Mail) => {
   const sent = all().filter((l) => l.messageId);
-  if (/feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? m.text : ""}`)) spamAlert("complaint", "Someone reported one of your emails as spam");
-  if (/^(mailer-daemon|postmaster)@/.test(m.from)) {
-    const l = sent.find((x) => x.email && m.text.toLowerCase().includes(x.email));
+  const daemon = /^(mailer-daemon|postmaster)@/.test(m.from); // a bounce quotes our own headers, and "X-AntiAbuse: … abuse report" is in every one we send (8 Dec 2026)
+  const own = m.text.split("\n").filter((line) => !/^[\s>]*X-[\w-]+:/i.test(line)).join("\n");
+  const about = sent.find((x) => x.email && m.text.toLowerCase().includes(x.email));
+  if (!daemon && /feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? own : ""}`)) spamAlert("complaint", about ? `Someone at ${about.name} reported your email as spam` : "Someone reported one of your emails as spam", mailLink(m.id));
+  if (daemon) {
+    const l = about;
     if (!l) return;
     const hard = !/\b4\.\d{1,3}\.\d{1,3}\b|\b4[25]\d\b|temporar|try again later|mailbox (?:is )?full|over quota|deferred/i.test(m.text); // a soft bounce may still arrive later
     change(l.id, { bouncedAt: nowIso(), ...(hard ? { hardBounce: true } : {}), warning: "The email came back: this address may not work" });
     if (hard) barAddress(l.email!, "The email came back: this address doesn't work"); // never written to again
-    if (/\b5\.7\.\d|black ?list|block ?list|blocked|reputation|\bspam\b/i.test(m.text)) spamAlert("refused", `The mail server at ${l.name} rejected your email as spam`);
+    say(undefined, WHO, `The email to ${l.name} came back${hard ? ", so that address won't be emailed again" : " for now, and may still arrive"}`, "info", leadLink(l.id));
+    if (/\b5\.7\.\d|black ?list|block ?list|blocked|reputation|\bspam\b/i.test(own)) spamAlert("refused", `The mail server at ${l.name} rejected your email as spam`, leadLink(l.id));
     // hard bounces no longer stop sending (owner, 7 Dec 2026): the address is barred above, and the daily email counts them
     return;
   }
@@ -613,6 +619,6 @@ onNewMail((m: Mail) => {
   change(l.id, { state: "replied", reply: { at: m.date, from: m.from, text: ownWords(m.text).slice(0, 3000) }, warning: undefined });
   if (complains(m.text)) l.email && barAddress(l.email, "Complained about your email"), spamAlert("complaint", `${l.name} replied that your email is spam`);
   if (refuses(m.text, m.subject)) return { email: l.email, name: l.name }; // the mailbox puts them on the list
-  say(undefined, WHO, `${l.name} replied to your first email`, "approval");
+  say(undefined, WHO, `${l.name} replied to your first email`, "approval", leadLink(l.id));
   return { email: l.email, name: l.name };
 });

@@ -275,6 +275,15 @@ test("bounces and complaints bar the address and tell the owner without stopping
   await bounce("sent0@sample.example");
   assert.deepEqual([O.outreachSettings().auto, O.outreachSettings().stopped], [true, undefined]);
   assert.ok(M.barred("sent0@sample.example"));
+  const back = events().find((e) => /^The email to Test Sent 0 came back, so that address won't be emailed again/.test(e.text));
+  assert.match(back?.link ?? "", /^\/company\/outreach\?lead=/); // the owner can open the lead it was about (8 Dec 2026)
+  // a Google Group bounce quotes our own headers, and "X-AntiAbuse: … abuse report" is in every one we send: not a spam report (8 Dec 2026)
+  const warned = () => events().filter((e) => /^Spam warning/.test(e.text)).length;
+  const before = warned();
+  await arrives({ from: "mailer-daemon@googlemail.com", subject: "Delivery Status Notification (Failure)", text: "We're writing to let you know that the group you tried to contact (sent1) may not exist.\n\n----- Original message -----\n> X-AntiAbuse: This header was added to track abuse, please include it with any abuse report\n> X-AntiAbuse: Primary Hostname - test.example\n> To: sent1@sample.example\n> Subject: Chat for parents" });
+  assert.equal(warned(), before);
+  await arrives({ from: "info@lima.example", subject: "Fwd: your message", text: "FYI\n> X-AntiAbuse: please include it with any abuse report" }); // the same header quoted in an ordinary email
+  assert.equal(warned(), before);
   await arrives({ from: "info@oscar.example", subject: "Re: Chat for parents", text: "This is spam. Remove us from your list." });
   assert.deepEqual([O.outreachSettings().auto, O.outreachSettings().stopped], [true, undefined]); // the owner hears; sending goes on (owner, 7 Dec 2026)
   assert.ok(events().some((e) => /^Spam warning: Oscar Eyes replied that your email is spam/.test(e.text)));

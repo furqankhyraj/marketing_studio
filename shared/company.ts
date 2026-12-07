@@ -72,7 +72,7 @@ export interface CompanyTask {
   createdAt: string;
   updatedAt: string;
 }
-export interface CompanyEvent { id: number; taskId?: string; at: string; actor: string; text: string; kind: "info" | "done" | "handoff" | "approval" | "failed" }
+export interface CompanyEvent { id: number; taskId?: string; at: string; actor: string; text: string; kind: "info" | "done" | "handoff" | "approval" | "failed"; link?: string } // link: the page with what it is about
 export interface CompanyDoc { id: string; taskId?: string; brandId: string; kind: string; version: number; text: string; by: string; at: string }
 export interface CompanyRun {
   id: string;

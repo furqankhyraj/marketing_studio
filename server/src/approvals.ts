@@ -166,7 +166,9 @@ export async function approvalEmailTick() {
     sending = false;
   }
 }
-export async function alertOwner(subject: string, text: string) {
+/** link: the portal page with what it is about, so the owner lands on it (owner, 8 Dec 2026). */
+export async function alertOwner(subject: string, text: string, link = "/company") {
   if (emailProblem()) return;
-  await sendMail([ownerEmail()], subject, `<div style="font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(text)}\n\n<a href="${portalUrl}/company">Open the portal</a></div>`, `${text}\n\n${portalUrl}/company`).catch((e) => db.setSetting("companyEmailError", String(e?.message ?? e).slice(0, 300)));
+  const url = `${portalUrl}${link}`;
+  await sendMail([ownerEmail()], subject, `<div style="font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(text)}\n\n<a href="${esc(url)}">${link === "/company" ? "Open the portal" : "See it in the portal"}</a></div>`, `${text}\n\n${url}`).catch((e) => db.setSetting("companyEmailError", String(e?.message ?? e).slice(0, 300)));
 }

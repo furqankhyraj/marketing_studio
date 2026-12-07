@@ -24,6 +24,9 @@ try {
   sql.exec("ALTER TABLE company_spend ADD COLUMN what TEXT");
 } catch {}
 try {
+  sql.exec("ALTER TABLE company_events ADD COLUMN link TEXT"); // the page with what it is about (owner, 8 Dec 2026)
+} catch {}
+try {
   sql.exec("ALTER TABLE company_spend ADD COLUMN at TEXT"); // when it was spent: older rows have none
 } catch {}
 try {
@@ -96,12 +99,13 @@ export function updateTask(id: string, fn: (t: CompanyTask) => void): CompanyTas
 }
 
 // ---------- history ----------
-export function say(taskId: string | undefined, actor: string, text: string, kind: CompanyEvent["kind"] = "info") {
-  sql.prepare("INSERT INTO company_events(task_id, at, actor, text, kind) VALUES(?, ?, ?, ?, ?)").run(taskId ?? null, nowIso(), actor, text.slice(0, 2000), kind);
+/** link: where in the portal to see what it is about, like "/company/outreach?lead=…". */
+export function say(taskId: string | undefined, actor: string, text: string, kind: CompanyEvent["kind"] = "info", link?: string) {
+  sql.prepare("INSERT INTO company_events(task_id, at, actor, text, kind, link) VALUES(?, ?, ?, ?, ?, ?)").run(taskId ?? null, nowIso(), actor, text.slice(0, 2000), kind, link ?? null);
 }
 export function events(taskId?: string, limit = 60): CompanyEvent[] {
   const rows = taskId ? sql.prepare("SELECT * FROM company_events WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(taskId, limit) : sql.prepare("SELECT * FROM company_events ORDER BY id DESC LIMIT ?").all(limit);
-  return (rows as any[]).map((r) => ({ id: r.id, taskId: r.task_id ?? undefined, at: r.at, actor: r.actor, text: r.text, kind: r.kind }));
+  return (rows as any[]).map((r) => ({ id: r.id, taskId: r.task_id ?? undefined, at: r.at, actor: r.actor, text: r.text, kind: r.kind, ...(r.link ? { link: r.link } : {}) }));
 }
 
 // ---------- documents (versioned: nothing is overwritten) ----------

@@ -259,7 +259,7 @@ function Events({ list, titles }: { list: CompanyEvent[]; titles?: Map<string, s
         <li key={e.id} className="flex gap-2.5 text-sm">
           <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", DOT[e.kind])} />
           <div className="min-w-0">
-            <div dir="auto" className="content-text break-words"><b>{e.actor}:</b> {e.text}</div>
+            <div dir="auto" className="content-text break-words"><b>{e.actor}:</b> {e.text}{e.link && <> <Link to={e.link} className="whitespace-nowrap font-medium underline">See it</Link></>}</div>
             <div className="truncate text-xs text-zinc-500">{[e.taskId && titles?.get(e.taskId), relTime(e.at)].filter(Boolean).join(" · ")}</div>
           </div>
         </li>
@@ -594,6 +594,8 @@ function Email({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
   const { data: v, error, reload } = useApi(() => request<MailView>("GET", "/api/company/mail"), [], { poll: () => 15000 });
   const [busy, setBusy] = useState("");
+  const linked = useSearchParams()[0].get("mail") ?? undefined; // a warning or activity line points at this email
+  useEffect(() => void (v && linked && document.getElementById(`mail-${linked}`)?.scrollIntoView({ block: "center" })), [!v, linked]);
   const act = async (key: string, method: "POST" | "PATCH" | "DELETE", path: string, body?: object, ok?: string) => {
     setBusy(key);
     try {
@@ -622,7 +624,7 @@ function Email({ onChange }: { onChange: () => void }) {
         return !!list.length && (
           <section key={st}>
             <SectionTitle right={<span className="text-sm text-zinc-500">{list.length}</span>}>{MAIL_STATE[st]}</SectionTitle>
-            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">{list.map((m) => <MailRow key={m.id} m={m} busy={busy === m.id} again={() => act(m.id, "PATCH", m.id, { retry: true })} />)}</Card>
+            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">{list.map((m) => <MailRow key={m.id} m={m} open={m.id === linked} busy={busy === m.id} again={() => act(m.id, "PATCH", m.id, { retry: true })} />)}</Card>
           </section>
         );
       })}
@@ -642,10 +644,10 @@ function Email({ onChange }: { onChange: () => void }) {
     </div>
   );
 }
-function MailRow({ m, busy, again }: { m: Mail; busy: boolean; again: () => void }) {
+function MailRow({ m, open, busy, again }: { m: Mail; open: boolean; busy: boolean; again: () => void }) {
   return (
-    <details className="px-4 py-3 text-sm">
-      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b>{m.lead && <> · <Link to="/company/outreach?state=replied" className="underline">Lead: {m.lead.name}</Link></>} · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.auto && "Sent on its own", m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
+    <details id={`mail-${m.id}`} open={open || undefined} className={cx("scroll-mt-24 px-4 py-3 text-sm", open && "bg-amber-50 dark:bg-amber-950/30")}>
+      <summary className="cursor-pointer"><b dir="auto" className="content-text">{m.name}</b>{m.lead && <> · <Link to={`/company/outreach?q=${encodeURIComponent(m.lead.email)}`} className="underline">Lead: {m.lead.name}</Link></>} · <span dir="auto" className="content-text">{m.subject}</span><span className="block text-zinc-500">{[m.auto && "Sent on its own", m.why, relTime(m.date)].filter(Boolean).join(" · ")}</span></summary>
       <Text className="mt-3">{m.state === "sent" ? m.draft : m.text}</Text>
       {["info", "junk", "skipped", "failed"].includes(m.state) && m.from && <Button className="mt-3" loading={busy} onClick={again}>{m.state === "failed" ? "Try again" : "Reply to this"}</Button>}
     </details>
