@@ -4,7 +4,7 @@
 // - Each lead gets one email. Only an e-book idea gets a follow-up, and only one.
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView } from "../../../shared/company.ts";
+import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, Stage, StageBy } from "../../../shared/company.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -30,7 +30,34 @@ const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, re
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
 
 db.db.exec("CREATE TABLE IF NOT EXISTS company_leads (id TEXT PRIMARY KEY, state TEXT NOT NULL, data TEXT NOT NULL)");
-export const put = (l: Lead) => void db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l));
+const save = (l: Lead) => void db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l));
+/** Saves a lead with its stage; a new stage is added to its timeline, with who moved it and why. */
+export function put(l: Lead) {
+  const row = db.db.prepare("SELECT data FROM company_leads WHERE id = ?").get(l.id) as any;
+  const old: Lead | undefined = row && JSON.parse(row.data);
+  const stage = stageOf(l);
+  const log = [...(old?.log ?? l.log ?? [])];
+  if ((old?.stage ?? l.stage) !== stage || !log.length) log.push({ at: nowIso(), stage, by: stageBy(stage, l), ...(stageWhy(stage, l) ? { why: stageWhy(stage, l) } : {}) });
+  save({ ...l, stage, log: log.slice(-LOG_MAX) });
+}
+const LOG_MAX = 40;
+/** Where a lead is in outreach, worked out from what is known about it. */
+export function stageOf(l: Lead): Stage {
+  if (l.state === "replied" || (l.reply && l.state !== "out")) return "replied";
+  if (l.state === "sent") return "sent";
+  if (l.state === "out" || (l.email && barred(l.email)) || (l.state === "new" && l.skip)) return "dropped";
+  if (l.state === "drafted") return "held";
+  if (l.state === "approved" || l.state === "sending" || (l.readyAt && l.sendAt)) return "booked";
+  if (l.readyAt) return "written";
+  return usable.is(l) ? "checked" : "found";
+}
+const stageBy = (s: Stage, l: Lead): StageBy =>
+  s === "found" ? "Finder" : s === "checked" ? "Checker" : s === "written" ? "Writer" : s === "booked" || s === "sent" ? "Scheduler" : s === "replied" ? "Mailbox" : s === "held" ? (l.heldAt ? "Writer" : "You") : l.autoAt ? "Writer" : "Checker";
+const stageWhy = (s: Stage, l: Lead): string | undefined => (s === "dropped" ? l.skip ?? (l.email && barred(l.email) ? "Asked not to be emailed" : undefined) : s === "held" ? l.heldWhy : s === "found" ? l.warning : undefined);
+/** Once, after a restart: leads saved before stages existed get theirs (outreach-auto.ts calls it once its checks are set). */
+export function sortStages() {
+  for (const l of all()) if (!l.stage) save({ ...l, stage: stageOf(l), log: [{ at: nowIso(), stage: stageOf(l), by: stageBy(stageOf(l), l), why: "Sorted into this stage when stages were added" }] });
+}
 export const all = (state?: LeadState): Lead[] => (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
 export function get(id: string): Lead {
   const r = db.db.prepare("SELECT data FROM company_leads WHERE id = ?").get(id) as any;
@@ -208,7 +235,7 @@ export function leads(q: any): OutreachView {
   for (const l of every) counts[l.state] = (counts[l.state] ?? 0) + 1;
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
-    leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, ...l }) => l),
+    leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
     total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }

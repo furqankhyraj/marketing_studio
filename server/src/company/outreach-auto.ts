@@ -19,7 +19,7 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, stopped, usable } from "./outreach.ts";
+import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, usable } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
@@ -34,6 +34,7 @@ const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
 usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok);
+sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
 const forOwnerWhy = (l: Lead): string | undefined => ownerRule(l) ?? (outreachSettings().autoTrades.includes(l.trade) ? undefined : `${l.trade} isn't on your list of trades for automatic emails`);
 export const forOwner = (l: Lead): boolean =>

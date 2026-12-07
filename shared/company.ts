@@ -196,6 +196,11 @@ export interface Mail {
 }
 /** A business we may write to. approved = waits for its turn to be sent; out = on the do-not-email list. */
 export type LeadState = "new" | "drafted" | "approved" | "sending" | "sent" | "replied" | "out";
+/** Outreach in stages. found: a business with an email, not yet ready to write to. checked: passed every check before writing. written: its email is written and checked. booked: it has a send time. held: waiting for the owner. dropped: Studio won't email it, with the reason. */
+export type Stage = "found" | "checked" | "written" | "booked" | "sent" | "replied" | "held" | "dropped";
+/** Which part of outreach moved the lead. */
+export type StageBy = "Finder" | "Checker" | "Writer" | "Scheduler" | "Mailbox" | "You";
+export interface StageStep { at: string; stage: Stage; by: StageBy; why?: string }
 export interface Lead {
   id: string;
   state: LeadState;
@@ -209,6 +214,8 @@ export interface Lead {
   email: string;
   phone: string;
   company: string;              // UK: how we know it's a registered company (the Companies House register has the last word)
+  stage?: Stage;                // where it is in outreach, kept up to date on every save
+  log?: StageStep[];            // the stages it went through, newest last
   mx?: { at: string; ok?: boolean; tries?: number }; // its email domain has a mail server that exists: checked before any Claude run
   ukCheck?: { at: string; ok?: boolean; no?: string; tries?: number }; // UK: the register check. ok = an active ltd, plc or llp: only then emailed
   region?: string;              // US state, like "OH": decides the time zone

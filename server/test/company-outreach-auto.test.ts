@@ -948,3 +948,23 @@ test("a top lead that fails a pre-check keeps its reason and never blocks the ne
   A.mailDns.takes = was;
   O.saveOutreach({ auto: false });
 });
+
+test("every lead has a stage, and its timeline says who moved it and why", async () => {
+  mock.timers.setTime(Date.parse("2026-12-24T15:00:00Z")); // a Thursday: 10:00 in New York
+  on({ autoLimit: 100 });
+  await M.mailTick();
+  const id = lead("Stagey Eyes", { score: 9000 });
+  assert.equal(O.get(id).stage, "checked");
+  const none = add({ name: "Nomail Eyes", website: "https://nomail.example" });
+  assert.equal(O.get(none).stage, "found");
+  for (let i = 0; i < 20 && !["booked", "sent"].includes(O.get(id).stage!); i++) await go(1);
+  const l = O.get(id);
+  assert.ok(["booked", "sent"].includes(l.stage!));
+  const steps = l.log!.map((s) => `${s.stage}:${s.by}`);
+  assert.equal(steps[0], "checked:Checker");
+  assert.ok(steps.includes("booked:Scheduler"));
+  O.change(id, { state: "out", skip: "Test data: they asked not to be emailed" });
+  assert.deepEqual([O.get(id).stage, O.get(id).log!.at(-1)!.why], ["dropped", "Test data: they asked not to be emailed"]);
+  assert.equal(O.leads({}).leads.find((x) => x.id === id)?.log, undefined); // the list stays light: the timeline is on the lead itself
+  O.saveOutreach({ auto: false });
+});
