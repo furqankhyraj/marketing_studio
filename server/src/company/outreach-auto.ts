@@ -175,7 +175,7 @@ async function followUp(l: Lead, now: number) {
 }
 async function release(next: Lead, why: string | undefined, now: number) {
   why ??= ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
-  if (why) return put({ ...next, state: "drafted", heldAt: nowIso(), warning: `Not sent automatically. ${why}` });
+  if (why) return put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
   put({ ...next, state: "approved", auto: true, approved: hash(next) });
   const from = Date.now();
   await sendNext(now, { id: next.id, stop: () => off() ?? (officeHours(now + Date.now() - from, zonesOf(next)) ? undefined : "Their office hours ended") });

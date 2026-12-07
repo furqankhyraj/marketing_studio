@@ -106,7 +106,7 @@ export async function composeFollowUp(l: Lead): Promise<BookEmail> {
 }
 /** The lead with its follow-up written, ready to be approved. */
 export const withFollowUp = (l: Lead, { subject, body }: BookEmail): Lead =>
-  ({ ...l, subject, body, state: "drafted", follow: true, first: { sentAt: l.sentAt!, sentText: l.sentText! }, tries: 0, hook: undefined, proof: undefined, warning: undefined, heldAt: undefined, auto: undefined });
+  ({ ...l, subject, body, state: "drafted", follow: true, first: { sentAt: l.sentAt!, sentText: l.sentText! }, tries: 0, hook: undefined, proof: undefined, warning: undefined, heldAt: undefined, heldWhy: undefined, auto: undefined });
 /** Drafts the follow-ups that are due and need the owner's approval. */
 export async function followUps(now = Date.now()) {
   const m = mailSettings();

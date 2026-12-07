@@ -214,6 +214,7 @@ export interface Lead {
   auto?: boolean;               // drafted, checked and sent without the owner
   autoAt?: string;              // when automatic sending took this lead
   heldAt?: string;              // the check kept it back for the owner
+  heldWhy?: string;             // Studio's own reason at that moment; the warning is cleared once the owner acts
   skip?: string;                // why it is never emailed automatically
   bouncedAt?: string;
   warning?: string;

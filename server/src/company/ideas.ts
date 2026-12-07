@@ -146,6 +146,7 @@ const HELD: [RegExp, string][] = [
   [/^Your signature, address or mailbox changed/, "changed after approval"],
 ];
 export const heldType = (warning = ""): string => {
+  if (!warning) return "reason not kept, the owner already acted on it"; // held before Studio kept the reason, and the warning is gone
   const why = warning.replace(/^Not sent automatically\. /, "");
   return HELD.find(([re]) => re.test(why))?.[1] ?? errorType(warning);
 };
@@ -162,7 +163,7 @@ export function improvements(days = 14, now = Date.now()): { days: number; probl
   }
   for (const t of listTasks()) if (t.updatedAt > since) for (const p of t.posts ?? []) if (p.state === "held") count("Post held back by the reviewer", "checks");
   for (const m of rows<Mail>("company_mail")) if (m.state === "failed" && m.at > since) count("Email that couldn't be sorted", m.why);
-  for (const l of rows<Lead & { heldAt?: string }>("company_leads")) if ((l.heldAt ?? "") > since) add("Outreach email held for the owner", heldType(l.warning));
+  for (const l of rows<Lead>("company_leads")) if ((l.heldAt ?? "") > since) add("Outreach email held for the owner", heldType(l.heldWhy ?? l.warning));
   const actors = [...ROLES.map((r) => r.name), "Outreach", "Mail assistant", "Daily email"];
   for (const e of db.db.prepare("SELECT actor, text FROM company_events WHERE kind = 'failed' AND at > ?").all(since) as any[]) {
     if (/^Held back after \d+ fixes:/.test(e.text ?? "")) continue; // already counted above as a post held back by the reviewer

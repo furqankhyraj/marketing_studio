@@ -137,3 +137,15 @@ test("an outreach email held for the owner says why, from Studio's own reasons, 
   assert.equal(I.heldType("Private Business has no page (HTTP 404)"), "not found, HTTP 404"); // anything else: as before
   db.db.prepare("DELETE FROM company_leads WHERE id IN ('h1', 'h2', 'h3', 'h4', 'h5', 'h6')").run();
 });
+
+test("a held email the owner already acted on keeps its reason, not \"other error\"", async () => {
+  const at = new Date().toISOString();
+  const lead = (id: string, x: object) => db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, 'sent', ?)").run(id, JSON.stringify({ heldAt: at, ...x }));
+  lead("k1", { heldWhy: "Not sent automatically. It's going to a bank or fintech, so you check it yourself" }); // approved and sent: warning cleared
+  lead("k2", {}); // held before the reason was kept
+  const types = (await job("GET", "/improvements")).body.problems.filter((p: any) => p.where === "Outreach email held for the owner").map((p: any) => p.type);
+  assert.ok(types.includes("bank or fintech, the owner checks it"));
+  assert.ok(types.includes("reason not kept, the owner already acted on it"));
+  assert.ok(!types.includes("other error"));
+  db.db.prepare("DELETE FROM company_leads WHERE id IN ('k1', 'k2')").run();
+});

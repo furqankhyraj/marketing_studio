@@ -267,7 +267,7 @@ export function redoDrafts(): number {
   if (!outreachSettings().auto) throw httpErr(409, "Switch on automatic sending first");
   const list = all("drafted").filter(redoable);
   if (!list.length) throw httpErr(409, "No drafts are waiting");
-  for (const l of list) put({ ...l, state: "new", tries: 0, ...Object.fromEntries(["hook", "subject", "body", "warning", "heldAt", "autoAt", "skip", "proof", "auto", "approved"].map((k) => [k, undefined])) });
+  for (const l of list) put({ ...l, state: "new", tries: 0, ...Object.fromEntries(["hook", "subject", "body", "warning", "heldAt", "heldWhy", "autoAt", "skip", "proof", "auto", "approved"].map((k) => [k, undefined])) });
   say(undefined, "You", `${list.length} waiting drafts will be written again`);
   return list.length;
 }
@@ -420,7 +420,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
       if (auto && !mine) continue;
       const bad = blocked(l) ?? (l.follow && (mailSettings().error || !mailSettings().checkedAt) ? "Studio couldn't check your mailbox for an answer" : undefined) ?? (l.auto ? (mine ? mine.stop() : "Automatic sending was interrupted") : undefined) ?? (hash(l) !== l.approved ? "Your signature, address or mailbox changed after you approved this. Read it and approve again" : undefined);
       if (bad) {
-        put({ ...l, state: "drafted", approved: undefined, auto: undefined, heldAt: l.auto ? nowIso() : l.heldAt, warning: bad });
+        put({ ...l, state: "drafted", approved: undefined, auto: undefined, heldAt: l.auto ? nowIso() : l.heldAt, heldWhy: l.auto ? bad : l.heldWhy, warning: bad });
         continue;
       }
       const messageId = `<${nanoid(20)}@${mailSettings().address.split("@")[1]}>`;

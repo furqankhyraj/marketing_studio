@@ -126,9 +126,13 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
     assert.equal(l.state, "drafted", `${name}: ${JSON.stringify(l)}`);
     assert.match(l.warning!, why);
     assert.ok(l.heldAt && l.body && (await pendingApprovals()).some((a) => a.id === id));
+    assert.equal(l.heldWhy, l.warning); // the reason is kept apart from the warning
+    return id;
   };
   facts({ quote: "We open on Sundays too" }, 1);
-  await held("Bravo Eyes", /isn't on their website/);
+  const bravo = await held("Bravo Eyes", /isn't on their website/);
+  O.changeLead(bravo, { subject: "Test data", body: "Test data" }); // the owner rewrites it: the warning goes, the reason stays
+  assert.deepEqual([O.get(bravo).warning, /isn't on their website/.test(O.get(bravo).heldWhy!)], [undefined, true]);
   facts({ aboutThem: "no", quote: "" }, 1); // the checker may not wave through a sentence that starts with "Your"
   await held("Charlie Eyes", /isn't on their website/);
   facts({ haveIt: "yes" }, 2);
@@ -446,7 +450,7 @@ test("an email that fails the check is written again with the reason, at most tw
   const n = O.redoDrafts();
   assert.ok(n >= 1);
   assert.equal(O.get(edited).state, "drafted"); // the owner's own words stay
-  assert.deepEqual([O.get(held).state, O.get(held).body, O.get(held).heldAt], ["new", undefined, undefined]);
+  assert.deepEqual([O.get(held).state, O.get(held).body, O.get(held).heldAt, O.get(held).heldWhy], ["new", undefined, undefined, undefined]);
   for (const l of O.all("new")) if (l.id !== held) O.change(l.id, { skip: "Test data" });
   mock.timers.setTime(Date.parse("2026-12-22T15:00:00Z"));
   check(0);
