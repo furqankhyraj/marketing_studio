@@ -892,3 +892,17 @@ test("a website that asks for a long crawl-delay is read from its first page onl
   assert.match(site.text, /Whiskey Eyes/);
   assert.ok(!visited.includes("whiskey.example/contact"));
 });
+
+test("lead finding waits while the server's memory runs short", async () => {
+  mock.timers.setTime(Date.parse("2026-12-20T15:00:00Z"));
+  const was = A.host.memory;
+  A.host.memory = () => 1.4 * 1024 ** 3;
+  sites["yankee.example"] = page("Yankee Eyes", "info@yankee.example");
+  const id = lead("Yankee Eyes", { email: "" });
+  await A.research();
+  assert.equal(O.get(id).readAt, undefined);
+  A.host.memory = () => 0.9 * 1024 ** 3;
+  await A.research();
+  assert.ok(O.get(id).readAt);
+  A.host.memory = was;
+});

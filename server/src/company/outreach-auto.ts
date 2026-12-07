@@ -3,6 +3,8 @@
 // then give it a send time in their office hours. At that time it is only sent (see "the day ahead" below).
 // Anything that doesn't pass waits for the owner in Approvals. Through the day it also completes the leads it has, and looks for new ones until the day's number of new leads is found.
 import { promises as dnsp } from "node:dns";
+import fs from "node:fs";
+import os from "node:os";
 import { nanoid } from "nanoid";
 import { COACHES, type CompanyRun, type Lead } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -518,11 +520,11 @@ export async function research() {
   if (searching || paused() || workerMode()) return;
   const d = leadDay();
   const target = leadTarget();
-  if (d.done || (d.restUntil && Date.now() < d.restUntil)) return;
+  if (d.done || (d.restUntil && Date.now() < d.restUntil) || strained()) return;
   searching = true; // a restart part way through carries on from the day's counts
   const started = Date.now();
   const before = { visits: d.visits, found: d.found, filled: d.filled };
-  const out = () => d.visits >= visitCap() || paused() || Date.now() - started > BATCH_MS;
+  const out = () => d.visits >= visitCap() || paused() || Date.now() - started > BATCH_MS || strained();
   const met = () => d.found >= target;
   try {
     // first the leads we already have, but know too little about
@@ -574,7 +576,7 @@ export async function research() {
   } finally {
     searching = false;
     if (met() || d.visits >= visitCap()) d.done = true;
-    else if (d.visits === before.visits) d.restUntil = Date.now() + REST_MS; // nothing new to read just now: the open data is read again later
+    else if (d.visits === before.visits && !strained()) d.restUntil = Date.now() + REST_MS; // nothing new to read just now: the open data is read again later
     saveLeadDay(d);
   }
   const k = (x: number) => x.toLocaleString("en-GB");
@@ -598,7 +600,24 @@ const leadTarget = () => outreachSettings().leadTarget ?? LEAD_TARGET;
 const visitCap = () => Math.max(VISITS, leadTarget() * 25); // websites a day: about 1 in 20 gives a lead (8 Dec 2026)
 const BATCH_MS = 10 * 60_000; // one turn reads for this long, then the next minute's tick carries on
 const REST_MS = 3600_000;
-const PARALLEL = 10; // different websites at once; each one is still read slowly
+const PARALLEL = 6; // different websites at once; each one is still read slowly
+/** The server's memory in use (the container's, without file cache) and load, replaceable in tests. Undefined outside a container. */
+export const host = {
+  memory: (): number | undefined => {
+    try {
+      const used = Number(fs.readFileSync("/sys/fs/cgroup/memory.current", "utf8"));
+      const cache = Number(/^inactive_file (\d+)$/m.exec(fs.readFileSync("/sys/fs/cgroup/memory.stat", "utf8"))?.[1] ?? 0);
+      return used - cache;
+    } catch {
+      return undefined;
+    }
+  },
+  load: () => os.loadavg()[0],
+  cpus: () => os.availableParallelism(),
+};
+const MEMORY_MAX = 1.3 * 1024 ** 3; // of the server's 1.5 GiB: above this, reading websites waits
+/** Lead finding waits while memory runs short, or while an email is being written and the processor is busy: writing keeps its pace. */
+const strained = () => (host.memory() ?? 0) > MEMORY_MAX || (!!drafting && host.load() > host.cpus());
 interface LeadDay { day: string; visits: number; found: number; filled: number; done?: boolean; restUntil?: number; noted?: boolean }
 /** Today's counts. When a day ends short of the target, the owner hears the real number and what reaching it would take. */
 export function leadDay(): LeadDay {
