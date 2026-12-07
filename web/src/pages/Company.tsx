@@ -1,6 +1,6 @@
 // Company portal: what the agents are doing, what needs the owner, what it costs, and the GitHub clone history.
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { Building2, Check, Inbox, Pause, Play, Plus, RotateCcw, Upload } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, PageHeader, SectionTitle, Select, Skeleton, Spinner, Textarea, Toggle } from "../components/ui";
 import { request } from "../lib/api";
@@ -11,11 +11,11 @@ import { useToast } from "../state/toast";
 import { Ebooks } from "./Ebooks";
 import { Health } from "./Health";
 import { ApprovalsInbox } from "../components/ApprovalsInbox";
+import { NAV } from "../components/Layout";
 import { Ideas } from "./Ideas";
 import { Outreach } from "./Outreach";
 import type { ClaudeUsage, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
-const TABS = [["", "Board"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["ebooks", "E-books"], ["team", "Team"], ["github", "GitHub"], ["health", "Health"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
   waiting: { label: "Needs you", tone: "amber" },
   failed: { label: "Failed", tone: "red" },
@@ -58,24 +58,23 @@ export default function CompanyPage() {
       fail(e, "Couldn't change that");
     }
   };
+  // one menu: the side menu (Sales, Company) picks the page, so the title comes from the same entry
+  const path = `/company${tab && `/${tab}`}`;
+  const group = NAV.find((g) => g.items.some((i) => i.to === path));
+  const item = group?.items.find((i) => i.to === path);
+  const board = tab === "";
   return (
     <div>
+      {group?.group && <div className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500">{group.group}</div>}
       <PageHeader
-        icon={<Building2 className="size-5" />}
-        title="Company"
-        subtitle={s ? `${usd(s.spentToday)} of ${usd(s.dailyLimit)} used by the agents today, including runs in progress${s.runsOn === "subscription" ? ". Runs on your Claude subscription: counted at API prices, not billed" : ""}` : "Your agents' work in one place"}
-        actions={s && <Button icon={s.paused ? <Play className="size-4" /> : <Pause className="size-4" />} variant={s.paused ? "primary" : "secondary"} onClick={() => setPaused(!s.paused)}>{s.paused ? "Resume agents" : "Pause agents"}</Button>}
+        icon={item?.icon ?? <Building2 className="size-5" />}
+        title={item?.label ?? "Company"}
+        subtitle={board ? (s ? `${usd(s.spentToday)} of ${usd(s.dailyLimit)} used by Studio today, including runs in progress${s.runsOn === "subscription" ? ". Runs on your Claude subscription: counted at API prices, not billed" : ""}` : undefined) : undefined}
+        actions={board && s && <Button icon={s.paused ? <Play className="size-4" /> : <Pause className="size-4" />} variant={s.paused ? "primary" : "secondary"} onClick={() => setPaused(!s.paused)}>{s.paused ? "Switch Studio back on" : "Pause Studio"}</Button>}
       />
-      <nav className="-mx-4 mb-5 flex overflow-x-auto border-b border-zinc-200 px-2 [scrollbar-width:none] sm:gap-1 sm:px-4 dark:border-zinc-800" aria-label="Company">
-        {TABS.map(([to, label]) => (
-          <NavLink key={to} end to={`/company${to && `/${to}`}`} className={({ isActive }) => cx("flex shrink-0 items-center gap-1.5 border-b-2 px-2 py-2.5 text-sm font-medium sm:px-3", isActive ? "border-violet-600 text-violet-700 dark:text-violet-300" : "border-transparent text-zinc-600 dark:text-zinc-400")}>
-            {label}
-          </NavLink>
-        ))}
-      </nav>
       {!!state.error && !s && <EmptyState icon={<Building2 className="size-6" />} title="The portal couldn't load">{(state.error as Error).message}</EmptyState>}
       {s?.blocked && tab !== "settings" && <Notice>{s.blocked}. <Link to="/settings" className="font-medium underline">Open Settings</Link></Notice>}
-      {s?.paused && <Notice>Agents are paused. Nothing runs until you resume them.</Notice>}
+      {s?.paused && <Notice>Studio is paused. Nothing automatic runs until you switch it back on{board ? "" : <> from the <Link to="/company" className="font-medium underline">Task board</Link></>}.</Notice>}
       {tab === "" && (s ? <Board s={s} reload={() => state.reload(true)} /> : !state.error && <Skeleton className="h-64" />)}
       {tab === "ideas" && <Ideas onChange={() => state.reload(true)} />}
       {tab === "email" && <Email onChange={() => state.reload(true)} />}
