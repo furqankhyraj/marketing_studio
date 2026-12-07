@@ -127,7 +127,8 @@ function get(id: string): Mail {
   if (!r) throw httpErr(404, "Email not found");
   return JSON.parse(r.data);
 }
-export const barred = (address: string) => !!db.db.prepare("SELECT 1 FROM company_no_email WHERE address = ?").get(address.toLowerCase());
+let isBarred: ReturnType<typeof db.db.prepare> | undefined; // prepared once: checked for every lead
+export const barred = (address: string) => !!(isBarred ??= db.db.prepare("SELECT 1 FROM company_no_email WHERE address = ?")).get(address.toLowerCase());
 export const barAddress = (address: string, reason: string) => void db.db.prepare("INSERT OR IGNORE INTO company_no_email(address, reason, at) VALUES(?, ?, ?)").run(address.toLowerCase(), reason.slice(0, 300), nowIso());
 function bar(m: Mail, reason: string) {
   for (const a of new Set([m.from, m.lead?.email ?? m.from])) barAddress(a, reason); // a colleague may answer for the address we wrote to

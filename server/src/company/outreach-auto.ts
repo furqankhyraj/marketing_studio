@@ -19,7 +19,7 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable } from "./outreach.ts";
+import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
@@ -119,14 +119,14 @@ const NOT_READY = { readyAt: undefined, sendAt: undefined, forDay: undefined, su
 const hourThere = (now: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: db.timezone(), hour: "2-digit", hourCycle: "h23" }).format(now));
 const dayAt = (t: number) => dayOf(new Date(t).toISOString());
 /** Written, checked and waiting to go out. */
-export const readyLeads = () => all("new").filter((l) => l.readyAt);
-const autoSentOn = (day: string) => all().filter((l) => l.auto && l.triedAt && dayOf(l.triedAt) === day).length;
+export const readyLeads = () => having("readyAt", "new");
+const autoSentOn = (day: string) => having("triedAt", undefined, new Date(Date.now() - 3 * 86400_000).toISOString()).filter((l) => l.auto && dayOf(l.triedAt!) === day).length; // a day is never more than 3 days back
 /** Send times already given, and emails already sent, per day. */
 function booked(): { taken: number[]; perDay: Map<string, number> } {
   const times = readyLeads().filter((l) => l.sendAt).map((l) => Date.parse(l.sendAt!));
   const perDay = new Map<string, number>([[today(), autoSentOn(today())]]);
   for (const t of times) perDay.set(dayAt(t), (perDay.get(dayAt(t)) ?? 0) + 1);
-  const sent = all().filter((l) => l.triedAt && Date.now() - Date.parse(l.triedAt) < HORIZON_MS).map((l) => Date.parse(l.triedAt!)); // the 5 minutes count from emails just sent too
+  const sent = having("triedAt", undefined, new Date(Date.now() - HORIZON_MS).toISOString()).map((l) => Date.parse(l.triedAt!)); // the 5 minutes count from emails just sent too
   return { taken: [...times, ...sent], perDay };
 }
 /** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
@@ -709,3 +709,5 @@ export async function autoTick(now = Date.now()) {
   }
   await Promise.all([autoNext(now), research()]);
 }
+/** For the speed test only. */
+export const forTests = { schedule: (now: number) => schedule(now), nextToWrite: (now: number) => nextToWrite(now) };

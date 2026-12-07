@@ -59,6 +59,9 @@ export function sortStages() {
   for (const l of all()) if (!l.stage) save({ ...l, stage: stageOf(l), log: [{ at: nowIso(), stage: stageOf(l), by: stageBy(stageOf(l), l), why: "Sorted into this stage when stages were added" }] });
 }
 export const all = (state?: LeadState): Lead[] => (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
+/** Leads where a field is set (and, with since, at or after it): filtered by SQLite, so the rest aren't read in. */
+export const having = (field: "readyAt" | "triedAt", state?: LeadState, since?: string): Lead[] =>
+  (db.db.prepare(`SELECT data FROM company_leads WHERE json_extract(data, '$.${field}') ${since ? ">= ?" : "IS NOT NULL"} ${state ? "AND state = ?" : ""} ORDER BY rowid`).all(...[since, state].filter((x) => x !== undefined)) as any[]).map((r) => JSON.parse(r.data));
 export function get(id: string): Lead {
   const r = db.db.prepare("SELECT data FROM company_leads WHERE id = ?").get(id) as any;
   if (!r) throw httpErr(404, "Lead not found");
@@ -71,7 +74,12 @@ export const change = (id: string, x: Partial<Lead>): Lead => {
 };
 
 // ---------- settings ----------
-export const outreachSettings = (): OutreachSettings => ({ address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", prices: "", ...JSON.parse(db.getSetting("companyOutreach") ?? "{}") });
+let parsed: { raw: string; s: Partial<OutreachSettings> } | undefined; // read for every lead in a scan: parsed again only when it changed
+export const outreachSettings = (): OutreachSettings => {
+  const raw = db.getSetting("companyOutreach") ?? "{}";
+  if (parsed?.raw !== raw) parsed = { raw, s: JSON.parse(raw) };
+  return { address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", prices: "", ...parsed.s };
+};
 export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
   if (typeof b.address === "string") s.address = b.address.trim().slice(0, 300);

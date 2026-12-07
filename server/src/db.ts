@@ -70,8 +70,9 @@ export interface ServerSettings extends Settings {
   pixabayApiKeySet: boolean;
 }
 
+let readSetting: ReturnType<typeof db.prepare> | undefined; // prepared once: settings are read very often
 export function getSetting(key: string): string | undefined {
-  const r = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as Row | undefined;
+  const r = (readSetting ??= db.prepare("SELECT value FROM settings WHERE key = ?")).get(key) as Row | undefined;
   return r?.value ?? undefined;
 }
 export function setSetting(key: string, value: string | undefined | null) {
