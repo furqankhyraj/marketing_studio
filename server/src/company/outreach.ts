@@ -21,7 +21,9 @@ import { barAddress, barred, mailSettings, onAutoReply, onNewMail, openReplies, 
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
-const GAP_MS = 5 * 60_000; // between two emails
+const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
+const jitter = () => 25_000 + Math.floor(Math.random() * 15_000);
+let gap = GAP_MS;
 const MAX_A_DAY = 100; // the owner's number, 5 Dec 2026
 const PAGE = 100;
 const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, reply "no" and I won\'t email again.'; // offeredNo() in mail-text.ts knows this line
@@ -416,7 +418,7 @@ let nextTry = 0;
 /** Is it time for another email? */
 export function myTurn(now: number): boolean {
   const last = Math.max(0, ...tried().map((l) => Date.parse(l.triedAt!)));
-  return !sending && now >= nextTry && now - last >= GAP_MS && sentToday() < outreachSettings().dailyLimit;
+  return !sending && now >= nextTry && now - last >= gap && sentToday() < outreachSettings().dailyLimit;
 }
 /** `auto`: the lead that just passed the automatic check. Any other automatic one was interrupted, so the owner decides. */
 export async function sendNext(now: number, auto?: { id: string; stop: () => string | undefined }) {
@@ -442,6 +444,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
           change(l.id, { state: "sending", triedAt: nowIso(), messageId }); // saved first, so a crash can't lead to a second email
         });
         error = undefined;
+        gap = jitter();
         change(l.id, { state: "sent", sentAt: nowIso(), sentText, approved: undefined });
       } catch (e: any) {
         if (started) {

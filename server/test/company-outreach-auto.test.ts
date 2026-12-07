@@ -209,17 +209,18 @@ test("never twice to one business, nor to anyone written to before or who opted 
   assert.equal(server.delivered.length, n);
 });
 
-test("at least 5 minutes apart, at most the chosen number a day, and one click stops it", async () => {
+test("about 2 a minute at most, at most the chosen number a day, and one click stops it", async () => {
   mock.timers.setTime(Date.parse("2026-12-08T15:00:00Z"));
   on({ autoLimit: 2 });
   const n = server.delivered.length;
   for (const x of ["Oscar Eyes", "Papa Eyes", "Quebec Eyes"]) lead(x);
   await go();
   await go(3);
-  assert.equal(server.delivered.length, n + 1);
   await go(3);
   await go();
-  assert.equal(server.delivered.length, n + 2);
+  assert.equal(server.delivered.length, n + 2); // the day's number, no more
+  const times = O.all().filter((l) => ["Oscar Eyes", "Papa Eyes"].includes(l.name) && l.triedAt).map((l) => Date.parse(l.triedAt!));
+  assert.ok(Math.abs(times[0] - times[1]) >= 25_000); // at least 25 seconds apart
   // the third is written ahead for the next day, with its own time in their office hours
   const quebec = O.all("new").find((l) => l.name === "Quebec Eyes")!;
   assert.ok(quebec.readyAt && quebec.sendAt);
@@ -643,8 +644,8 @@ test("the fixer's token opens only the fixer's endpoints", async () => {
   assert.equal(callerOf({ headers: { authorization: `Bearer ${"g".repeat(40)}` } } as any), undefined);
 });
 
-test("the next day's emails are written in the evening and go out at their time without Claude; the owner hears early when fewer are ready", async () => {
-  mock.timers.setTime(Date.parse("2027-01-21T08:30:00Z")); // Thursday, 13:30 in Karachi: outside the hours for writing a later day
+test("the next days' emails are written ahead whenever Claude is free and go out at their time without Claude; the owner hears early when fewer are ready", async () => {
+  mock.timers.setTime(Date.parse("2027-01-21T08:30:00Z")); // Thursday, before UK office hours
   on({ autoLimit: 1 });
   O.saveOutreach({ autoTrades: ["optical"] });
   const uk = (name: string) => {
@@ -657,7 +658,7 @@ test("the next day's emails are written in the evening and go out at their time 
   await go();
   assert.ok(O.get(sierra).readyAt);
   assert.equal(O.get(sierra).sendAt, "2027-01-21T09:00:00.000Z"); // 9:00 in London
-  assert.equal(O.get(tango).readyAt, undefined); // tomorrow's waits for the evening
+  assert.equal(O.get(tango).sendAt, "2027-01-22T09:00:00.000Z"); // today's number (1) is reached: tomorrow's is written now, not in the evening
   // at the send time Claude isn't needed: it can't be reached, and the email still goes out
   const n = server.delivered.length;
   const broken = () => {
@@ -671,7 +672,7 @@ test("the next day's emails are written in the evening and go out at their time 
   assert.equal(O.get(sierra).state, "sent");
   write();
   facts();
-  // the evening before, in the owner's time zone: tomorrow's email is written, checked and given its time
+  // tomorrow's email keeps its time
   mock.timers.setTime(Date.parse("2027-01-21T13:00:00Z")); // 18:00 in Karachi
   await go();
   assert.ok(O.get(tango).readyAt);
