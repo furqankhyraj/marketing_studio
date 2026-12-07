@@ -699,6 +699,7 @@ registerVoiceProfileRoutes(app); // the owner's voice from their own reels, appr
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones
+(await import("./approvals.ts")).registerApprovalRoutes(app, (await import("./engage.ts")).dashboardOnly); // the one approvals inbox: posts, LinkedIn, pins and (owner) company items
 (await import("./autopost-routes.ts")).registerAutopostRoutes(app); // image posts, autopilot, occasions
 
 // ---------- mcp config ----------

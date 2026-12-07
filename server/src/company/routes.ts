@@ -5,7 +5,7 @@ import { DEPARTMENTS, type CompanySettings, type CompanyState, type CompanyTask 
 import * as db from "../db.ts";
 import { dashboardOnly } from "../engage.ts";
 import { mailProvider } from "../digest-email.ts";
-import { alertOwner, approvalEmailTick, approve, emailProblem, ownerEmail, pendingApprovals, reject, setOwnerEmail } from "../approvals.ts";
+import { alertOwner, approvalEmailTick, approve, emailProblem, onDecided, ownerEmail, pendingApprovals, reject, setOwnerEmail } from "../approvals.ts";
 import { llmMode } from "../llm.ts";
 import { cloneHistory, githubRepo, githubToken, setGithubRepo, syncClones, clonesTick } from "../github-clones.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -150,18 +150,17 @@ export function registerCompanyRoutes(app: Express) {
   app.post("/api/company/approvals/:source/:id/approve", async (req, res) => {
     const by = dashboardOnly(req);
     await approve(String(req.params.source), id(req), req.body?.contentHash, by);
-    await follow();
     res.json(await pendingApprovals());
   });
   app.post("/api/company/approvals/:source/:id/reject", async (req, res) => {
     const by = owner(req);
     await reject(String(req.params.source), id(req), by, text(req.body?.note, 2000) || undefined);
-    await follow();
     res.json(await pendingApprovals());
   });
-  const follow = async () => {
+  // after any decision, in either inbox, the agent team moves its waiting tasks on
+  onDecided(async () => {
     for (const t of s.listTasks()) if (t.status === "waiting" && t.planHash) await advance(t.id);
-  };
+  });
 
   // ----- ideas: the developer job reads, takes and reports with the owner's token; everything else needs the dashboard -----
   app.get("/api/company/ideas", (_req, res) => res.json(ideas()));

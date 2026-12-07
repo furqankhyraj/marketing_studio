@@ -59,8 +59,8 @@ test("approvals come first, the nearest deadline on top, then work and problems 
   await at("2026-12-08T16:00:00Z");
   const m = sent.at(-1);
   assert.match(m.subject, /7 approval baqi/);
-  assert.match(m.text, /^Aapki approval chahiye\n- Sample post \(Post · kal 18:00 se pehle\)\n.*company\/approvals\?item=test%3Ai7\n/);
-  assert.match(m.text, /- aur 2\n.*\/company\/approvals\n/);
+  assert.match(m.text, /^Aapki approval chahiye\n- Sample post \(Post · kal 18:00 se pehle\)\n.*\/approvals\?item=test%3Ai7\n/);
+  assert.match(m.text, /- aur 2\n.*\/approvals\n/);
   for (const x of ["Kaam mukammal: 1 (Sample task)", "Emails bheji gayin: 1", "Leads ke jawab aaye: 1", "Naye leads: 1", "Agents ke steps fail hue: 1", "Automatic outreach stopped: test reason", "Aapse sawal: Sample question?"]) assert.ok(m.text.includes(x), x);
   assert.ok(!/SECRET|PRIVATE/.test(m.text + m.html));
   if (process.env.REPORT_HTML) fs.writeFileSync(process.env.REPORT_HTML, m.html);

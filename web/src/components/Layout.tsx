@@ -10,16 +10,17 @@ import { cx } from "../lib/format";
 import { useBrands } from "../state/brand";
 import { useTheme } from "../state/theme";
 import { isOwner, useMe } from "../state/me";
+import { useApprovalCount } from "../state/approvals";
 import { AssistantLauncher } from "./chat/Assistant";
 
-type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean };
+type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean; badge?: boolean };
 type NavGroup = { group?: string; ownerOnly?: boolean; items: NavItem[] };
 /** The menu. Groups marked ownerOnly (DouzeTech's own sales and company work) are shown to the Studio owner only. */
 export const NAV: NavGroup[] = [
   {
     items: [
       { to: "/", label: "Home", icon: <Home className="size-4" />, end: true },
-      { to: "/approve", label: "Approvals", icon: <Heart className="size-4" /> },
+      { to: "/approvals", label: "Approvals", icon: <Heart className="size-4" />, badge: true },
     ],
   },
   {
@@ -83,7 +84,7 @@ export const NAV: NavGroup[] = [
 export const navFor = (owner: boolean) => NAV.filter((g) => owner || !g.ownerOnly);
 const mobileTabs = (owner: boolean): NavItem[] => [
   { to: "/", label: "Home", icon: <Home className="size-5" />, end: true },
-  { to: "/approve", label: "Approvals", icon: <Heart className="size-5" /> },
+  { to: "/approvals", label: "Approvals", icon: <Heart className="size-5" />, badge: true },
   { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-5" /> },
   owner ? { to: "/company/outreach", label: "Outreach", icon: <Target className="size-5" /> } : { to: "/library", label: "Library", icon: <LayoutGrid className="size-5" /> },
 ];
@@ -105,6 +106,7 @@ export function Logo({ compact }: { compact?: boolean }) {
 
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   const owner = isOwner(useMe());
+  const waiting = useApprovalCount();
   return (
     <nav className="flex flex-col gap-5" aria-label="Main">
       {navFor(owner).map((g, gi) => (
@@ -127,7 +129,8 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
                 }
               >
                 {it.icon}
-                {it.label}
+                <span className="flex-1">{it.label}</span>
+                {it.badge && waiting > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{waiting}</span>}
               </NavLink>
             ))}
           </div>

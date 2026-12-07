@@ -33,6 +33,7 @@ import { OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
 import { startJob } from "./core/jobs.ts";
+import { registerApprovalSource } from "./approvals.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -426,6 +427,48 @@ export async function approveAndPost(brandId: string, id: string, seenHash: unkn
   log(brandId, scheduledAt ? "linkedin_scheduled" : "linkedin_approved", { draftId: id, by, contentHash: next.contentHash, scheduledAt });
   return next.status === "publishing" ? publish(a!, next, image) : next;
 }
+// ---------- the one approvals inbox ----------
+/** A draft by id alone, for the inbox; hidden when it belongs to someone else's brand. */
+function draftById(id: string): LinkedInDraft {
+  const r = db.db.prepare("SELECT data FROM linkedin_drafts WHERE id = ?").get(id);
+  const d = r ? parseRow(r) : undefined;
+  if (!d || !db.canSeeBrand(brandOf(d.brandId))) throw httpErr(404, "Draft not found");
+  return d;
+}
+registerApprovalSource({
+  id: "linkedin",
+  brand: true,
+  ownEmail: true, // LinkedIn already emails each draft to the owner
+  pending: () =>
+    db.listBrands().flatMap((b) =>
+      [b.id, pageOf(b.id)].flatMap((bid) =>
+        (db.db.prepare("SELECT data FROM linkedin_drafts WHERE brand_id = ? AND status = 'pending' ORDER BY created_at").all(bid) as any[]).map(parseRow).map((d) => {
+          const page = isPage(d.brandId);
+          const a = accountOf(d.brandId);
+          const notConnected = !usable(a);
+          return {
+            source: "linkedin", id: d.id, brandId: b.id, kind: "publish" as const,
+            title: `${page ? "LinkedIn company page" : "LinkedIn"}: ${d.topicName ?? d.text.split("\n")[0].slice(0, 80)}`,
+            text: `${d.text}${d.altText ? `\n\nImage description: ${d.altText}` : ""}`,
+            imageUrls: d.imageUrl ? [d.imageUrl] : [],
+            warning: notConnected
+              ? page ? "The company page isn't connected. Approving saves it for you to post yourself" : "LinkedIn isn't connected for this brand. Connect it on the LinkedIn page"
+              : "Approving posts it to LinkedIn right now. To choose a time, use the LinkedIn page",
+            contentHash: d.contentHash, createdAt: d.createdAt, detailUrl: "/linkedin", canSendBack: false,
+          };
+        }),
+      ),
+    ),
+  approve: async (id, seen, by) => {
+    const d = draftById(id);
+    return approveAndPost(d.brandId, d.id, seen, by);
+  },
+  reject: (id) => {
+    const d = draftById(id);
+    return skipDraft(d.brandId, d.id);
+  },
+});
+
 /** The owner posted an approved page post by hand. */
 export function markPosted(brandId: string, id: string): LinkedInDraft {
   const d = getDraft(brandId, id);

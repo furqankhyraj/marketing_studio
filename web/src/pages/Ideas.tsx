@@ -126,7 +126,7 @@ function Row({ i, busy, act, up, down }: { i: Idea; busy: boolean; act: (m: "PAT
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {i.status === "review" && !i.approved && <Link to={`/company/approvals?item=idea:${i.id}`}><Button variant="primary">Review</Button></Link>}
+        {i.status === "review" && !i.approved && <Link to={`/approvals?item=idea:${i.id}`}><Button variant="primary">Review</Button></Link>}
         {i.status === "review" && i.approved && <><span>You said yes to this version. It isn't live yet.</span><Button disabled={busy} onClick={() => act("PATCH", `/${i.id}`, { live: true }, "Marked as live")}>It's live now</Button></>}
         {open && <Button disabled={busy} onClick={() => setEdit(i.text)}>Edit</Button>}
         {sure ? (

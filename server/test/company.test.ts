@@ -241,7 +241,7 @@ test("approval email: exact content and a link, once, and again only when the co
   assert.deepEqual(mails[0].to, ["owner@example.test"]);
   for (const i of items) {
     assert.ok(mails[0].text.includes(i.text));
-    assert.ok(mails[0].text.includes(`/company/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`));
+    assert.ok(mails[0].text.includes(`/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`));
   }
   db.updatePost(items.find((i) => i.source === "post")!.id, (x) => void (x.caption = "A new sample caption <b>"));
   await A.approvalEmailTick();

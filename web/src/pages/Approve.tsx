@@ -11,6 +11,7 @@ import { NeedBrand, PostPreview } from "../components/media";
 import { PostDrawer } from "../components/PostDrawer";
 import { PostChat } from "../components/chat/PostChat";
 import { Badge, Button, Card, EmptyState, Modal, PageHeader, Skeleton, StatusBadge, Textarea } from "../components/ui";
+import { notifyApprovalsChanged } from "../state/approvals";
 
 const QUEUE = ["ready", "rendering", "changes_requested", "draft", "failed"];
 const ORDER: Record<string, number> = { ready: 0, rendering: 1, changes_requested: 2, draft: 3, failed: 4 };
@@ -147,6 +148,7 @@ function ApproveInner({ brandId }: { brandId: string }) {
       try {
         const p = await api.approve(post.id);
         replace(p);
+        notifyApprovalsChanged();
         toast("success", "Approved", p.scheduledAt ? `Posting ${fmtDateTime(p.scheduledAt)}` : undefined);
       } catch (e) {
         replace(post);
@@ -189,9 +191,14 @@ function ApproveInner({ brandId }: { brandId: string }) {
     <div>
       <PageHeader
         icon={<Heart className="size-5" />}
-        title="Approve"
+        title="Swipe through posts"
         subtitle="Swipe right to approve, left to ask for a change, or reject it. Arrow keys and Delete work too."
-        actions={<Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} onClick={() => q.reload()}>Refresh</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Link to="/approvals"><Button size="sm">All approvals</Button></Link>
+            <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} onClick={() => q.reload()}>Refresh</Button>
+          </div>
+        }
       />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex flex-col items-center">

@@ -24,6 +24,8 @@ import { tzParts, zonedTime } from "./schedule.ts";
 import { extractBenefits, formatPrice, listListings, productName, sentenceCase, shopFor } from "./etsy.ts";
 import { smartLower } from "./hashtags.ts";
 import { startJob } from "./core/jobs.ts";
+import crypto from "node:crypto";
+import { registerApprovalSource } from "./approvals.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const LEASE_MIN = 30;
@@ -653,6 +655,44 @@ export function startPinterestWorker() {
 }
 
 // ================================================================ routes
+export function approvePin(id: string): PinterestPin {
+  return updatePin(id, (x) => {
+    if (x.status === "ready" || x.status === "failed" || x.status === "skipped") {
+      x.status = x.mediaPath ? "queued" : "rendering";
+      x.error = undefined;
+      x.attempts = 0;
+      if (!x.scheduledAt || Date.parse(x.scheduledAt) < Date.now()) x.scheduledAt = nextPinSlot(db.getBrand(x.brandId)!);
+    }
+  });
+}
+export const skipPin = (id: string): PinterestPin => updatePin(id, (x) => void (x.status !== "published" && (x.status = "skipped")));
+
+// ---------- the one approvals inbox ----------
+/** What the owner saw: the words, the board, the link and the picture file. */
+export const pinHash = (p: PinterestPin) => crypto.createHash("sha256").update(JSON.stringify([p.title, p.description, p.altText, p.board, p.link ?? "", p.mediaPath ?? "", p.updatedAt])).digest("hex").slice(0, 32);
+registerApprovalSource({
+  id: "pin",
+  brand: true,
+  ownEmail: true, // not added to the approval emails: the Pinterest page is where pins were always reviewed
+  pending: () =>
+    listPins({ status: "ready" }).map((p) => ({
+      source: "pin", id: p.id, brandId: p.brandId, kind: "publish" as const, title: `Pinterest: ${p.title}`,
+      text: `${p.description}${p.link ? `\n\nLink: ${p.link}` : ""}\n\nBoard: ${p.board}${p.altText ? `\n\nImage description: ${p.altText}` : ""}`,
+      imageUrls: [p.thumbnailUrl ?? p.mediaUrl].filter((u): u is string => !!u), when: p.scheduledAt,
+      contentHash: pinHash(p), createdAt: p.createdAt, detailUrl: "/pinterest", canSendBack: false,
+    })),
+  approve: (id, seen) => {
+    const p = getPin(id);
+    if (!p || p.status !== "ready") throw Object.assign(new Error("This pin isn't waiting for approval any more"), { status: 409 });
+    if (pinHash(p) !== seen) throw Object.assign(new Error("This pin changed since you opened it. Look at the new version, then approve"), { status: 409 });
+    return approvePin(id);
+  },
+  reject: (id) => {
+    if (!getPin(id)) throw Object.assign(new Error("Pin not found"), { status: 404 });
+    return skipPin(id);
+  },
+});
+
 export function registerPinterestRoutes(app: Express) {
   const brandId = (req: Request) => {
     const id = String(req.params.id);
@@ -710,19 +750,8 @@ export function registerPinterestRoutes(app: Express) {
     if (p.status === "rendering") enqueuePinRender(p.id);
     res.json(p);
   });
-  app.post("/api/pinterest/pins/:pinId/approve", (req, res) =>
-    res.json(
-      updatePin(pinId(req), (x) => {
-        if (x.status === "ready" || x.status === "failed" || x.status === "skipped") {
-          x.status = x.mediaPath ? "queued" : "rendering";
-          x.error = undefined;
-          x.attempts = 0;
-          if (!x.scheduledAt || Date.parse(x.scheduledAt) < Date.now()) x.scheduledAt = nextPinSlot(db.getBrand(x.brandId)!);
-        }
-      }),
-    ),
-  );
-  app.post("/api/pinterest/pins/:pinId/skip", (req, res) => res.json(updatePin(pinId(req), (x) => void (x.status !== "published" && (x.status = "skipped")))));
+  app.post("/api/pinterest/pins/:pinId/approve", (req, res) => res.json(approvePin(pinId(req))));
+  app.post("/api/pinterest/pins/:pinId/skip", (req, res) => res.json(skipPin(pinId(req))));
   app.post("/api/pinterest/pins/:pinId/rerender", (req, res) => {
     const p = updatePin(pinId(req), (x) => {
       if (!x.spec) throw httpErr(400, "Only image pins made by the app can be re-rendered");

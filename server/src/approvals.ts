@@ -1,6 +1,7 @@
 // One inbox for everything that needs the owner's yes. Each part of Studio adds a source; an approval covers exactly the
 // version the owner saw (contentHash), and only the signed-in dashboard can give it. Emails carry the exact content and a
 // link that opens the page; opening a link never approves anything.
+import type { Express, Request } from "express";
 import type { ApprovalItem } from "../../shared/company.ts";
 import type { Post } from "../../shared/types.ts";
 import { HOSTED, SERVER_URL, WEB_URL, nowIso } from "./config.ts";
@@ -15,6 +16,8 @@ import { httpErr, listTasks, say } from "./company/store.ts";
 export interface ApprovalSource {
   id: string;
   ownEmail?: boolean; // this source already emails its own items
+  /** Items belong to one brand, so any signed-in user sees their own (posts, LinkedIn, pins). Others are the owner's company work. */
+  brand?: boolean;
   pending(): ApprovalItem[] | Promise<ApprovalItem[]>;
   approve(itemId: string, seenHash: string, by: string): unknown;
   reject(itemId: string, by: string, note?: string): unknown;
@@ -27,10 +30,10 @@ const sourceOf = (id: string) => {
   return s;
 };
 
-/** `broken` collects the sources that couldn't be read. */
-export async function pendingApprovals(broken?: string[]): Promise<ApprovalItem[]> {
+/** `broken` collects the sources that couldn't be read. `brandOnly`: leave out the owner's company sources (for a member). */
+export async function pendingApprovals(broken?: string[], brandOnly = false): Promise<ApprovalItem[]> {
   const all = await Promise.all(
-    [...sources.values()].map(async (s) => {
+    [...sources.values()].filter((s) => !brandOnly || s.brand).map(async (s) => {
       try {
         return await s.pending();
       } catch (e: any) {
@@ -42,11 +45,28 @@ export async function pendingApprovals(broken?: string[]): Promise<ApprovalItem[
   );
   return all.flat().map((i) => ({ ...i, brandName: i.brandId ? db.getBrand(i.brandId)?.name : undefined })).sort((a, b) => (a.when ?? a.createdAt).localeCompare(b.when ?? b.createdAt));
 }
-export const approve = async (source: string, id: string, seen: unknown, by: string) => {
-  if (typeof seen !== "string" || !seen) throw httpErr(400, "Open the item and approve the version you see");
-  return sourceOf(source).approve(id, seen, by);
+const decided: (() => unknown)[] = [];
+/** Runs after any approval or rejection (the agent team moves its tasks on). */
+export const onDecided = (fn: () => unknown) => void decided.push(fn);
+const after = async () => {
+  for (const fn of decided) await fn();
 };
-export const reject = async (source: string, id: string, by: string, note?: string) => sourceOf(source).reject(id, by, note);
+/** `brandOnly`: a member may decide only on their own brands' items. */
+export const approve = async (source: string, id: string, seen: unknown, by: string, brandOnly = false) => {
+  if (typeof seen !== "string" || !seen) throw httpErr(400, "Open the item and approve the version you see");
+  const s = sourceOf(source);
+  if (brandOnly && !s.brand) throw httpErr(403, "Only the owner of this Studio can do that");
+  const r = await s.approve(id, seen, by);
+  await after();
+  return r;
+};
+export const reject = async (source: string, id: string, by: string, note?: string, brandOnly = false) => {
+  const s = sourceOf(source);
+  if (brandOnly && !s.brand) throw httpErr(403, "Only the owner of this Studio can do that");
+  const r = await s.reject(id, by, note);
+  await after();
+  return r;
+};
 
 // ---------- the agent team's plans ----------
 registerApprovalSource({
@@ -74,6 +94,7 @@ const readyPost = (id: string) => {
 };
 registerApprovalSource({
   id: "post",
+  brand: true,
   pending: () =>
     db.listPosts({ status: "ready" }).map((p) => {
       const when = postTime(p);
@@ -124,7 +145,7 @@ export function asOwner<T>(fn: () => T): T {
 }
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 export const portalUrl = HOSTED ? SERVER_URL : WEB_URL;
-export const approvalLink = (i: ApprovalItem) => `${portalUrl}/company/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`;
+export const approvalLink = (i: ApprovalItem) => `${portalUrl}/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`;
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: db.timezone(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const KIND: Record<ApprovalItem["kind"], string> = { publish: "Publish", spend: "Spend money", message: "Send a message", delete: "Delete", deploy: "Deploy", plan: "Approve a plan" };
 
@@ -171,4 +192,25 @@ export async function alertOwner(subject: string, text: string, link = "/company
   if (emailProblem()) return;
   const url = `${portalUrl}${link}`;
   await sendMail([ownerEmail()], subject, `<div style="font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(text)}\n\n<a href="${esc(url)}">${link === "/company" ? "Open the portal" : "See it in the portal"}</a></div>`, `${text}\n\n${url}`).catch((e) => db.setSetting("companyEmailError", String(e?.message ?? e).slice(0, 300)));
+}
+
+// ---------- /api/approvals: the one inbox for every signed-in user ----------
+// The owner sees everything. A member sees and decides only on their own brands' items (posts, LinkedIn, pins), because
+// the data layer already hides other people's brands and the company sources are left out for them.
+const isMember = (req: Request) => ((req as any).user as db.ScopeUser | undefined)?.role === "member";
+export function registerApprovalRoutes(app: Express, dashboardOnly: (req: Request) => string) {
+  const list = (req: Request) => pendingApprovals(undefined, isMember(req));
+  app.get("/api/approvals", async (req, res) => res.json(await list(req)));
+  app.get("/api/approvals/count", async (req, res) => res.json({ count: (await list(req)).length }));
+  app.post("/api/approvals/:source/:id/approve", async (req, res) => {
+    const by = dashboardOnly(req);
+    await approve(String(req.params.source), String(req.params.id), req.body?.contentHash, by, isMember(req));
+    res.json(await list(req));
+  });
+  app.post("/api/approvals/:source/:id/reject", async (req, res) => {
+    const by = dashboardOnly(req);
+    const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 2000) || undefined : undefined;
+    await reject(String(req.params.source), String(req.params.id), by, note, isMember(req));
+    res.json(await list(req));
+  });
 }

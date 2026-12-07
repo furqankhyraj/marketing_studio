@@ -63,7 +63,7 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
   items.sort((a, b) => (a.when ?? "9").localeCompare(b.when ?? "9") || a.createdAt.localeCompare(b.createdAt)); // those with a deadline first
   r.urgent = items.slice(0, SHOWN).map((i) => ({ text: short(i.title), url: approvalLink(i), note: [KIND[i.kind], i.brandName, deadline(i.when, now)].filter(Boolean).join(" · ") }));
   r.more = Math.max(0, items.length - SHOWN);
-  if (broken.length) r.urgent.push({ text: "Kuch approvals: check nahi ho saka", url: `${portalUrl}/company/approvals` });
+  if (broken.length) r.urgent.push({ text: "Kuch approvals: check nahi ho saka", url: `${portalUrl}/approvals` });
 
   let tasks: CompanyTask[] = [];
   part(r.done, "Agents ka kaam", () => {
@@ -140,7 +140,7 @@ export async function gatherReport(since: string, now = new Date()): Promise<Rep
 
 export function renderReport(r: Report): { subject: string; html: string; text: string } {
   const n = r.urgent.length + r.more;
-  const more: Line[] = r.more ? [{ text: `aur ${r.more}`, url: `${portalUrl}/company/approvals` }] : [];
+  const more: Line[] = r.more ? [{ text: `aur ${r.more}`, url: `${portalUrl}/approvals` }] : [];
   const parts: [string, Line[], string][] = [
     ["Aapki approval chahiye", [...r.urgent, ...more], "Koi approval baqi nahi."],
     ["Aaj ka kaam", r.done, "Aaj koi naya kaam nahi hua."],
