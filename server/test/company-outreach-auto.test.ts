@@ -702,3 +702,15 @@ test("UK sole traders get a written and checked email too, held for the owner to
   assert.ok(A.queue().heldWhy.some((h) => h.why === "a UK sole trader, the owner decides"));
   O.saveOutreach({ auto: false });
 });
+
+test("the fixer waits while outreach still has emails to write, but not for ever", () => {
+  on({ autoLimit: 100 });
+  const now = Date.now();
+  lead("Victor Eyes", { country: "UK", region: undefined, company: undefined, score: 9 }); // one more email to write
+  assert.match(A.outreachFirst(now)!, /still writing/);
+  assert.match(A.outreachFirst(now + 5 * 3600_000)!, /still writing/);
+  assert.equal(A.outreachFirst(now + 6.5 * 3600_000), undefined); // the fixer's hour
+  assert.match(A.outreachFirst(now + 7 * 3600_000)!, /still writing/);
+  O.saveOutreach({ auto: false });
+  assert.equal(A.outreachFirst(now + 7.5 * 3600_000), undefined);
+});

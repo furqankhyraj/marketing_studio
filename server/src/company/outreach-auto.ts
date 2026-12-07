@@ -211,6 +211,22 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     drafting = undefined;
   }
 }
+/** Why other work on the same Claude subscription (the fixer) should wait: outreach still has emails to write for the
+ * day ahead and the day's number isn't reached, or it's waiting for the limit to reset. Undefined when it may run.
+ * After 6 hours of waiting the fixer gets an hour, so a fix isn't put off for ever. */
+let yieldingSince = 0;
+export function outreachFirst(now = Date.now()): string | undefined {
+  const s = outreachSettings();
+  const why = !s.auto || off() || problem() || !llmMode() ? undefined
+    : lastWait && lastWait.until > now ? "outreach is waiting for Claude's limit to reset"
+    : (() => {
+        const q = queue(now);
+        return q.scheduledToday + q.sentToday < s.autoLimit && nextToWrite(now) ? "outreach is still writing the day's emails" : undefined;
+      })();
+  if (!why) return void (yieldingSince = 0);
+  if (!yieldingSince || now - yieldingSince >= 7 * 3600_000) yieldingSince = now;
+  return now - yieldingSince < 6 * 3600_000 ? why : undefined; // after 6 hours, an hour for the fixer's run
+}
 /** Why nothing is going out right now, in plain words, or undefined when it is. For the queue on the Outreach page. */
 export function notSendingWhy(now = Date.now()): string | undefined {
   const s = outreachSettings();

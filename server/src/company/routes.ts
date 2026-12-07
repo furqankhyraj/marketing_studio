@@ -18,7 +18,7 @@ import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
-import { autoTick, queue } from "./outreach-auto.ts";
+import { autoTick, outreachFirst, queue } from "./outreach-auto.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
@@ -249,7 +249,10 @@ export function registerCompanyRoutes(app: Express) {
   app.get("/api/company/mail/sent-by-sessions", (_req, res) => res.json(sentLog()));
   // ----- the monitor's issues, and the fixer (its own token, see hosted.ts) -----
   app.get("/api/company/issues", (_req, res) => res.json(issues()));
-  app.post("/api/fixer/next", (_req, res) => res.json({ issue: db.outsideUser(() => nextIssue()) ?? null }));
+  app.post("/api/fixer/next", (_req, res) => {
+    const wait = db.outsideUser(() => outreachFirst()); // sales emails get the Claude subscription first
+    res.json(wait ? { issue: null, wait } : { issue: db.outsideUser(() => nextIssue()) ?? null });
+  });
   app.post("/api/fixer/:id/report", (req, res) => res.json(db.outsideUser(() => reportIssue(id(req), req.body))));
   app.put("/api/company/mail/settings", async (req, res) => {
     owner(req);
