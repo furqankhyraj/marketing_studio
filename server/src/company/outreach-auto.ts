@@ -187,7 +187,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const b = booked();
   const tried = new Set<string>();
   let later: { l: Lead; day: string } | undefined;
-  for (const l of list.slice(0, 200)) {
+  for (const l of list) { // every lead: each time zone is only looked at once, so a zone whose best lead ranks low still gets its open hours
     const zone = zonesOf(l).join();
     if (tried.has(zone)) continue; // the same time zone gets the same answer
     tried.add(zone);
