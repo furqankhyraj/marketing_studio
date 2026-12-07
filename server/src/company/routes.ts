@@ -57,6 +57,7 @@ async function state(): Promise<CompanyState> {
     spentToday: s.spentOn(),
     dailyLimit: s.dailyLimit(),
     queue: jobs.filter((j) => j.status === "queued").length,
+    usage: s.claudeUsage(),
   };
 }
 const settings = (): CompanySettings => ({

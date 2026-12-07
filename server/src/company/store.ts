@@ -1,6 +1,6 @@
 // Storage for the company portal: tasks, their history, the agents' documents, the job queue and what each run cost.
 import { nanoid } from "nanoid";
-import type { CompanyDoc, CompanyEvent, CompanyRun, CompanyTask, Department, RoleId } from "../../../shared/company.ts";
+import type { ClaudeUsage, CompanyDoc, CompanyEvent, CompanyRun, CompanyTask, Department, RoleId } from "../../../shared/company.ts";
 import { nowIso } from "../config.ts";
 import * as db from "../db.ts";
 import { localDate } from "../dailyjobs-core.ts";
@@ -23,6 +23,9 @@ CREATE INDEX IF NOT EXISTS idx_company_spend ON company_spend(day);
 try {
   sql.exec("ALTER TABLE company_spend ADD COLUMN what TEXT");
 } catch {}
+try {
+  sql.exec("ALTER TABLE company_spend ADD COLUMN at TEXT"); // when it was spent: older rows have none
+} catch {}
 const LABELS: [RegExp, string][] = [
   [/outreach-(?:write|books)|outreach\.ts/, "Writing outreach emails"], [/outreach-auto/, "Checking outreach facts"], [/human-check/, "Checking how emails read"],
   [/mailbox/, "Writing replies"], [/outreach-coaches/, "Finding coaches"], [/ebook/, "E-books"], [/social|queue/, "Social media posts"],
@@ -39,6 +42,27 @@ function spender(): string {
 /** Today's spend by what it was for, biggest first. */
 export const spentBy = (day = today()): { what: string; usd: number }[] =>
   (sql.prepare("SELECT COALESCE(what, 'Other') AS what, SUM(usd) AS usd FROM company_spend WHERE day = ? GROUP BY 1 ORDER BY 2 DESC").all(day) as any[]).map((r) => ({ what: r.what, usd: r.usd }));
+/** The last time the Claude subscription said its limit was used up, and when it resets if it said. */
+export function noteLimit(until?: number) {
+  db.setSetting("claudeLimit", JSON.stringify({ hitAt: new Date().toISOString(), until: until ? new Date(until).toISOString() : undefined }));
+}
+export function claudeUsage(now = Date.now()): ClaudeUsage {
+  const today_ = (sql.prepare("SELECT COALESCE(what, 'Other') AS what, COUNT(DISTINCT run_id) AS runs, SUM(usd) AS usd FROM company_spend WHERE day = ? GROUP BY 1 ORDER BY 3 DESC").all(today()) as any[]).map((r) => ({ what: r.what, runs: r.runs, usd: r.usd }));
+  const days = (sql.prepare("SELECT day, COUNT(DISTINCT run_id) AS runs, SUM(usd) AS usd FROM company_spend GROUP BY day ORDER BY day DESC LIMIT 7").all() as any[]).map((r) => ({ day: r.day, runs: r.runs, usd: r.usd })).reverse();
+  let limit: ClaudeUsage["limit"];
+  let sinceLimit: ClaudeUsage["sinceLimit"];
+  try {
+    const l = JSON.parse(db.getSetting("claudeLimit") ?? "null");
+    if (l?.hitAt) {
+      limit = { hitAt: l.hitAt, until: l.until, waiting: !!l.until && Date.parse(l.until) > now };
+      // runs started after the limit reset (or after it was hit, if the reset time is unknown)
+      const since = l.until && Date.parse(l.until) <= now ? l.until : l.hitAt;
+      const r = sql.prepare("SELECT COUNT(DISTINCT run_id) AS runs, COALESCE(SUM(usd), 0) AS usd FROM company_spend WHERE at >= ?").get(since) as any;
+      sinceLimit = { runs: r.runs, usd: r.usd };
+    }
+  } catch {}
+  return { today: today_, days, limit, sinceLimit };
+}
 export const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
 // ---------- tasks ----------
@@ -143,7 +167,7 @@ export function reserve(runId: string, usd: number): string {
   if (usd > limit) throw httpErr(400, `One step may cost up to $${usd.toFixed(2)}, more than the $${limit.toFixed(2)} daily limit. Raise the limit, then retry`);
   if (spent + usd > limit) throw new WaitError("budget", `Daily limit reached: $${spent.toFixed(2)} of $${limit.toFixed(2)} used, and the next step may cost up to $${usd.toFixed(2)}`);
   const id = nanoid(12);
-  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd, what) VALUES(?, ?, ?, ?, ?)").run(id, runId, today(), usd, spender());
+  sql.prepare("INSERT INTO company_spend(id, run_id, day, usd, what, at) VALUES(?, ?, ?, ?, ?, ?)").run(id, runId, today(), usd, spender(), new Date().toISOString());
   return id;
 }
 export const settle = (holdId: string, usd: number) => void sql.prepare("UPDATE company_spend SET usd = ? WHERE id = ?").run(usd, holdId);

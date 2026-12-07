@@ -142,6 +142,14 @@ export interface CompanyState {
   spentToday: number;
   dailyLimit: number;
   queue: number;
+  usage: ClaudeUsage;
+}
+/** What the agents used on Claude: runs and their cost at API prices, and the subscription's last limit. */
+export interface ClaudeUsage {
+  today: { what: string; runs: number; usd: number }[];
+  days: { day: string; runs: number; usd: number }[]; // the last 7 days, oldest first
+  limit?: { hitAt: string; until?: string; waiting: boolean };
+  sinceLimit?: { runs: number; usd: number }; // used since the last limit was hit
 }
 export interface CompanySettings {
   paused: boolean;

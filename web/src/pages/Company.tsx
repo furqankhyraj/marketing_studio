@@ -11,7 +11,7 @@ import { useToast } from "../state/toast";
 import { Ebooks } from "./Ebooks";
 import { Ideas } from "./Ideas";
 import { Outreach } from "./Outreach";
-import type { ApprovalItem, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
+import type { ApprovalItem, ClaudeUsage, CloneHistory, CompanyDoc, CompanyEvent, CompanyRun, CompanySettings, CompanyState, CompanyTask, Department, ImportPreview, Mail, MailSettings, MailState, MailView, TaskStatus } from "../../../shared/company.ts";
 
 const TABS = [["", "Board"], ["approvals", "Approvals"], ["ideas", "Ideas"], ["email", "Email"], ["outreach", "Outreach"], ["ebooks", "E-books"], ["team", "Team"], ["github", "GitHub"], ["settings", "Settings"]] as const;
 const STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
@@ -145,15 +145,67 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
             );
           })}
         </div>
-        <aside>
+        <aside className="space-y-6">
+          <div>
+            <SectionTitle>Claude usage</SectionTitle>
+            <Usage u={s.usage} subscription={s.runsOn === "subscription"} />
+          </div>
+          <div>
           <SectionTitle>Live updates</SectionTitle>
           <Card className="max-h-[70vh] overflow-y-auto p-4"><Events list={s.events.slice(0, 40)} titles={titles} /></Card>
+          </div>
         </aside>
       </div>
       {open && <TaskDrawer id={open} onClose={() => setParams({})} reload={reload} />}
       {adding && <AddTask onClose={() => setAdding(false)} reload={reload} />}
       {importing && <ImportList onClose={() => setImporting(false)} reload={reload} />}
     </>
+  );
+}
+
+/** What the agents used on Claude today and this week, and when the subscription's limit was last hit. */
+function Usage({ u, subscription }: { u?: ClaudeUsage; subscription: boolean }) {
+  if (!u) return null;
+  const runs = u.today.reduce((n, x) => n + x.runs, 0);
+  const cost = u.today.reduce((n, x) => n + x.usd, 0);
+  const top = Math.max(...u.days.map((d) => d.runs), 1);
+  const at = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return (
+    <Card className="space-y-3 p-4 text-sm">
+      {u.limit?.waiting ? (
+        <div className="rounded-md bg-amber-50 p-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          The limit was reached at {at(u.limit.hitAt)}. Studio starts again at {at(u.limit.until!)} your time.
+        </div>
+      ) : u.limit ? (
+        <div className="text-zinc-600 dark:text-zinc-400">
+          The limit was last reached {relTime(u.limit.hitAt)}{u.sinceLimit ? `. Since ${u.limit.until ? "it reset" : "then"}: ${u.sinceLimit.runs} runs, ${usd(u.sinceLimit.usd)}` : ""}.
+        </div>
+      ) : null}
+      <div>
+        <div className="font-medium">Today: {runs} runs, {usd(cost)}</div>
+        {subscription && <div className="text-xs text-zinc-500">On your subscription, so this is counted at API prices, not billed.</div>}
+      </div>
+      {!!u.today.length && (
+        <ul className="space-y-1">
+          {u.today.map((x) => (
+            <li key={x.what} className="flex justify-between gap-2">
+              <span className="text-zinc-600 dark:text-zinc-400">{x.what}</span>
+              <span className="shrink-0 tabular-nums">{x.runs} runs · {usd(x.usd)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {u.days.length > 1 && (
+        <div>
+          <div className="mb-1 text-xs text-zinc-500">Runs, last {u.days.length} days</div>
+          <div className="flex h-12 items-end gap-1" role="img" aria-label={u.days.map((d) => `${d.day}: ${d.runs} runs`).join(", ")}>
+            {u.days.map((d) => (
+              <div key={d.day} title={`${d.day}: ${d.runs} runs, ${usd(d.usd)}`} className="flex-1 rounded-t bg-violet-500/70" style={{ height: `${Math.max(4, (d.runs / top) * 100)}%` }} />
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 
