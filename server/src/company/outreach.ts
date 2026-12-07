@@ -5,7 +5,7 @@
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { AgentHealth, BoardColumn, CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import type { AgentHealth, BoardColumn, CompanyRun, Correction, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea, SERVICES } from "./outreach-match.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -273,18 +273,18 @@ function forUkManual(every: Lead[]): UkManual[] {
   return every
     .filter((l) => ukManual(l) && !l.follow && (l.state === "drafted" || l.state === "approved" || l.state === "sending"))
     .sort((a, b) => (a.heldAt ?? a.at).localeCompare(b.heldAt ?? b.at))
-    .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning }));
+    .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning, versions: l.versions, rewriting: l.rewriting, rewriteError: l.rewriteError }));
 }
 /** Set by outreach-auto.ts: how the Finder, Checker, Writer and Scheduler are doing. */
 export const pipeline: { health?: () => AgentHealth[] } = {};
 const BOARD: Stage[] = ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"];
 /** The board, the parts' health and the reply stats, kept for up to 5 seconds while no lead changes: the page asks every 10 seconds (8 Dec 2026). */
-let stats: { key: string; at: number; v: Pick<OutreachView, "board" | "health" | "hooks" | "pitches"> } | undefined;
+let stats: { key: string; at: number; v: Pick<OutreachView, "board" | "health" | "hooks" | "pitches" | "corrections"> } | undefined;
 function pageStats(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean) {
   const bars = db.db.prepare("SELECT COUNT(*) AS n, MAX(at) AS at FROM company_no_email").get() as { n: number; at?: string }; // opt-outs change the counts too
   const key = `${saves}|${bars.n}|${bars.at}|${today}|${db.getSetting("companyOutreach")}|${db.getSetting("companyPaused")}`;
   const at = performance.now();
-  if (stats?.key !== key || at - stats.at > 5000) stats = { key, at, v: { board: board(every, today, onDay), health: pipeline.health?.() ?? [], hooks: hookStats(every), pitches: pitchStats(every) } };
+  if (stats?.key !== key || at - stats.at > 5000) stats = { key, at, v: { board: board(every, today, onDay), health: pipeline.health?.() ?? [], hooks: hookStats(every), pitches: pitchStats(every), corrections: corrections(every) } };
   return stats.v;
 }
 function board(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean): BoardColumn[] {
@@ -297,6 +297,31 @@ function board(every: Lead[], today: string, onDay: (l: Lead, what: string, day:
       top: top.map((l) => ({ id: l.id, name: l.name, place: [l.city, l.region ?? (l.country === "US" ? "" : l.country)].filter(Boolean).join(", "), at: stage === "booked" || stage === "sent" ? at(l) : undefined, note: stage === "held" ? (ukManual(l) ? "UK manual" : l.heldWhy?.replace(/^Not sent automatically\. /, "").slice(0, 80)) : stage === "dropped" ? (l.skip ?? l.log?.at(-1)?.why)?.slice(0, 80) : undefined })),
     };
   });
+}
+/** The kinds of note the owner keeps giving the writer, English or Roman Urdu. Only counted and shown: no writer rule changes on its own. */
+const KINDS: [string, RegExp][] = [
+  ["Shorter or simpler", /\b(?:short\w*|chota|chhota|chhoti|choti|brief|concise|simple\w*|asaan|kam (?:alfaaz|lafz|words)|too long|lamba|lambi)\b/i],
+  ["Tone (softer, friendlier, less salesy)", /\b(?:tone|friendl\w*|formal|soft\w*|polite|casual|warm\w*|naram|pushy|sales\w*|aggressive|rude|human)\b/i],
+  ["The opening line", /\b(?:open\w*|first line|start\w*|shuru|intro\w*|pehli line)\b/i],
+  ["Which service to offer", /\b(?:offer\w*|service|pitch|instead|bajaye|ki jagah|seo|ads?|reels?|shopify|website|booking|whatsapp|e-?book)\b/i],
+  ["The subject", /\bsubject\b/i],
+  ["A wrong or missing fact", /\b(?:wrong|ghalat|galat|not true|incorrect|fact\w*|sahi nahi|mention|zikr|bata\w*)\b/i],
+  ["The question at the end", /\b(?:ask|question|sawal|call to action|cta|reply|jawab)\b/i],
+  ["Their name or the greeting", /\b(?:name|naam|greeting|hello|salam|hi)\b/i],
+];
+export function corrections(every: Lead[]): Correction[] {
+  const got = new Map<string, Correction>();
+  for (const l of every) for (const v of l.versions ?? []) {
+    if (!v.note) continue;
+    const kinds = KINDS.filter(([, re]) => re.test(v.note!)).map(([k]) => k);
+    for (const kind of kinds.length ? kinds : ["Something else"]) {
+      const c = got.get(kind) ?? { kind, n: 0, last: { note: v.note, at: v.at, leadId: l.id } };
+      c.n++;
+      if (v.at >= c.last.at) c.last = { note: v.note, at: v.at, leadId: l.id };
+      got.set(kind, c);
+    }
+  }
+  return [...got.values()].sort((a, b) => b.n - a.n || b.last.at.localeCompare(a.last.at));
 }
 /** Set by outreach-auto.ts: the checked writer, for the owner's "Draft email" too. */
 export const writer: { prepare?: (l: Lead) => Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string }> } = {};

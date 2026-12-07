@@ -55,13 +55,18 @@ const sameStart = (fact: string, taken: Set<string>) => ((k) => [...taken].filte
 const TOPICS = /\b(?:hearing(?: aids?| tests?)?|audiolog\w*|implants?|whitening|invisalign|aligners?|veneers?|braces|botox|fillers?|laser\w*|physio\w*|chiropract\w*|massage|acupuncture|orthodont\w*|contact lenses|glasses|eye tests?|eye exams?|weddings?|catering|delivery|takeaway|emergency|same-day|24\/7|financing|insurance)\b/gi;
 const unseen = (s: string, site: string) => [...s.matchAll(TOPICS)].map((m) => m[0]).find((w) => !flat(site).includes(flat(w)));
 /** `last`: the version that was refused, and why. */
-export async function writeParts(l: Lead, site: string, pitch: Pitch, last?: Parts & { why: string }, taken = new Set<string>()): Promise<Parts> {
+/** The heading the owner's note goes under when it is checked with their website: what it says is the owner's, not their website's. */
+export const OWNER_NOTE = "THE AGENCY OWNER'S NOTE (from the owner, not from their website):";
+export const withNote = (site: string, note?: string) => (note ? `${site}\n\n${OWNER_NOTE}\n${note}` : site);
+/** `note`: the owner's own words on what to change (owner, 8 Dec 2026). A fact it gives may be used: the email is then marked as relying on it. */
+export async function writeParts(l: Lead, page: string, pitch: Pitch, last?: Parts & { why: string }, taken = new Set<string>(), note?: string): Promise<Parts> {
+  const site = withNote(page, note);
   const hook = last?.hook ?? nextHook(l, true);
   const boxed = (tag: string, s: string) => ((id) => `<${tag}-${id}>\n${s}\n</${tag}-${id}>`)(nanoid(10));
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<Omit<Parts, "hook" | "offer">>(run, {
     system: SYSTEM, schema: SCHEMA, runMs: EMAIL_RUN_MS,
-    prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\nCountry: ${l.country}\nThe service: ${pitch.offer}\nWhat the service does: ${SERVICES[pitch.service].does}\nWhy this service: ${pitch.why}${pitch.kind === "partner" ? "\nThis is a partner offer: they sell similar services, so offer to work with them for their clients, never pitch them as a customer." : ""}\nProblem: ${angleIdea(pitch.angle)}${pitch.idea ? `\nThe e-book idea (you may name it in the line): ${pitch.idea}` : ""}`)}\n\n${boxed("website", site)}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name, whatever the example shows.${last ? `\n\nYour last version was refused. Write it again: change what was refused, or open with another fact.\nRefused: ${last.why}\nFact: ${last.fact}` : ""}`,
+    prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\nCountry: ${l.country}\nThe service: ${pitch.offer}\nWhat the service does: ${SERVICES[pitch.service].does}\nWhy this service: ${pitch.why}${pitch.kind === "partner" ? "\nThis is a partner offer: they sell similar services, so offer to work with them for their clients, never pitch them as a customer." : ""}\nProblem: ${angleIdea(pitch.angle)}${pitch.idea ? `\nThe e-book idea (you may name it in the line): ${pitch.idea}` : ""}`)}\n\n${boxed("website", page)}${note ? `\n\n${boxed("owner-note", note)}\n\nThe agency owner read your earlier version and wrote <owner-note>, in English or Roman Urdu. Follow it wherever it doesn't break the rules above. A fact it gives about the business may be used, and the quote may then be copied from <owner-note>.` : ""}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name, whatever the example shows.${last ? `\n\nYour last version was refused. Write it again: change what was refused, or open with another fact.\nRefused: ${last.why}\nFact: ${last.fact}` : ""}`,
     check: (x) => {
       for (const k of PARTS) x[k] = String(x[k] ?? "").replace(/\s+/g, " ").trim();
       const quote = flat(x.quote);

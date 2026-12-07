@@ -6,7 +6,7 @@ import { promises as dnsp } from "node:dns";
 import fs from "node:fs";
 import os from "node:os";
 import { nanoid } from "nanoid";
-import { COACHES, type AgentHealth, type CompanyRun, type Lead } from "../../../shared/company.ts";
+import { COACHES, type AgentHealth, type CompanyRun, type Lead, type LeadVersion, type Pitch, type Service } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
@@ -15,7 +15,7 @@ import { llmMode } from "../llm.ts";
 import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { FINDER_TRADES, ONLINE_STORE, places, type Place } from "./lead-source.ts";
 import { keepBusiness, kept } from "./businesses.ts";
-import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, zonesOf, type Checked, type Site } from "./lead-site.ts";
+import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, flat, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, sampleLine, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
@@ -23,9 +23,9 @@ import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
-import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, writeParts, writeTouch } from "./outreach-write.ts";
+import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
 import { ANGLES, ebookPitch, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
-import { events, paused, say, today, WaitError } from "./store.ts";
+import { events, httpErr, paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
 const WHO = "Outreach";
@@ -479,9 +479,26 @@ export function shortfall(now: number) {
   say(undefined, WHO, `Only ${have} of ${s.autoLimit} emails are ready for today.${why} Studio keeps writing more while there's time.`, "approval", "/company/outreach");
   void alertOwner(`Only ${have} of ${s.autoLimit} outreach emails are ready for today`, `Studio writes and checks the day's emails ahead of time. For today, ${have} of the ${s.autoLimit} you asked for are ready, each with its send time.${why}\n\nStudio keeps writing more while there's time today. The Outreach page shows the queue.`);
 }
+/** The sentence the email opens with, when its proof is only in the owner's note: shown as "owner-supplied, not verified on site". */
+function ownersOnly(p: Parts, site: string, note: string): string[] | undefined {
+  const q = flat(p.quote);
+  return q && !flat(site).includes(q) && flat(note).includes(q) ? [p.fact] : undefined;
+}
+/** A service the owner's note asks for by name, used in place of the one Studio picked. Only one, and never in a "don't…" note. */
+const ASKED: [Service, RegExp][] = [
+  ["social", /social media|instagram posts|facebook posts|\bposting\b/i], ["reels", /\breels?\b|short videos?/i], ["meta_ads", /\b(?:meta|facebook|instagram) ads\b|\bpixel\b/i],
+  ["analytics", /\banalytics\b|\btracking\b/i], ["shopify", /\bshopify\b/i], ["website", /website (?:refresh|redesign|rebuild)|new website|web ?design/i],
+  ["local_seo", /\bseo\b|google (?:profile|maps|business)|local search/i], ["automation", /\bautomation\b|\bai tools?\b/i],
+  ["lead_magnet", /free guide|lead magnet|email signup/i], ["chat_booking", /online booking|\bwhatsapp\b/i], ["ebook", /\be-?book\b/i],
+];
+export function askedFor(p: Pitch, note: string): Pitch {
+  const hits = ASKED.filter(([, re]) => re.test(note)).map(([s]) => s);
+  if (hits.length !== 1 || hits[0] === p.service || p.kind === "partner" || /\b(?:don['’]?t|do not|not|never|no|nahi|nahin|mat)\b/i.test(note)) return p;
+  return { ...p, service: hits[0], offer: SERVICES[hits[0]].offer, why: "You asked for this offer in your note", idea: hits[0] === "ebook" ? p.idea : undefined };
+}
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
-export async function prepare(l: Lead, mine = false): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean }> {
+export async function prepare(l: Lead, mine = false, note?: string): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean; unverified?: string[] }> {
   let site: Site | undefined;
   let why: string | undefined;
   if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
@@ -502,15 +519,17 @@ export async function prepare(l: Lead, mine = false): Promise<{ skip: string } |
   const leads = all();
   const used = usedToday(leads, today());
   const idea = bookIdea(l);
-  const pitch = (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used);
+  const found = (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used);
+  const pitch = note && found ? askedFor(found, note) : found;
   if (!pitch) return { skip: NO_GAP };
-  const page = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site.chat)}`;
+  const own = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site.chat)}`;
+  const page = withNote(own, note); // checked with the owner's note too: what only the note says is marked below
   const taken = openingsToday(leads, today());
   const lx = { ...l, offer: pitch.offer };
   let first: string | undefined;
   for (let n = 0, last: Parameters<typeof writeParts>[3]; ; n++) {
     at(n ? "writing the email again" : "writing the email");
-    const p = await writeParts(lx, page, pitch, last, taken);
+    const p = await writeParts(lx, own, pitch, last, taken, note);
     at("checking the facts");
     const r = judge(p, await check(lx, claims(p), page, mine), page, l.name);
     const w = { ...email(r.parts, l.name, page, l), signals, pitch, offer: pitch.idea ? l.offer : pitch.offer };
@@ -520,11 +539,47 @@ export async function prepare(l: Lead, mine = false): Promise<{ skip: string } |
     const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => mine || !offWrite()); // the owner's own request isn't stopped by automatic writing being off
     const fault = r.why ?? (tells.length ? machineLike(tells) : undefined);
     if (!n) first = fault;
-    if (!fault) return { w, first, why }; // why: a reason found on their website for the owner to decide (no sales emails, another name)
+    const unverified = note ? ownersOnly(r.parts, own, note) : undefined;
+    if (!fault) return { w, first, why, unverified }; // why: a reason found on their website for the owner to decide (no sales emails, another name)
     // what the check or the auditor found goes back to the writer, word for word; the bar stays the same
-    if (n >= REWRITES) return { w, why: fault, first, machine: !r.why };
+    if (n >= REWRITES) return { w, why: fault, first, machine: !r.why, unverified };
     last = { ...p, why: fault };
   }
+}
+// ---------- rewriting with the owner's note (owner, 8 Dec 2026) ----------
+// The owner tells the writer what to change, in their own words. Same website read, same fact check, same wording check.
+// Never sent on its own afterwards: a ready email is held first, and the new version waits for the owner to send, edit or skip it.
+export const REWRITTEN = "Rewritten with your note. Read it, then send, edit or skip it";
+export function startRewrite(id: string, note: unknown, by: string): Lead {
+  const text = typeof note === "string" ? note.replace(/\s+/g, " ").trim() : "";
+  if (!text) throw httpErr(400, "Tell the writer what to change");
+  if (text.length > 1000) throw httpErr(400, "Keep the note under 1,000 characters");
+  const l = get(id);
+  if (l.rewriting) throw httpErr(409, "This email is being rewritten already");
+  if (l.follow) throw httpErr(409, "Follow-ups can't be rewritten with a note yet");
+  if (!l.body || !(l.state === "drafted" || (l.state === "new" && l.readyAt))) throw httpErr(409, "Only an email that is waiting or held can be rewritten");
+  const at = nowIso();
+  const versions = l.versions?.length ? l.versions : [{ at: l.readyAt ?? l.heldAt ?? l.at, by: "Studio", subject: l.subject ?? "", body: l.body }];
+  // held while it is rewritten, so the old version can't go out meanwhile
+  change(id, { versions, rewriting: { at, by, note: text }, rewriteError: undefined, ...(l.state === "new" ? { state: "drafted" as const, readyAt: undefined, sendAt: undefined, forDay: undefined, heldAt: at, heldWhy: "You're rewriting it with a note" } : {}) });
+  void rewrite(id, text, by);
+  return get(id);
+}
+async function rewrite(id: string, note: string, by: string) {
+  let r: Awaited<ReturnType<typeof prepare>> | undefined;
+  let error: string | undefined;
+  try {
+    r = await prepare(get(id), true, note);
+  } catch (e: any) {
+    error = e instanceof WaitError ? `Studio couldn't rewrite it now: ${e.message}` : `The writer stopped: ${String(e?.message ?? e).slice(0, 200)}`;
+  }
+  const l = get(id);
+  if (!l.rewriting || l.state !== "drafted") return void change(id, { rewriting: undefined }); // sent, skipped or changed meanwhile: the new version isn't used
+  if (!r || "skip" in r) return void change(id, { rewriting: undefined, rewriteError: error ?? `Studio didn't rewrite it: ${r && "skip" in r ? r.skip : "unknown"}` });
+  const v: LeadVersion = { at: nowIso(), by, note, subject: r.w.subject ?? "", body: r.w.body ?? "", ...(r.unverified ? { unverified: r.unverified } : {}), ...(r.why ? { why: r.why } : {}) };
+  const flag = r.unverified ? `Owner-supplied, not verified on site: “${r.unverified.join(" ")}”` : undefined;
+  change(id, { ...r.w, versions: [...(l.versions ?? []), v].slice(-20), rewriting: undefined, edited: true, heldAt: l.heldAt ?? nowIso(), heldWhy: REWRITTEN, warning: [r.why, flag].filter(Boolean).join(". ") || undefined });
+  say(undefined, WHO, `Rewrote the email to ${l.name} with a note from ${by}`, "info", leadLink(id));
 }
 /** Writes and checks one lead's email for a sending day. It passes: ready, with a send time. It doesn't: held for the owner, as before. */
 /** Why their website couldn't be read, in plain words: the technical text stays out of the owner's way. */

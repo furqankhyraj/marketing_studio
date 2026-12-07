@@ -18,7 +18,8 @@ import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
-import { autoSend, autoTick, mxTick, outreachFirst, queue } from "./outreach-auto.ts";
+import { autoSend, autoTick, mxTick, outreachFirst, queue, startRewrite } from "./outreach-auto.ts";
+import { getUser } from "../accounts.ts";
 import { deliverabilityTick } from "./deliverability.ts";
 import { ukTick } from "./uk-register.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
@@ -334,6 +335,12 @@ export function registerCompanyRoutes(app: Express) {
   app.post("/api/company/outreach/redo", (req, res) => {
     owner(req);
     res.json({ count: redoDrafts() });
+  });
+  // the owner's note to the writer: the email is written again from their website and checked, then waits for the owner (owner, 8 Dec 2026)
+  app.post("/api/company/outreach/:id/rewrite", (req, res) => {
+    owner(req);
+    const u = db.currentUser();
+    res.json(startRewrite(id(req), req.body?.note, (u && getUser(u.id)?.name) || "You"));
   });
   app.patch("/api/company/outreach/:id", (req, res) => {
     owner(req);

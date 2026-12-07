@@ -1,5 +1,5 @@
 // Outreach: how leads move from found to sent, what each part is doing, and every lead behind every number (owner, 8 Dec 2026).
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Settings2, Upload, Users, X } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea, Toggle } from "../components/ui";
@@ -8,7 +8,7 @@ import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { MarketData } from "./MarketData";
-import { COACHES, type AgentHealth, type BoardColumn, type LeadDetail, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
+import { COACHES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -126,6 +126,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         </section>
       )}
       {!!v.ukManual.length && <UkManualSection list={v.ukManual} changed={refresh} />}
+      {!!v.corrections?.length && <Corrections list={v.corrections} open={open} />}
       {!!total && v.days.some((d) => d.found || d.sent || d.held || d.replies || d.sales) && <Days v={v} show={show} />}
       {!!v.redo && (
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -447,6 +448,7 @@ function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
       ) : (
         <Plain>{u.text}</Plain>
       )}
+      {!edit && !queued && <RewriteBox id={u.id} versions={u.versions} rewriting={u.rewriting} error={u.rewriteError} refresh={changed} />}
       {!edit && (
         <div className="flex flex-wrap gap-2">
           {queued ? (
@@ -489,7 +491,7 @@ function seen(s: Signals): string {
 }
 function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: boolean; onClose: () => void; changed: () => Promise<void> }) {
   const { toast, fail } = useToast();
-  const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.state === "approved" ? 5000 : false) });
+  const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.rewriting || d?.state === "approved" ? 4000 : false) });
   const [edit, setEdit] = useState<{ subject: string; body: string }>();
   const [paid, setPaid] = useState<string>();
   const [info, setInfo] = useState<{ name?: string; email?: string; company?: string }>({});
@@ -549,6 +551,7 @@ function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: bo
               {ready && <Button disabled={!!busy} onClick={() => setEdit({ subject: l.subject ?? "", body: l.body ?? "" })}>Edit</Button>}
               {ready && <Button variant="ghost" loading={busy === "hold"} disabled={!!busy} onClick={() => patch("hold", { hold: true }, "Held. It waits for you in your approvals")}>Hold it</Button>}
             </div>
+            {(l.state === "drafted" || ready) && !l.follow && <div className="mt-6"><RewriteBox id={id} versions={l.versions} rewriting={l.rewriting} error={l.rewriteError} refresh={async () => { await reload(true); await changed(); }} /></div>}
           </section>
         ) : l.state === "new" && !l.blocked ? (
           <div className="flex flex-wrap gap-2">
@@ -589,6 +592,88 @@ function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: bo
         {l.email && l.state !== "out" && <Button variant="ghost" loading={busy === "out"} disabled={!!busy} onClick={() => patch("out", { optOut: true }, "They won't be emailed")}>Don't email this business</Button>}
       </div>
     </Drawer>
+  );
+}
+/** The owner's note to the writer: it rewrites the email from their website, checks it again, and waits. Nothing is sent from here (owner, 8 Dec 2026). */
+function RewriteBox({ id, versions = [], rewriting, error, refresh }: { id: string; versions?: LeadVersion[]; rewriting?: Lead["rewriting"]; error?: string; refresh: () => Promise<unknown> }) {
+  const { toast, fail } = useToast();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!rewriting) return;
+    const t = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(t);
+  }, [rewriting, refresh]);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await request("POST", `${API}/${id}/rewrite`, { note });
+      setNote("");
+      toast("success", "Rewriting it with your note");
+    } catch (e) {
+      fail(e, "That didn't work");
+    }
+    await refresh();
+    setBusy(false);
+  };
+  const [before, after] = versions.length >= 2 ? versions.slice(-2) : [];
+  return (
+    <div className="space-y-3">
+      {rewriting ? (
+        <p className="rounded-xl border border-zinc-200 px-4 py-3 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">Rewriting with your note: <i dir="auto" className="content-text">“{rewriting.note}”</i>. Studio reads their website again and checks the new version. It won't be sent until you send it.</p>
+      ) : (
+        <>
+          <Field label="Tell the writer what to change" hint="In English or Roman Urdu. The email is written again from their website and goes through the same checks. It isn't sent until you send it">
+            <Textarea dir="auto" className="content-text min-h-20" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="For example: offer local search, not a new website" aria-label="Tell the writer what to change" />
+          </Field>
+          <Button loading={busy} disabled={busy || !note.trim()} onClick={go}>Rewrite</Button>
+        </>
+      )}
+      {error && !rewriting && <Note>{error}</Note>}
+      {after && (
+        <div>
+          <h4 className="font-semibold">Before and after your note</h4>
+          <p dir="auto" className="content-text mt-1 text-zinc-600 dark:text-zinc-400">{after.by}, {when(after.at, true)}: “{after.note}”</p>
+          <div className="mt-2 grid gap-3 md:grid-cols-2">
+            <Version v={before} label={before.note ? "Earlier version" : "Studio's first version"} />
+            <Version v={after} label="New version" />
+          </div>
+        </div>
+      )}
+      {versions.length > 2 && (
+        <details>
+          <summary className="cursor-pointer">All {versions.length} versions</summary>
+          <ol className="mt-2 space-y-3">{versions.map((v, i) => <li key={v.at + i}><Version v={v} label={`${i + 1}. ${v.note ? `${v.by}, ${when(v.at, true)}: “${v.note}”` : `Studio, ${when(v.at, true)}`}`} /></li>).reverse()}</ol>
+        </details>
+      )}
+    </div>
+  );
+}
+function Version({ v, label }: { v: LeadVersion; label: string }) {
+  return (
+    <div className="min-w-0">
+      <p dir="auto" className="content-text text-xs text-zinc-500">{label}</p>
+      <div dir="auto" className="content-text mt-1 whitespace-pre-wrap break-words rounded-xl bg-zinc-50 p-3 dark:bg-zinc-800/50"><b>{v.subject}</b>{"\n\n"}{v.body}</div>
+      {v.unverified?.map((u) => <p key={u} className="mt-1 text-amber-800 dark:text-amber-300">Owner-supplied, not verified on site: “{u}”</p>)}
+      {v.why && <p className="mt-1 text-amber-800 dark:text-amber-300">{v.why}</p>}
+    </div>
+  );
+}
+/** What the owner keeps telling the writer to change, counted from the notes. Shown so the owner can decide on a rule; nothing changes on its own. */
+function Corrections({ list, open }: { list: Correction[]; open: (id: string) => void }) {
+  return (
+    <section>
+      <H2>What you keep correcting</H2>
+      <p className="mt-1 text-sm text-zinc-500">From your rewrite notes. The writer's rules stay as they are unless you change them.</p>
+      <Card className="mt-2 divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+        {list.map((c) => (
+          <div key={c.kind} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">
+            <span><b>{c.kind}</b> <span className="text-zinc-500">{c.n === 1 ? "once" : `${c.n} times`}</span></span>
+            <button className="min-w-0 text-left text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400" onClick={() => open(c.last.leadId)}><span dir="auto" className="content-text">Last: “{c.last.note.length > 90 ? `${c.last.note.slice(0, 90)}…` : c.last.note}”</span></button>
+          </div>
+        ))}
+      </Card>
+    </section>
   );
 }
 /** What happened to a lead, step by step, and what comes next. */

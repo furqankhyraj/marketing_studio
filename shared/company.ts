@@ -257,7 +257,15 @@ export interface Lead {
   threadIds?: string[];         // Message-IDs of the earlier emails, so replies to any of them are found and follow-ups thread
   reply?: { at: string; from: string; text: string };
   sale?: { at: string; paid: string }; // they bought something. paid: what, in the owner's words
+  versions?: LeadVersion[];     // every version of the first email the owner rewrote with a note, oldest first: Studio's own first
+  rewriting?: { at: string; by: string; note: string }; // a rewrite with the owner's note is running
+  rewriteError?: string;        // why the last rewrite with a note didn't give a new version
 }
+/** One version of an email: Studio's own, or one rewritten with a note (who asked, when, and the note word for word). */
+export interface LeadVersion { at: string; by: string; note?: string; subject: string; body: string; unverified?: string[]; why?: string }
+/** A kind of note the owner keeps giving the writer, counted across leads. Shown, never turned into a rule on its own. */
+export interface Correction { kind: string; n: number; last: { note: string; at: string; leadId: string } }
+
 /** Leads of this type get an e-book idea. Ticked in Outreach → Sending, Studio also finds them itself. */
 export const COACHES = "Business coach";
 export type Hook = "question" | "idea" | "local" | "customer";
@@ -375,12 +383,13 @@ export interface OutreachView {
   ukManual: UkManual[];         // UK emails the register didn't confirm, written and checked, for the owner to read and send
   board: BoardColumn[];         // the pipeline board: each stage, its count and its newest leads
   health: AgentHealth[];        // how each part is doing, with its recent items and errors
+  corrections: Correction[];    // what the owner keeps correcting in rewrites, most often first
 }
 /** A column of the board. "sent" counts today's only; the rest count every lead in that stage now. */
 export interface BoardColumn { stage: Stage; n: number; top: { id: string; name: string; place: string; at?: string; note?: string }[] }
 export interface AgentHealth { agent: "Finder" | "Checker" | "Writer" | "Scheduler"; state: "working" | "waiting" | "stopped"; line: string; recent: { id: string; name: string; stage: Stage; why?: string; at: string }[]; errors: { at: string; text: string; id?: string; name?: string }[] }
 /** A card in "UK Manual Review and Send". */
-export interface UkManual { id: string; name: string; email: string; website: string; why: string; subject: string; body: string; text: string; contentHash: string; state: LeadState; warning?: string }
+export interface UkManual { id: string; name: string; email: string; website: string; why: string; subject: string; body: string; text: string; contentHash: string; state: LeadState; warning?: string; versions?: LeadVersion[]; rewriting?: Lead["rewriting"]; rewriteError?: string }
 export interface MailSettings {
   address: string;
   name: string;

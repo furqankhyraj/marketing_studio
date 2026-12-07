@@ -1253,3 +1253,40 @@ test("the opening is something their website has: never a missing feature, never
   await refused("Topaz Eyes", { line: "We can add a website chat that answers questions about hearing tests." }, /Don't mention hearing tests?: their website doesn't/);
   write();
 });
+
+test("the owner's note: the email is written again with it, checked, every version kept, and never sent on its own", async () => {
+  const sent = server.delivered.length;
+  const id = lead("Quetzal Eyes", { subject: "Old test subject", body: "Old test body", readyAt: new Date().toISOString(), sendAt: new Date(Date.now() + 3600_000).toISOString() });
+  const note = "Open with their second shop in Testford opened this spring, and keep it short";
+  const asked: string[] = [];
+  api.mail = (p) => (asked.push(p), { ...GOOD, fact: "Your second shop in Testford opened this spring.", quote: "second shop in Testford opened this spring" });
+  assert.throws(() => A.startRewrite(id, "  ", "Test Owner"), /what to change/);
+  const l = A.startRewrite(id, note, "Test Owner");
+  assert.deepEqual([l.state, l.readyAt, l.sendAt, l.rewriting?.note], ["drafted", undefined, undefined, note]); // held at once: the old version can't go out meanwhile
+  assert.deepEqual(l.versions?.map((v) => [v.by, v.body]), [["Studio", "Old test body"]]);
+  assert.throws(() => A.startRewrite(id, note, "Test Owner"), /being rewritten already/);
+  for (let i = 0; i < 100 && O.get(id).rewriting; i++) await new Promise((r) => setTimeout(r, 50));
+  const x = O.get(id);
+  assert.equal(x.rewriting, undefined, x.rewriteError);
+  assert.match(asked[0], /<owner-note-\w+>\nOpen with their second shop/);
+  assert.equal(x.versions?.length, 2);
+  assert.deepEqual([x.versions![1].by, x.versions![1].note, x.versions![1].unverified], ["Test Owner", note, ["Your second shop in Testford opened this spring."]]);
+  assert.match(x.body!, /second shop in Testford/);
+  assert.match(x.warning!, /Owner-supplied, not verified on site/);
+  assert.deepEqual([x.state, x.heldWhy, x.edited, x.readyAt], ["drafted", A.REWRITTEN, true, undefined]);
+  await go();
+  assert.equal(O.get(id).state, "drafted"); // waits for the owner: never sent after a rewrite
+  assert.equal(server.delivered.length, sent);
+  const c = O.corrections(O.all());
+  assert.deepEqual(c.map((k) => k.kind).sort(), ["Shorter or simpler", "The opening line"]);
+  assert.equal(c[0].last.leadId, id);
+  write();
+});
+
+test("a note that names one service asks for it; a note that says what not to offer doesn't", () => {
+  const p = { service: "website" as const, offer: "Website refresh", why: "Test data", industry: "clinic" as const, angle: "x" };
+  assert.equal(A.askedFor(p, "SEO ki bajaye offer karo... actually offer local search").service, "local_seo");
+  assert.equal(A.askedFor(p, "don't offer SEO").service, "website");
+  assert.equal(A.askedFor(p, "offer SEO or Shopify").service, "website"); // two: Studio's choice stays
+  assert.equal(A.askedFor({ ...p, kind: "partner" }, "offer SEO").service, "website");
+});
