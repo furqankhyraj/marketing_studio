@@ -9,6 +9,7 @@ import * as db from "../db.ts";
 import { improvements } from "./ideas.ts";
 import { mailSettings } from "./mailbox.ts";
 import { all, outreachSettings } from "./outreach.ts";
+import { behind } from "./outreach-auto.ts";
 import { dailyLimit, httpErr, paused, say, spentBy, spentOn, today } from "./store.ts";
 
 export type IssueStatus = "open" | "taken" | "fixed" | "cant" | "rolledBack" | "notice";
@@ -25,11 +26,12 @@ function get(id: string): Issue {
   return JSON.parse(r.data);
 }
 /** Opens it once per key: the same problem on the same day is one issue. */
-function open(key: string, kind: string, title: string, detail: string, fixable: boolean) {
-  if (db.db.prepare("SELECT 1 FROM company_issues WHERE key = ?").get(key)) return;
+function open(key: string, kind: string, title: string, detail: string, fixable: boolean): boolean {
+  if (db.db.prepare("SELECT 1 FROM company_issues WHERE key = ?").get(key)) return false;
   const i: Issue = { id: nanoid(12), key, kind, title, detail, fixable, status: fixable ? "open" : "notice", at: nowIso(), updatedAt: nowIso() };
   db.db.prepare("INSERT INTO company_issues(id, key, at, data) VALUES(?, ?, ?, ?)").run(i.id, key, i.at, JSON.stringify(i));
   say(undefined, WHO, `${fixable ? "Found a problem Studio can try to fix" : "Found a problem only you can sort out"}: ${title}`, fixable ? "info" : "approval");
+  return true;
 }
 export const checkWorking = (p: { where: string; type: string }) => /held|refused|checks|waits? for (?:you|the owner)/i.test(`${p.where} ${p.type}`);
 /** Held emails, too few sent and research all live in files only a person may change: the owner's to sort out, never the fixer's. */
@@ -41,7 +43,6 @@ export const EARLY_USD = 20;
 let alert: (subject: string, text: string) => void = () => {};
 /** How the monitor emails the owner (set by the server, so this file needs no mail code). */
 export const onAlert = (f: typeof alert) => void (alert = f);
-const weekday = (now: Date) => ![0, 6].includes(now.getUTCDay());
 const day = (iso?: string) => (iso ?? "").slice(0, 10);
 
 /** Looks at everything and opens what's wrong. Reads counts only. */
@@ -56,10 +57,12 @@ export function checkHealth(now = new Date()) {
   const took = leads.filter((l) => day(l.autoAt) === d);
   const held = took.filter((l) => day(l.heldAt) === d);
   if (took.length >= 6 && held.length / took.length >= 0.4) open(`${d}|held`, "held", `${held.length} of ${took.length} automatic emails were held back today`, `Held today: ${held.length}. Tried today: ${took.length}. Reasons, by kind: ${kinds(held)}.`, false);
-  // 3. far fewer sent than the owner's number, late in a working day, with leads ready
-  const sent = leads.filter((l) => day(l.sentAt) === d && l.auto).length;
+  // 3. the watchdog: far fewer sent and booked than the owner's number during a working day, or writing stalled.
+  // The owner hears once a day by email, with the cause. A stall is a fault: the fixer may take it.
   const ready = leads.filter((l) => l.state === "new" && !!l.email && !l.skip && !l.heldAt).length;
-  if (s.auto && weekday(now) && now.getUTCHours() >= 21 && sent < s.autoLimit / 2 && ready >= s.autoLimit) open(`${d}|sends`, "sends", `Only ${sent} of ${s.autoLimit} automatic emails went out today`, `Sent today: ${sent}. The owner's number: ${s.autoLimit}. Leads with an email waiting: ${ready}. Held today: ${held.length}.`, false);
+  const b = behind(now.getTime());
+  if (b && open(`${d}|sends`, "sends", b.title, b.detail, false)) alert(b.title, `${b.detail}\n\n${b.stalled ? "" : "Studio keeps writing while there's time today. "}The Outreach page shows the queue.`);
+  if (b?.stalled) open(`${d}|stalled`, "stalled", b.title, b.detail, true);
   // 4. lead research stalled
   const looked = db.db.prepare("SELECT text, at FROM company_events WHERE actor = 'Outreach' AND text LIKE 'Looked for leads:%' ORDER BY id DESC LIMIT 2").all() as { text: string; at: string }[];
   const lastAt = looked[0]?.at ?? "";

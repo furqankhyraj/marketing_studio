@@ -714,3 +714,33 @@ test("the fixer waits while outreach still has emails to write, but not for ever
   O.saveOutreach({ auto: false });
   assert.equal(A.outreachFirst(now + 7.5 * 3600_000), undefined);
 });
+
+test("the watchdog: far fewer sent and booked than the owner's number tells the owner once, with the cause; a stall goes to the fixer", async () => {
+  const H = await import("../src/company/health.ts");
+  mock.timers.setTime(Date.parse("2027-01-22T11:00:00Z")); // a Friday, in UK office hours
+  await M.mailTick();
+  on({ autoLimit: 100 });
+  lead("Walter Eyes", { country: "UK", region: undefined, company: undefined, score: 9 }); // one to write, but nothing written for hours
+  const sent: string[][] = [];
+  H.onAlert((subject, text) => sent.push([subject, text]));
+  H.checkHealth();
+  H.checkHealth();
+  const d = new Date().toISOString().slice(0, 10);
+  const owner = H.issues().find((i) => i.key === `${d}|sends`)!;
+  const stall = H.issues().find((i) => i.key === `${d}|stalled`)!;
+  assert.equal([owner.status, owner.fixable].join(), "notice,false");
+  assert.equal([stall.status, stall.fixable].join(), "open,true"); // a fault: the fixer may take it
+  assert.match(owner.detail, /^\d+ sent so far today, \d+ booked for later today, and \d+ checked but without a send time\. You asked for \d+ a day\. .*Writing has stopped\./);
+  assert.equal(sent.length, 1); // once a day
+  assert.match(sent[0][0], /stopped writing/);
+  // written a moment ago: no stall, only the count
+  A.behind(); // no side effects
+  O.change(O.all("new").find((l) => l.name === "Walter Eyes")!.id, { autoAt: new Date().toISOString() });
+  const b = A.behind()!;
+  assert.equal(b.stalled, false);
+  assert.match(b.title, /^Only \d+ of \d+ automatic emails are sent or booked for today$/);
+  mock.timers.setTime(Date.parse("2027-01-23T11:00:00Z")); // Saturday: no sending, no watchdog
+  assert.equal(A.behind(), undefined);
+  O.saveOutreach({ auto: false });
+  H.onAlert(() => {});
+});

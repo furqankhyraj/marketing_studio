@@ -227,6 +227,34 @@ export function outreachFirst(now = Date.now()): string | undefined {
   if (!yieldingSince || now - yieldingSince >= 7 * 3600_000) yieldingSince = now;
   return now - yieldingSince < 6 * 3600_000 ? why : undefined; // after 6 hours, an hour for the fixer's run
 }
+/** The watchdog (the hourly monitor calls it): on a working day, are far fewer emails sent and booked than the owner's number,
+ * and why. Counts and fixed wording only. `stalled`: nothing stops writing, yet nothing was written for 90 minutes: a fault. */
+const STALL_MS = 90 * 60_000;
+export function behind(now = Date.now()): { title: string; detail: string; stalled: boolean } | undefined {
+  const s = outreachSettings();
+  const h = new Date(now).getUTCHours();
+  if (!s.auto || off() || problem() || !llmMode() || [0, 6].includes(new Date(now).getUTCDay()) || h < 9 || h > 20) return;
+  const q = queue(now);
+  const have = q.sentToday + q.scheduledToday;
+  const lastAt = Math.max(0, ...all().filter((l) => l.autoAt).map((l) => Date.parse(l.autoAt!)));
+  const stalled = !q.waiting && now - lastAt > STALL_MS && (!!drafting || !!nextToWrite(now));
+  if (have >= s.autoLimit / 2 && !stalled) return;
+  const left = all("new").filter((l) => usable.is(l) && !l.readyAt).length;
+  const at = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.getSettings().timezone });
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const why = [
+    q.waiting && `Writing is on hold until ${at(q.waiting.until)} your time, when the AI usage limit resets.`,
+    stalled && "Writing has stopped. Nothing was written in the last 90 minutes, even though there are leads waiting and no limit has been hit. Something looks broken, and Studio has asked its fixer to look into it.",
+    left < s.autoLimit - have && `Only ${n(left, "lead is", "leads are")} left that Studio may email on its own.`,
+    q.held && `${n(q.held, "was", "were")} held for you today.`,
+    q.failed && `${n(q.failed, "couldn't", "couldn't")} be written today.`,
+  ].filter(Boolean).join(" ");
+  return {
+    title: stalled ? "Automatic outreach stopped writing emails" : `Only ${have} of ${s.autoLimit} automatic emails are sent or booked for today`,
+    detail: `${q.sentToday} sent so far today, ${q.scheduledToday} booked for later today, and ${q.ready} checked but without a send time. You asked for ${s.autoLimit} a day. ${why || "Studio couldn't find one clear reason, and keeps trying."}`,
+    stalled,
+  };
+}
 /** Why nothing is going out right now, in plain words, or undefined when it is. For the queue on the Outreach page. */
 export function notSendingWhy(now = Date.now()): string | undefined {
   const s = outreachSettings();
