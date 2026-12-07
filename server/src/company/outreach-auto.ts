@@ -381,7 +381,7 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
     const p = await writeParts(l, text!, last);
     const r = judge(p, await check(l, claims(p), text!), text!, l.name);
-    const w = email(r.parts, l.name, text!);
+    const w = email(r.parts, l.name, text!, l);
     const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
     const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
     if (!n) first = why;

@@ -8,6 +8,7 @@ import { sampleBook, sampleLink } from "./ebooks.ts";
 import { readSite, type Site } from "./lead-site.ts";
 import { GAP, URL_RE } from "./mail-text.ts";
 import { mailSettings, moreFacts } from "./mailbox.ts";
+import { searchLabel } from "./outreach-write.ts";
 import { all, blocked, change, claimProblem, get, hookProblem, outreachSettings, put } from "./outreach.ts";
 import { httpErr, WaitError } from "./store.ts";
 
@@ -32,7 +33,8 @@ Simple words, American English. No numbers unless they are in the quote.`;
 /** What the emails say about a sample: the owner's sentence, or Studio's own sample once it's finished. */
 function sampleLine(): string {
   const b = sampleBook();
-  return outreachSettings().sample || (b ? `We've made a ${b.pages.length + (b.sources.length ? 4 : 3)}-page sample called "${b.title}".` : "");
+  const n = b ? b.pages.length + (b.sources.length ? 4 : 3) : 0;
+  return outreachSettings().sample || (b ? `We've made ${/^(?:8|11|18)$|^8\d$/.test(String(n)) ? "an" : "a"} ${n}-page sample called "${b.title}".` : "");
 }
 moreFacts.push(() => {
   const b = sampleBook();
@@ -46,7 +48,7 @@ export async function composeBook(l: Lead, read?: Site): Promise<BookEmail> {
     throw new Error(`Their website couldn't be read: ${e?.message ?? e}`);
   }));
   if (site.noSales) throw new Error("Their website says no sales emails");
-  const lead = `Business: ${l.name}\nNotes: ${l.found}\nE-book idea: ${bookIdea(l)}`;
+  const lead = `Business: ${searchLabel(l.name, l.trade, l.city ?? "") ? "name not known" : l.name}\nNotes: ${l.found}\nE-book idea: ${bookIdea(l)}`;
   const known = flat(`${lead}\n${site.text}`);
   const w = await runAgent<Record<"firstName" | "fact" | "quote" | "title" | "readers", string>>(run(), {
     system: FIRST, schema: schema({ firstName: text, fact: text, quote: text, title: text, readers: text }),
@@ -71,7 +73,7 @@ export async function composeBook(l: Lead, read?: Site): Promise<BookEmail> {
   const fact = /[.!?]$/.test(w.fact) ? w.fact : `${w.fact}.`;
   const title = w.title.replace(/[."“”]+/g, "");
   const body = [
-    `Hi ${w.firstName || `${l.name} team`},`, fact,
+    w.firstName ? `Hi ${w.firstName},` : searchLabel(l.name, l.trade, l.city ?? "") ? "Hello," : `Hi ${l.name} team,`, fact,
     `I think a short e-book called "${title}" would suit you, as something ${w.readers} could download from your site.`,
     `We can write and design it for you.${sample ? ` ${sample}` : ""}`, sample ? "Would you like me to send it to you?" : "Would you like to hear more?",
   ].join("\n\n");
