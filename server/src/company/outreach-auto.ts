@@ -118,14 +118,17 @@ function freeSlot(l: Lead, now: number, b = booked()): number | undefined {
     return t;
   }
 }
+/** A ready email may get a send time: not skipped, and in the UK only once the register confirmed the company. */
+const bookable = (l: Lead) => !l.skip && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
 function schedule(now: number) {
   for (const l of readyLeads()) {
     if (now - Date.parse(l.readyAt!) > STALE_MS) change(l.id, NOT_READY);
+    else if (l.sendAt && !bookable(l)) change(l.id, { sendAt: undefined }); // waits for the UK register check, or was skipped
     else if (l.sendAt && Date.parse(l.sendAt) <= now && !officeHours(now, zonesOf(l))) change(l.id, { sendAt: undefined }); // missed: the next free time
   }
   const b = booked();
-  for (const l of readyLeads().filter((x) => !x.sendAt).sort((x, y) => y.score - x.score)) {
+  for (const l of readyLeads().filter((x) => !x.sendAt && bookable(x)).sort((x, y) => y.score - x.score)) {
     const t = freeSlot(l, now, b);
     if (t === undefined) continue;
     b.taken.push(t);
@@ -133,7 +136,7 @@ function schedule(now: number) {
     change(l.id, { sendAt: new Date(t).toISOString() });
   }
   // booked emails move up to an earlier free time: after one is dropped, or when the gap between sends got shorter
-  for (const l of readyLeads().filter((x) => x.sendAt && Date.parse(x.sendAt) > now).sort((x, y) => x.sendAt!.localeCompare(y.sendAt!))) {
+  for (const l of readyLeads().filter((x) => x.sendAt && bookable(x) && Date.parse(x.sendAt) > now).sort((x, y) => x.sendAt!.localeCompare(y.sendAt!))) {
     const was = Date.parse(l.sendAt!);
     const i = b.taken.indexOf(was);
     if (i >= 0) b.taken.splice(i, 1);

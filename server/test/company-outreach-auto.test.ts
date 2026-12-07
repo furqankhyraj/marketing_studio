@@ -765,6 +765,13 @@ test("UK leads are checked on Companies House's free bulk file when there's no A
     await U.ukTick();
   }
   assert.deepEqual([O.get(late).ukCheck?.tries, O.get(late).skip], [3, U.NOT_CHECKED]);
+  // an email written before the check waits for it at its send time, instead of being skipped
+  const early = uk("Early Eyes", { readyAt: new Date().toISOString(), sendAt: new Date().toISOString(), subject: "Test data", body: "Test data" });
+  await M.mailTick();
+  on({ autoLimit: 20 });
+  await A.autoSend();
+  assert.deepEqual([O.get(early).sendAt, O.get(early).skip, !!O.get(early).readyAt], [undefined, undefined, true]);
+  O.change(early, { skip: "Test data: done" });
   // UK emails held earlier for the owner to look at the website leave their approvals and go back through the check
   const held = uk("Held Eyes", { state: "drafted", heldAt: new Date().toISOString(), subject: "Test data", body: "Test data", warning: "Their website doesn't show that they're a registered company" });
   assert.ok(!(await pendingApprovals()).some((x) => x.id === held));
