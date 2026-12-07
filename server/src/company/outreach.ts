@@ -21,8 +21,6 @@ import { barAddress, barred, mailSettings, onAutoReply, onNewMail, openReplies, 
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
-const BOUNCE_MIN = 20; // emails sent today before the bounce share counts
-const BOUNCE_SHARE = 0.05; // more of today's emails than this coming back stops automatic sending
 const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
 const jitter = () => 25_000 + Math.floor(Math.random() * 15_000);
 let gap = GAP_MS;
@@ -76,7 +74,7 @@ export function stopAuto(reason: string) {
   if (!s.auto) return;
   db.setSetting("companyOutreach", JSON.stringify({ ...s, auto: false, stopped: reason }));
   say(undefined, WHO, `Automatic outreach stopped: ${reason}`, "failed");
-  void alertOwner("Automatic outreach has stopped", `${reason}.\n\nNothing more is sent on its own until you switch it on again in Company → Outreach → Sending.`);
+  void alertOwner("Automatic outreach has stopped", `${reason}.\n\nNothing more is sent by itself until you switch it on again in Company → Outreach → Sending.`);
 }
 let error: string | undefined; // the sending server's last refusal
 export function problem(): string | undefined {
@@ -516,16 +514,9 @@ onNewMail((m: Mail) => {
   if (/^(mailer-daemon|postmaster)@/.test(m.from)) {
     const l = sent.find((x) => x.email && m.text.toLowerCase().includes(x.email));
     if (!l) return;
-    const hard = !/\b4\.\d{1,3}\.\d{1,3}\b|\b4[25]\d\b|temporar|try again later|mailbox (?:is )?full|over quota|deferred/i.test(m.text); // a soft bounce may still arrive later
-    change(l.id, { bouncedAt: nowIso(), ...(hard ? { hardBounce: true } : {}), warning: "The email came back: this address may not work" });
+    change(l.id, { bouncedAt: nowIso(), warning: "The email came back: this address may not work" });
     if (/\b5\.7\.\d|black ?list|block ?list|blocked|reputation|\bspam\b/i.test(m.text)) stopAuto(`${l.name}'s mail server refused the email as unwanted`);
-    else if (hard) {
-      // more than 5% of today's emails came back, once at least 20 went out (owner, 7 Dec 2026)
-      const day = (iso?: string) => !!iso && localDate(new Date(iso), db.getSettings().timezone) === today();
-      const sentToday = all().filter((x) => day(x.triedAt)).length;
-      const back = all().filter((x) => x.hardBounce && day(x.bouncedAt)).length;
-      if (sentToday >= BOUNCE_MIN && back / sentToday > BOUNCE_SHARE) stopAuto(`${back} of today's ${sentToday} emails came back. That's over the ${BOUNCE_SHARE * 100}% limit`);
-    }
+    else if (all().filter((x) => x.bouncedAt && Date.now() - Date.parse(x.bouncedAt) < 7 * 86400_000).length >= 3) stopAuto("3 emails came back in a week");
     return;
   }
   const ids = [m.inReplyTo, ...m.references];

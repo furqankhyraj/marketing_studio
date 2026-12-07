@@ -224,7 +224,6 @@ export interface Lead {
   forDay?: string;              // the sending day it was written for (owner's time zone), for the daily cap on tries
   skip?: string;                // why it is never emailed automatically
   bouncedAt?: string;
-  hardBounce?: boolean;         // the address doesn't exist or refused for good, not a full mailbox
   warning?: string;
   triedAt?: string;             // when sending last started
   sentAt?: string;
