@@ -906,3 +906,15 @@ test("lead finding waits while the server's memory runs short", async () => {
   assert.ok(O.get(id).readAt);
   A.host.memory = was;
 });
+
+test("the queue says why nothing is being written", async () => {
+  O.saveOutreach({ auto: false });
+  mock.timers.setTime(Date.parse("2026-12-21T15:00:00Z"));
+  on({ autoLimit: 5 });
+  await M.mailTick();
+  db.setSetting("companyPaused", "true");
+  await A.autoNext();
+  assert.match(A.queue().idle!.why, /paused/);
+  db.setSetting("companyPaused", "false");
+  O.saveOutreach({ auto: false });
+});

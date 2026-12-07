@@ -95,6 +95,10 @@ let busy = false;
 let wait = 0; // Claude can't be used before then (a usage limit, the budget or errors); sending goes on
 let failed = 0; // leads in a row that Studio couldn't write to or check
 let drafting: string | undefined; // the lead being written now
+let step = ""; // what writing it is doing now, so a stall shows where it is
+let idle: { at: string; why: string } | undefined; // why nothing was written at the last minute's turn
+const at = (what: string) => void (step = what);
+const rest = (why: string) => void (idle = { at: nowIso(), why });
 const WRITE_MS = 20 * 60_000; // one email normally takes a few minutes: after this the next lead gets its turn
 const TOO_SLOW = "Writing this email took more than 20 minutes, so Studio moved on to the next lead.";
 const gaveUp = new Set<string>(); // leads whose writing ran out of time: a late result is thrown away
@@ -213,16 +217,20 @@ export async function autoSend(now = Date.now()) {
 export async function autoNext(now = Date.now()) {
   const s = outreachSettings();
   await autoSend(now);
-  if (busy || !s.auto || off() || problem() || workerMode()) return;
+  if (busy || !s.auto || workerMode()) return;
+  const stop = off() ?? problem();
+  if (stop) return rest(stop);
   busy = true;
   try {
     const free = () => myTurn(now) && !all("approved").length && !all("sending").length;
-    if (now < wait || !llmMode()) return;
+    if (now < wait) return rest(`${lastWait?.until === wait ? lastWait.why : "Waiting after an error"}, until ${new Date(wait).toISOString()}`);
+    if (!llmMode()) return rest("Claude isn't set up");
     // the one follow-up to an e-book idea is still written when it's due, and sent at once
     const due1 = all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due1 && free()) return void (await attempt(due1, () => followUp(due1, now), now));
     const next = nextToWrite(now);
-    if (!next) return;
+    if (!next) return rest("No lead can be written for a free send time now");
+    idle = undefined;
     await attempt(next.l, () => write(next.l, next.day), now);
     await autoSend(Date.now());
   } finally {
@@ -259,6 +267,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
   } finally {
     clearTimeout(timer);
     drafting = undefined;
+    step = "";
   }
 }
 /** Why other work on the same Claude subscription (the fixer) should wait: outreach still has emails to write for the
@@ -349,6 +358,8 @@ export function queue(now = Date.now()) {
     day: d,
     target: outreachSettings().autoLimit,
     drafting: drafting ? 1 : 0,
+    step: drafting ? step : undefined,
+    idle: drafting ? undefined : idle,
     ready: ready.filter((l) => !l.sendAt).length,
     scheduled: ready.filter((l) => l.sendAt).length,
     scheduledToday: ready.filter((l) => l.sendAt && dayAt(Date.parse(l.sendAt)) === d).length,
@@ -384,6 +395,7 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   let site: Site | undefined;
   let why: string | undefined;
   try {
+    at("reading their website");
     site = await readSite(l.website);
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
     if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
@@ -398,12 +410,16 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
     const { claims, ...w } = await composeBook(l, { ...site!, text: text! });
     return { w, why: (await factCheck(l, claims, text!)) ?? (await human(w, "a business coach")) };
   }
+  at("writing the email");
   if (why) return { w: await compose(l), why };
   let first: string | undefined;
   for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
+    at(n ? "writing the email again" : "writing the email");
     const p = await writeParts(l, text!, last);
+    at("checking the facts");
     const r = judge(p, await check(l, claims(p), text!), text!, l.name);
     const w = email(r.parts, l.name, text!, l);
+    at("checking the wording");
     const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
     const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
     if (!n) first = why;
@@ -475,7 +491,9 @@ export async function mxTick(now = Date.now()) {
 async function write(l: Lead, day: string) {
   change(l.id, { autoAt: nowIso(), forDay: day, warning: undefined });
   const domain = mailDomain(l.email);
+  at("looking in the mailbox for earlier email with them");
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
+  at("checking their mail server");
   if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
   const r = await prepare(l);
   if ("skip" in r) return void change(l.id, { skip: r.skip });

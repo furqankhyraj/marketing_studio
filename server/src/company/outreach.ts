@@ -11,7 +11,7 @@ import { nowIso } from "../config.ts";
 import { localDate } from "../dailyjobs-core.ts";
 import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
-import { runAgent } from "./agent.ts";
+import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
 import { officeHours, zonesOf } from "./lead-site.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
@@ -372,6 +372,7 @@ export async function compose(l: Lead): Promise<{ hook: Hook; subject: string; b
   const w = await runAgent<{ subject: string; email: string }>(run, {
     system: SYSTEM,
     schema: SCHEMA,
+    runMs: EMAIL_RUN_MS,
     prompt: `<${tag}>\n${facts}\n</${tag}>\n\nDraft the first email to the lead above. Subject style: ${HOOKS[hook].ask}.`,
     check: (x) => {
       const bad = subjectProblem(x.subject) ?? hookProblem(x.subject) ?? (x.email.length > 900 ? "Keep the email under 900 characters" : new RegExp(GAP).test(x.email) ? "Leave no gaps" : undefined) ?? claimProblem(`${x.subject}\n${x.email}`, l.name) ?? draftProblem(`${x.subject}\n${x.email}`, facts, "");

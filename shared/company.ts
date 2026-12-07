@@ -295,6 +295,8 @@ export interface OutreachQueue {
   day: string;
   target: number;
   drafting: number;
+  step?: string;           // what writing is doing now
+  idle?: { at: string; why: string }; // why nothing was written at the last turn
   ready: number;           // written and checked, no send time yet
   scheduled: number;
   scheduledToday: number;
