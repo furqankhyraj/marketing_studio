@@ -385,18 +385,21 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   assert.match(O.get(dusk).sentText!, /We can add a website chat/);
   assert.equal(n, 2);
   write();
-  // the human-feel check: a draft that reads as machine-written is written again, and held if it still does
+  // the human-feel check: a draft that reads as machine-written goes back to the writer with the auditor's notes, up to 3 times; then it's dropped, not held
   const tell = (p: string) => ({ verdict: "machine", tells: [{ quote: "every Saturday", why: "Test data: sounds like a template" }, { quote: "not in the email", why: "Test data: a guess" }] });
   let human = 0;
   api.human = (p) => (human++ ? { verdict: "person", tells: [] } : tell(p));
   await sent("Fern Eyes");
   assert.equal(human, 2);
+  let tries = 0;
+  const asked = api.mail;
+  api.mail = (p: string) => (tries++ && assert.match(p, /“every Saturday”: Test data: sounds like a template/), asked!(p)); // the auditor's own notes; a quote that isn't in the email is left out
   api.human = tell;
   const robot = lead("Gale Eyes");
   await go();
-  assert.equal(O.get(robot).state, "drafted");
-  assert.match(O.get(robot).warning!, /reads as if a machine wrote it: “every Saturday”: Test data: sounds like a template$/); // a quote that isn't in the email is dropped
-  O.change(robot, { skip: "Test data" });
+  api.mail = asked;
+  assert.deepEqual([O.get(robot).state, O.get(robot).heldAt, O.get(robot).skip], ["new", undefined, A.DROPPED]); // never in the owner's approvals
+  assert.equal(tries, 4); // the first version and 3 rewrites
   api.human = undefined;
   write({ offer: "Free glasses" }); // never anything that isn't on the list
   const id = lead("Ebony Eyes");

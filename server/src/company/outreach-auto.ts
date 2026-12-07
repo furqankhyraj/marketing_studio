@@ -28,6 +28,8 @@ const READY_DAYS = 10; // research keeps this many days of sending ready, at the
 const few = () => Math.max(50, outreachSettings().autoLimit * READY_DAYS); // fewer usable leads than this: look for more
 const VISITS = 1500; // websites a day, for research: 100 emails a day need a lot of new leads
 const REWRITES = 2; // after the first version fails the fact check
+const HUMAN_REWRITES = 3; // after the auditor finds it reads as machine-written: then it's dropped, not held (owner, 7 Dec 2026)
+export const DROPPED = "Its email still read as machine-written after 3 rewrites, so Studio moved on to the next lead";
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
@@ -339,7 +341,7 @@ export function shortfall(now: number) {
   void alertOwner(`Only ${have} of ${s.autoLimit} outreach emails are ready for today`, `Studio writes and checks the day's emails ahead of time. For today, ${have} of the ${s.autoLimit} you asked for are ready, each with its send time.${why}\n\nStudio keeps writing more while there's time today. The Outreach page shows the queue.`);
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
-export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string }> {
+export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string; machine?: boolean }> {
   let site: Site | undefined;
   let why: string | undefined;
   try {
@@ -359,7 +361,8 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   }
   if (why) return { w: await compose(l), why };
   let first: string | undefined;
-  let restyled = 0;
+  let fixes = 0;
+  let restyles = 0;
   for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
     const p = await writeParts(l, text!, last);
     const r = judge(p, await check(l, claims(p), text!), text!, l.name);
@@ -367,7 +370,9 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
     const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
     const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
     if (!n) first = why;
-    if (!why || n === REWRITES || (tells.length && restyled++)) return { w, why, first }; // one rewrite for how it reads: more costs too much
+    if (!why) return { w, first };
+    // what the check or the auditor found goes back to the writer, word for word; the bar stays the same
+    if (r.why ? fixes++ >= REWRITES : restyles++ >= HUMAN_REWRITES) return { w, why, first, machine: !r.why };
     last = { ...p, why };
   }
 }
@@ -379,6 +384,7 @@ async function write(l: Lead, day: string) {
   const r = await prepare(l);
   if ("skip" in r) return void change(l.id, { skip: r.skip });
   failed = 0;
+  if (r.machine) return void change(l.id, { skip: DROPPED }); // not held for the owner: the next lead gets written instead
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   const mine = forOwnerWhy(fresh);
