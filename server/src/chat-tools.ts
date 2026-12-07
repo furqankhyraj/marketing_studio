@@ -49,7 +49,7 @@ export function postOrThrow(id: unknown): Post {
   return p;
 }
 function tz() {
-  return db.getSettings().timezone;
+  return db.timezone();
 }
 export function fmtWhen(iso?: string): string {
   if (!iso) return "unscheduled";

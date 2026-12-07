@@ -60,7 +60,7 @@ export async function runJob(job: Job) {
     const reason = String(e?.message ?? e).slice(0, 500);
     if (e instanceof WaitError) {
       close({ status: "stopped", error: reason });
-      const until = e.reason === "budget" ? atLocal(addDays(today(), 1), { h: 0, mi: 1 }, db.getSettings().timezone) : new Date(Date.now() + (e.reason === "usage" ? 3600_000 : 0));
+      const until = e.reason === "budget" ? atLocal(addDays(today(), 1), { h: 0, mi: 1 }, db.timezone()) : new Date(Date.now() + (e.reason === "usage" ? 3600_000 : 0));
       requeueJob(job, until, e.reason, true);
       updateTask(job.taskId, (x) => void (x.nextStep = `${reason}. Carries on ${e.reason === "budget" ? "tomorrow, or when you raise the limit" : e.reason === "usage" ? "by itself: it tries again every hour" : "when you resume"}`));
       say(job.taskId, who, reason, "info");

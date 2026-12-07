@@ -4,8 +4,11 @@ import { DEFAULT_BEST_TIMES } from "./config.ts";
 import { getSettings, listPosts } from "./db.ts";
 import type { Brand } from "../../shared/types.ts";
 
+/** One formatter per time zone: making one is slow, and dates are worked out often. */
+const formats = new Map<string, Intl.DateTimeFormat>();
 export function tzParts(d: Date, tz: string) {
-  const f = new Intl.DateTimeFormat("en-US", {
+  let f = formats.get(tz);
+  if (!f) formats.set(tz, (f = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     hourCycle: "h23",
     year: "numeric",
@@ -14,7 +17,7 @@ export function tzParts(d: Date, tz: string) {
     hour: "2-digit",
     minute: "2-digit",
     weekday: "short",
-  });
+  })));
   const p: Record<string, string> = {};
   for (const x of f.formatToParts(d)) p[x.type] = x.value;
   return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday };

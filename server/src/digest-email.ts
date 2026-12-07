@@ -38,7 +38,7 @@ export function dailyEmailOf(b: Brand): DailyEmailSettings {
     enabled: !!e?.enabled,
     to: e?.to ?? [],
     time: e?.time && /^\d{1,2}:\d{2}$/.test(e.time) ? e.time : "21:00",
-    timezone: e?.timezone || db.getSettings().timezone,
+    timezone: e?.timezone || db.timezone(),
     occasionsUrl: e?.occasionsUrl,
     lastSentAt: e?.lastSentAt,
     lastAttemptAt: e?.lastAttemptAt,

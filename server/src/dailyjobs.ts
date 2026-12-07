@@ -44,7 +44,7 @@ export function feedOf(b: Brand): FeedJob {
     topicsField: f?.topicsField ?? "topics",
     leadDays: Math.max(1, Math.min(30, Number(f?.leadDays) || DEFAULT_LEAD_DAYS)),
     slot: f?.slot && /^\d{1,2}:\d{2}$/.test(f.slot) ? f.slot : DEFAULT_SLOT,
-    timezone: f?.timezone || db.getSettings().timezone,
+    timezone: f?.timezone || db.timezone(),
     missed: f?.missed === "roll" ? "roll" : "skip",
     usedIds: f?.usedIds ?? [],
     exhaustedAt: f?.exhaustedAt,
@@ -59,7 +59,7 @@ export function seriesOf(b: Brand): SeriesJob {
     series: s?.series ?? [],
     anchorDate: s?.anchorDate,
     weekStart: s?.weekStart && WEEKDAYS.includes(s.weekStart) ? s.weekStart : "sat",
-    timezone: s?.timezone || db.getSettings().timezone,
+    timezone: s?.timezone || db.timezone(),
     timing: {
       mode: s?.timing?.mode === "fixed" ? "fixed" : "fajr",
       offsetMin: Number.isFinite(Number(s?.timing?.offsetMin)) ? Math.max(-120, Math.min(240, Math.round(Number(s!.timing!.offsetMin)))) : DEFAULT_FAJR_OFFSET,
@@ -306,7 +306,7 @@ export async function setSeriesItem(brandId: string, body: any): Promise<Brand> 
     if (!set) s.series.push((set = { id: seriesId, items: [] }));
     if (typeof body?.name === "string") set.name = body.name.slice(0, 60);
     set.items = [...set.items.filter((i) => i.weekday !== weekday), item];
-    if (!s.anchorDate) s.anchorDate = localDate(new Date(), s.timezone || db.getSettings().timezone);
+    if (!s.anchorDate) s.anchorDate = localDate(new Date(), s.timezone || db.timezone());
   });
 }
 

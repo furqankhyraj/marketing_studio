@@ -73,7 +73,7 @@ const brandOr404 = (id: string): Brand => {
 };
 export function settingsOf(brandId: string): LinkedInSettings {
   const r = db.db.prepare("SELECT data FROM linkedin_settings WHERE brand_id = ?").get(brandId) as { data: string } | undefined;
-  return { ...defaultSettings(db.getSettings().timezone || "UTC", isPage(brandId)), ...(r ? JSON.parse(r.data) : {}) };
+  return { ...defaultSettings(db.timezone() || "UTC", isPage(brandId)), ...(r ? JSON.parse(r.data) : {}) };
 }
 export function setSettings(brandId: string, body: any): LinkedInSettings {
   brandOr404(brandId);

@@ -255,7 +255,7 @@ function waitingReplies(every: Lead[]) {
   const open = openReplies();
   return every.filter((l) => l.state === "replied" && l.reply && open.has(l.email)).map((l) => ({ id: l.id, name: l.name, text: l.reply!.text.slice(0, 200), at: l.reply!.at })).sort((a, b) => b.at.localeCompare(a.at));
 }
-export const dayOf = (iso: string) => localDate(new Date(iso), db.getSettings().timezone);
+export const dayOf = (iso: string) => localDate(new Date(iso), db.timezone());
 /** Today's lead finding, as outreach-auto.ts keeps it. */
 function leadsToday(): OutreachView["leadsToday"] {
   const target = outreachSettings().leadTarget ?? 1000;
@@ -472,7 +472,7 @@ registerApprovalSource({
 
 // ---------- sending ----------
 const tried = () => all().filter((l) => l.triedAt);
-const sentToday = () => tried().filter((l) => localDate(new Date(l.triedAt!), db.getSettings().timezone) === today()).length;
+const sentToday = () => tried().filter((l) => localDate(new Date(l.triedAt!), db.timezone()) === today()).length;
 let sending = false;
 let nextTry = 0;
 /** Is it time for another email? */

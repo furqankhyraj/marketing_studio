@@ -155,7 +155,7 @@ const bySched = (a: PinterestPin, b: PinterestPin) => Date.parse(a.scheduledAt ?
 /** Next free publish slot: `pinsPerDay` slots spread evenly over the active hours (local timezone). */
 function nextPinSlot(b: Brand, extraTaken: Set<number> = new Set()): string {
   const s = pinterestOf(b);
-  const tz = db.getSettings().timezone;
+  const tz = db.timezone();
   const [h0, h1] = s.activeHours!;
   const taken = new Set<number>(extraTaken);
   for (const p of listPins({ brandId: b.id })) if (p.scheduledAt && p.status !== "skipped" && p.status !== "failed") taken.add(Math.floor(Date.parse(p.scheduledAt) / 60000));

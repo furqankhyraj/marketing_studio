@@ -139,9 +139,12 @@ export const STATE_CODES = STATES.flatMap(([s]) => s.split(" "));
 export const zonesOf = (l: { country: string; region?: string }): string[] =>
   l.country === "UK" ? ["Europe/London"] : STATES.find(([s]) => l.region && s.split(" ").includes(l.region))?.[1] ?? [ET, PT, "America/Anchorage", "Pacific/Honolulu"];
 /** Monday to Friday, 9:00 to 16:00 there. */
+const hourFormats = new Map<string, Intl.DateTimeFormat>(); // one per zone: making one is slow
 export const officeHours = (now: number, zones: string[]) =>
   zones.every((timeZone) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(now).map((x) => [x.type, x.value]));
+    let f = hourFormats.get(timeZone);
+    if (!f) hourFormats.set(timeZone, (f = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", hour: "2-digit", hourCycle: "h23" })));
+    const p = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]));
     return !/^S/.test(p.weekday) && Number(p.hour) >= 9 && Number(p.hour) < 16;
   });
 

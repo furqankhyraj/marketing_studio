@@ -63,7 +63,7 @@ async function state(): Promise<CompanyState> {
 }
 const settings = (): CompanySettings => ({
   paused: s.paused(), dailyLimit: s.dailyLimit(), email: ownerEmail(), emailReady: !emailProblem(), emailMissing: mailProvider().missing, emailError: db.getSetting("companyEmailError"),
-  runsOn: llmMode(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.getSettings().timezone, ...reportSettings(),
+  runsOn: llmMode(), githubRepo: githubRepo(), githubTokenSet: !!githubToken(), model: db.getSettings().anthropicModel, timezone: db.timezone(), ...reportSettings(),
 });
 
 export function registerCompanyRoutes(app: Express) {

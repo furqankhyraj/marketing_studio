@@ -128,7 +128,7 @@ function finish(taskId: string, text: string) {
 
 async function makePost(t: CompanyTask, p: TeamPost) {
   const { createPhotoPost } = await import("../autopost-routes.ts");
-  const at = atLocal(p.plan.date, { h: Number(p.plan.time.slice(0, 2)), mi: Number(p.plan.time.slice(3)) }, db.getSettings().timezone);
+  const at = atLocal(p.plan.date, { h: Number(p.plan.time.slice(0, 2)), mi: Number(p.plan.time.slice(3)) }, db.timezone());
   const post = await createPhotoPost(t.brandId!, {
     mediaAssetIds: [p.design!.assetId],
     caption: p.copy!.caption,
@@ -163,7 +163,7 @@ function askedBefore(brandId: string): string {
 function brandContext(b: Brand, t: CompanyTask): string {
   const recent = db.listPosts({ brandId: b.id }).filter((p) => ["posted", "approved"].includes(p.status) && p.companyTaskId !== t.id).slice(0, 12);
   return [
-    `Today is ${today()} (${db.getSettings().timezone}).`,
+    `Today is ${today()} (${db.timezone()}).`,
     `<brand>\nName: ${b.name}\nWebsite: ${b.website ?? "unknown"}\nInstagram: ${b.instagramHandle ?? "unknown"}\n${b.brain ? JSON.stringify(b.brain) : "Brand details haven't been analysed in Studio"}\n</brand>`,
     `<brief>\n${docText(t, "brief")}\n</brief>`,
     `<task>\n${t.title}\n${t.detail}\n</task>`,

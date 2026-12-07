@@ -75,6 +75,7 @@ export function getSetting(key: string): string | undefined {
   return r?.value ?? undefined;
 }
 export function setSetting(key: string, value: string | undefined | null) {
+  if (key === "timezone") tz = undefined;
   if (value === undefined || value === null || value === "") db.prepare("DELETE FROM settings WHERE key = ?").run(key);
   else
     db.prepare("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
@@ -91,6 +92,9 @@ export const secrets = {
   apify: () => getSetting("apifyToken") || process.env.APIFY_TOKEN || undefined,
   claudeOauth: () => getSetting("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
 };
+/** The owner's time zone. Read often (every date Studio works out), so it is kept until the setting changes. */
+let tz: string | undefined;
+export const timezone = (): string => (tz ??= getSetting("timezone") || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
 export function getSettings(): ServerSettings {
   return {
     anthropicApiKeySet: !!anthropicKey(),
@@ -105,7 +109,7 @@ export function getSettings(): ServerSettings {
     fbConfigId: getSetting("fbConfigId") || process.env.FB_CONFIG_ID || undefined,
     igRedirectUri: IG_REDIRECT_URI,
     publicBaseUrl: getSetting("publicBaseUrl") || undefined,
-    timezone: getSetting("timezone") || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    timezone: timezone(),
     autoPublish: getSetting("autoPublish") !== "false",
     voice: getSetting("voice") || "af_heart",
     autoVoiceover: getSetting("autoVoiceover") !== "false",

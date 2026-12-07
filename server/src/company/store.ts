@@ -128,7 +128,7 @@ export function listRuns(taskId?: string, limit = 100): CompanyRun[] {
   const rows = taskId ? sql.prepare("SELECT data FROM company_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?").all(taskId, limit) : sql.prepare("SELECT data FROM company_runs ORDER BY started_at DESC LIMIT ?").all(limit);
   return (rows as any[]).map((r) => JSON.parse(r.data));
 }
-export const today = () => localDate(new Date(), db.getSettings().timezone);
+export const today = () => localDate(new Date(), db.timezone());
 export const spentOn = (day = today()): number => (sql.prepare("SELECT COALESCE(SUM(usd), 0) AS s FROM company_spend WHERE day = ?").get(day) as any).s;
 export const paused = () => db.getSetting("companyPaused") === "true";
 export const dailyLimit = () => {

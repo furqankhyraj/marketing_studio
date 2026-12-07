@@ -116,7 +116,7 @@ try {
   if (until > Date.now()) (wait = until + 60_000), (lastWait = { why: "Your Claude subscription has reached its usage limit", until: wait });
 } catch {}
 const NOT_READY = { readyAt: undefined, sendAt: undefined, forDay: undefined, subject: undefined, body: undefined, hook: undefined, proof: undefined };
-const hourThere = (now: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: db.getSettings().timezone, hour: "2-digit", hourCycle: "h23" }).format(now));
+const hourThere = (now: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: db.timezone(), hour: "2-digit", hourCycle: "h23" }).format(now));
 const dayAt = (t: number) => dayOf(new Date(t).toISOString());
 /** Written, checked and waiting to go out. */
 export const readyLeads = () => all("new").filter((l) => l.readyAt);
@@ -130,13 +130,21 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
   return { taken: [...times, ...sent], perDay };
 }
 /** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
-function freeSlot(l: Lead, now: number, b = booked()): number | undefined {
+function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS): number | undefined {
   const limit = outreachSettings().autoLimit;
-  for (let t = now; t < now + HORIZON_MS; t += t === now ? STEP_MS - (now % STEP_MS) : STEP_MS) {
-    if ((b.perDay.get(dayAt(t)) ?? 0) >= limit || b.taken.some((x) => Math.abs(x - t) < STEP_MS) || !officeHours(t, zonesOf(l))) continue;
-    return t;
+  const zones = zonesOf(l);
+  const end = Math.min(before, now + HORIZON_MS);
+  let t = now;
+  while (t < end) {
+    const next = (Math.floor(t / QUARTER) + 1) * QUARTER; // the day and office hours only change on a quarter hour: checked once per quarter
+    if ((b.perDay.get(dayAt(t)) ?? 0) >= limit || !officeHours(t, zones)) {
+      t = next;
+      continue;
+    }
+    for (; t < next && t < end; t = t - (t % STEP_MS) + STEP_MS) if (!b.taken.some((x) => Math.abs(x - t) < STEP_MS)) return t;
   }
 }
+const QUARTER = 15 * 60_000;
 /** A ready email may get a send time: not skipped, and in the UK only once the register confirmed the company. */
 const bookable = (l: Lead) => !l.skip && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
@@ -160,7 +168,7 @@ function schedule(now: number) {
     const i = b.taken.indexOf(was);
     if (i >= 0) b.taken.splice(i, 1);
     b.perDay.set(dayAt(was), (b.perDay.get(dayAt(was)) ?? 1) - 1);
-    const t = freeSlot(l, now, b);
+    const t = freeSlot(l, now, b, was); // only an earlier time is any use
     const at = t !== undefined && t < was ? t : was;
     b.taken.push(at);
     b.perDay.set(dayAt(at), (b.perDay.get(dayAt(at)) ?? 0) + 1);
@@ -322,7 +330,7 @@ export function behind(now = Date.now()): { title: string; detail: string; stall
 function gapWhy(q: ReturnType<typeof queue>, have: number, stalled = false, ur = false): string {
   const s = outreachSettings();
   const left = all("new").filter((l) => usable.is(l) && !l.readyAt).length;
-  const at = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.getSettings().timezone });
+  const at = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.timezone() });
   const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   if (ur) return [ // the daily email is in Roman Urdu
     q.waiting && `Likhai ${at(q.waiting.until)} (aap ke waqt) tak ruki hai, jab AI ki usage limit dobara khulti hai.`,
@@ -410,7 +418,7 @@ export function shortfall(now: number) {
   const q = queue(now);
   const have = q.scheduledToday + q.sentToday;
   if (have >= s.autoLimit) return;
-  const why = q.waiting ? ` Studio can write more again at ${new Date(q.waiting.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.getSettings().timezone })} (${q.waiting.why}).` : q.held ? ` ${q.held} ${q.held === 1 ? "was" : "were"} held for you to check.` : "";
+  const why = q.waiting ? ` Studio can write more again at ${new Date(q.waiting.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.timezone() })} (${q.waiting.why}).` : q.held ? ` ${q.held} ${q.held === 1 ? "was" : "were"} held for you to check.` : "";
   say(undefined, WHO, `Only ${have} of ${s.autoLimit} emails are ready for today.${why} Studio keeps writing more while there's time.`, "approval");
   void alertOwner(`Only ${have} of ${s.autoLimit} outreach emails are ready for today`, `Studio writes and checks the day's emails ahead of time. For today, ${have} of the ${s.autoLimit} you asked for are ready, each with its send time.${why}\n\nStudio keeps writing more while there's time today. The Outreach page shows the queue.`);
 }

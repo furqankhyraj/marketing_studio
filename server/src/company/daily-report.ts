@@ -30,7 +30,7 @@ export function setReport(b: { reportOn?: unknown; reportTime?: unknown }) {
 
 export interface Line { text: string; url?: string; note?: string }
 export interface Report { urgent: Line[]; more: number; done: Line[]; trouble: Line[]; date: string }
-const tz = () => db.getSettings().timezone;
+const tz = () => db.timezone();
 const short = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const rows = <T>(table: string): T[] => (db.db.prepare(`SELECT data FROM ${table}`).all() as any[]).map((r) => JSON.parse(r.data));
 const KIND: Record<ApprovalItem["kind"], string> = { publish: "Post", spend: "Kharcha", message: "Email", delete: "Delete karna", deploy: "Live karna", plan: "Plan" };

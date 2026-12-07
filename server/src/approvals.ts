@@ -125,7 +125,7 @@ export function asOwner<T>(fn: () => T): T {
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 export const portalUrl = HOSTED ? SERVER_URL : WEB_URL;
 export const approvalLink = (i: ApprovalItem) => `${portalUrl}/company/approvals?item=${encodeURIComponent(`${i.source}:${i.id}`)}`;
-const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: db.getSettings().timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { timeZone: db.timezone(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const KIND: Record<ApprovalItem["kind"], string> = { publish: "Publish", spend: "Spend money", message: "Send a message", delete: "Delete", deploy: "Deploy", plan: "Approve a plan" };
 
 export function approvalEmail(items: ApprovalItem[]) {

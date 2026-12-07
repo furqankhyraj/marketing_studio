@@ -86,7 +86,7 @@ export function trendsOf(b: Brand): TrendSettings {
     accounts: t?.accounts ?? [],
     weekday: (t?.weekday as TrendSettings["weekday"]) ?? "mon",
     time: t?.time && /^\d{1,2}:\d{2}$/.test(t.time) ? t.time : "09:00",
-    timezone: t?.timezone || db.getSettings().timezone,
+    timezone: t?.timezone || db.timezone(),
     hashtagLog: t?.hashtagLog ?? [],
     lastRunAt: t?.lastRunAt,
   };
