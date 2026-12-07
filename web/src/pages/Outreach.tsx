@@ -1,13 +1,13 @@
-// Outreach: the businesses we may write to, one drafted first email each, and what came of it.
+// Outreach: how leads move from found to sent, what each part is doing, and every lead behind every number (owner, 8 Dec 2026).
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Settings2, Upload, Users } from "lucide-react";
+import { Settings2, Upload, Users, X } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 import { request } from "../lib/api";
-import { fmtDateTime, fmtTime, relTime, type Tone } from "../lib/format";
+import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachQueue, type OutreachSettings, type OutreachView, type Signals, type UkManual } from "../../../shared/company.ts";
+import { COACHES, type AgentHealth, type BoardColumn, type LeadDetail, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -19,9 +19,26 @@ const STATE: Record<LeadState, { label: string; tone: Tone }> = {
   replied: { label: "Replied", tone: "green" },
   out: { label: "Opted out", tone: "red" },
 };
-const HOOK: Record<Hook, string> = { question: "Question", idea: "Idea", local: "Local", customer: "Customer's view" };
-const FILTERS = ["q", "state", "country", "trade", "email"] as const;
+const STAGE: Record<Stage, string> = { found: "Found", checked: "Checked", written: "Written", booked: "Booked", sent: "Sent", replied: "Replied", held: "Held", dropped: "Dropped" };
+const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written: "violet", booked: "violet", sent: "blue", replied: "green", held: "amber", dropped: "red" };
+const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
+const WHAT: Record<string, string> = { found: "were found as new leads", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
+const FILTERS = ["q", "state", "country", "trade", "email", "stage", "day", "what", "agent"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
+const H2 = ({ children }: { children: ReactNode }) => <h2 className="mt-8 font-serif text-lg font-semibold">{children}</h2>;
+const n = (x: number) => x.toLocaleString();
+/** "07:43" today, "Tue 8 Dec, 07:43" on other days, in your time. */
+const when = (iso?: string, dated = false) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return !dated && d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
+};
+const dayName = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+/** A number that opens the leads behind it. */
+const Num = ({ children, onClick, title, className }: { children: ReactNode; onClick: () => void; title: string; className?: string }) => (
+  <button type="button" onClick={onClick} title={title} className={cx("tabular-nums underline decoration-zinc-300 decoration-dotted underline-offset-4 hover:decoration-solid dark:decoration-zinc-600", className)}>{children}</button>
+);
 
 export function Outreach({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
@@ -30,6 +47,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
   const [busy, setBusy] = useState("");
   const [settings, setSettings] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const query = new URLSearchParams(FILTERS.flatMap((k) => (params.get(k) ? [[k, params.get(k)!]] : [])));
   query.set("limit", String(limit));
   const { data, error, reload } = useApi(() => request<OutreachView>("GET", `${API}?${query}`), [String(query)], { poll: () => 10000 });
@@ -42,6 +60,16 @@ export function Outreach({ onChange }: { onChange: () => void }) {
       else p.delete(k);
       return p;
     }, { replace: true });
+  /** Shows the leads behind a number: one filter at a time, then scrolls to the list. */
+  const show = (f: Record<string, string>) => {
+    setParams((p) => {
+      for (const k of ["stage", "day", "what", "agent", "state"]) p.delete(k);
+      for (const [k, x] of Object.entries(f)) p.set(k, x);
+      return p;
+    }, { replace: true });
+    setTimeout(() => list.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+  const open = (id: string) => set("lead", id);
   const refresh = async () => {
     await reload(true);
     onChange();
@@ -59,7 +87,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
   const upload = (f?: File) =>
     f && act("import", async () => {
       const r = await request<{ added: number; duplicates: number; noEmail: number; unreadable: number }>("POST", `${API}/import`, { csv: await f.text() });
-      return [`${r.added} leads added`, r.noEmail && `${r.noEmail} without an email`, r.duplicates && `${r.duplicates} duplicates skipped`, r.unreadable && `${r.unreadable} rows without a name skipped`].filter(Boolean).join(", ");
+      return [`${r.added} ${r.added === 1 ? "lead" : "leads"} added`, r.noEmail && `${r.noEmail} without an email`, r.duplicates && `${r.duplicates} duplicates skipped`, r.unreadable && `${r.unreadable} rows without a name skipped`].filter(Boolean).join(", ");
     });
   if (!v) return error ? <p>{(error as Error).message}</p> : <Skeleton className="h-64" />;
   const total = Object.values(v.counts).reduce((a, b) => a + b, 0);
@@ -70,24 +98,25 @@ export function Outreach({ onChange }: { onChange: () => void }) {
       {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
     </Select>
   );
+  const filter = params.get("stage") ? (params.get("stage") === "sent" ? "Sent today" : STAGE[params.get("stage") as Stage])
+    : params.get("day") ? `${dayName(params.get("day")!)}: ${{ found: "new leads", sent: "emailed", held: "held for you", replies: "replies", sales: "sales" }[params.get("what") ?? "found"]}`
+    : params.get("agent") ? `Handled by ${BY[params.get("agent") as StageBy]} in the last 24 hours` : "";
   return (
     <div className="space-y-4">
       <input ref={file} type="file" accept=".csv,text/csv" className="hidden" aria-label="Leads file" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button icon={<Upload className="size-4" />} loading={busy === "import"} disabled={!!busy} onClick={() => file.current?.click()}>Import leads</Button>
-        <Button icon={<Settings2 className="size-4" />} onClick={() => setSettings(true)}>Sending</Button>
-        {!!next.length && <Button variant="primary" loading={busy === "draft"} disabled={!!busy} onClick={() => act("draft", async () => `Drafting ${(await request<{ drafting: number }>("POST", `${API}/draft`, { ids: next.map((l) => l.id) })).drafting} emails`)}>{next.length === 1 ? "Draft 1 email" : `Draft the next ${next.length} emails`}</Button>}
-        {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
-      </div>
+      <Switches v={v} saved={refresh} more={() => setSettings(true)} />
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
-      {!!total && (v.settings.auto || v.settings.autoWrite) && <Queue sending={v.settings.auto} open={(id) => set("lead", id)} />}
-      {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} redo={() => act("redo", async () => `${(await request<{ count: number }>("POST", `${API}/redo`)).count} drafts will be written again`)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
+      {v.settings.stopped && !v.settings.auto && <Note>Automatic sending stopped ({v.settings.stopped}).</Note>}
+      {!!total && <Today v={v} show={show} />}
+      {!!v.health.length && <Health list={v.health} open={open} show={show} />}
+      {!!total && <Flow />}
+      {!!total && <Board cols={v.board} open={open} show={show} />}
       {!!v.replies.length && (
         <section>
-          <h2 className="font-semibold">Replies waiting for you</h2>
+          <H2>Replies waiting for you</H2>
           <Card className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
             {v.replies.map((r) => (
-              <button key={r.id} className="block w-full px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => set("lead", r.id)}>
+              <button key={r.id} className="block w-full px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(r.id)}>
                 <b dir="auto" className="content-text">{r.name}</b> <span className="text-zinc-500">{relTime(r.at)}</span>
                 <span dir="auto" className="content-text block break-words">{r.text}</span>
               </button>
@@ -96,6 +125,19 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         </section>
       )}
       {!!v.ukManual.length && <UkManualSection list={v.ukManual} changed={refresh} />}
+      {!!total && v.days.some((d) => d.found || d.sent || d.held || d.replies || d.sales) && <Days v={v} show={show} />}
+      {!!v.redo && (
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          {v.redo} older {v.redo === 1 ? "draft waits" : "drafts wait"} for you. <button className="font-medium underline" disabled={!!busy} onClick={() => act("redo", async () => ((n) => `${n} ${n === 1 ? "draft" : "drafts"} will be written again`)((await request<{ count: number }>("POST", `${API}/redo`)).count))}>Write {v.redo === 1 ? "it" : "them"} again</button>
+        </p>
+      )}
+      <div ref={list} className="scroll-mt-4">
+        <H2>Leads</H2>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button icon={<Upload className="size-4" />} loading={busy === "import"} disabled={!!busy} onClick={() => file.current?.click()}>Import leads</Button>
+        {!!next.length && <Button loading={busy === "draft"} disabled={!!busy} onClick={() => act("draft", async () => ((n) => `Writing ${n === 1 ? "1 email" : `${n} emails`}`)((await request<{ drafting: number }>("POST", `${API}/draft`, { ids: next.map((l) => l.id) })).drafting))}>{next.length === 1 ? "Draft 1 email" : `Draft the next ${next.length} emails`}</Button>}
+      </div>
       {!total ? (
         <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email or switch on automatic sending.</EmptyState>
       ) : (
@@ -105,21 +147,22 @@ export function Outreach({ onChange }: { onChange: () => void }) {
             {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`] as [string, string]).concat([["sale", `Sale (${v.sales})`]]))}
             {picker("country", "Any country", v.countries.map((c) => [c, c]))}
             {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
-            {picker("email", "Any email", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
+            {picker("email", "Any email address", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
           </div>
-          {v.days.some((d) => d.found || d.sent || d.held || d.replies || d.sales) && (
-            <details className="text-sm" open={v.settings.auto}>
-              <summary className="cursor-pointer font-medium">Last 7 days</summary>
-              <div className="mt-2 overflow-x-auto">
-                <table className="text-start tabular-nums">
-                  <thead className="text-zinc-500"><tr>{["Day", "Found", "Sent", "Held for you", "Replies", "Sales"].map((h) => <th key={h} className="whitespace-nowrap py-1 pe-5 text-start font-normal">{h}</th>)}</tr></thead>
-                  <tbody>{v.days.map((d) => <tr key={d.day}><td className="whitespace-nowrap py-1 pe-5">{new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</td>{[d.found, d.sent, d.held, d.replies, d.sales].map((n, i) => <td key={i} className="py-1 pe-5">{n}</td>)}</tr>)}</tbody>
-                </table>
-              </div>
-              {v.leadsToday.target > 0 && <p className="mt-2 tabular-nums">New leads today: {v.leadsToday.found.toLocaleString()} of {v.leadsToday.target.toLocaleString()}, from {v.leadsToday.visits.toLocaleString()} websites read{v.leadsToday.filled ? `. ${v.leadsToday.filled.toLocaleString()} older leads are now ready to email as well.` : "."}</p>}
-              {v.days.some((d) => d.found) && <p className="mt-2 text-zinc-500">New leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>}
-            </details>
+          {filter && (
+            <div className="flex">
+              <button className="inline-flex items-center gap-1.5 rounded-full border border-teal-700/40 bg-teal-50 px-3 py-1 text-sm text-teal-900 hover:bg-teal-100 dark:bg-teal-950/50 dark:text-teal-200" onClick={() => show({})} title="Show all leads">
+                {filter} <X className="size-3.5" aria-label="Clear" />
+              </button>
+            </div>
           )}
+          <p className="text-sm text-zinc-500">{n(v.total)} {v.total === 1 ? "lead" : "leads"}</p>
+          {!!v.leads.length && (
+            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              {v.leads.map((l) => <Row key={l.id} l={l} open={() => open(l.id)} />)}
+            </Card>
+          )}
+          {v.total > v.leads.length && <Button onClick={() => setLimit(limit + 200)}>Show more</Button>}
           {v.pitches.some((p) => p.sent) && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Replies by offer, topic and kind of business</summary>
@@ -135,68 +178,229 @@ export function Outreach({ onChange }: { onChange: () => void }) {
               <p className="mt-2 text-zinc-500">A reply counts for the last email sent before it. Replies asking not to be emailed are left out. Percentages show once 50 have gone out, because fewer than that is too little to judge.</p>
             </details>
           )}
-          {v.hooks.some((h) => h.sent) && (
-            <details className="text-sm">
-              <summary className="cursor-pointer font-medium">Replies by subject style</summary>
-              <ul className="mt-2 space-y-1">{v.hooks.map((h) => <li key={h.hook}>{HOOK[h.hook]}: {h.sent} sent, {h.replied} replied</li>)}</ul>
-              <p className="mt-2 text-zinc-500">Leaves out replies that asked not to be emailed, and emails whose subject you rewrote.</p>
-            </details>
-          )}
-          <p className="text-sm text-zinc-500">{v.total} {v.total === 1 ? "lead" : "leads"}</p>
-          {!!v.leads.length && (
-            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {v.leads.map((l) => <Row key={l.id} l={l} open={() => set("lead", l.id)} />)}
-            </Card>
-          )}
-          {v.total > v.leads.length && <Button onClick={() => setLimit(limit + 200)}>Show more</Button>}
         </>
       )}
-      {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} onClose={() => set("lead", "")} changed={refresh} />}
+      {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} sending={v.settings.auto} onClose={() => set("lead", "")} changed={refresh} />}
       {settings && <Sending s={v.settings} trades={v.trades} onClose={() => setSettings(false)} saved={refresh} />}
     </div>
   );
 }
-/** Automatic sending: on or off, and one click to stop it. */
-function Auto({ v, busy, open, redo, off }: { v: OutreachView; busy: string; open: () => void; redo: () => void; off: () => void }) {
+/** The two switches, on the page itself: writing and sending (owner, 8 Dec 2026). */
+function Switches({ v, saved, more }: { v: OutreachView; saved: () => Promise<void>; more: () => void }) {
+  const { toast, fail } = useToast();
+  const [busy, setBusy] = useState("");
   const s = v.settings;
-  if (!s.auto)
-    return s.stopped ? (
-      <Note>Automatic sending stopped: {s.stopped}. <button className="font-medium underline" onClick={open}>Open sending</button></Note>
-    ) : (
-      <p className="text-sm text-zinc-500">{s.autoWrite ? "Sending is off. Studio still finds leads and writes and checks their emails, and each one waits for you." : "Writing and sending are both off. Studio won't write or send anything on its own."}</p>
-    );
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
-      <span><b>Automatic sending is on.</b> Up to {s.autoLimit} first emails a day, {v.usable} {v.usable === 1 ? "lead" : "leads"} ready.</span>
-      <Button loading={busy === "auto"} disabled={!!busy} onClick={off}>Turn off</Button>
-      {!!v.redo && (
-        <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-emerald-200 pt-3 dark:border-emerald-900/60">
-          <span>{v.redo} {v.redo === 1 ? "draft waits" : "drafts wait"} for you. Studio can write them again, check them and send the ones that pass.</span>
-          <Button loading={busy === "redo"} disabled={!!busy} onClick={redo}>Write again and send</Button>
-        </div>
-      )}
+  const write = s.autoWrite ?? true;
+  const flip = async (k: "auto" | "autoWrite", on: boolean) => {
+    setBusy(k);
+    try {
+      await request("PUT", `${API}/settings`, { [k]: on });
+      toast("success", k === "auto" ? (on ? "Sending is on" : "Sending is off") : on ? "Writing is on" : "Writing is off");
+      await saved();
+    } catch (e) {
+      fail(e, "Couldn't switch it");
+    }
+    setBusy("");
+  };
+  const one = (k: "auto" | "autoWrite", on: boolean, title: string, line: string) => (
+    <div className="flex items-start justify-between gap-4 px-4 py-3">
+      <div>
+        <p className="font-medium">{title}: <span className={on ? "text-teal-700 dark:text-teal-400" : "text-zinc-500"}>{on ? "on" : "off"}</span></p>
+        <p className="mt-0.5 text-sm text-zinc-500">{line}</p>
+      </div>
+      <Toggle checked={on} disabled={!!busy} onChange={(x) => void flip(k, x)} label={title} />
     </div>
   );
+  return (
+    <Card className="grid divide-y divide-zinc-200 sm:grid-cols-[1fr_1fr_auto] sm:divide-x sm:divide-y-0 dark:divide-zinc-800">
+      {one("autoWrite", write, "Write automatically", write ? "Studio finds leads, reads their websites and writes each email, with the fact check and the human-feel check." : "Studio finds leads but writes nothing on its own.")}
+      {one("auto", s.auto, "Send automatically", s.auto ? `Up to ${s.autoLimit} a day go out in each business's office hours. Anything Studio isn't sure about waits for you.` : write ? "Written emails wait for you to read them. Nothing goes out on its own." : "Nothing goes out on its own.")}
+      <div className="flex items-center px-4 py-3"><Button icon={<Settings2 className="size-4" />} onClick={more}>More settings</Button></div>
+    </Card>
+  );
 }
-/** Studio's fixed reasons for holding an email (heldType), said to the owner. */
-const HELD_SAY: Record<string, [string, string]> = {
-  "a claim failed the fact check": ["failed the fact check", "failed the fact check"],
-  "bank or fintech, the owner checks it": ["is for a bank or fintech", "are for a bank or fintech"],
-  "reads as machine-written": ["didn't read like a person wrote it", "didn't read like a person wrote them"],
-  "their website couldn't be read": ["has a website Studio couldn't read", "have a website Studio couldn't read"],
-  "their website says no sales emails": ["has a website that says no sales emails", "have a website that says no sales emails"],
-  "sending stopped before it went": ["was stopped before it went", "were stopped before they went"],
-  "changed after approval": ["changed after you approved it", "changed after you approved them"],
-  "a UK sole trader, the owner decides": ["is a UK sole trader", "are UK sole traders"],
-  "outside the UK and US": ["is outside the UK and US", "are outside the UK and US"],
-  "UK register didn't confirm it, the owner sends it": ["is a UK business for you to review and send", "are UK businesses for you to review and send"],
-  "trade not on the automatic list": ["is in a trade not on your automatic list", "are in trades not on your automatic list"],
-};
+/** Today in one strip: found against the target, sent against the daily number, replies. */
+function Today({ v, show }: { v: OutreachView; show: (f: Record<string, string>) => void }) {
+  const t = v.leadsToday;
+  const today = [...v.days].sort((a, b) => b.day.localeCompare(a.day))[0];
+  const sent = v.board.find((c) => c.stage === "sent")?.n ?? v.sentToday; // the same count as the board's "Sent today"
+  const booked = v.board.find((c) => c.stage === "booked")?.n ?? 0;
+  const written = v.board.find((c) => c.stage === "written")?.n ?? 0;
+  const cap = v.settings.auto ? v.settings.autoLimit : v.settings.dailyLimit;
+  const meter = (x: number, of: number) => <div className="my-2 h-1 w-56 max-w-full bg-zinc-200 dark:bg-zinc-800"><i className="block h-full bg-teal-700" style={{ width: `${Math.min(100, of ? (100 * x) / of : 0)}%` }} /></div>;
+  const day = today?.day ?? "";
+  return (
+    <Card className="flex flex-wrap items-end gap-x-11 gap-y-4 px-5 py-4">
+      <div>
+        <div className="text-3xl font-semibold leading-none"><Num onClick={() => show({ day, what: "found" })} title="Show today's new leads">{n(t.found)}</Num>{t.target > 0 && <span className="text-base font-normal text-zinc-500"> / {n(t.target)}</span>}</div>
+        {t.target > 0 && meter(t.found, t.target)}
+        <p className="max-w-64 text-sm text-zinc-600 dark:text-zinc-400">new leads found today, from {n(t.visits)} websites read. A lead is a business with an email on its own website.</p>
+      </div>
+      <div>
+        <div className="text-3xl font-semibold leading-none"><Num onClick={() => show({ stage: "sent" })} title="Show today's sent emails">{n(sent)}</Num><span className="text-base font-normal text-zinc-500"> / {n(cap)}</span></div>
+        {meter(sent, cap)}
+        <p className="max-w-64 text-sm text-zinc-600 dark:text-zinc-400">
+          {sent === 1 ? "business" : "businesses"} emailed today.{" "}
+          {booked > 0 && <><Num onClick={() => show({ stage: "booked" })} title="Show booked emails">{n(booked)}</Num> booked for their office hours. </>}
+          {written > 0 && <><Num onClick={() => show({ stage: "written" })} title="Show written emails">{n(written)}</Num> written{v.settings.auto ? " and waiting for a send time" : ", waiting for you"}.</>}
+        </p>
+      </div>
+      <div>
+        <div className="text-3xl font-semibold leading-none"><Num onClick={() => show({ day, what: "replies" })} title="Show today's replies">{n(today?.replies ?? 0)}</Num></div>
+        <p className="mt-3 max-w-64 text-sm text-zinc-600 dark:text-zinc-400">{today?.replies === 1 ? "reply" : "replies"} today.{v.replies.length ? ` ${v.replies.length} waiting for your answer.` : ""}</p>
+      </div>
+    </Card>
+  );
+}
+const LOOK: Record<AgentHealth["state"], [string, string]> = { working: ["Working", "text-teal-700 dark:text-teal-400"], waiting: ["Waiting", "text-amber-700 dark:text-amber-400"], stopped: ["Stopped", "text-red-700 dark:text-red-400"] };
+/** One row per part; opening a row shows what it did lately and what went wrong. */
+function Health({ list, open, show }: { list: AgentHealth[]; open: (id: string) => void; show: (f: Record<string, string>) => void }) {
+  const [shown, setShown] = useState<string>();
+  return (
+    <section>
+      <H2>How each part is doing</H2>
+      <Card className="mt-2 divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+        {list.map((a) => {
+          const on = shown === a.agent;
+          return (
+            <div key={a.agent}>
+              <button className="grid w-full grid-cols-[6.5rem_6rem_1fr] gap-3 px-4 py-2.5 text-start hover:bg-zinc-50 dark:hover:bg-zinc-800/50" aria-expanded={on} onClick={() => setShown(on ? undefined : a.agent)}>
+                <b>{a.agent}</b>
+                <span className={LOOK[a.state][1]}>● {LOOK[a.state][0]}</span>
+                <span>{a.line}{!!a.errors.length && <span className="text-red-700 dark:text-red-400"> {a.errors.length} {a.errors.length === 1 ? "problem" : "problems"} today.</span>}</span>
+              </button>
+              {on && (
+                <div className="space-y-3 border-t border-dashed border-zinc-200 px-4 py-3 dark:border-zinc-800">
+                  {!!a.errors.length && (
+                    <div>
+                      <h3 className="text-xs font-medium uppercase tracking-wide text-red-700 dark:text-red-400">What went wrong</h3>
+                      <ul className="mt-1 space-y-1">{a.errors.map((e, i) => <li key={i} className="flex gap-3"><span className="w-28 shrink-0 tabular-nums text-zinc-500">{when(e.at)}</span>{e.id ? <button className="text-start underline" onClick={() => open(e.id!)}>{e.name}: {e.text}</button> : <span>{e.text}</span>}</li>)}</ul>
+                    </div>
+                  )}
+                  <div>
+                    <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">Last done</h3>
+                    {a.recent.length ? (
+                      <ul className="mt-1 space-y-1">{a.recent.map((r, i) => <li key={i} className="flex gap-3"><span className="w-28 shrink-0 tabular-nums text-zinc-500">{when(r.at)}</span><button className="min-w-0 text-start" onClick={() => open(r.id)}><span dir="auto" className="content-text underline">{r.name}</span> <span className="text-zinc-500">{STAGE[r.stage].toLowerCase()}{r.why ? `: ${r.why}` : ""}</span></button></li>)}</ul>
+                    ) : <p className="mt-1 text-zinc-500">Nothing in the last 24 hours.</p>}
+                  </div>
+                  {!!a.recent.length && <button className="font-medium underline" onClick={() => show({ agent: a.agent })}>Show every lead {a.agent === "Checker" ? "it checked" : a.agent === "Writer" ? "it wrote" : a.agent === "Scheduler" ? "it booked or sent" : "it found"} in the last 24 hours</button>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </Card>
+    </section>
+  );
+}
+/** How a lead moves, drawn once; it doesn't change. */
+function Flow() {
+  const box = (x: number, title: string, lines: string[]) => (
+    <g key={title}>
+      <rect x={x} y="20" width="240" height="104" rx="5" fill="#fffdf9" stroke="#bfb6a6" />
+      <text x={x + 16} y="46" fontWeight="600" fill="#22201c">{title}</text>
+      {lines.map((t, i) => <text key={i} x={x + 16} y={68 + 18 * i} fill="#5e5850" fontSize="13">{t}</text>)}
+    </g>
+  );
+  const end = (x: number, y: number, w: number, h: number, kind: "drop" | "uk" | "held", lines: string[]) => {
+    const [bg, stroke, head, body] = kind === "drop" ? ["#f6e7e2", "#d9a99d", "#9a3b2e", "#6e2a20"] : kind === "uk" ? ["#e4efec", "#8fb8b2", "#0f5c56", "#0b3f3b"] : ["#f6ecd6", "#d8bd84", "#8a5a00", "#5a3d00"];
+    return (
+      <g key={`${x}-${y}`}>
+        <rect x={x} y={y} width={w} height={h} rx="4" fill={bg} stroke={stroke} />
+        {lines.map((t, i) => <text key={i} x={x + 12} y={y + 21 + 18 * i} fill={i ? body : head} fontWeight={i ? undefined : 600}>{t}</text>)}
+      </g>
+    );
+  };
+  return (
+    <section>
+      <H2>How a lead moves</H2>
+      <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200 bg-[#fffdf9] p-3 dark:border-zinc-800">
+        <svg viewBox="0 0 1100 400" className="block h-auto w-full min-w-[860px]" role="img" aria-label="Finder, then Checker, then Writer, then Scheduler. Dropped leads below each part. Held and UK manual emails go to the Scheduler once you press Send.">
+          <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a8378" /></marker></defs>
+          <g fontSize="14">
+            {box(10, "Finder", ["Finds businesses in map data,", "keeps those with an email", "on their own website"])}
+            {box(290, "Checker", ["Checks a lead before writing:", "mail server, opt-outs,", "Companies House for UK"])}
+            {box(570, "Writer", ["Writes from their website,", "then runs the fact check", "and the human-feel check"])}
+            {box(850, "Scheduler", ["Books it into their office", "hours and sends them", "30 seconds apart"])}
+          </g>
+          <g stroke="#8a8378" strokeWidth="1.5" fill="none" markerEnd="url(#ar)">
+            <path d="M252,72 L286,72" /><path d="M532,72 L566,72" /><path d="M812,72 L846,72" />
+            <path d="M130,126 L130,166" /><path d="M370,126 L370,166" /><path d="M490,126 L490,258" /><path d="M640,126 L640,166" /><path d="M790,126 L790,258" /><path d="M970,126 L970,166" />
+            <path d="M445,356 L445,382 L1076,382 L1076,128" />
+          </g>
+          <path d="M755,356 L755,382" stroke="#8a8378" strokeWidth="1.5" fill="none" />
+          <g fontSize="12.5">
+            {end(50, 170, 160, 52, "drop", ["Dropped", "no email, closed, a chain"])}
+            {end(296, 170, 160, 52, "drop", ["Dropped", "opted out, mail bounces"])}
+            {end(592, 170, 180, 70, "drop", ["Dropped", "nothing on their site", "for your services"])}
+            {end(890, 170, 160, 52, "drop", ["Dropped", "came back undelivered"])}
+            {end(330, 262, 230, 94, "uk", ["UK Manual Review and Send", "The register didn't confirm it.", "Written and checked, then it", "waits for you."])}
+            {end(640, 262, 230, 94, "held", ["Held for you", "Failed the fact check, a bank", "or fintech, or a trade not on", "your list."])}
+          </g>
+          <g fontSize="12" fill="#8a8378">
+            <text x="498" y="196">UK, not on</text><text x="498" y="212">the register</text>
+            <text x="798" y="252">held</text>
+            <text x="890" y="376">you press Send</text>
+          </g>
+        </svg>
+      </div>
+      <div className="mt-2 grid gap-x-7 gap-y-1 text-sm text-zinc-600 sm:grid-cols-3 dark:text-zinc-400">
+        <p>Each part has one job and reports on its own, so one stuck lead can't stop the rest.</p>
+        <p>A lead that stops anywhere keeps the reason, and you see it on the lead's timeline.</p>
+        <p>Held and UK manual emails only go to the Scheduler after you press Send.</p>
+      </div>
+    </section>
+  );
+}
+/** Every stage with its count and the latest few; the count opens all of them. */
+function Board({ cols, open, show }: { cols: BoardColumn[]; open: (id: string) => void; show: (f: Record<string, string>) => void }) {
+  return (
+    <section>
+      <H2>The board</H2>
+      <p className="text-sm text-zinc-500">Times are your time.</p>
+      <div className="mt-2 grid grid-cols-2 overflow-hidden rounded-xl border border-zinc-200 bg-white sm:grid-cols-4 lg:grid-cols-8 dark:border-zinc-800 dark:bg-zinc-900">
+        {cols.map((c) => (
+          <div key={c.stage} className="border-b border-s border-zinc-200 p-2.5 dark:border-zinc-800">
+            <button className="block w-full text-start" onClick={() => show({ stage: c.stage })} title={`Show all ${c.n} leads`}>
+              <b className={cx("block text-xl font-semibold tabular-nums underline decoration-zinc-300 decoration-dotted underline-offset-4 dark:decoration-zinc-600", c.stage === "held" && "text-amber-700 dark:text-amber-400", c.stage === "dropped" && "text-red-700 dark:text-red-400")}>{n(c.n)}</b>
+              <span className="text-xs text-zinc-500">{c.stage === "sent" ? "Sent today" : STAGE[c.stage]}</span>
+            </button>
+            {c.top.map((l) => (
+              <button key={l.id} className="block w-full border-t border-dashed border-zinc-200 py-1.5 text-start text-[12.5px] hover:bg-teal-50 dark:border-zinc-800 dark:hover:bg-teal-950/40" onClick={() => open(l.id)}>
+                <b dir="auto" className="content-text block font-medium">{l.name}</b>
+                <span className="block text-zinc-500">{[l.note ?? l.place, l.at && when(l.at)].filter(Boolean).join(" · ")}</span>
+              </button>
+            ))}
+            {c.n > c.top.length && <button className="block w-full border-t border-dashed border-zinc-200 pt-1.5 text-start text-xs text-zinc-500 underline dark:border-zinc-800" onClick={() => show({ stage: c.stage })}>and {n(c.n - c.top.length)} more</button>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+/** The last 7 days; every number opens its leads. */
+function Days({ v, show }: { v: OutreachView; show: (f: Record<string, string>) => void }) {
+  const shown = v.days.filter((d) => d.found || d.sent || d.held || d.replies || d.sales);
+  const hidden = v.days.length - shown.length;
+  const cols = [["found", "New leads"], ["sent", "Sent"], ["held", "Held for you"], ["replies", "Replies"], ["sales", "Sales"]] as const;
+  return (
+    <section>
+      <H2>Last 7 days</H2>
+      <Card className="mt-2 overflow-x-auto px-4 py-2 text-sm">
+        <table className="text-start tabular-nums">
+          <thead className="text-zinc-500"><tr><th className="py-1 pe-6 text-start font-normal">Day</th>{cols.map(([, h]) => <th key={h} className="whitespace-nowrap py-1 pe-6 text-start font-normal">{h}</th>)}</tr></thead>
+          <tbody>{shown.map((d) => <tr key={d.day} className="border-t border-zinc-100 dark:border-zinc-800"><td className="whitespace-nowrap py-1.5 pe-6">{dayName(d.day)}</td>{cols.map(([k]) => <td key={k} className="py-1.5 pe-6">{d[k] ? <Num onClick={() => show({ day: d.day, what: k })} title={`Show the leads that ${WHAT[k]} that day`}>{n(d[k])}</Num> : <span className="text-zinc-400">0</span>}</td>)}</tr>)}</tbody>
+        </table>
+      </Card>
+      <p className="mt-2 text-sm text-zinc-500">{hidden > 0 && `No activity on the other ${hidden === 1 ? "day" : `${hidden} days`}. `}Leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>
+    </section>
+  );
+}
 /** UK businesses the company register didn't confirm: Studio wrote and checked the email, the owner reads it and sends it (owner, 8 Dec 2026). */
 function UkManualSection({ list, changed }: { list: UkManual[]; changed: () => Promise<void> }) {
   return (
     <section>
-      <h2 className="font-semibold">UK Manual Review and Send</h2>
+      <H2>UK Manual Review and Send</H2>
       <p className="mt-1 text-sm text-zinc-500">The UK company register didn't confirm these businesses, so Studio won't send to them on its own. Each email passed the fact check and the human-feel check. Read it, change it if you like, then send it or skip it.</p>
       <div className="mt-2 space-y-3">{list.map((u) => <UkCard key={u.id} u={u} changed={changed} />)}</div>
     </section>
@@ -257,74 +461,6 @@ function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
     </Card>
   );
 }
-/** The day's automatic emails: written ahead of time, each with its send time. */
-function Queue({ open, sending }: { open: (id: string) => void; sending: boolean }) {
-  const { data: q } = useApi(() => request<OutreachQueue>("GET", `${API}/queue`), [], { poll: () => 30000 });
-  if (!q) return null;
-  const have = q.scheduledToday + q.sentToday;
-  const box = (n: number, label: string) => (
-    <div className="min-w-24">
-      <div className="text-lg font-semibold tabular-nums">{n}</div>
-      <div className="text-xs text-zinc-500">{label}</div>
-    </div>
-  );
-  return (
-    <Card className="space-y-3 p-4 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">Today's emails</h2>
-        <span className={have < q.target ? "text-amber-700 dark:text-amber-300" : "text-zinc-500"}>{have} of {q.target} ready or sent for today</span>
-      </div>
-      <div className="flex flex-wrap gap-x-6 gap-y-3">
-        {box(q.sentToday, "Sent today")}
-        {box(q.scheduled, "Waiting for their office hours")}
-        {box(q.ready, sending ? "Checked, send time not set" : "Written, waiting")}
-        {box(q.drafting, "Being written")}
-        {box(q.held, "Held for you")}
-        {!!q.failed && box(q.failed, "Couldn't write")}
-        {!!q.bounced && box(q.bounced, "Came back today")}
-      </div>
-      {!!q.heldWhy.length && <p className="text-zinc-600 dark:text-zinc-400">Held for you: {q.heldWhy.map((h) => `${h.n} ${HELD_SAY[h.why]?.[h.n === 1 ? 0 : 1] ?? `because ${h.why}`}`).join(", ")}.</p>}
-      {q.stopped && (
-        <p className="text-zinc-600 dark:text-zinc-400">
-          {q.stopped}.{q.waiting && ` Studio can write more again at ${fmtTime(q.waiting.until)} (${q.waiting.why}).`}
-        </p>
-      )}
-      {!sending && !!q.written.length && (
-        <div>
-          <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">Written, waiting</h3>
-          <p className="mt-1 text-zinc-500">Sending is off, so these wait. Open one to read it, change it, send it or hold it back. When sending goes back on, the rest are booked for each business's office hours.</p>
-          <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
-            {q.written.map((n) => (
-              <li key={n.id}>
-                <button className="flex w-full gap-3 py-1.5 text-start hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(n.id)} title="Read the email">
-                  <span className="w-24 shrink-0 tabular-nums text-zinc-500">{fmtDateTime(n.at)}</span>
-                  <span dir="auto" className="content-text truncate underline decoration-zinc-300 underline-offset-2">{n.name}</span>
-                  <span className="ms-auto shrink-0 text-zinc-500">{n.trade}, {n.country}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {!!q.next.length && (
-        <div>
-          <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">Next to go out</h3>
-          <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
-            {q.next.map((n) => (
-              <li key={n.id}>
-                <button className="flex w-full gap-3 py-1.5 text-start hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(n.id)} title="Read the email">
-                  <span className="w-24 shrink-0 tabular-nums text-zinc-500">{fmtDateTime(n.at)}</span>
-                  <span dir="auto" className="content-text truncate underline decoration-zinc-300 underline-offset-2">{n.name}</span>
-                  <span className="ms-auto shrink-0 text-zinc-500">{n.trade}, {n.country}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </Card>
-  );
-}
 function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }) {
   const note = l.warning ?? (l.state === "new" || l.state === "drafted" ? (l.blocked ?? (l.skip && `Never emailed automatically. ${l.skip}`)) : undefined);
   return (
@@ -334,7 +470,7 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
         <span className="block break-words text-zinc-500">{[l.trade, l.city, l.country, l.email].filter(Boolean).join(" · ")}</span>
         {note && <span className="block text-amber-800 dark:text-amber-300">{note}</span>}
       </span>
-      <span className="flex shrink-0 gap-1">{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge></span>
+      <span className="flex shrink-0 gap-1">{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={l.stage ? STAGE_TONE[l.stage] : STATE[l.state].tone}>{l.want ? "Drafting" : l.stage ? STAGE[l.stage] : STATE[l.state].label}</Badge></span>
     </button>
   );
 }
@@ -349,7 +485,7 @@ function seen(s: Signals): string {
   const pages = s.pages === 1 ? "the one page" : `the ${s.pages} pages`;
   return `${has.length ? `On ${pages} Studio read, their website ${and(has as string[])}.` : `Studio found none of the usual tools on ${pages} it read: no social links, pixel, analytics, chat, booking, signup or blog.`}${lacks.length ? ` It ${and(lacks)}.` : ""}${old}`;
 }
-function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void; changed: () => Promise<void> }) {
+function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: boolean; onClose: () => void; changed: () => Promise<void> }) {
   const { toast, fail } = useToast();
   const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.state === "approved" ? 5000 : false) });
   const [edit, setEdit] = useState<{ subject: string; body: string }>();
@@ -383,9 +519,10 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
     ["Job page", l.jobs && <a href={l.jobs} target="_blank" rel="noreferrer" className="break-all underline">{l.jobs}</a>],
   ];
   return (
-    <Drawer open onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><span dir="auto" className="content-text">{l.name}</span>{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={STATE[l.state].tone}>{l.want ? "Drafting" : STATE[l.state].label}</Badge></span>}>
+    <Drawer open onClose={onClose} title={<span className="flex flex-wrap items-center gap-2"><span dir="auto" className="content-text">{l.name}</span>{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={l.stage ? STAGE_TONE[l.stage] : STATE[l.state].tone}>{l.want ? "Drafting" : l.stage ? STAGE[l.stage] : STATE[l.state].label}</Badge></span>}>
       <div className="max-w-2xl space-y-6 text-sm">
         {l.warning && <Note>{l.warning}</Note>}
+        {!!l.log?.length && <Timeline l={l} sending={sending} />}
         {open && l.blocked && <Note>{l.blocked}</Note>}
         {open && l.skip && <Note>Never emailed automatically. {l.skip}</Note>}
         {l.reply && <section><h3 className="font-semibold">Their reply</h3><p className="text-zinc-500">{l.reply.from} · {relTime(l.reply.at)}</p><Plain>{l.reply.text}</Plain><Link to="/company/email" className="mt-2 inline-block underline">Answer it in Email</Link></section>}
@@ -397,7 +534,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
           </section>
         ) : l.text ? (
           <section>
-            <h3 className="font-semibold">{ready ? (l.sendAt ? `Written and checked. It goes out ${fmtDateTime(l.sendAt)} your time` : "Written and checked. It waits for a send time in their office hours") : l.state === "approved" ? "Approved: it goes out when its turn comes" : l.touch === 3 ? "Last follow-up, on day 7" : l.touch === 2 ? "Follow-up on day 3" : l.follow ? "Follow-up" : "First email"}</h3>
+            <h3 className="font-semibold">{ready ? (l.sendAt ? `Written and checked. It goes out ${fmtDateTime(l.sendAt)} your time` : sending ? "Written and checked. It waits for a send time in their office hours" : "Written and checked. Sending is off, so it waits for you") : l.state === "approved" ? "Approved: it goes out when its turn comes" : l.touch === 3 ? "Last follow-up, on day 7" : l.touch === 2 ? "Follow-up on day 3" : l.follow ? "Follow-up" : "First email"}</h3>
             <Plain>{l.text}</Plain>
             {l.proof && <p className="mt-3 text-zinc-500">Their website says: “{l.proof}”</p>}
             {l.state === "drafted" && !l.proof && !l.follow && l.found && <p className="mt-3 text-amber-800 dark:text-amber-300">The finding about their website comes from an automatic check. Look at the website before you approve.</p>}
@@ -428,7 +565,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
           : l.first && <section><h3 className="font-semibold">First email, sent {fmtDateTime(l.first.sentAt)}</h3><Plain>{l.first.sentText}</Plain></section>}
         {open && !l.follow && (
           <section className="space-y-4">
-            <Field label="Business name" hint={l.body ? "The email is already written: correct the name there too" : undefined}><Input dir="auto" value={info.name ?? l.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} aria-label="Business name" /></Field>
+            <Field label="Business name" hint={l.body ? "The email is already written, so fix the name in it too" : undefined}><Input dir="auto" value={info.name ?? l.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} aria-label="Business name" /></Field>
             <Field label="Email address"><Input type="email" value={info.email ?? l.email} onChange={(e) => setInfo({ ...info, email: e.target.value })} aria-label="Email address" /></Field>
             {l.country === "UK" && <Field label="Company number or registered name" hint="Leave it empty for sole traders and partnerships. They must agree before you email them"><Input value={info.company ?? l.company} onChange={(e) => setInfo({ ...info, company: e.target.value })} aria-label="Company number or registered name" /></Field>}
             {!!Object.keys(info).length && <Button loading={busy === "info"} disabled={!!busy} onClick={() => patch("info", info, "Saved")}>Save</Button>}
@@ -450,6 +587,28 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
         {l.email && l.state !== "out" && <Button variant="ghost" loading={busy === "out"} disabled={!!busy} onClick={() => patch("out", { optOut: true }, "They won't be emailed")}>Don't email this business</Button>}
       </div>
     </Drawer>
+  );
+}
+/** What happened to a lead, step by step, and what comes next. */
+function Timeline({ l, sending }: { l: LeadDetail; sending: boolean }) {
+  const next = l.stage === "found" ? "The Checker checks it next."
+    : l.stage === "checked" ? "The Writer writes its email next."
+    : l.stage === "written" && sending ? "The Scheduler books it into their office hours."
+    : l.stage === "held" ? "Waits for you: send it, change it or skip it."
+    : l.stage === "sent" ? "Studio watches your mailbox for their reply." : undefined;
+  return (
+    <section>
+      <h3 className="font-semibold">Timeline</h3>
+      <ol className="mt-2">
+        {l.log!.map((s, i) => (
+          <li key={i} className="grid grid-cols-[6.5rem_1fr] gap-3 border-t border-zinc-200 py-2 dark:border-zinc-800">
+            <time className="pt-0.5 text-xs tabular-nums text-zinc-500">{when(s.at, true)}</time>
+            <div><b>{STAGE[s.stage]}</b> by {BY[s.by]}{s.why && <div dir="auto" className="content-text text-zinc-600 dark:text-zinc-400">{s.why}</div>}</div>
+          </li>
+        ))}
+        {next && <li className="grid grid-cols-[6.5rem_1fr] gap-3 border-t border-zinc-200 py-2 text-zinc-500 dark:border-zinc-800"><span className="text-xs">Next</span><span>{next}</span></li>}
+      </ol>
+    </section>
   );
 }
 const Plain = ({ children }: { children: string }) => <div dir="auto" className="content-text mt-2 whitespace-pre-wrap break-words rounded-xl bg-zinc-50 p-4 dark:bg-zinc-800/50">{children}</div>;
@@ -484,7 +643,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
     <Modal open onClose={onClose} title="Sending" footer={<Button variant="primary" loading={busy} disabled={!limit || !autoLimit} onClick={save}>Save</Button>}>
       <div className="space-y-5">
         <Field label="Your postal address" hint="Goes under every email, with a line on how to opt out"><Textarea dir="auto" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Your postal address" /></Field>
-        <Field label="Emails a day" hint="Approved emails go out one at a time, at least 5 minutes apart. More than 20 a day can get your mailbox marked as spam"><Input type="number" min={0} max={100} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
+        <Field label="Emails a day" hint="Approved emails go out one at a time, about 30 seconds apart. Raise this slowly: a mailbox that suddenly sends far more than usual is more likely to land in spam"><Input type="number" min={0} max={100} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium">Write automatically: {autoWrite ? "on" : "off"}</p>
@@ -505,8 +664,8 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
             <div className="space-y-2">{[...new Set([COACHES, ...trades])].map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
           </Field>
         )}
-        <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. Left empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
-        <Field label="E-book prices" hint="For replies to people who ask. Left empty, you fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
+        <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. If you leave this empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
+        <Field label="E-book prices" hint="For replies to people who ask. If you leave this empty, you'll fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
         <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>
       </div>
     </Modal>

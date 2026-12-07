@@ -5,7 +5,7 @@
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import type { AgentHealth, BoardColumn, CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea, SERVICES } from "./outreach-match.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -244,8 +244,17 @@ export function importLeads(csv: string): { added: number; duplicates: number; n
 export function leads(q: any): OutreachView {
   const every = all().map((l) => ({ ...l, state: state(l), blocked: stopped(l) }));
   const words = String(q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const today = dayOf(new Date().toISOString());
+  const onDay = (l: Lead, what: string, day: string) =>
+    what === "found" ? l.source === "research" && dayOf(l.at) === day
+    : what === "sent" ? [l.sentAt, l.first?.sentAt, ...(l.earlier ?? []).map((e) => e.sentAt)].some((x) => x && dayOf(x) === day)
+    : what === "held" ? !!l.heldAt && dayOf(l.heldAt) === day
+    : what === "replies" ? !!l.reply && dayOf(l.reply.at) === day
+    : what === "sales" ? !!l.sale && dayOf(l.sale.at) === day : true;
   const match = every.filter(
     (l) =>
+      (!q.stage || (q.stage === "sent" ? onDay(l, "sent", today) : l.stage === q.stage)) && (!q.day || onDay(l, String(q.what ?? "found"), String(q.day))) &&
+      (!q.agent || l.log?.some((s) => s.by === q.agent && Date.now() - Date.parse(s.at) < 86400_000)) &&
       (!q.country || l.country === q.country) && (!q.trade || l.trade === q.trade) && (!q.state || l.state === q.state || (q.state === "sale" && !!l.sale) || (q.state === "approved" && l.state === "sending")) &&
       (!q.email || (q.email === "yes" ? !!l.email : q.email === "no" ? !l.email : !l.blocked)) &&
       words.every((w) => `${l.name} ${l.city} ${l.email} ${l.website} ${l.trade}`.toLowerCase().includes(w)),
@@ -254,8 +263,9 @@ export function leads(q: any): OutreachView {
   for (const l of every) counts[l.state] = (counts[l.state] ?? 0) + 1;
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
-    leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
-    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), pitches: pitchStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    leads: match.sort((a, b) => (q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
+    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: { ...leadsToday(), found: every.filter((l) => onDay(l, "found", today)).length }, // one definition: leads added today that can be written to
+    board: board(every, today, onDay), health: pipeline.health?.() ?? [], counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), pitches: pitchStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
 function forUkManual(every: Lead[]): UkManual[] {
@@ -263,6 +273,20 @@ function forUkManual(every: Lead[]): UkManual[] {
     .filter((l) => ukManual(l) && !l.follow && (l.state === "drafted" || l.state === "approved" || l.state === "sending"))
     .sort((a, b) => (a.heldAt ?? a.at).localeCompare(b.heldAt ?? b.at))
     .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning }));
+}
+/** Set by outreach-auto.ts: how the Finder, Checker, Writer and Scheduler are doing. */
+export const pipeline: { health?: () => AgentHealth[] } = {};
+const BOARD: Stage[] = ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"];
+function board(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean): BoardColumn[] {
+  return BOARD.map((stage) => {
+    const list = every.filter((l) => (stage === "sent" ? onDay(l, "sent", today) : l.stage === stage));
+    const at = (l: Lead) => (stage === "booked" ? l.sendAt : stage === "sent" ? l.sentAt : l.log?.at(-1)?.at) ?? l.at;
+    const top = list.sort((a, b) => (stage === "booked" ? at(a).localeCompare(at(b)) : at(b).localeCompare(at(a)))).slice(0, 3);
+    return {
+      stage, n: list.length,
+      top: top.map((l) => ({ id: l.id, name: l.name, place: [l.city, l.region ?? (l.country === "US" ? "" : l.country)].filter(Boolean).join(", "), at: stage === "booked" || stage === "sent" ? at(l) : undefined, note: stage === "held" ? (ukManual(l) ? "UK manual" : l.heldWhy?.replace(/^Not sent automatically\. /, "").slice(0, 80)) : stage === "dropped" ? (l.skip ?? l.log?.at(-1)?.why)?.slice(0, 80) : undefined })),
+    };
+  });
 }
 /** Set by outreach-auto.ts: the checked writer, for the owner's "Draft email" too. */
 export const writer: { prepare?: (l: Lead) => Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string }> } = {};

@@ -178,7 +178,7 @@ const HELD: [RegExp, string][] = [
   [/^“[\s\S]*” (?:isn't on their website|wasn't checked|says \d+, which isn't on their website|has a number that isn't from their website|offers something [\s\S]*)$/, "a claim failed the fact check"],
   [/^Their website couldn't be checked/, "their website couldn't be read"],
   [/^Their website says no sales emails$/, "their website says no sales emails"],
-  [/^(?:Automatic sending was (?:interrupted|switched off)|The agents are paused|Studio couldn't check your mailbox)/, "sending stopped before it went"],
+  [/^(?:Automatic sending was (?:interrupted|switched off)|The agents are paused|Studio is paused|Studio couldn't check your mailbox)/, "sending stopped before it went"],
   [/^Your signature, address or mailbox changed/, "changed after approval"],
   [/^This looks like a sole trader, not a company/, "a UK sole trader, the owner decides"],
   [/^You held it so you could read it first$/, "the owner held it to read"],

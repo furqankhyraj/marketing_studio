@@ -373,7 +373,12 @@ export interface OutreachView {
   sentToday: number;
   problem?: string;             // why nothing can be sent
   ukManual: UkManual[];         // UK emails the register didn't confirm, written and checked, for the owner to read and send
+  board: BoardColumn[];         // the pipeline board: each stage, its count and its newest leads
+  health: AgentHealth[];        // how each part is doing, with its recent items and errors
 }
+/** A column of the board. "sent" counts today's only; the rest count every lead in that stage now. */
+export interface BoardColumn { stage: Stage; n: number; top: { id: string; name: string; place: string; at?: string; note?: string }[] }
+export interface AgentHealth { agent: "Finder" | "Checker" | "Writer" | "Scheduler"; state: "working" | "waiting" | "stopped"; line: string; recent: { id: string; name: string; stage: Stage; why?: string; at: string }[]; errors: { at: string; text: string; id?: string; name?: string }[] }
 /** A card in "UK Manual Review and Send". */
 export interface UkManual { id: string; name: string; email: string; website: string; why: string; subject: string; body: string; text: string; contentHash: string; state: LeadState; warning?: string }
 export interface MailSettings {

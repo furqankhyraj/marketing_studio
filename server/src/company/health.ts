@@ -80,7 +80,7 @@ export function checkHealth(now = new Date()) {
   if (limit > 0 && spentOn() >= limit * 0.9) open(`${d}|budget`, "budget", `The AI budget for today is almost used up ($${spentOn().toFixed(2)} of $${limit.toFixed(2)})`, "Raising it is the owner's decision.", false);
   if (s.stopped) open(`${d}|stopped|${s.stopped}`, "stopped", `Automatic sending stopped (${s.stopped})`, "A safety stop. Only the owner switches it on again.", false);
   if (mailSettings().error) open(`${d}|mailbox`, "mailbox", "Studio can't open the mailbox", "Replies and sending wait until it works again.", false);
-  if (paused()) open(`${d}|paused`, "paused", "The agents are paused", "Nothing automatic runs until the owner switches them on.", false);
+  if (paused()) open(`${d}|paused`, "paused", "Studio is paused", "Nothing automatic runs until the owner switches it back on.", false);
 }
 /** The kinds of reasons, counted: fixed wording only, never what an email said. */
 function kinds(list: Lead[]): string {

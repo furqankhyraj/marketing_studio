@@ -6,7 +6,7 @@ import { promises as dnsp } from "node:dns";
 import fs from "node:fs";
 import os from "node:os";
 import { nanoid } from "nanoid";
-import { COACHES, type CompanyRun, type Lead } from "../../../shared/company.ts";
+import { COACHES, type AgentHealth, type CompanyRun, type Lead } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
@@ -19,12 +19,12 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, sampleLine, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
+import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, writeParts, writeTouch } from "./outreach-write.ts";
 import { ANGLES, ebookPitch, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
-import { paused, say, today, WaitError } from "./store.ts";
+import { events, paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
 const WHO = "Outreach";
@@ -97,7 +97,7 @@ function offWrite(): string | undefined {
 }
 function stuck(): string | undefined {
   const m = mailSettings();
-  if (paused()) return "The agents are paused";
+  if (paused()) return "Studio is paused";
   if (m.error || !m.checkedAt || Date.now() - Date.parse(m.checkedAt) > 30 * 60_000) return "Studio couldn't check your mailbox for replies"; // a "stop" may be waiting there
 }
 
@@ -842,3 +842,51 @@ export async function autoTick(now = Date.now()) {
 }
 /** For the speed test only. */
 export const forTests = { schedule: (now: number) => schedule(now), nextToWrite: (now: number) => nextToWrite(now) };
+
+// ---------- how each part is doing, for the Outreach page (owner, 8 Dec 2026) ----------
+const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.timezone() });
+function health(now = Date.now()): AgentHealth[] {
+  const s = outreachSettings();
+  const leads = all();
+  const day = Date.now() - 86400_000;
+  const recent = (by: AgentHealth["agent"]) => leads.flatMap((l) => (l.log ?? []).filter((x) => x.by === by && Date.parse(x.at) > day).map((x) => ({ id: l.id, name: l.name, stage: x.stage, why: x.why, at: x.at }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+  const failed = (re: RegExp) => events(undefined, 300).filter((e) => e.kind === "failed" && re.test(e.text) && Date.parse(e.at) > day).slice(0, 5).map((e) => ({ at: e.at, text: e.text }));
+  const pause = paused() ? "Studio is paused" : undefined;
+  // Finder
+  const d = leadDay();
+  const target = leadTarget();
+  const found = leads.filter((l) => l.source === "research" && dayOf(l.at) === today()).length;
+  const finder: AgentHealth = pause ? { agent: "Finder", state: "stopped", line: pause, recent: [], errors: [] }
+    : d.done ? { agent: "Finder", state: "waiting", line: found >= target ? `Today's ${target.toLocaleString()} new leads are found. It starts again tomorrow.` : `Read today's ${d.visits.toLocaleString()} websites and stopped for the day, with ${found.toLocaleString()} new leads.`, recent: [], errors: [] }
+    : d.restUntil && d.restUntil > now ? { agent: "Finder", state: "waiting", line: `Nothing new to read just now. Looks again at ${clock(d.restUntil)}.`, recent: [], errors: [] }
+    : { agent: "Finder", state: "working", line: `${searching ? "Reading websites now. " : ""}${found.toLocaleString()} new leads today from ${d.visits.toLocaleString()} websites read.`, recent: [], errors: [] };
+  finder.recent = recent("Finder");
+  finder.errors = failed(/^Looking for (?:new leads|business coaches) stopped early/);
+  // Checker
+  const waitingCheck = leads.filter((l) => l.stage === "found" && l.email).length;
+  const ready = leads.filter((l) => l.stage === "checked").length;
+  const checker: AgentHealth = { agent: "Checker", state: pause ? "stopped" : waitingCheck && (searching || !offWrite()) ? "working" : "waiting", line: pause ?? `${ready.toLocaleString()} checked and ready to write. ${waitingCheck.toLocaleString()} found and not checked yet.`, recent: recent("Checker"), errors: [] };
+  // Writer
+  const w = offWrite();
+  const busyOn = drafting ? get(drafting) : undefined;
+  const lastFail = leads.filter((l) => l.autoAt && Date.parse(l.autoAt) > day && /^Couldn't write or check/.test(l.warning ?? "")).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!)).slice(0, 5);
+  const writerH: AgentHealth = {
+    agent: "Writer",
+    state: w ? (/switched off|paused/.test(w) ? "stopped" : "waiting") : busyOn ? "working" : "waiting",
+    line: w ? `${w}.` : busyOn ? `On ${busyOn.name}${step ? `, ${step} now` : ""}.` : lastWait && lastWait.until > now ? `Waiting until ${clock(lastWait.until)}: ${plainWait(lastWait.why)}.` : `${idle?.why ?? "Nothing to write just now"}.`,
+    recent: recent("Writer"),
+    errors: [...lastFail.map((l) => ({ at: l.autoAt!, text: l.warning!, id: l.id, name: l.name })), ...failed(/^Automatic emails keep failing/)].slice(0, 5),
+  };
+  // Scheduler
+  const why = notSendingWhy(now);
+  const next = readyLeads().filter((l) => l.sendAt).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
+  const scheduler: AgentHealth = {
+    agent: "Scheduler",
+    state: !s.auto || /switched off|paused/.test(why ?? "") ? "stopped" : why && !/^Waiting for the next send time/.test(why) ? "waiting" : "working",
+    line: `${why ? `${why}.` : "Sending now."}${next && s.auto ? ` Next: ${next.name} at ${clock(Date.parse(next.sendAt!))}, your time.` : ""}`,
+    recent: recent("Scheduler"),
+    errors: failed(/^Automatic outreach stopped|couldn't send|bounce/i),
+  };
+  return [finder, checker, writerH, scheduler];
+}
+pipeline.health = () => health();
