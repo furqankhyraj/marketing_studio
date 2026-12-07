@@ -2,6 +2,7 @@
 // One lead at a time, ahead of time: read their website, write the email, have every claim compared with that text in a separate run,
 // then give it a send time in their office hours. At that time it is only sent (see "the day ahead" below).
 // Anything that doesn't pass waits for the owner in Approvals. Once a day it also completes the leads it has, and looks for new ones when few are left.
+import { promises as dnsp } from "node:dns";
 import { nanoid } from "nanoid";
 import { COACHES, type CompanyRun, type Lead } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -186,6 +187,7 @@ async function sendDue(now: number) {
   if (!l) return;
   const domain = mailDomain(l.email);
   if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
+  if (domain && !(await mailDns.takes(domain))) return void change(l.id, { ...NOT_READY, skip: NO_MAIL });
   await release({ ...l, readyAt: undefined, sendAt: undefined }, undefined, now);
 }
 let sendBusy = false;
@@ -395,10 +397,29 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   }
 }
 /** Writes and checks one lead's email for a sending day. It passes: ready, with a send time. It doesn't: held for the owner, as before. */
+export const NO_MAIL = "Its email address's domain doesn't take email, so it would bounce";
+/** Whether a domain takes email: its MX records, or an address record when it has none (RFC 5321). Only a clear "no" counts: a slow or failing lookup says yes. */
+export const mailDns = {
+  takes: async (domain: string): Promise<boolean> => {
+    try {
+      const mx = await dnsp.resolveMx(domain);
+      if (mx.some((m) => m.exchange && m.exchange !== ".")) return true;
+      if (mx.length) return false; // a "null MX": the domain says it takes no email
+    } catch (e: any) {
+      if (!["ENOTFOUND", "ENODATA"].includes(e?.code)) return true;
+    }
+    try {
+      return (await dnsp.resolve4(domain)).length > 0;
+    } catch (e: any) {
+      return !["ENOTFOUND", "ENODATA"].includes(e?.code);
+    }
+  },
+};
 async function write(l: Lead, day: string) {
   change(l.id, { autoAt: nowIso(), forDay: day, warning: undefined });
   const domain = mailDomain(l.email);
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
+  if (domain && !(await mailDns.takes(domain))) return void change(l.id, { skip: NO_MAIL }); // free, before any Claude run
   const r = await prepare(l);
   if ("skip" in r) return void change(l.id, { skip: r.skip });
   failed = 0;

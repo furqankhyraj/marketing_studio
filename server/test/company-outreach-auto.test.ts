@@ -36,6 +36,8 @@ const db = await import("../src/db.ts");
 const M = await import("../src/company/mailbox.ts");
 const O = await import("../src/company/outreach.ts");
 const A = await import("../src/company/outreach-auto.ts");
+const noMail = new Set<string>(); // made-up domains that take no email
+A.mailDns.takes = async (d) => !noMail.has(d); // no DNS in tests
 const S = await import("../src/company/lead-site.ts");
 const P = await import("../src/company/lead-source.ts");
 const { net } = await import("../src/web/read.ts");
@@ -549,6 +551,25 @@ test("an answer to our outreach goes out by itself when every check passes, and 
   assert.equal(sent("info@txanswer.example"), 0);
   assert.ok(await waits("info@txanswer.example"));
   write();
+});
+
+test("a lead whose email domain takes no email is skipped before anything is written, and so is a booked one before it goes", async () => {
+  mock.timers.setTime(Date.parse("2027-01-11T15:00:00Z"));
+  write();
+  facts();
+  on({ autoLimit: 20 });
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  noMail.add("deadmail.example");
+  let asked = 0;
+  const old = api.mail;
+  api.mail = (p) => (asked++, old!(p));
+  const id = lead("Deadmail Eyes");
+  await go();
+  api.mail = old;
+  assert.equal(O.get(id).skip, A.NO_MAIL);
+  assert.equal(asked, 0); // no Claude run was spent on it
+  noMail.clear();
+  O.saveOutreach({ auto: false });
 });
 
 test("the owner's rule: anything to or about banks, fintech, Finastra or T24 waits for them, even a first email that passed", async () => {
