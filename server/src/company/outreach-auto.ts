@@ -22,7 +22,8 @@ import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
-import { claims, email, judge, offers, writeParts } from "./outreach-write.ts";
+import { claims, email, judge, openingsToday, writeParts } from "./outreach-write.ts";
+import { match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
@@ -34,6 +35,22 @@ const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
 writer.prepare = (l) => prepare(l, true); // the owner's "Draft email" gets the same website read, fact check and wording check
+/** Emails written before the offer was matched to each lead's website (owner, 8 Dec 2026: "haan filhal rok do"): written again by the
+ *  new writer before any can go out. Booked or held ones only; sent, approved, edited and the owner's own drafts stay as they are. Runs once. */
+export function rewriteOldStyle(): number {
+  if (db.getSetting("outreachRewroteOld")) return 0;
+  let n = 0;
+  for (const l of all()) {
+    if (l.pitch || bookIdea(l) || l.edited || l.sentAt || l.follow || !l.body) continue;
+    if (!(l.state === "new" || (l.state === "drafted" && l.heldAt))) continue;
+    put({ ...l, state: "new", tries: 0, ...Object.fromEntries(["hook", "subject", "body", "warning", "heldAt", "heldWhy", "autoAt", "proof", "auto", "approved", "readyAt", "sendAt", "forDay"].map((k) => [k, undefined])) });
+    n++;
+  }
+  db.setSetting("outreachRewroteOld", nowIso());
+  if (n) say(undefined, WHO, `${n === 1 ? "1 email" : `${n} emails`} written before the offers were matched to each business will be rewritten, each with an offer that fits it`, "info", "/company/outreach");
+  return n;
+}
+rewriteOldStyle();
 usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok);
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
@@ -425,7 +442,7 @@ export function shortfall(now: number) {
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
-export async function prepare(l: Lead, mine = false): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string; machine?: boolean }> {
+export async function prepare(l: Lead, mine = false): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof" | "signals" | "pitch">; why?: string; first?: string; machine?: boolean }> {
   let site: Site | undefined;
   let why: string | undefined;
   if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
@@ -433,7 +450,6 @@ export async function prepare(l: Lead, mine = false): Promise<{ skip: string } |
     at("reading their website");
     site = await readSite(l.website);
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
-    if (site.chat && offers(l).some((o) => CHATTY.test(o))) return { skip: site.chat === "a chat widget" ? "Their website already has a chat widget that does what you'd be offering" : `Their website already has a chat tool (${site.chat}) that does what you'd be offering` };
     if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
     else if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
     else if (!fitsTrade(site.text, l.trade)) why = `Too little of their website could be read to tell it's a ${l.trade} business`;
@@ -448,13 +464,20 @@ export async function prepare(l: Lead, mine = false): Promise<{ skip: string } |
   }
   at("writing the email");
   if (why) return { w: await compose(l), why };
+  // the one service their website's code justifies, and the notes the writer may quote and the fact check verifies (owner, 8 Dec 2026)
+  const signals = site!.signals ?? noSignals();
+  const leads = all();
+  const pitch = match(l, signals, site!.chat, usedToday(leads, today()));
+  const page = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site!.chat)}`;
+  const taken = openingsToday(leads, today());
+  const lx = { ...l, offer: pitch.offer };
   let first: string | undefined;
-  for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
+  for (let n = 0, last: Parameters<typeof writeParts>[3]; ; n++) {
     at(n ? "writing the email again" : "writing the email");
-    const p = await writeParts(l, text!, last);
+    const p = await writeParts(lx, page, pitch, last, taken);
     at("checking the facts");
-    const r = judge(p, await check(l, claims(p), text!, mine), text!, l.name);
-    const w = email(r.parts, l.name, text!, l);
+    const r = judge(p, await check(lx, claims(p), page, mine), page, l.name);
+    const w = { ...email(r.parts, l.name, page, l), signals, pitch };
     at("checking the wording");
     const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => mine || !off()); // the owner's own request isn't stopped by automatic sending being off
     const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
@@ -606,9 +629,9 @@ export async function research() {
       const fresh: Lead[] = [];
       for (const p of await places.read(countries[round % countries.length], trades)) {
         const domain = ownDomain(p.website);
-        const offer = usualOffer(list, p.trade);
+        const offer = usualOffer(list, p.trade) || "Chosen when the email is written, from what their website shows"; // match() picks the one service at writing time
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };
-        if (!domain || !offer || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || readLately(domain)) continue;
+        if (!domain || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || readLately(domain)) continue;
         businessKeys(draft).forEach((k) => seen.add(k));
         fresh.push(draft);
       }

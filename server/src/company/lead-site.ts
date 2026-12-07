@@ -3,8 +3,10 @@
 import * as cheerio from "cheerio";
 import { htmlToText } from "../answer-core.ts";
 import { politeGet } from "../web/read.ts";
+import type { Signals } from "../../../shared/company.ts";
+import { noSignals, scan } from "./outreach-match.ts";
 
-export interface Site { text: string; emails: string[]; noSales: boolean; chat?: string } // chat: the chat assistant their pages run, if Studio knows it
+export interface Site { text: string; emails: string[]; noSales: boolean; chat?: string; signals?: Signals } // chat: the chat assistant their pages run, if Studio knows it
 const PAGES = 4;
 const SHARED = /(?:^|\.)(?:facebook|instagram|linkedin|twitter|x|yell|yelp|linktr|google|wixsite|weebly|blogspot|wordpress|squarespace|godaddysites|business|nhs|tripadvisor|booksy|fresha)\.(?:com|ee|site|uk|co\.uk)$/;
 const FREE = /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|btinternet|btconnect|sky|talktalk|virginmedia|ntlworld|protonmail|proton|gmx|comcast|att|sbcglobal|verizon|cox|bellsouth|charter)\./;
@@ -32,6 +34,7 @@ export async function readSite(website: string): Promise<Site> {
   const todo = [start];
   const seen = new Set<string>();
   let chat: string | undefined;
+  const signals = noSignals();
   for (let n = 0; todo.length && n < PAGES; n++) {
     const url = todo.shift()!;
     seen.add(url);
@@ -48,6 +51,7 @@ export async function readSite(website: string): Promise<Site> {
     }
     if (!/html/i.test(r.type || "text/html")) continue;
     const $ = cheerio.load(r.body);
+    scan(signals, r.body, $, r.url);
     chat ??= chatOn($("script[src],iframe[src]").toArray().map((x) => $(x).attr("src") ?? "").join(" ") + " " + $("script:not([src])").text().slice(0, 200_000));
     $("script,style,noscript,svg,template").remove();
     for (const a of $("a[href]").toArray()) {
@@ -77,6 +81,7 @@ export async function readSite(website: string): Promise<Site> {
     text,
     emails: [...emails].filter((e) => ROLE.test(e.split("@")[0]) && mailDomain(e) === domain),
     ...(chat ? { chat } : {}),
+    signals: { ...signals, ...(chat ? { chat } : {}) },
     noSales: /\bunsolicited (?:sales |marketing |commercial )?(?:e-?mails?|mail|contact|approaches|calls)|\bno (?:sales|marketing|cold)[ -](?:e-?mails?|calls)|(?:do not|don['’]t) (?:send|accept) (?:us )?(?:sales|marketing)/i.test(text),
   };
 }

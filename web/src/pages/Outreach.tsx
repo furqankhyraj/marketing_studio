@@ -7,7 +7,7 @@ import { request } from "../lib/api";
 import { fmtDateTime, fmtTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachQueue, type OutreachSettings, type OutreachView, type UkManual } from "../../../shared/company.ts";
+import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachQueue, type OutreachSettings, type OutreachView, type Signals, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -307,6 +307,15 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
   );
 }
 
+/** What Studio saw in their website's code, in one line. */
+function seen(s: Signals): string {
+  const has = [s.platform && `runs on ${s.platform}`, s.instagram && "links to Instagram", s.facebook && "links to Facebook", s.tiktok && "links to TikTok", s.pixel && "has the Meta pixel", s.analytics && `runs ${s.analytics}`, s.chat && `has a chat tool (${s.chat})`, s.booking && `takes bookings through ${s.booking}`, s.reviews && `shows reviews (${s.reviews})`, s.newsletter && "has an email signup", s.blog && "has a blog", s.contactForm && "has a contact form"].filter(Boolean);
+  const lacks = [s.https === false && "doesn't use a secure connection (https)", s.viewport === false && "isn't set up for phones", s.description === false && "has no search-result description"].filter(Boolean) as string[];
+  const old = s.copyright && s.copyright <= new Date().getFullYear() - 2 ? ` The footer still says © ${s.copyright}.` : "";
+  const and = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(", ")} and ${x.at(-1)}` : x[0]);
+  const pages = s.pages === 1 ? "the one page" : `the ${s.pages} pages`;
+  return `${has.length ? `On ${pages} Studio read, their website ${and(has as string[])}.` : `Studio found none of the usual tools on ${pages} it read: no social links, pixel, analytics, chat, booking, signup or blog.`}${lacks.length ? ` It ${and(lacks)}.` : ""}${old}`;
+}
 function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void; changed: () => Promise<void> }) {
   const { toast, fail } = useToast();
   const { data: l, setData, error, reload } = useApi(() => request<LeadDetail>("GET", `${API}/${id}`), [id], { poll: (d) => (d?.want || d?.state === "approved" ? 5000 : false) });
@@ -336,7 +345,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
   const ready = l.state === "new" && !!l.readyAt && !!l.text; // written and checked, waiting for its send time
   const facts: [string, ReactNode][] = [
     ["Trade", l.trade], ["Place", [l.city, l.country].filter(Boolean).join(", ")], ["Phone", l.phone], ["Email", !open && l.email], ["Company", !open && l.company],
-    ["Found by an automatic check", l.found], ["We could offer", l.offer],
+    ["Found by an automatic check", l.found], ["We could offer", !l.pitch && l.offer],
     ["Website", l.website && <a href={l.website} target="_blank" rel="noreferrer" className="break-all underline">{l.website}</a>],
     ["Job page", l.jobs && <a href={l.jobs} target="_blank" rel="noreferrer" className="break-all underline">{l.jobs}</a>],
   ];
@@ -375,6 +384,13 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
             <Button disabled={!!busy || l.want} onClick={() => setEdit({ subject: "", body: "" })}>Write it yourself</Button>
           </div>
         ) : l.sentText && <section><h3 className="font-semibold">Sent {l.sentAt && fmtDateTime(l.sentAt)}</h3><Plain>{l.sentText}</Plain></section>}
+        {l.pitch && (
+          <section>
+            <h3 className="font-semibold">{l.pitch.kind === "partner" ? "Partner offer" : "Offer chosen"}: {l.pitch.offer.replace(/\byour\b/, "their")}</h3>
+            {l.signals && <p className="text-zinc-500">{seen(l.signals)}</p>}
+            <p className="mt-1">Why: {l.pitch.why}.</p>
+          </section>
+        )}
         {l.first && <section><h3 className="font-semibold">First email, sent {fmtDateTime(l.first.sentAt)}</h3><Plain>{l.first.sentText}</Plain></section>}
         {open && !l.follow && (
           <section className="space-y-4">

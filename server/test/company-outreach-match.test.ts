@@ -1,0 +1,96 @@
+// Which one service a lead is offered: read from their website's code, matched to what the agency delivers. Made-up test pages.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as cheerio from "cheerio";
+import type { Lead, Signals } from "../../shared/company.ts";
+import { ANGLES, industryOf, match, noSignals, notes, scan, SERVICES, usedToday } from "../src/company/outreach-match.ts";
+
+const read = (...pages: string[]) => {
+  const s = noSignals();
+  for (const html of pages) scan(s, html, cheerio.load(html));
+  return s;
+};
+const SHOP = `<html><head><meta name="viewport" content="width=device-width"><script src="https://cdn.shopify.com/s/files/test.js"></script></head><body><a href="https://www.instagram.com/test.data.shop/">Instagram</a><a href="https://www.facebook.com/sharer/sharer.php?u=x">Share</a></body></html>`;
+
+test("signals: the platform, social profiles, pixel, booking, reviews, signup and blog come from the page code", () => {
+  const shop = read(SHOP);
+  assert.deepEqual([shop.platform, shop.instagram, shop.facebook, shop.pixel, shop.reviews, shop.newsletter], ["Shopify", "https://www.instagram.com/test.data.shop", undefined, undefined, undefined, undefined]); // a share button isn't their page
+  const salon = read(
+    `<html><body><script>fbq('init', '000');</script><a href="https://calendly.com/test-data">Book</a><a href="/blog/">Blog</a></body></html>`,
+    `<html><body><form><input type="email"><button>Subscribe to our newsletter</button></form><a href="https://facebook.com/TestDataSalon">fb</a></body></html>`,
+  );
+  assert.deepEqual([salon.pages, salon.pixel, salon.booking, salon.blog, salon.newsletter, salon.facebook], [2, true, "Calendly", true, "an email signup form", "https://facebook.com/TestDataSalon"]);
+  assert.equal(read(`<html><body><script src="https://cdn.judge.me/test.js"></script></body></html>`).reviews, "Judge.me");
+});
+
+test("notes say only what was seen, and what wasn't seen is said as not found on the pages read", () => {
+  const n = notes({ ...read(SHOP), pages: 3 });
+  assert.match(n, /The website runs on Shopify\./);
+  assert.match(n, /The website links to their Instagram\./);
+  assert.match(n, /The Meta pixel isn't on the 3 pages Studio read\./);
+  assert.match(n, /No reviews widget was found on the 3 pages Studio read\./);
+  assert.doesNotMatch(notes(read("<html><body></body></html>")), /reviews/); // not a shop: reviews aren't mentioned
+});
+
+test("the offer follows the signals: chat or booking only when the site has neither, and close calls rotate", () => {
+  const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
+  const bare: Signals = { ...noSignals(), pages: 2 };
+  assert.equal(match(l("clothing store"), read(SHOP), undefined).service, "meta_ads"); // a store without the pixel
+  assert.equal(match(l("clothing store"), { ...read(SHOP), pixel: true }, undefined).service, "shopify"); // pixel there, no reviews
+  assert.equal(match(l("dentist"), bare, undefined).service, "social"); // no social links at all
+  const withChat = match(l("dentist"), { ...bare, instagram: "https://www.instagram.com/test" }, "Tidio");
+  assert.notEqual(withChat.service, "chat_booking");
+  const booked = match(l("hair salon"), { ...bare, instagram: "https://www.instagram.com/test", booking: "Fresha" }, undefined);
+  assert.notEqual(booked.service, "chat_booking");
+  assert.equal(match(l("software startup"), bare, undefined).service, "automation");
+  // close calls go to the service used least today
+  const s: Signals = { ...bare, instagram: "https://www.instagram.com/test" };
+  const first = match(l("dentist"), s, undefined);
+  const used = usedToday([{ pitch: first, autoAt: "2026-12-08T10:00:00Z" } as Lead, { pitch: first, autoAt: "2026-12-08T11:00:00Z" } as Lead], "2026-12-08");
+  assert.notEqual(match(l("dentist"), s, undefined, used).service, first.service);
+  // every pitch says why, names a real service and an angle for it
+  for (const p of [first, withChat, booked]) {
+    assert.ok(p.why.length > 10 && SERVICES[p.service].offer === p.offer);
+    assert.ok(ANGLES.find((a) => a.id === p.angle)!.services.includes(p.service));
+  }
+});
+
+test("industries and angles: every service has an angle for any industry, and banks or fintech aren't a startup", () => {
+  assert.deepEqual(["Hair salon", "Family dentist", "Optician", "Plumber", "Pizza restaurant", "Marketing agency", "Animal charity", "SaaS startup"].map((t) => industryOf(t)), ["salon", "dental", "clinic", "trades", "restaurant", "agency", "charity", "startup"]);
+  assert.equal(industryOf("Fintech lender"), "other");
+  for (const sv of Object.keys(SERVICES)) assert.ok(ANGLES.some((a) => a.industry === "any" && a.services.includes(sv as never)), sv);
+  assert.equal(new Set(ANGLES.map((a) => a.id)).size, ANGLES.length);
+  for (const a of ANGLES) assert.doesNotMatch(a.idea, /\d|\byour?\b/i, a.id); // general points, never about them, no numbers
+});
+
+test("website health: no https, no phone setup, an old footer, no analytics and no search details lead to the matching offer", () => {
+  const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
+  const home = `<html><head><title>Test Data Plumbing</title></head><body><h1>Test Data Plumbing</h1><footer>© 2019 Test Data Plumbing</footer></body></html>`;
+  const s = noSignals();
+  scan(s, home, cheerio.load(home), "http://plumbing.example/");
+  assert.deepEqual([s.https, s.viewport, s.title, s.description, s.h1, s.copyright, s.analytics, s.schema], [false, false, true, false, true, 2019, undefined, undefined]);
+  assert.equal(match(l("plumber"), s, undefined).service, "website");
+  assert.match(notes(s), /doesn't load over https[\s\S]*no viewport tag[\s\S]*no meta description[\s\S]*copyright year on the website is 2019/);
+  const fine = noSignals();
+  const good = `<html><head><meta name="viewport" content="width=device-width"><meta name="description" content="Test data"><script async src="https://www.googletagmanager.com/gtag/js?id=G-TEST0000"></script><script type="application/ld+json">{"@context":"https://schema.org","@type":"Plumber"}</script></head><body><form><textarea></textarea></form><footer>© ${new Date().getFullYear()}</footer></body></html>`;
+  scan(fine, good, cheerio.load(good), "https://plumbing.example/");
+  assert.deepEqual([fine.https, fine.viewport, fine.description, fine.analytics, fine.schema, fine.contactForm], [true, true, true, "Google Analytics", true, true]);
+  assert.notEqual(match(l("plumber"), fine, undefined).service, "website");
+  const noSearch = { ...fine, schema: undefined, description: false, instagram: "https://www.instagram.com/test" };
+  assert.equal(match(l("dentist"), noSearch, undefined).service, "local_seo");
+});
+
+test("firms that sell what we sell get a partner offer; HR, payroll and accounting firms get only what fits their own growth", () => {
+  const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
+  const s: Signals = { ...noSignals(), pages: 2, viewport: true, https: true, instagram: "https://www.instagram.com/test" };
+  const mk = match(l("Social media marketing agency"), s, undefined);
+  assert.deepEqual([mk.service, mk.kind], ["white_label", "partner"]);
+  const web = match(l("Web design and development"), s, undefined);
+  assert.deepEqual([web.service, web.kind], ["ai_partner", "partner"]);
+  const acct = match(l("Payroll and bookkeeping services"), s, undefined);
+  assert.equal(acct.industry, "finance");
+  assert.equal(acct.kind, "customer");
+  assert.ok(!["automation", "chat_booking", "white_label", "ai_partner"].includes(acct.service), acct.service);
+  assert.equal(industryOf("Travel agency"), "other"); // an agency that doesn't sell what we sell
+  assert.equal(industryOf("Payment processing platform"), "other"); // fintech stays out
+});

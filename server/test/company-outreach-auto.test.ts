@@ -39,6 +39,8 @@ const A = await import("../src/company/outreach-auto.ts");
 const noMail = new Set<string>(); // made-up domains that take no email
 A.mailDns.takes = async (d) => (noMail.has(d) ? "no" : "yes"); // no DNS in tests
 const S = await import("../src/company/lead-site.ts");
+const W = await import("../src/company/outreach-write.ts");
+W.rules.oneOpening = false; // the stand-in writes the same opening every time; its own test switches the rule on
 const P = await import("../src/company/lead-source.ts");
 const { net } = await import("../src/web/read.ts");
 const { events } = await import("../src/company/store.ts");
@@ -63,7 +65,7 @@ net.get = async (url, o) => {
   const page = sites[key] ?? 404;
   return { url, type: "text/html", status: typeof page === "number" ? page : 200, body: typeof page === "number" ? "" : page };
 };
-const page = (name: string, more = "") => `<html><body><h1>${name}</h1><p>We offer children’s eye tests every Saturday.</p><p>${FILL}</p><footer>${more}</footer></body></html>`;
+const page = (name: string, more = "") => `<html><head><meta name="viewport" content="width=device-width"><meta name="description" content="Test data"></head><body><h1>${name}</h1><p>We offer children’s eye tests every Saturday.</p><p>${FILL}</p><footer>${more}</footer></body></html>`;
 
 const add = (x: object) => {
   const l = { id: `t${O.all().length}`, state: "new" as const, at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "optical", city: "Testville", phone: "", company: "", found: "", offer: "Website chat", jobs: "", name: "", website: "", email: "", ...x } as any;
@@ -84,7 +86,7 @@ const go = async (minutes = 6) => {
   await O.outreachTick();
   await A.autoNext();
 };
-const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", offer: "Website chat", line: "We can add a website chat that answers common questions.", ask: "Shall I show you how it would look?", subject: "Chat for parents" };
+const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", problem: "Parents often have questions about a first eye test before they book.", line: "We can add a website chat that answers common questions.", ask: "Shall I show you how it would look?", subject: "Chat for parents" };
 const write = (x: object = {}) => (api.mail = (p) => (/^You draft|Draft the first email/m.test(p) ? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would a website chat help?" } : { ...GOOD, ...x }));
 const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
@@ -396,15 +398,15 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   };
   const good = await sent("Amber Eyes");
   assert.equal(good.subject, "Chat for parents");
-  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\. We can add a website chat that answers common questions\.\n\nShall I show you how it would look\?$/);
+  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\. Parents often have questions about a first eye test before they book\.\n\nWe can add a website chat that answers common questions\.\n\nShall I show you how it would look\?$/);
   assert.match(good.proof!, /every Saturday/);
-  facts({ aboutThem: "yes", quote: "" }, 2); // the checker takes our sentence for a claim about them: code made sure it isn't
-  assert.match((await sent("Beryl Eyes")).body!, / We can add a website chat that answers common questions\.\n\n/);
-  facts({ aboutThem: "yes", quote: "" }, 4);
-  assert.match((await sent("Coral Eyes")).subject!, /^(Website chat\?|Idea: website chat)$/);
+  facts({ aboutThem: "yes", quote: "" }, 3); // the checker takes our sentence for a claim about them: code made sure it isn't
+  assert.match((await sent("Beryl Eyes")).body!, /\n\nWe can add a website chat that answers common questions\.\n\n/);
+  facts({ aboutThem: "yes", quote: "" }, 5);
+  assert.match((await sent("Coral Eyes")).subject!, /^Social media management\??$/); // the service their website's signals justify
   facts();
   write({ subject: "URGENT: your booking" });
-  assert.match((await sent("Denim Eyes")).subject!, /ebsite chat/);
+  assert.match((await sent("Denim Eyes")).subject!, /ocial media management/);
   // a line that says anything about them is never used: the writer must try again
   let n = 0;
   api.mail = (p) => ({ ...GOOD, line: n++ ? GOOD.line : "We can answer your patients." });
@@ -432,10 +434,10 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   assert.deepEqual([O.get(robot).state, O.get(robot).heldAt, O.get(robot).skip], ["new", undefined, A.DROPPED]); // never in the owner's approvals
   assert.equal(tries, 2); // the first version and one rewrite
   api.human = undefined;
-  write({ offer: "Free glasses" }); // never anything that isn't on the list
+  write({ offer: "Free glasses" }); // the writer can't choose the service: the signals did (outreach-match.ts)
   const id = lead("Ebony Eyes");
   await go();
-  assert.match(O.get(id).warning!, /Copy the offer exactly/);
+  assert.match(O.get(id).warning!, /offer isn't a known field/);
   O.change(id, { skip: "Test data", tries: 0 });
   mock.timers.tick(11 * 60_000);
   write();
@@ -1028,15 +1030,16 @@ test("the daily email counts US leads ready to email by time zone", () => {
   for (const id of ids) O.change(id, { skip: "Test data: done" });
 });
 
-test("a name that only says what and where, or a website that already runs a chat assistant, is dropped with the reason", async () => {
+test("a name that only says what and where is dropped with the reason, and a website that already runs a chat assistant is never offered chat", async () => {
   assert.deepEqual(["Dentist in Oregon", "Dental Clinic", "Emergency Dentist Near Me", "Portland Family Dental", "Smile Bright Dental"].map((n) => S.genericName(n, "Portland", "OR")), [true, true, true, false, false]);
   on({ autoLimit: 20 });
   const plain = lead("Dentist in Oregon", { region: "OR", city: "Salem" });
   sites["chatty.example"] = page("Chatty Eyes", '<script src="https://code.tidio.co/test-data.js"></script>');
-  const chatty = lead("Chatty Eyes"); // offered a website chat, and already has one
+  const chatty = lead("Chatty Eyes"); // offered a website chat on the imported list, and already has one
   for (let i = 0; i < 12 && [plain, chatty].some((id) => !O.get(id).skip && O.get(id).state === "new" && !O.get(id).readyAt); i++) await go();
   assert.equal(O.get(plain).skip, A.generic("Dentist in Oregon"));
-  assert.match(O.get(chatty).skip!, /already has a chat tool \(Tidio\) that does what you'd be offering/);
+  assert.equal(O.get(chatty).signals?.chat, "Tidio");
+  assert.ok(O.get(chatty).pitch && O.get(chatty).pitch!.service !== "chat_booking"); // the signals pick another service (owner, 8 Dec 2026)
   assert.equal((await S.readSite("https://chatty.example")).chat, "Tidio");
   O.saveOutreach({ auto: false });
 });
@@ -1072,4 +1075,44 @@ test("the owner can read a written email before its send time, hold it, change i
   assert.ok(api.requests.slice(checks).some((r) => /did not write it/.test(r.system)));
   assert.ok(O.get(mine).proof);
   await Ap.reject("outreach", mine, "owner");
+});
+
+test("no two emails written on one day open with the same line, and the timeline keeps the signals and why that service was offered", async () => {
+  mock.timers.setTime(Date.parse("2026-12-29T15:00:00Z"));
+  on({ autoLimit: 20 });
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  W.rules.oneOpening = true;
+  write();
+  facts();
+  const one = lead("Opal Eyes");
+  for (let i = 0; i < 3 && !O.get(one).readyAt && O.get(one).state === "new"; i++) await go();
+  assert.ok(O.get(one).readyAt || O.get(one).state === "sent", O.get(one).warning);
+  assert.deepEqual([O.get(one).pitch?.service, O.get(one).signals?.pages], ["social", 1]); // no social links on its page
+  assert.match(O.get(one).pitch!.why, /doesn't link to any social media/);
+  const two = lead("Onyx Eyes");
+  await go();
+  assert.match(O.get(two).warning ?? "", /opens with the same line/);
+  write({ fact: "Your eye tests for children are on Saturdays." });
+  O.change(two, { autoAt: undefined, warning: undefined });
+  for (let i = 0; i < 3 && !O.get(two).readyAt && O.get(two).state === "new"; i++) await go(11);
+  assert.ok(O.get(two).readyAt || O.get(two).state === "sent", O.get(two).warning);
+  W.rules.oneOpening = false;
+  write();
+  O.saveOutreach({ auto: false });
+});
+
+test("emails written the old way, booked or held, are written again before they can go out; sent, edited and owner drafts stay", async () => {
+  O.saveOutreach({ auto: false });
+  const t = new Date().toISOString();
+  const booked = lead("Rewrite Booked Eyes", { readyAt: t, sendAt: t, forDay: t.slice(0, 10), subject: "Test data", body: "Test data: old style" });
+  const held = lead("Rewrite Held Eyes", { state: "drafted", heldAt: t, heldWhy: "Test data", subject: "Test data", body: "Test data: old style" });
+  const edited = lead("Rewrite Edited Eyes", { state: "drafted", heldAt: t, edited: true, subject: "Test data", body: "Test data: the owner's words" });
+  const fresh = lead("Rewrite New Eyes", { readyAt: t, sendAt: t, subject: "Test data", body: "Test data: new style", pitch: { service: "social", offer: "Social media management", why: "Test data", industry: "clinic", angle: "any-social", kind: "customer" } });
+  db.setSetting("outreachRewroteOld", undefined);
+  assert.ok(A.rewriteOldStyle() >= 2); // with any written by earlier tests
+  for (const id of [booked, held]) assert.deepEqual([O.get(id).state, O.get(id).readyAt, O.get(id).sendAt, O.get(id).body, O.get(id).heldAt], ["new", undefined, undefined, undefined, undefined]);
+  assert.equal(O.get(edited).body, "Test data: the owner's words");
+  assert.ok(O.get(fresh).readyAt);
+  assert.equal(A.rewriteOldStyle(), 0); // once
+  for (const id of [booked, held, edited, fresh]) O.change(id, { skip: "Test data" });
 });

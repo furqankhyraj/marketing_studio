@@ -227,6 +227,8 @@ export interface Lead {
   want?: boolean;               // the owner asked for a draft
   edited?: boolean;             // the owner changed the email
   hook?: Hook;                  // the subject's style, while it is as drafted
+  signals?: Signals;            // what Studio saw in their website's code when it last wrote to them
+  pitch?: Pitch;                // the one offer those signals justified, and why: the timeline shows it
   tries?: number;
   subject?: string;
   body?: string;
@@ -255,6 +257,35 @@ export interface Lead {
 /** Leads of this type get an e-book idea. Ticked in Outreach → Sending, Studio also finds them itself. */
 export const COACHES = "Business coach";
 export type Hook = "question" | "idea" | "local" | "customer";
+/** What a lead's website code shows, read with its pages. Absent fields: not seen on the pages Studio read. */
+export interface Signals {
+  at: string;
+  pages: number;                // how many of their pages Studio read
+  platform?: "Shopify" | "WooCommerce" | "Wix" | "Squarespace" | "WordPress";
+  instagram?: string;           // the profile their site links to
+  facebook?: string;
+  tiktok?: string;
+  pixel?: boolean;              // the Meta pixel runs on their pages
+  chat?: string;                // a chat assistant, like Tidio
+  booking?: string;             // an online booking tool, like Calendly
+  reviews?: string;             // a reviews widget, like Judge.me
+  blog?: boolean;               // a blog or news section
+  newsletter?: string;          // an email signup, like Klaviyo
+  // website health, from their home page's code
+  https?: boolean;              // it ended up on an https address
+  viewport?: boolean;           // set up for phone screens
+  title?: boolean;              // a page title
+  description?: boolean;        // a meta description for search results
+  h1?: boolean;                 // a main heading
+  schema?: boolean;             // business details marked up for search engines (schema.org)
+  copyright?: number;           // the newest year in a copyright line
+  contactForm?: boolean;        // a form to get in touch, on any page read
+  analytics?: string;           // Google Analytics or Tag Manager
+  popup?: string;               // a signup or abandoned-cart popup tool, like Privy
+}
+export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner";
+export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
+export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner" }
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings {
   address: string;
