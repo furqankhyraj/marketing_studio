@@ -95,6 +95,12 @@ let wait = 0; // Claude can't be used before then (a usage limit, the budget or 
 let failed = 0; // leads in a row that Studio couldn't write to or check
 let drafting: string | undefined; // the lead being written now
 let lastWait: { why: string; until: number } | undefined;
+// a usage limit Claude reported before a restart still holds: no run is wasted finding that out again
+try {
+  const l = JSON.parse(db.getSetting("claudeLimit") ?? "null");
+  const until = l?.until ? Date.parse(l.until) : 0;
+  if (until > Date.now()) (wait = until + 60_000), (lastWait = { why: "Your Claude subscription has reached its usage limit", until: wait });
+} catch {}
 const NOT_READY = { readyAt: undefined, sendAt: undefined, forDay: undefined, subject: undefined, body: undefined, hook: undefined, proof: undefined };
 const hourThere = (now: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: db.getSettings().timezone, hour: "2-digit", hourCycle: "h23" }).format(now));
 const dayAt = (t: number) => dayOf(new Date(t).toISOString());

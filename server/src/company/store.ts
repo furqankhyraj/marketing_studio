@@ -26,6 +26,7 @@ try {
 try {
   sql.exec("ALTER TABLE company_spend ADD COLUMN at TEXT"); // when it was spent: older rows have none
 } catch {}
+sql.exec("UPDATE company_spend SET what = 'Sorting and answering email' WHERE what = 'Writing replies'"); // the old label: most of it sorted incoming mail
 const LABELS: [RegExp, string][] = [
   [/outreach-(?:write|books)|outreach\.ts/, "Writing outreach emails"], [/outreach-auto/, "Checking outreach facts"], [/human-check/, "Checking how emails read"],
   [/mailbox/, "Sorting and answering email"], [/outreach-coaches/, "Finding coaches"], [/ebook/, "E-books"], [/social|queue/, "Social media posts"],
