@@ -398,7 +398,7 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   assert.match(O.get(dusk).sentText!, /We can add a website chat/);
   assert.equal(n, 2);
   write();
-  // the human-feel check: a draft that reads as machine-written goes back to the writer with the auditor's notes, up to 3 times; then it's dropped, not held
+  // the human-feel check: a draft that reads as machine-written goes back to the writer with the auditor's notes once; then it's dropped, not held
   const tell = (p: string) => ({ verdict: "machine", tells: [{ quote: "every Saturday", why: "Test data: sounds like a template" }, { quote: "not in the email", why: "Test data: a guess" }] });
   let human = 0;
   api.human = (p) => (human++ ? { verdict: "person", tells: [] } : tell(p));
@@ -412,7 +412,7 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   await go();
   api.mail = asked;
   assert.deepEqual([O.get(robot).state, O.get(robot).heldAt, O.get(robot).skip], ["new", undefined, A.DROPPED]); // never in the owner's approvals
-  assert.equal(tries, 4); // the first version and 3 rewrites
+  assert.equal(tries, 2); // the first version and one rewrite
   api.human = undefined;
   write({ offer: "Free glasses" }); // never anything that isn't on the list
   const id = lead("Ebony Eyes");
@@ -451,7 +451,7 @@ test("rules: companies, domains and time zones", () => {
   assert.equal(at("2026-12-02T16:00:00Z", "UK"), false);
 });
 
-test("an email that fails the check is written again with the reason, at most twice; waiting drafts can go back in the queue", async () => {
+test("an email that fails the check is written again with the reason, once; waiting drafts can go back in the queue", async () => {
   mock.timers.setTime(Date.parse("2026-12-21T15:00:00Z"));
   on({ autoLimit: 20 });
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
@@ -479,7 +479,7 @@ test("an email that fails the check is written again with the reason, at most tw
   check(99);
   await go();
   assert.equal(O.get(held).state, "drafted");
-  assert.equal(asked.length, 3);
+  assert.equal(asked.length, 2);
   const edited = lead("Edited Eyes");
   O.changeLead(edited, { subject: "Test data", body: "Test data" });
   const n = O.redoDrafts();
@@ -558,6 +558,8 @@ test("the owner's rule: anything to or about banks, fintech, Finastra or T24 wai
   for (const t of ["We know Finastra well", "Temenos T24 upgrades", "a fintech startup", "core banking", "for banks"]) assert.ok(ownerOnly({ to: "a@b.example", texts: [t] }), t);
   for (const t of ["Closed on the bank holiday", "Eye tests for children", "a riverbank view", "You can pay by bank transfer", "Our bank details are below"]) assert.equal(ownerOnly({ to: "a@b.example", texts: [t] }), undefined, t);
   mock.timers.setTime(Date.parse("2027-01-12T15:00:00Z"));
+  write(); // the writer and checker as at the start: the test before left its reply stand-in
+  facts();
   on({ autoLimit: 20 });
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
   const id = lead("Wxfirst Eyes", { email: "info@wxfirstbank.example" });

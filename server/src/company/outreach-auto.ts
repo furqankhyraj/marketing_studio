@@ -27,13 +27,12 @@ const WHO = "Outreach";
 const READY_DAYS = 10; // research keeps this many days of sending ready, at the owner's daily number
 const few = () => Math.max(50, outreachSettings().autoLimit * READY_DAYS); // fewer usable leads than this: look for more
 const VISITS = 1500; // websites a day, for research: 100 emails a day need a lot of new leads
-const REWRITES = 2; // after the first version fails the fact check
-const HUMAN_REWRITES = 3; // after the auditor finds it reads as machine-written: then it's dropped, not held (owner, 7 Dec 2026)
-export const DROPPED = "Its email still read as machine-written after 3 rewrites, so Studio moved on to the next lead";
+const REWRITES = 1; // one more try after the fact check or the auditor refuses it, so Claude's limit isn't spent on one lead (7 Dec 2026)
+export const DROPPED = "Its email still read as machine-written after a rewrite, so Studio moved on to the next lead"; // dropped, not held (owner, 7 Dec 2026)
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
-usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l);
+usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
 const forOwnerWhy = (l: Lead): string | undefined => ownerRule(l) ?? (outreachSettings().autoTrades.includes(l.trade) ? undefined : `${l.trade} isn't on your list of trades for automatic emails`);
 export const forOwner = (l: Lead): boolean =>
@@ -376,8 +375,6 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
   }
   if (why) return { w: await compose(l), why };
   let first: string | undefined;
-  let fixes = 0;
-  let restyles = 0;
   for (let n = 0, last: Parameters<typeof writeParts>[2]; ; n++) {
     const p = await writeParts(l, text!, last);
     const r = judge(p, await check(l, claims(p), text!), text!, l.name);
@@ -387,7 +384,7 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
     if (!n) first = why;
     if (!why) return { w, first };
     // what the check or the auditor found goes back to the writer, word for word; the bar stays the same
-    if (r.why ? fixes++ >= REWRITES : restyles++ >= HUMAN_REWRITES) return { w, why, first, machine: !r.why };
+    if (n >= REWRITES) return { w, why, first, machine: !r.why };
     last = { ...p, why };
   }
 }
