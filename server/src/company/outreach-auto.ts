@@ -563,7 +563,8 @@ export async function research() {
         if (!site || site.noSales || !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade)) return; // someone else's website: not this business
         draft.email = freeEmail(site);
         draft.company = (draft.country === "UK" && companyOnSite(site.text, draft.name)) || "";
-        if (!usable.is(draft) || met()) return;
+        // a UK business is stored without its register check: the register check (ukTick) decides before anything is written
+        if (!usable.is(draft.country === "UK" ? { ...draft, ukCheck: { at: nowIso(), ok: true } } : draft) || met()) return;
         put({ ...draft, at: nowIso() });
         d.found++;
       });
@@ -594,10 +595,10 @@ const readLately = (domain: string) => !!db.db.prepare("SELECT 1 FROM company_le
 const markRead = (domain: string) => db.db.prepare("INSERT INTO company_lead_seen (domain, at) VALUES (?, ?) ON CONFLICT(domain) DO UPDATE SET at = excluded.at").run(domain, nowIso());
 const LEAD_TARGET = 1000; // new leads a day, UK and US together (owner, 7 Dec 2026). Not a sending number: that stays the owner's daily number
 const leadTarget = () => outreachSettings().leadTarget ?? LEAD_TARGET;
-const visitCap = () => Math.max(VISITS, leadTarget() * 8); // websites a day: about 1 in 8 gives a usable lead
+const visitCap = () => Math.max(VISITS, leadTarget() * 25); // websites a day: about 1 in 20 gives a lead (8 Dec 2026)
 const BATCH_MS = 10 * 60_000; // one turn reads for this long, then the next minute's tick carries on
 const REST_MS = 3600_000;
-const PARALLEL = 6;
+const PARALLEL = 10; // different websites at once; each one is still read slowly
 interface LeadDay { day: string; visits: number; found: number; filled: number; done?: boolean; restUntil?: number; noted?: boolean }
 /** Today's counts. When a day ends short of the target, the owner hears the real number and what reaching it would take. */
 export function leadDay(): LeadDay {

@@ -300,14 +300,18 @@ test("research completes known leads and adds similar businesses from open data,
   site("sierra.example", "Sierra Eyes");
   site("tango.example", "Tango Eyes", "jane.sample@tango.example"); // only a person's address
   site("alpha.example", "Alpha Eyes");
-  const rows = [row("Sierra Eyes"), row("Tango Eyes"), row("Alpha Eyes"), row("Uniform Eyes", { sources: [{ dataset: "Foursquare", license: "Apache-2.0" }] }), row("Victor Eyes", { operating_status: "permanently_closed" }), row("Whiskey Eyes", { brand: { names: { primary: "Big Chain" } } }), row("Xray Food", { taxonomy: { primary: "restaurant" } })];
+  site("kestrel.example", "Kestrel Eyes");
+  const rows = [row("Kestrel Eyes", { addresses: [{ country: "GB", locality: "Testtown" }] }), row("Sierra Eyes"), row("Tango Eyes"), row("Alpha Eyes"), row("Uniform Eyes", { sources: [{ dataset: "Foursquare", license: "Apache-2.0" }] }), row("Victor Eyes", { operating_status: "permanently_closed" }), row("Whiskey Eyes", { brand: { names: { primary: "Big Chain" } } }), row("Xray Food", { taxonomy: { primary: "restaurant" } })];
   P.places.read = async (country, trades) => rows.map((r) => P.toPlace(r, country, trades)).filter((p) => !!p);
   await A.research();
   assert.deepEqual([O.get(old).email, O.get(old).company], ["hello@romeo.example", "Company no. 00000001 (on their website)"]);
   const found = O.all().filter((l) => l.source === "research");
-  assert.deepEqual(found.map((l) => [l.name, l.email, l.region, l.offer]), [["Sierra Eyes", "info@sierra.example", "NY", "Website chat"]]);
-  assert.equal(O.leads({}).days[0].found, 1);
-  assert.deepEqual([O.leads({}).leadsToday.found, O.leads({}).leadsToday.target], [1, 1000]);
+  assert.deepEqual(found.map((l) => [l.name, l.email, l.country, l.offer]).sort(), [["Kestrel Eyes", "info@kestrel.example", "UK", "Website chat"], ["Sierra Eyes", "info@sierra.example", "US", "Website chat"]]);
+  const golf = found.find((l) => l.name === "Kestrel Eyes")!;
+  assert.equal(golf.ukCheck, undefined); // a UK business waits for the register check before anything is written
+  assert.equal(O.usable.is(golf), false);
+  assert.equal(O.leads({}).days[0].found, 2);
+  assert.deepEqual([O.leads({}).leadsToday.found, O.leads({}).leadsToday.target], [2, 1000]);
   const n = visited.length;
   await A.research(); // nothing new to read: it rests for an hour
   assert.equal(visited.length, n);
@@ -368,7 +372,7 @@ test("research completes known leads and looks for new ones through the day unti
   P.places.read = async () => [];
   await A.research();
   assert.ok(events().some((e) => /^On 16 Dec Studio found 3 of the 1,000 new leads/.test(e.text)));
-  assert.match(A.shortBy({ day: "2026-12-16", visits: 8000, found: 400, filled: 0 }, 1000), /stopped at its limit of 8,000 websites a day, so the limit is the cause: reaching 1,000 at that pace would need about 20,000 websites a day\./);
+  assert.match(A.shortBy({ day: "2026-12-16", visits: 25000, found: 500, filled: 0 }, 1000), /stopped at its limit of 25,000 websites a day, so the limit is the cause: reaching 1,000 at that pace would need about 50,000 websites a day\./);
 });
 
 test("our own words never hold an email: a refused subject or offer sentence is replaced by the service on the list", async () => {
