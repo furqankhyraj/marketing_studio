@@ -257,7 +257,11 @@ test("bounces, complaints and refusals stop it, and a no opts the lead out at on
   await bounce("info@juliet.example");
   assert.equal(O.outreachSettings().auto, true);
   await bounce("info@kilo.example");
-  assert.match(O.outreachSettings().stopped!, /3 emails came back/);
+  assert.equal(O.outreachSettings().auto, true); // under 20 sent today: the share doesn't count yet
+  await arrives({ from: "mailer-daemon@example.test", subject: "Delayed", text: "452 4.2.2 mailbox full: info@papa.example" }); // soft: doesn't count
+  for (let i = 0; i < 20; i++) O.put({ ...O.get(add({ name: `Test Sent ${i}`, email: `sent${i}@sample.example` })), state: "sent", triedAt: new Date().toISOString(), sentAt: new Date().toISOString(), messageId: `<test-${i}@example.test>` });
+  await bounce("sent0@sample.example");
+  assert.match(O.outreachSettings().stopped!, /^4 of today's \d+ emails came back\. That's over the 5% limit$/);
   assert.equal(O.outreachSettings().auto, false);
   on();
   assert.equal(O.outreachSettings().stopped, undefined);
