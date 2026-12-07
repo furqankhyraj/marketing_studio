@@ -101,6 +101,10 @@ const at = (what: string) => void (step = what);
 const rest = (why: string) => void (idle = { at: nowIso(), why });
 const WRITE_MS = 20 * 60_000; // one email normally takes a few minutes: after this the next lead gets its turn
 const TOO_SLOW = "Writing this email took more than 20 minutes, so Studio moved on to the next lead.";
+const picks = new Map<string, number>(); // how often each lead was picked for writing today: a check that keeps sending a lead back can't block the rest
+let picksDay = "";
+const PICKS = 3;
+const PARKED = "Studio started this lead's email 3 times today without finishing it. It waits until tomorrow, and the next leads go first.";
 const gaveUp = new Set<string>(); // leads whose writing ran out of time: a late result is thrown away
 const SOON_MS = 6 * 3600_000; // a send time this close counts as "soon"
 let lastWait: { why: string; until: number } | undefined;
@@ -164,6 +168,12 @@ function schedule(now: number) {
 }
 /** Tries for a sending day: at most twice the day's number, as before. */
 const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
+/** A lead picked 3 times today that still isn't written or skipped: it waits until tomorrow, with the reason on it. */
+function parked(l: Lead): boolean {
+  if (picksDay !== today() || (picks.get(l.id) ?? 0) < PICKS) return false;
+  if (l.warning !== PARKED) change(l.id, { warning: PARKED });
+  return true;
+}
 /** The next lead worth writing now, with the send time it would get. */
 function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const s = outreachSettings();
@@ -171,7 +181,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
   const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
   const list = all("new")
-    .filter((l) => usable.is(l) && !l.readyAt && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < MX_RETRY_MS) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
+    .filter((l) => usable.is(l) && !l.readyAt && !parked(l) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < MX_RETRY_MS) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
     .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
   const b = booked();
   const tried = new Set<string>();
@@ -231,6 +241,8 @@ export async function autoNext(now = Date.now()) {
     const next = nextToWrite(now);
     if (!next) return rest("No lead can be written for a free send time now");
     idle = undefined;
+    if (picksDay !== today()) (picks.clear(), (picksDay = today()));
+    picks.set(next.l.id, (picks.get(next.l.id) ?? 0) + 1);
     await attempt(next.l, () => write(next.l, next.day), now);
     await autoSend(Date.now());
   } finally {

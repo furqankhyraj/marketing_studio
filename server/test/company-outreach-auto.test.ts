@@ -926,3 +926,25 @@ test("a lead with a free email address (gmail and the like) gets its mail server
   await A.mxTick();
   assert.equal(O.get(id).mx?.ok, true);
 });
+
+test("a top lead that fails a pre-check keeps its reason and never blocks the next lead", async () => {
+  mock.timers.setTime(Date.parse("2026-12-23T15:00:00Z")); // a Wednesday: 10:00 in New York
+  on({ autoLimit: 100 });
+  await M.mailTick();
+  const was = A.mailDns.takes;
+  const cases: [string, (d: string) => void, (id: string) => boolean][] = [
+    ["nomx", (d) => noMail.add(d), (id) => O.get(id).skip === "Their mail server doesn't exist, so the email would bounce"],
+    ["unsure", (d) => { const before = A.mailDns.takes; A.mailDns.takes = async (x) => (x === d ? "unsure" : before(x)); }, (id) => !!O.get(id).mx?.tries],
+    ["unread", (d) => (sites[d] = 404), (id) => !!O.get(id).heldWhy || !!O.get(id).skip],
+  ];
+  for (const [tag, fail, saved] of cases) {
+    const bad = lead(`Topfail${tag} Eyes`, { score: 5000 });
+    fail(`topfail${tag}.example`);
+    const good = lead(`Nextok${tag} Eyes`, { score: 4000 });
+    for (let i = 0; i < 20 && !O.get(good).autoAt; i++) await go(1);
+    assert.ok(saved(bad), `${tag}: the reason is kept on the lead`);
+    assert.ok(O.get(good).autoAt, `${tag}: the next lead was written`);
+  }
+  A.mailDns.takes = was;
+  O.saveOutreach({ auto: false });
+});
