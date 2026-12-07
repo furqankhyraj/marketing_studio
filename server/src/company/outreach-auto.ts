@@ -184,7 +184,7 @@ async function sendDue(now: number) {
   await release({ ...l, readyAt: undefined, sendAt: undefined }, undefined, now);
 }
 let sendBusy = false;
-/** Sends the ready email whose time has come, on its own: never waits for an email being written (every 30 seconds). */
+/** Sends the ready email whose time has come, on its own: never waits for an email being written (every 10 seconds). */
 export async function autoSend(now = Date.now()) {
   const s = outreachSettings();
   if (sendBusy || !s.auto || off() || problem() || workerMode()) return;
