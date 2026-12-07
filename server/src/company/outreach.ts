@@ -1,10 +1,11 @@
 // Outreach: leads from a CSV, one drafted first email each, and sending from the connected mailbox a few a day.
 // - An email goes out only if the owner approved exactly that text, and stopped() (blocked() for automatic ones) is checked again just before.
 //   The one exception is automatic sending (outreach-auto.ts), which the owner switches on.
-// - Each lead gets one email. Only an e-book idea gets a follow-up, and only one.
+// - A matched offer gets two follow-ups, on day 3 and day 7, each from a new angle; any reply, bounce or opt-out ends it. An e-book idea gets one.
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import type { CompanyRun, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import { angleIdea, SERVICES } from "./outreach-match.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -250,7 +251,7 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
-    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), pitches: pitchStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
 function forUkManual(every: Lead[]): UkManual[] {
@@ -382,6 +383,26 @@ export const HOOKS: Record<Hook, { ask: string; fits?: (l: Lead) => boolean }> =
   local: { ask: 'What you offer, for their kind of business in their city, like "Online booking for <trade> in <city>"', fits: (l) => !!l.city && !!l.trade },
   customer: { ask: 'The moment from their customer\'s side, like "When a patient wants to book online"' },
 };
+/** Replies by offer, problem angle, kind of business and email in the thread. A reply counts for the last email sent before it. */
+export function pitchStats(list: Lead[]): PitchStat[] {
+  const m = new Map<string, PitchStat>();
+  const add = (by: PitchStat["by"], key: string, label: string, replied: boolean) => {
+    const s = m.get(`${by}|${key}`) ?? m.set(`${by}|${key}`, { by, key, label, sent: 0, replied: 0 }).get(`${by}|${key}`)!;
+    s.sent++;
+    if (replied) s.replied++;
+  };
+  for (const l of list) {
+    if (!l.pitch || !(l.earlier?.[0]?.sentAt ?? l.sentAt) || l.state === "approved" || l.state === "sending") continue;
+    const got = !!l.reply && state(l) !== "out";
+    const last = l.state === "drafted" && l.touch ? (l.touch - 1) as 1 | 2 : (l.touch ?? 1); // a follow-up written but not sent yet doesn't count
+    add("offer", l.pitch.service, SERVICES[l.pitch.service]?.offer ?? l.pitch.service, got);
+    add("segment", l.pitch.industry, l.pitch.industry, got);
+    const angles = [l.pitch.angle, ...(l.earlier ?? []).slice(1).map((e) => e.angle), ...(l.touch && l.state !== "drafted" ? [l.touchAngle] : [])].filter(Boolean) as string[];
+    angles.forEach((a, i) => add("angle", a, angleIdea(a) || a, got && i === angles.length - 1));
+    for (let t = 1; t <= last; t++) add("email", String(t), t === 1 ? "First email" : t === 2 ? "Follow-up on day 3" : "Follow-up on day 7", got && t === last);
+  }
+  return [...m.values()].sort((a, b) => a.by.localeCompare(b.by) || b.sent - a.sent);
+}
 const hookStats = (list: Lead[]) => (Object.keys(HOOKS) as Hook[]).map((hook) => {
   const sent = list.filter((l) => l.hook === hook && l.sentAt);
   return { hook, sent: sent.length, replied: sent.filter((l) => l.reply && state(l) !== "out").length };
@@ -522,7 +543,8 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
       const sentText = shown(l);
       let started = false;
       try {
-        await sendFirst({ to: l.email, subject: l.subject!, text: text(l), messageId }, () => {
+        const thread = l.touch && l.threadIds?.length ? { inReplyTo: l.threadIds.at(-1), references: l.threadIds } : {}; // a follow-up threads under the earlier emails
+        await sendFirst({ to: l.email, subject: l.subject!, text: text(l), messageId, ...thread }, () => {
           const bad = get(l.id).state !== "approved" || sendBlock(get(l.id)) || mine?.stop(); // taken back or opted out in the last seconds
           if (bad) throw new Error("changed");
           started = true;
@@ -614,7 +636,7 @@ onNewMail((m: Mail) => {
     return;
   }
   const ids = [m.inReplyTo, ...m.references];
-  const l = sent.find((x) => ids.includes(x.messageId)) ?? sent.find((x) => x.email === m.from);
+  const l = sent.find((x) => ids.includes(x.messageId) || x.threadIds?.some((t) => ids.includes(t))) ?? sent.find((x) => x.email === m.from);
   if (!l || m.state === "info") return; // an automatic "I'm away" isn't an answer
   change(l.id, { state: "replied", reply: { at: m.date, from: m.from, text: ownWords(m.text).slice(0, 3000) }, warning: undefined });
   if (complains(m.text)) l.email && barAddress(l.email, "Complained about your email"), spamAlert("complaint", `${l.name} replied that your email is spam`);

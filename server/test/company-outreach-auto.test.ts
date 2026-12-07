@@ -40,7 +40,9 @@ const noMail = new Set<string>(); // made-up domains that take no email
 A.mailDns.takes = async (d) => (noMail.has(d) ? "no" : "yes"); // no DNS in tests
 const S = await import("../src/company/lead-site.ts");
 const W = await import("../src/company/outreach-write.ts");
-W.rules.oneOpening = false; // the stand-in writes the same opening every time; its own test switches the rule on
+W.rules.oneOpening = false;
+W.rules.followUps = false; // its own test switches follow-ups on
+// the stand-in writes the same opening every time; its own test switches the rule on
 const P = await import("../src/company/lead-source.ts");
 const { net } = await import("../src/web/read.ts");
 const { events } = await import("../src/company/store.ts");
@@ -1115,4 +1117,72 @@ test("emails written the old way, booked or held, are written again before they 
   assert.ok(O.get(fresh).readyAt);
   assert.equal(A.rewriteOldStyle(), 0); // once
   for (const id of [booked, held, edited, fresh]) O.change(id, { skip: "Test data" });
+});
+
+test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new angle and threaded under the first; a reply ends it", async () => {
+  mock.timers.setTime(Date.parse("2027-03-01T15:00:00Z")); // a Monday, after every earlier test's clock
+  on({ autoLimit: 20, dailyLimit: 100 });
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  for (const l of [...O.all("approved"), ...O.all("sending")]) O.change(l.id, { state: "drafted", approved: undefined }); // left by earlier tests: they'd hold up sending
+  for (const l of O.all("sent")) O.change(l.id, { tries: 3 }); // earlier tests' emails: no follow-ups for them here
+  const FOLLOW = { problem: "Parents can find it hard to ask about eye tests before a first visit.", line: "We can plan and post updates on Instagram.", ask: "Would a couple of ideas for this be useful?" };
+  const asked: string[] = [];
+  const both = () => (api.mail = (p) => (/second email|last email in the thread/.test(p) ? (asked.push(p), FOLLOW) : GOOD));
+  both();
+  facts();
+  W.rules.followUps = true;
+  const id = lead("Thread Eyes");
+  for (let i = 0; i < 30 && O.get(id).state !== "sent"; i++) await go(11);
+  assert.equal(O.get(id).state, "sent", O.get(id).warning);
+  const first = O.get(id);
+  assert.ok(first.pitch && first.auto);
+  const n = server.delivered.length;
+  mock.timers.setTime(Date.parse(first.sentAt!) + 2 * 86400_000); // day 2: nothing yet
+  await go();
+  assert.equal(server.delivered.length, n);
+  mock.timers.setTime(Date.parse(first.sentAt!) + 3 * 86400_000 + 60_000); // day 3
+  for (let i = 0; i < 3 && O.get(id).touch !== 2; i++) await go();
+  const two = O.get(id);
+  assert.deepEqual([two.state, two.touch, two.earlier?.length, two.subject], ["sent", 2, 1, `Re: ${first.subject}`], two.warning);
+  assert.match(asked[0], /This is the second email/);
+  assert.match(asked[0], /Problem: /);
+  assert.notEqual(two.touchAngle, first.pitch!.angle); // a new angle
+  const raw = server.delivered.at(-1)!.raw;
+  assert.match(raw, new RegExp(`In-Reply-To: ${first.messageId!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  assert.match(two.sentText!, /^Hi Thread Eyes team,|\n\nHi Thread Eyes team,/m);
+  // a stock follow-up phrase is refused and written again
+  mock.timers.setTime(Date.parse(first.sentAt!) + 7 * 86400_000 + 60_000); // day 7
+  let k = 0;
+  api.mail = (p) => (/last email in the thread/.test(p) ? (asked.push(p), k++ ? { ...FOLLOW, problem: "A booking request sent at night may wait for the morning.", line: "We can make short videos for Instagram.", ask: "Is it worth sending a couple of ideas, or better to leave it there?" } : { ...FOLLOW, ask: "Just following up, any thoughts?" }) : GOOD);
+  await go();
+  assert.match(O.get(id).warning ?? "", /stock follow-up phrases/); // refused: tried again later, never sent
+  assert.equal(O.get(id).touch, 2);
+  O.change(id, { autoAt: undefined });
+  for (let i = 0; i < 3 && O.get(id).touch !== 3; i++) await go();
+  const three = O.get(id);
+  assert.deepEqual([three.state, three.touch, three.earlier?.length, three.threadIds?.length], ["sent", 3, 2, 2], three.warning);
+  assert.match(asked.at(-1)!, /This is the last email in the thread/);
+  assert.match(three.sentText!, /better to leave it there\?/);
+  assert.match(two.sentText!, /I wrote a few days ago about posting for your business on Instagram and Facebook\. /);
+  assert.match(three.sentText!, /One last note about posting for your business on Instagram and Facebook\. /);
+  // no fourth email
+  mock.timers.setTime(Date.parse(first.sentAt!) + 14 * 86400_000);
+  const m = server.delivered.length;
+  await go();
+  assert.equal(server.delivered.length, m);
+  // a reply to the first email in the thread is matched to the lead
+  both();
+  const other = lead("Quiet Eyes");
+  for (let i = 0; i < 30 && O.get(other).state !== "sent"; i++) await go(11);
+  server.add(mail({ from: "info@quiet.example", subject: `Re: ${O.get(other).subject}`, text: "Test data: yes please, send the ideas.", head: `In-Reply-To: ${O.get(other).messageId}` }));
+  mock.timers.tick(6 * 60_000);
+  await M.mailTick();
+  mock.timers.setTime(Date.parse(O.get(other).sentAt!) + 3 * 86400_000 + 60_000);
+  const before = server.delivered.length;
+  await go();
+  assert.notEqual(O.get(other).state, "sent"); // they replied: no follow-up
+  assert.equal(server.delivered.length, before);
+  W.rules.followUps = false;
+  write();
+  O.saveOutreach({ auto: false });
 });

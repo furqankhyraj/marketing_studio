@@ -128,6 +128,12 @@ export async function followUps(now = Date.now()) {
 }
 /** A follow-up the owner doesn't want: the lead stays as it was after the first email. */
 export const dropFollowUp = (l: Lead) => {
+  if (l.touch && l.earlier?.length) {
+    // a matched offer's follow-up: back to the email before it, and no more follow-ups for this lead
+    const prev = l.earlier.at(-1)!;
+    const rest = l.earlier.slice(0, -1);
+    return put({ ...l, sentAt: prev.sentAt, sentText: prev.sentText, state: "sent", earlier: rest.length ? rest : undefined, touch: rest.length ? 2 : undefined, follow: rest.length ? true : undefined, first: rest.length ? l.first : undefined, threadIds: l.threadIds?.slice(0, -1), tries: 3, subject: l.subject?.replace(/^re:\s*/i, ""), body: undefined, approved: undefined, warning: undefined });
+  }
   if (!l.first) throw httpErr(409, "There is no first email to go back to");
   put({ ...l, ...l.first, state: "sent", first: undefined, subject: undefined, body: undefined, approved: undefined, warning: undefined });
 };

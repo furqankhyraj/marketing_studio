@@ -94,3 +94,20 @@ test("firms that sell what we sell get a partner offer; HR, payroll and accounti
   assert.equal(industryOf("Travel agency"), "other"); // an agency that doesn't sell what we sell
   assert.equal(industryOf("Payment processing platform"), "other"); // fintech stays out
 });
+
+test("replies are counted by offer, angle, kind of business and email in the thread", async () => {
+  const { pitchStats } = await import("../src/company/outreach.ts");
+  const pitch = { service: "social", offer: "Social media management", why: "Test data", industry: "dental", angle: "dental-friendly", kind: "customer" } as const;
+  const t = "2026-12-01T10:00:00Z";
+  const list = [
+    { id: "a", state: "sent", pitch, sentAt: t },
+    { id: "b", state: "replied", pitch, sentAt: t, reply: { at: t, from: "x", text: "Test data" } },
+    { id: "c", state: "sent", pitch, sentAt: t, touch: 2, touchAngle: "any-social", earlier: [{ sentAt: t, sentText: "Test data" }] },
+    { id: "d", state: "replied", pitch, sentAt: t, touch: 2, touchAngle: "any-social", earlier: [{ sentAt: t, sentText: "Test data" }], reply: { at: t, from: "x", text: "Test data" } },
+  ] as unknown as Lead[];
+  const s = pitchStats(list);
+  const get = (by: string, key: string) => s.find((x) => x.by === by && x.key === key);
+  assert.deepEqual([get("offer", "social")?.sent, get("offer", "social")?.replied], [4, 2]);
+  assert.deepEqual([get("email", "1")?.sent, get("email", "1")?.replied, get("email", "2")?.sent, get("email", "2")?.replied], [4, 1, 2, 1]);
+  assert.deepEqual([get("angle", "dental-friendly")?.replied, get("angle", "any-social")?.replied], [1, 1]);
+});

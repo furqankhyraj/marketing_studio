@@ -25,6 +25,7 @@ export async function startStandIn(port = 0): Promise<StandIn> {
     if (b.system.startsWith("You sort one email")) return { order: "no", ...(self.mail?.(prompt) ?? { sort: "reply", why: "Test data: asks a question", stop: "no", reply: "Hi,\n\nYes, we do. The price is [[price]]." }) };
     if (b.system.startsWith("You draft one first email")) return self.mail?.(prompt) ?? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would online booking help your customers?" };
     if (b.system.startsWith("You fill in the parts of a short first email from a small agency")) return self.mail?.(prompt) ?? {};
+    if (b.system.startsWith("You write one short follow-up in a thread of cold emails")) return self.mail?.(prompt) ?? {};
     if (b.system.startsWith("You read one piece of writing")) return self.human?.(prompt) ?? { verdict: "person", tells: [] };
     if (b.system.startsWith("You check a first email")) return self.facts?.(prompt) ?? { sentences: [] };
     const done = (x: object, summary: string) => ({ ...x, summary: `Test data: ${summary}`, questions: self.ask.splice(0) });

@@ -251,6 +251,10 @@ export interface Lead {
   proof?: string;               // the passage of their website that the email relies on
   follow?: boolean;             // the one follow-up was written
   first?: { sentAt: string; sentText: string }; // the first email, once there is a follow-up
+  touch?: 2 | 3;                // which email in the thread this is: 2 on day 3, 3 on day 7 (owner, 8 Dec 2026)
+  earlier?: { sentAt: string; sentText: string; angle?: string }[]; // the emails before it in the thread, oldest first
+  touchAngle?: string;          // the problem idea this follow-up used
+  threadIds?: string[];         // Message-IDs of the earlier emails, so replies to any of them are found and follow-ups thread
   reply?: { at: string; from: string; text: string };
   sale?: { at: string; paid: string }; // they bought something. paid: what, in the owner's words
 }
@@ -285,6 +289,7 @@ export interface Signals {
 }
 export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner";
 export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
+export interface PitchStat { by: "offer" | "angle" | "segment" | "email"; key: string; label: string; sent: number; replied: number }
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner" }
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings {
@@ -359,6 +364,7 @@ export interface OutreachView {
   leadsToday: { found: number; filled: number; visits: number; target: number }; // new leads found today, older ones completed, websites read
   redo: number;                 // waiting drafts it could write again
   hooks: { hook: Hook; sent: number; replied: number }[]; // replied leaves out those who opted out
+  pitches: PitchStat[];         // replies by offer, angle, kind of business and email in the thread (owner, 8 Dec 2026)
   countries: string[];
   trades: string[];
   settings: OutreachSettings;

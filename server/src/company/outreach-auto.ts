@@ -22,8 +22,8 @@ import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
-import { claims, email, judge, openingsToday, writeParts } from "./outreach-write.ts";
-import { match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
+import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, writeParts, writeTouch } from "./outreach-write.ts";
+import { ANGLES, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
 import { paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
@@ -265,6 +265,9 @@ export async function autoNext(now = Date.now()) {
     // the one follow-up to an e-book idea is still written when it's due, and sent at once
     const due1 = all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due1 && free()) return void (await attempt(due1, () => followUp(due1, now), now));
+    // the day 3 and day 7 follow-ups to a matched offer come before new first emails: most replies come from them (owner, 8 Dec 2026)
+    const due2 = all("sent").find((x) => touchDue(x, now) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+    if (due2 && free()) return void (await attempt(due2, () => touchUp(due2, now), now));
     const next = nextToWrite(now);
     if (!next) return rest("No lead can be written for a free send time now");
     idle = undefined;
@@ -580,6 +583,69 @@ async function followUp(l: Lead, now: number) {
   if (fresh.state !== "sent" || !due(fresh, now) || off()) return;
   await release(withFollowUp(fresh, w), why, now);
 }
+/** A follow-up to a matched offer is due: day 3 for the second email, day 7 for the third, counted from the first. Any reply, bounce or
+ *  opt-out ends the thread (the lead leaves "sent"), and so does an address that may not be emailed. */
+const TOUCH_DAYS = { 2: 3, 3: 7 } as const;
+export function touchDue(l: Lead, now: number): boolean {
+  if (!rules.followUps || l.state !== "sent" || !l.pitch || bookIdea(l) || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
+  const touch = ((l.touch ?? 1) + 1) as 2 | 3;
+  if (touch > 3) return false;
+  const first = Date.parse(l.earlier?.[0]?.sentAt ?? l.sentAt);
+  return now - first >= TOUCH_DAYS[touch] * 86400_000 && now - Date.parse(l.sentAt) >= 2 * 86400_000;
+}
+/** A new angle for the same service: one not used in this thread, this industry's first, else any. */
+function nextAngle(l: Lead): string {
+  const used = new Set([l.pitch!.angle, ...(l.earlier ?? []).map((e) => e.angle)].filter(Boolean));
+  const fits = ANGLES.filter((a) => a.services.includes(l.pitch!.service) && !used.has(a.id));
+  return (fits.find((a) => a.industry === l.pitch!.industry) ?? fits.find((a) => a.industry === "any") ?? fits[0])?.id ?? l.pitch!.angle;
+}
+async function touchUp(l: Lead, now: number) {
+  change(l.id, { autoAt: nowIso(), warning: undefined });
+  const touch = ((l.touch ?? 1) + 1) as 2 | 3;
+  const angle = nextAngle(l);
+  const thread = [...(l.earlier ?? []).map((e) => e.sentText), l.sentText!].join("\n\n---\n\n");
+  let site: Site | undefined;
+  let why: string | undefined;
+  try {
+    site = await readSite(l.website);
+    if (site.noSales) why = "Their website says no sales emails";
+  } catch (e: any) {
+    why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
+  }
+  const page = site ? `${site.text.slice(0, TEXT)}\n\n${NOTES_HEAD}\n${notes(site.signals ?? noSignals(), site.chat)}` : "";
+  const lx = { ...l, offer: l.pitch!.offer };
+  let w: { subject: string; body: string } | undefined;
+  for (let n = 0, last: Parameters<typeof writeTouch>[5]; ; n++) {
+    at(n ? "writing the follow-up again" : "writing the follow-up");
+    const t = await writeTouch(l, l.pitch!, angle, touch, thread, last);
+    w = touchEmail(t, l.earlier?.[0]?.sentText ?? l.sentText!, l.subject ?? l.pitch!.offer, SERVICES[l.pitch!.service]?.about ?? l.pitch!.offer.toLowerCase(), touch);
+    if (why) break;
+    at("checking the facts");
+    const bad = faults(touchClaims(t), await check(lx, touchClaims(t), page), page, l.name, [0, 1, 2]).find(Boolean);
+    at("checking the wording");
+    const tells = bad ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
+    const no = bad ?? (tells.length ? machineLike(tells) : undefined);
+    if (!no) break;
+    if (n >= REWRITES) return void change(l.id, { tries: (l.tries ?? 0) + 1, warning: `The follow-up didn't pass its checks: ${no}` });
+    last = { ...t, why: no };
+  }
+  failed = 0;
+  if (gaveUp.delete(l.id)) return;
+  const fresh = get(l.id);
+  if (fresh.state !== "sent" || !touchDue(fresh, now) || off()) return; // they answered, bounced or opted out meanwhile
+  const next: Lead = { ...withTouch(fresh, w!, angle, touch), signals: site?.signals ?? fresh.signals };
+  why ??= fresh.auto ? undefined : "You sent the first email yourself, so the follow-up waits for you too";
+  if (!why && ukManual(fresh)) why = "For UK Manual Review and Send";
+  await release(next, why, now);
+}
+/** The lead with its next follow-up written: the email before it moves into the thread. */
+export const withTouch = (l: Lead, w: { subject: string; body: string }, angle: string, touch: 2 | 3): Lead => ({
+  ...l, ...w, state: "drafted", follow: true, touch, touchAngle: angle, tries: 0,
+  earlier: [...(l.earlier ?? []), { sentAt: l.sentAt!, sentText: l.sentText!, angle: l.touch ? l.touchAngle : l.pitch?.angle }],
+  first: l.first ?? { sentAt: l.sentAt!, sentText: l.sentText! },
+  threadIds: [...(l.threadIds ?? []), ...(l.messageId ? [l.messageId] : [])],
+  hook: undefined, proof: undefined, warning: undefined, heldAt: undefined, heldWhy: undefined, approved: undefined, auto: undefined,
+});
 async function release(next: Lead, why: string | undefined, now: number) {
   why ??= ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });

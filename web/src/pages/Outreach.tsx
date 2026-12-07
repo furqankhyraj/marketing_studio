@@ -120,6 +120,21 @@ export function Outreach({ onChange }: { onChange: () => void }) {
               {v.days.some((d) => d.found) && <p className="mt-2 text-zinc-500">New leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>}
             </details>
           )}
+          {v.pitches.some((p) => p.sent) && (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Replies by offer, topic and kind of business</summary>
+              {(["offer", "email", "segment", "angle"] as const).map((by) => {
+                const rows = v.pitches.filter((p) => p.by === by);
+                return !!rows.length && (
+                  <div key={by} className="mt-3">
+                    <h4 className="text-zinc-500">{{ offer: "Offer", email: "Which email", segment: "Kind of business", angle: "Topic of the email" }[by]}</h4>
+                    <ul className="mt-1 space-y-1">{rows.map((p) => <li key={p.key}>{by === "segment" ? SEGMENT[p.key] ?? p.key : p.label}: {p.sent} sent, {p.replied} replied{p.sent >= 50 ? ` (${Math.round((100 * p.replied) / p.sent)}%)` : ""}</li>)}</ul>
+                  </div>
+                );
+              })}
+              <p className="mt-2 text-zinc-500">A reply counts for the last email sent before it. Replies asking not to be emailed are left out. Percentages show once 50 have gone out, because fewer than that is too little to judge.</p>
+            </details>
+          )}
           {v.hooks.some((h) => h.sent) && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Replies by subject style</summary>
@@ -307,6 +322,7 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
   );
 }
 
+const SEGMENT: Record<string, string> = { coach: "Coaches and consultants", salon: "Salons and beauty", dental: "Dentists", clinic: "Clinics and opticians", trades: "Trades", restaurant: "Restaurants and cafés", ecommerce: "Online stores", agency: "Marketing agencies", webagency: "Web and IT agencies", finance: "HR, payroll and accounting", charity: "Charities", startup: "Tech startups", other: "Other" };
 /** What Studio saw in their website's code, in one line. */
 function seen(s: Signals): string {
   const has = [s.platform && `runs on ${s.platform}`, s.instagram && "links to Instagram", s.facebook && "links to Facebook", s.tiktok && "links to TikTok", s.pixel && "has the Meta pixel", s.analytics && `runs ${s.analytics}`, s.chat && `has a chat tool (${s.chat})`, s.booking && `takes bookings through ${s.booking}`, s.reviews && `shows reviews (${s.reviews})`, s.newsletter && "has an email signup", s.blog && "has a blog", s.contactForm && "has a contact form"].filter(Boolean);
@@ -364,7 +380,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
           </section>
         ) : l.text ? (
           <section>
-            <h3 className="font-semibold">{ready ? (l.sendAt ? `Written and checked. It goes out ${fmtDateTime(l.sendAt)} your time` : "Written and checked. It waits for a send time in their office hours") : l.state === "approved" ? "Approved: it goes out when its turn comes" : l.follow ? "Follow-up" : "First email"}</h3>
+            <h3 className="font-semibold">{ready ? (l.sendAt ? `Written and checked. It goes out ${fmtDateTime(l.sendAt)} your time` : "Written and checked. It waits for a send time in their office hours") : l.state === "approved" ? "Approved: it goes out when its turn comes" : l.touch === 3 ? "Last follow-up, on day 7" : l.touch === 2 ? "Follow-up on day 3" : l.follow ? "Follow-up" : "First email"}</h3>
             <Plain>{l.text}</Plain>
             {l.proof && <p className="mt-3 text-zinc-500">Their website says: “{l.proof}”</p>}
             {l.state === "drafted" && !l.proof && !l.follow && l.found && <p className="mt-3 text-amber-800 dark:text-amber-300">The finding about their website comes from an automatic check. Look at the website before you approve.</p>}
@@ -383,7 +399,7 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
             <Button variant="primary" loading={busy === "draft" || l.want} disabled={!!busy || l.want} onClick={() => act("draft", () => request("POST", `${API}/draft`, { ids: [id] }), "Drafting the email")}>Draft email</Button>
             <Button disabled={!!busy || l.want} onClick={() => setEdit({ subject: "", body: "" })}>Write it yourself</Button>
           </div>
-        ) : l.sentText && <section><h3 className="font-semibold">Sent {l.sentAt && fmtDateTime(l.sentAt)}</h3><Plain>{l.sentText}</Plain></section>}
+        ) : l.sentText && <section><h3 className="font-semibold">{l.touch === 3 ? "Last follow-up, on day 7, sent" : l.touch === 2 ? "Follow-up on day 3, sent" : "Sent"} {l.sentAt && fmtDateTime(l.sentAt)}</h3><Plain>{l.sentText}</Plain></section>}
         {l.pitch && (
           <section>
             <h3 className="font-semibold">{l.pitch.kind === "partner" ? "Partner offer" : "Offer chosen"}: {l.pitch.offer.replace(/\byour\b/, "their")}</h3>
@@ -391,7 +407,8 @@ function LeadDrawer({ id, onClose, changed }: { id: string; onClose: () => void;
             <p className="mt-1">Why: {l.pitch.why}.</p>
           </section>
         )}
-        {l.first && <section><h3 className="font-semibold">First email, sent {fmtDateTime(l.first.sentAt)}</h3><Plain>{l.first.sentText}</Plain></section>}
+        {l.earlier?.length ? l.earlier.map((e, i) => <section key={e.sentAt}><h3 className="font-semibold">{["First email", "Follow-up on day 3"][i] ?? "Earlier email"}, sent {fmtDateTime(e.sentAt)}</h3><Plain>{e.sentText}</Plain></section>).reverse()
+          : l.first && <section><h3 className="font-semibold">First email, sent {fmtDateTime(l.first.sentAt)}</h3><Plain>{l.first.sentText}</Plain></section>}
         {open && !l.follow && (
           <section className="space-y-4">
             <Field label="Business name" hint={l.body ? "The email is already written: correct the name there too" : undefined}><Input dir="auto" value={info.name ?? l.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} aria-label="Business name" /></Field>

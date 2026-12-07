@@ -95,19 +95,19 @@ export function notes(s: Signals, chat?: string): string {
 export const NOTES_HEAD = "What Studio saw in the website's code:";
 
 // ---------- what we deliver ----------
-export const SERVICES: Record<Service, { offer: string; does: string }> = {
-  social: { offer: "Social media management", does: "plans, makes and posts their Instagram and Facebook content every week" },
-  reels: { offer: "Reels and short videos", does: "turns what the business already does into short videos ready to post" },
-  meta_ads: { offer: "Facebook and Instagram ads", does: "sets up Facebook and Instagram ads, with the pixel so each sale or booking is tracked, and makes the ads" },
-  analytics: { offer: "Google Analytics and ad tracking", does: "sets up Google Analytics and the Meta pixel so it's clear where customers come from" },
-  shopify: { offer: "Shopify store improvements", does: "improves a Shopify store: product pages, reviews, speed and checkout" },
-  website: { offer: "Website refresh", does: "refreshes or rebuilds a website so it's secure, quick and easy to use on a phone" },
-  local_seo: { offer: "Local search setup", does: "sets up the website and Google profile so the business shows up properly when people nearby search" },
-  automation: { offer: "AI tools for routine tasks", does: "sets up AI tools that take repeat work off a team, and looks after them so the team doesn't have to" },
-  lead_magnet: { offer: "Email signup with a free guide", does: "writes and designs a short guide people swap their email address for, and sets up the signup" },
-  chat_booking: { offer: "Online booking with WhatsApp replies", does: "sets up online booking and quick WhatsApp replies to new enquiries" },
-  white_label: { offer: "Social media content for your clients", does: "makes social media posts and reels for the agency's clients, under the agency's name, so it can take on more work without hiring" },
-  ai_partner: { offer: "AI tools for your clients", does: "builds and looks after AI automations for the agency's clients, under the agency's name or alongside it" },
+export const SERVICES: Record<Service, { offer: string; does: string; about: string }> = {
+  social: { offer: "Social media management", does: "plans, makes and posts their Instagram and Facebook content", about: "posting for your business on Instagram and Facebook" },
+  reels: { offer: "Reels and short videos", does: "turns what the business already does into short videos ready to post", about: "short videos made from what you already do" },
+  meta_ads: { offer: "Facebook and Instagram ads", does: "sets up Facebook and Instagram ads, with the pixel so each sale or booking is tracked, and makes the ads", about: "Facebook and Instagram ads" },
+  analytics: { offer: "Google Analytics and ad tracking", does: "sets up Google Analytics and the Meta pixel so it's clear where customers come from", about: "seeing where customers come from" },
+  shopify: { offer: "Shopify store improvements", does: "improves a Shopify store: product pages, reviews, speed and checkout", about: "a few changes to your Shopify store" },
+  website: { offer: "Website refresh", does: "refreshes or rebuilds a website so it's secure, quick and easy to use on a phone", about: "refreshing your website" },
+  local_seo: { offer: "Local search setup", does: "sets up the website and Google profile so the business shows up properly when people nearby search", about: "showing up when people nearby search" },
+  automation: { offer: "AI tools for routine tasks", does: "sets up AI tools that take repeat work off a team, and looks after them so the team doesn't have to", about: "taking repeat work off your team" },
+  lead_magnet: { offer: "Email signup with a free guide", does: "writes and designs a short guide people swap their email address for, and sets up the signup", about: "a free guide people swap their email for" },
+  chat_booking: { offer: "Online booking with WhatsApp replies", does: "sets up online booking and quick WhatsApp replies to new enquiries", about: "online booking and quick WhatsApp replies" },
+  white_label: { offer: "Social media content for your clients", does: "makes social media posts and reels for the agency's clients, under the agency's name, so it can take on more work without hiring", about: "social media content for your clients" },
+  ai_partner: { offer: "AI tools for your clients", does: "builds and looks after AI automations for the agency's clients, under the agency's name or alongside it", about: "AI tools for your clients" },
 };
 /** Offered as a partner, never as a customer: firms that sell what we sell (owner, 8 Dec 2026). */
 export const PARTNER: Service[] = ["white_label", "ai_partner"];
@@ -134,7 +134,7 @@ export const ANGLES: { id: string; industry: Industry | "any"; services: Service
   { id: "salon-ads", industry: "salon", services: ["meta_ads", "analytics"], idea: "Without tracking, it's hard to tell which local ad brought in a booking" },
   { id: "dental-friendly", industry: "dental", services: ["social", "reels"], idea: "Someone looking for a new dentist wants a feel for the practice before ringing" },
   { id: "dental-nervous", industry: "dental", services: ["lead_magnet"], idea: "Nervous patients may want to read up before they book" },
-  { id: "dental-phone", industry: "dental", services: ["chat_booking"], idea: "A patient who can't get through on the phone may try another practice" },
+  { id: "dental-phone", industry: "dental", services: ["chat_booking"], idea: "Some patients would rather book online late in the evening than ring during the day" },
   { id: "dental-ads", industry: "dental", services: ["meta_ads", "analytics"], idea: "Ads for treatments like whitening only make sense when each enquiry can be traced" },
   { id: "dental-search", industry: "dental", services: ["local_seo"], idea: "Most new patients start by searching for a dentist nearby" },
   { id: "clinic-trust", industry: "clinic", services: ["social", "reels"], idea: "People like to see the faces and the place before booking with a clinic" },
