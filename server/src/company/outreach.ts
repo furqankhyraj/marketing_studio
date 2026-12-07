@@ -53,6 +53,11 @@ export function saveOutreach(b: any): OutreachSettings {
   if (b.autoLimit !== undefined) s.autoLimit = Number(b.autoLimit);
   if (!Number.isInteger(s.autoLimit) || s.autoLimit < 1) throw httpErr(400, "Choose at least 1 automatic email a day");
   s.autoLimit = Math.min(s.autoLimit, Math.max(1, s.dailyLimit));
+  if (b.leadTarget !== undefined) {
+    const t = Number(b.leadTarget);
+    if (!Number.isInteger(t) || t < 0 || t > 5000) throw httpErr(400, "Choose from 0 to 5,000 new leads a day");
+    s.leadTarget = t;
+  }
   if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.prices === "string") s.prices = b.prices.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.payment === "string") s.payment = b.payment.trim().slice(0, 600);
@@ -196,7 +201,7 @@ export function leads(q: any): OutreachView {
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
     leads: match.sort((a, b) => b.score - a.score).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, ...l }) => l),
-    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: leadsToday(), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length, hooks: hookStats(every), countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
 /** Set by outreach-auto.ts. */
@@ -206,6 +211,15 @@ function waitingReplies(every: Lead[]) {
   return every.filter((l) => l.state === "replied" && l.reply && open.has(l.email)).map((l) => ({ id: l.id, name: l.name, text: l.reply!.text.slice(0, 200), at: l.reply!.at })).sort((a, b) => b.at.localeCompare(a.at));
 }
 export const dayOf = (iso: string) => localDate(new Date(iso), db.getSettings().timezone);
+/** Today's lead finding, as outreach-auto.ts keeps it. */
+function leadsToday(): OutreachView["leadsToday"] {
+  const target = outreachSettings().leadTarget ?? 1000;
+  try {
+    const d = JSON.parse(db.getSetting("companyLeadDay") ?? "null");
+    if (d?.day === dayOf(new Date().toISOString())) return { found: d.found, filled: d.filled, visits: d.visits, target };
+  } catch {}
+  return { found: 0, filled: 0, visits: 0, target };
+}
 /** What happened on each of the last 7 days. */
 function days(every: Lead[]): OutreachDay[] {
   const out = new Map(Array.from({ length: 7 }, (_, i) => dayOf(new Date(Date.now() - i * 86400_000).toISOString())).map((day) => [day, { day, found: 0, sent: 0, held: 0, replies: 0, sales: 0 }]));

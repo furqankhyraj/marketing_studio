@@ -307,8 +307,9 @@ test("research completes known leads and adds similar businesses from open data,
   const found = O.all().filter((l) => l.source === "research");
   assert.deepEqual(found.map((l) => [l.name, l.email, l.region, l.offer]), [["Sierra Eyes", "info@sierra.example", "NY", "Website chat"]]);
   assert.equal(O.leads({}).days[0].found, 1);
+  assert.deepEqual([O.leads({}).leadsToday.found, O.leads({}).leadsToday.target], [1, 1000]);
   const n = visited.length;
-  await A.research(); // once a day
+  await A.research(); // nothing new to read: it rests for an hour
   assert.equal(visited.length, n);
   db.setSetting("companyPaused", "true");
   mock.timers.setTime(Date.parse("2026-12-11T15:00:00Z"));
@@ -326,7 +327,7 @@ test("an error shows on the lead at once, the owner hears about several in a row
   for (const x of ["Zulu Eyes", "Yonder Eyes", "Xenon Eyes"]) lead(x);
   const failing = () => O.all("new").filter((l) => l.tries);
   await go(11);
-  assert.match(failing()[0].warning!, /Couldn't write or check the email: .*must be a list/);
+  assert.match(failing()[0].warning!, /Couldn't write or check the email\. .*must be a list/);
   await go(11);
   assert.equal(alerts().length, 0);
   await go(11);
@@ -343,28 +344,31 @@ test("an error shows on the lead at once, the owner hears about several in a row
   O.saveOutreach({ auto: false });
 });
 
-test("with ten days of sending ready, research still completes known ones, up to 1500 websites a day, but adds no new ones", async () => {
+test("research completes known leads and looks for new ones through the day until the day's number is found, then stops", async () => {
   mock.timers.setTime(Date.parse("2026-12-16T15:00:00Z"));
   on({ autoLimit: 5 });
   await M.mailTick();
-  for (let i = 0; i < 50; i++) lead(`Ready${i} Eyes`);
-  for (let i = 0; i < 1510; i++) lead(`Gap${i} Eyes`, { email: "" });
+  O.saveOutreach({ leadTarget: 3 });
+  for (let i = 0; i < 20; i++) lead(`Gap${i} Eyes`, { email: "" });
   sites["gap0.example"] = page("Gap0 Eyes", "info@gap0.example");
-  let looked = 0;
-  P.places.read = async () => (looked++, []);
   const gaps = () => O.all().filter((l) => l.name.startsWith("Gap"));
+  let k = 0;
+  const row = () => { const name = `Echo${k++} Eyes`; sites[`${name.split(" ")[0].toLowerCase()}.example`] = page(name, `info@${name.split(" ")[0].toLowerCase()}.example`); return { names: { primary: name }, taxonomy: { primary: "optometry" }, websites: [`https://${name.split(" ")[0].toLowerCase()}.example`], addresses: [{ country: "US", region: "US-OH", locality: "Testville" }], operating_status: "open", sources: [{ dataset: "meta", license: "CDLA-Permissive-2.0" }], confidence: 0.9 }; };
+  P.places.read = async (country, trades) => [row(), row()].map((r) => P.toPlace(r, country, trades)).filter((p) => !!p);
   await A.research();
   assert.equal(gaps().find((l) => l.name === "Gap0 Eyes")!.email, "info@gap0.example");
-  assert.equal(gaps().filter((l) => l.readAt).length, 1500);
+  assert.equal(gaps().filter((l) => l.readAt).length, 20);
+  assert.equal(O.leads({}).leadsToday.found, 3); // the target, no more
+  const n = visited.length;
+  await A.research(); // the day's number is reached
+  assert.equal(visited.length, n);
+  // the next day, the owner hears how the day before went
+  O.saveOutreach({ leadTarget: 1000 });
   mock.timers.setTime(Date.parse("2026-12-17T15:00:00Z"));
-  await M.mailTick();
+  P.places.read = async () => [];
   await A.research();
-  assert.equal(gaps().filter((l) => l.readAt).length, 1510);
-  assert.equal(looked, 0);
-  on({ autoLimit: 6 }); // ten days of 6 a day is more than the 50 ready: look for more
-  mock.timers.setTime(Date.parse("2026-12-18T15:00:00Z"));
-  await A.research();
-  assert.ok(looked > 0);
+  assert.ok(events().some((e) => /^On 16 Dec Studio found 3 of the 1,000 new leads/.test(e.text)));
+  assert.match(A.shortBy({ day: "2026-12-16", visits: 8000, found: 400, filled: 0 }, 1000), /stopped at its limit of 8,000 websites a day, so the limit is the cause: reaching 1,000 at that pace would need about 20,000 websites a day\./);
 });
 
 test("our own words never hold an email: a refused subject or offer sentence is replaced by the service on the list", async () => {

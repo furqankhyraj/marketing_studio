@@ -1,7 +1,7 @@
 // Automatic outreach, when the owner has switched it on (Outreach → Sending). It covers first emails, and the one follow-up to an e-book idea.
 // One lead at a time, ahead of time: read their website, write the email, have every claim compared with that text in a separate run,
 // then give it a send time in their office hours. At that time it is only sent (see "the day ahead" below).
-// Anything that doesn't pass waits for the owner in Approvals. Once a day it also completes the leads it has, and looks for new ones when few are left.
+// Anything that doesn't pass waits for the owner in Approvals. Through the day it also completes the leads it has, and looks for new ones until the day's number of new leads is found.
 import { promises as dnsp } from "node:dns";
 import { nanoid } from "nanoid";
 import { COACHES, type CompanyRun, type Lead } from "../../../shared/company.ts";
@@ -25,8 +25,6 @@ import { paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 
 const WHO = "Outreach";
-const READY_DAYS = 10; // research keeps this many days of sending ready, at the owner's daily number
-const few = () => Math.max(50, outreachSettings().autoLimit * READY_DAYS); // fewer usable leads than this: look for more
 const VISITS = 1500; // websites a day, for research: 100 emails a day need a lot of new leads
 const REWRITES = 1; // one more try after the fact check or the auditor refuses it, so Claude's limit isn't spent on one lead (7 Dec 2026)
 export const DROPPED = "Its email still read as machine-written after a rewrite, so Studio moved on to the next lead"; // dropped, not held (owner, 7 Dec 2026)
@@ -96,7 +94,7 @@ let wait = 0; // Claude can't be used before then (a usage limit, the budget or 
 let failed = 0; // leads in a row that Studio couldn't write to or check
 let drafting: string | undefined; // the lead being written now
 const WRITE_MS = 20 * 60_000; // one email normally takes a few minutes: after this the next lead gets its turn
-const TOO_SLOW = "Writing this email took more than 20 minutes, so Studio moved on to the next lead";
+const TOO_SLOW = "Writing this email took more than 20 minutes, so Studio moved on to the next lead.";
 const gaveUp = new Set<string>(); // leads whose writing ran out of time: a late result is thrown away
 const SOON_MS = 6 * 3600_000; // a send time this close counts as "soon"
 let lastWait: { why: string; until: number } | undefined;
@@ -251,7 +249,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     }
     if (get(l.id).state !== l.state || off()) return;
     const why = String(e?.message ?? e).slice(0, 300);
-    change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email: ${why}` });
+    change(l.id, { tries: (l.tries ?? 0) + 1, warning: `Couldn't write or check the email. ${why}${/[.!?)]$/.test(why) ? "" : "."}` });
     if (e?.status !== 504) wait = now + 10 * 60_000; // one stuck run: the next lead gets its turn at once
     if (++failed !== 3) return; // the owner hears once, until one works again
     say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed");
@@ -514,64 +512,114 @@ async function release(next: Lead, why: string | undefined, now: number) {
 
 // ---------- new leads ----------
 let searching = false;
-/** Once a day, weekends too: fills in what is missing about the leads we have, then looks for new ones when few are usable. Costs nothing: no Claude here,
+/** Through the day, weekends too: fills in what is missing about the leads we have, then looks for new ones until the day's number (1,000 unless the owner chose another) is found. Costs nothing: no Claude here,
  * and sends nothing, so it runs while automatic sending is off. Pausing the agents stops it. */
 export async function research() {
-  if (searching || paused() || workerMode() || db.getSetting("companyLeadSearch") === today()) return;
-  searching = true; // the day is marked done at the end: a restart part way through starts it again
-  let visits = 0;
-  let filled = 0;
-  let found = 0;
-  const done = () => visits >= VISITS || paused();
-  const target = few();
-  const enough = () => done() || all().filter(usable.is).length >= target;
+  if (searching || paused() || workerMode()) return;
+  const d = leadDay();
+  const target = leadTarget();
+  if (d.done || (d.restUntil && Date.now() < d.restUntil)) return;
+  searching = true; // a restart part way through carries on from the day's counts
+  const started = Date.now();
+  const before = { visits: d.visits, found: d.found, filled: d.filled };
+  const out = () => d.visits >= visitCap() || paused() || Date.now() - started > BATCH_MS;
+  const met = () => d.found >= target;
   try {
     // first the leads we already have, but know too little about
-    for (const { id } of all("new").filter((l) => !l.readAt && !l.skip && ownDomain(l.website) && (l.country === "UK" || l.country === "US") && (!l.email || (l.country === "UK" && !l.company)))) {
-      if (done()) break;
-      visits++;
+    const known = all("new").filter((l) => !l.readAt && !l.skip && ownDomain(l.website) && (l.country === "UK" || l.country === "US") && (!l.email || (l.country === "UK" && !l.company)));
+    await pool(known, PARALLEL, out, async ({ id }) => {
+      d.visits++;
       const l = get(id);
       const site = await readSite(l.website).catch(() => undefined);
       const now = get(id);
-      if (now.state !== "new") continue;
+      if (now.state !== "new") return;
       const mine = site && mentions(site.text, l.name) && fitsTrade(site.text, l.trade) ? site : undefined;
       const x: Partial<Lead> = { readAt: nowIso() };
       if (site && wrongTrade(site.text, l.trade)) x.skip = `Its website isn't about a ${l.trade} business, so it may belong to someone else`;
       if (site?.noSales) x.skip = "Their website says no sales emails";
       if (mine && !now.email) x.email = freeEmail(mine);
       if (mine && now.country === "UK" && !now.company) x.company = companyOnSite(mine.text, now.name) ?? "";
-      if (usable.is(change(id, { ...x, email: x.email ?? now.email, company: x.company ?? now.company }))) filled++;
-    }
-    // then new businesses like them
+      if (usable.is(change(id, { ...x, email: x.email ?? now.email, company: x.company ?? now.company }))) d.filled++;
+    });
+    // then new businesses like them, until the day's number of new leads is reached
     const list = all();
     const trades = outreachSettings().autoTrades.filter((t) => t !== COACHES); // those are found another way
     const countries = (["UK", "US"] as const).filter((c) => list.some((l) => l.country === c));
     const seen = new Set([...contacted(), ...list.flatMap(businessKeys)]);
-    for (let round = 0; round < 12 && trades.length && countries.length && !enough(); round++) {
+    for (let round = 0; round < 12 && trades.length && countries.length && !out() && !met(); round++) {
+      const fresh: Lead[] = [];
       for (const p of await places.read(countries[round % countries.length], trades)) {
-        if (enough()) break;
         const domain = ownDomain(p.website);
         const offer = usualOffer(list, p.trade);
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };
-        if (!domain || !offer || businessKeys(draft).some((k) => seen.has(k))) continue;
+        if (!domain || !offer || businessKeys(draft).some((k) => seen.has(k)) || readLately(domain)) continue;
         businessKeys(draft).forEach((k) => seen.add(k));
-        visits++;
-        const site = await readSite(p.website.replace(/^(?!https?:)/i, "https://")).catch(() => undefined);
-        if (!site || site.noSales || !mentions(site.text, p.name) || !fitsTrade(site.text, p.trade)) continue; // someone else's website: not this business
-        draft.email = freeEmail(site);
-        draft.company = (p.country === "UK" && companyOnSite(site.text, p.name)) || "";
-        if (!usable.is(draft)) continue;
-        put({ ...draft, at: nowIso() });
-        found++;
+        fresh.push(draft);
       }
+      await pool(fresh, PARALLEL, () => out() || met(), async (draft) => {
+        d.visits++;
+        markRead(ownDomain(draft.website)!);
+        const site = await readSite(draft.website).catch(() => undefined);
+        if (!site || site.noSales || !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade)) return; // someone else's website: not this business
+        draft.email = freeEmail(site);
+        draft.company = (draft.country === "UK" && companyOnSite(site.text, draft.name)) || "";
+        if (!usable.is(draft) || met()) return;
+        put({ ...draft, at: nowIso() });
+        d.found++;
+      });
     }
   } catch (e: any) {
     say(undefined, WHO, `Looking for new leads stopped early: ${String(e?.message ?? e).slice(0, 200)}`, "failed");
   } finally {
     searching = false;
-    db.setSetting("companyLeadSearch", today());
+    if (met() || d.visits >= visitCap()) d.done = true;
+    else if (d.visits === before.visits) d.restUntil = Date.now() + REST_MS; // nothing new to read just now: the open data is read again later
+    saveLeadDay(d);
   }
-  if (visits) say(undefined, WHO, `Looked for leads: ${found} new, ${filled} older ones completed, ${visits} websites read`);
+  const k = (x: number) => x.toLocaleString("en-GB");
+  if (d.visits > before.visits) say(undefined, WHO, `Looked for leads and found ${k(d.found - before.found)} new ones.${d.filled > before.filled ? ` ${k(d.filled - before.filled)} older leads are now ready to email too.` : ""} ${k(d.visits - before.visits)} websites read. Today so far: ${k(d.found)} of ${k(target)}.`);
+}
+/** Runs `fn` on the items, `n` at a time (different websites, so it stays polite to each), until `stop` says so. */
+async function pool<T>(items: T[], n: number, stop: () => boolean, fn: (x: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < items.length && !stop()) await fn(items[i++]);
+  }));
+}
+// ---------- the day's new leads ----------
+// websites of new businesses already read: the open data repeats them, and one without a lead isn't read again for 90 days
+db.db.exec("CREATE TABLE IF NOT EXISTS company_lead_seen (domain TEXT PRIMARY KEY, at TEXT NOT NULL)");
+const SEEN_DAYS = 90;
+const readLately = (domain: string) => !!db.db.prepare("SELECT 1 FROM company_lead_seen WHERE domain = ? AND at > ?").get(domain, new Date(Date.now() - SEEN_DAYS * 86400_000).toISOString());
+const markRead = (domain: string) => db.db.prepare("INSERT INTO company_lead_seen (domain, at) VALUES (?, ?) ON CONFLICT(domain) DO UPDATE SET at = excluded.at").run(domain, nowIso());
+const LEAD_TARGET = 1000; // new leads a day, UK and US together (owner, 7 Dec 2026). Not a sending number: that stays the owner's daily number
+const leadTarget = () => outreachSettings().leadTarget ?? LEAD_TARGET;
+const visitCap = () => Math.max(VISITS, leadTarget() * 8); // websites a day: about 1 in 8 gives a usable lead
+const BATCH_MS = 10 * 60_000; // one turn reads for this long, then the next minute's tick carries on
+const REST_MS = 3600_000;
+const PARALLEL = 6;
+interface LeadDay { day: string; visits: number; found: number; filled: number; done?: boolean; restUntil?: number; noted?: boolean }
+/** Today's counts. When a day ends short of the target, the owner hears the real number and what reaching it would take. */
+export function leadDay(): LeadDay {
+  let d: LeadDay | undefined;
+  try {
+    d = JSON.parse(db.getSetting("companyLeadDay") ?? "null") ?? undefined;
+  } catch {}
+  if (d?.day === today()) return d;
+  if (d && !d.noted && d.found < leadTarget()) say(undefined, WHO, shortBy(d, leadTarget()));
+  const fresh = { day: today(), visits: 0, found: 0, filled: 0 };
+  saveLeadDay(fresh);
+  return fresh;
+}
+const saveLeadDay = (d: LeadDay) => db.setSetting("companyLeadDay", JSON.stringify(d));
+export function shortBy(d: LeadDay, target: number): string {
+  const n = (k: number) => k.toLocaleString("en-GB");
+  const day = new Date(`${d.day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  if (!d.found) return `Studio found no new leads on ${day}, after reading ${n(d.visits)} websites. None of them had a general email address on the site, so none could be added.`;
+  const head = `On ${day} Studio found ${n(d.found)} of the ${n(target)} new leads it aims for, after reading ${n(d.visits)} websites.`;
+  const need = n(Math.ceil((target * d.visits) / d.found));
+  if (d.visits >= visitCap()) return `${head} It stopped at its limit of ${n(visitCap())} websites a day, so the limit is the cause: reaching ${n(target)} at that pace would need about ${need} websites a day. Finding leads doesn't use the AI, so it costs nothing but time.`;
+  return `${head} The open map data Studio reads (Overture Maps) had no more new businesses in your trades that day. Adding more types of business would give it more to look at.`;
 }
 export const freeEmail = (s: Site) => s.emails.find((e) => !barred(e) && !all().some((l) => l.email === e)) ?? "";
 /** What most leads of this trade were offered. */

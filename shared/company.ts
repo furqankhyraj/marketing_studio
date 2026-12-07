@@ -254,6 +254,7 @@ export interface OutreachSettings {
   dailyLimit: number;
   auto: boolean;                // first emails go out without the owner's approval
   autoLimit: number;            // of those, a day
+  leadTarget?: number;          // new leads to find a day, UK and US together (default 1,000). Not a sending number
   autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
   sample: string;               // one sentence about a sample e-book. Empty: Studio's own sample, once there is one
   prices: string;               // what e-books cost, for drafted replies
@@ -315,6 +316,7 @@ export interface OutreachView {
   replies: { id: string; name: string; text: string; at: string }[]; // waiting for the owner's answer
   days: OutreachDay[];
   usable: number;               // left for automatic sending
+  leadsToday: { found: number; filled: number; visits: number; target: number }; // new leads found today, older ones completed, websites read
   redo: number;                 // waiting drafts it could write again
   hooks: { hook: Hook; sent: number; replied: number }[]; // replied leaves out those who opted out
   countries: string[];

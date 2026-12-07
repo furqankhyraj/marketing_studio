@@ -115,6 +115,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
                   <tbody>{v.days.map((d) => <tr key={d.day}><td className="whitespace-nowrap py-1 pe-5">{new Date(`${d.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</td>{[d.found, d.sent, d.held, d.replies, d.sales].map((n, i) => <td key={i} className="py-1 pe-5">{n}</td>)}</tr>)}</tbody>
                 </table>
               </div>
+              {v.leadsToday.target > 0 && <p className="mt-2 tabular-nums">New leads today: {v.leadsToday.found.toLocaleString()} of {v.leadsToday.target.toLocaleString()}, from {v.leadsToday.visits.toLocaleString()} websites read{v.leadsToday.filled ? `. ${v.leadsToday.filled.toLocaleString()} older leads are now ready to email as well.` : "."}</p>}
               {v.days.some((d) => d.found) && <p className="mt-2 text-zinc-500">New leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>}
             </details>
           )}

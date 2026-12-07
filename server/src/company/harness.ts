@@ -132,7 +132,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
       const watch = setInterval(() => {
         if (!stillMine()) stop = httpErr(409, "This run was cancelled");
         else if (paused()) stop = new WaitError("paused", "Agents are paused");
-        else if (Date.now() - started > (job.runMs ?? RUN_MS)) stop = httpErr(504, `The agent took more than ${Math.round((job.runMs ?? RUN_MS) / 60_000)} minutes, so it was stopped`);
+        else if (Date.now() - started > (job.runMs ?? RUN_MS)) stop = httpErr(504, `One step took more than ${Math.round((job.runMs ?? RUN_MS) / 60_000)} minutes, so Studio stopped it`);
         if (stop) child.kill("SIGKILL");
       }, 5_000);
       let buf = "";

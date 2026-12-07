@@ -145,6 +145,6 @@ test("a used-up subscription's message says when it resets", () => {
 
 test("a run past its own time limit is stopped with the reason", async () => {
   const started = Date.now();
-  await assert.rejects(runAgent<any>(newRun("slow"), { system: "Test", prompt: "hang", schema, check: (w) => w, runMs: 1_000 }, () => true), (e: any) => e.status === 504 && /took more than/.test(e.message));
+  await assert.rejects(runAgent<any>(newRun("slow"), { system: "Test", prompt: "hang", schema, check: (w) => w, runMs: 1_000 }, () => true), (e: any) => e.status === 504 && /^One step took more than \d+ minutes, so Studio stopped it$/.test(e.message));
   assert.ok(Date.now() - started < 15_000);
 });
