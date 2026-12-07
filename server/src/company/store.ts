@@ -28,7 +28,7 @@ try {
 } catch {}
 const LABELS: [RegExp, string][] = [
   [/outreach-(?:write|books)|outreach\.ts/, "Writing outreach emails"], [/outreach-auto/, "Checking outreach facts"], [/human-check/, "Checking how emails read"],
-  [/mailbox/, "Writing replies"], [/outreach-coaches/, "Finding coaches"], [/ebook/, "E-books"], [/social|queue/, "Social media posts"],
+  [/mailbox/, "Sorting and answering email"], [/outreach-coaches/, "Finding coaches"], [/ebook/, "E-books"], [/social|queue/, "Social media posts"],
 ];
 /** Which part of Studio is spending, from where the call came from. A label for the owner, nothing depends on it. */
 function spender(): string {
