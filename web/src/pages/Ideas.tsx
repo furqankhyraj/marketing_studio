@@ -4,13 +4,32 @@ import { Link } from "react-router";
 import { ArrowDown, ArrowUp, Lightbulb } from "lucide-react";
 import { Badge, Button, Card, EmptyState, SectionTitle, Skeleton, Textarea } from "../components/ui";
 import { request } from "../lib/api";
-import { relTime } from "../lib/format";
+import { cx, fmtDate, relTime } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import type { Idea, IdeaStatus } from "../../../shared/company.ts";
 
 const API = "/api/company/ideas";
 const SECTIONS: [IdeaStatus, string][] = [["review", "Ready to review"], ["building", "Being built"], ["new", "New"], ["cant", "Can't be done"], ["live", "Live"]];
+const STEPS = ["Waiting", "Being built and tested", "Needs your OK", "Live"];
+const step = (i: Idea) => (i.status === "new" ? 0 : i.status === "building" ? 1 : i.status === "review" ? (i.approved ? 3 : 2) : 4);
+
+/** Where an idea is, as four steps. A step is done once the idea is past it. */
+function Steps({ i }: { i: Idea }) {
+  if (i.status === "cant") return null;
+  const at = step(i);
+  return (
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" aria-label="Where this idea is">
+      {STEPS.map((s, n) => (
+        <li key={s} className={cx("flex items-center gap-1.5", n < at ? "text-emerald-700 dark:text-emerald-400" : n === at ? "font-medium text-zinc-900 dark:text-zinc-100" : "text-zinc-400")} aria-current={n === at ? "step" : undefined}>
+          {n > 0 && <span className="h-px w-3 bg-zinc-300 dark:bg-zinc-600" aria-hidden />}
+          <span className={cx("size-2 rounded-full", n < at ? "bg-emerald-600" : n === at ? "bg-amber-500" : "bg-zinc-300 dark:bg-zinc-600")} aria-hidden />
+          {n === 3 && i.status === "live" && i.liveAt ? `Live since ${fmtDate(i.liveAt)}` : s}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function Ideas({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
@@ -87,8 +106,16 @@ function Row({ i, busy, act, up, down }: { i: Idea; busy: boolean; act: (m: "PAT
           </div>
         )}
       </div>
+      <Steps i={i} />
       {i.own && <Badge>Found by the developer</Badge>}
       {i.result && <div dir="auto" className="content-text whitespace-pre-wrap break-words">{i.result}</div>}
+      {(i.status === "review" || i.status === "live") && (i.check || i.link) && (
+        <div className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900">
+          <span className="font-medium">{i.status === "live" ? "To see it: " : "Once it's live, you can check it: "}</span>
+          {i.check && <span dir="auto" className="content-text whitespace-pre-wrap break-words">{i.check} </span>}
+          {i.link && <Link to={i.link} className="font-medium text-sky-700 underline dark:text-sky-400">Open it</Link>}
+        </div>
+      )}
       {i.notes?.map((n, k) => <div key={k} dir="auto" className="content-text whitespace-pre-wrap break-words text-zinc-500">{n}</div>)}
       {i.branch && <div className="break-all text-zinc-500">{i.branch}{i.commit && ` · ${i.commit.slice(0, 7)}`} · {relTime(i.updatedAt)}</div>}
       {i.question && (

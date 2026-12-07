@@ -38,6 +38,8 @@ export function registerIdeaTools(server: McpServer) {
         commit: z.string().optional().describe("Full 40-character commit id. Needed for ready."),
         tested: z.string().max(2000).optional().describe("What was tested and what wasn't. Needed for ready."),
         question: z.string().max(1000).optional().describe("A question only the owner can answer, with status building. The idea waits until they answer."),
+        check: z.string().max(500).optional().describe("For ready: how the owner sees it working once it's live, in one or two plain sentences. Name the screen and the part to look at. Example: On the Outreach page, the \"Today's emails\" box at the top shows each email's send time."),
+        link: z.string().max(200).optional().describe("For ready: the Studio screen to open, as a path like /company/outreach. No full web addresses."),
       },
     },
     safe(async (args) => {

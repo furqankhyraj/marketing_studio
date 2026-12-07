@@ -4,6 +4,7 @@
 import { nanoid } from "nanoid";
 import type { Idea, Lead, Mail } from "../../../shared/company.ts";
 import { registerApprovalSource } from "../approvals.ts";
+import { githubRepo, githubToken } from "../github-clones.ts";
 import { nowIso } from "../config.ts";
 import * as db from "../db.ts";
 import { sha } from "./guard.ts";
@@ -53,7 +54,7 @@ export function changeIdea(id: string, b: any): Idea {
   if (b.live === true) {
     if (i.status !== "review" || !i.approved || i.approved.commit !== i.commit) throw httpErr(409, "Say yes to this version first");
     say(undefined, "You", `Marked as live: ${i.text.slice(0, 150)}`, "done");
-    return change(id, { status: "live" });
+    return change(id, { status: "live", liveAt: nowIso() });
   }
   throw httpErr(400, "Nothing to change");
 }
@@ -102,11 +103,12 @@ export function takeIdea(now = Date.now()): Idea | null {
 export function reportIdea(b: any): Idea {
   const status = ({ building: "building", ready: "review", cant: "cant" } as const)[String(b.status) as "ready"];
   if (!status) throw httpErr(400, "Status must be building, ready or cant");
-  const x = { result: str(b.summary, 2000), branch: str(b.branch, 200), commit: str(b.commit, 40).toLowerCase(), tested: str(b.tested, 2000), question: str(b.question, 1000) };
+  const x = { result: str(b.summary, 2000), branch: str(b.branch, 200), commit: str(b.commit, 40).toLowerCase(), tested: str(b.tested, 2000), question: str(b.question, 1000), check: str(b.check, 500), link: str(b.link, 200) };
   if (!x.result) throw httpErr(400, "Write a short, plain summary");
   if (x.branch && !/^[\w][\w./-]*$/.test(x.branch)) throw httpErr(400, "That isn't a branch name");
   if (x.commit && !/^[0-9a-f]{40}$/.test(x.commit)) throw httpErr(400, "Send the full 40-character commit id");
   if (status === "review" && (!x.branch || !x.commit || !x.tested)) throw httpErr(400, "A finished idea needs its branch, commit and what was tested");
+  if (x.link && !/^\/(?!\/)[\w\-/?=&.#%]*$/.test(x.link)) throw httpErr(400, "The link must be a Studio screen, like /company/outreach");
   if (status === "review" && x.question) throw httpErr(400, "Ask the question with status building, before it's finished");
   const title = str(b.title, 200);
   const old = b.id ? get(String(b.id)) : undefined;
@@ -114,13 +116,47 @@ export function reportIdea(b: any): Idea {
   if (old && old.status !== "building" && old.status !== "review") throw httpErr(409, "Take this idea first: the owner may have changed it");
   const i = old ?? add({ text: title, own: true, status: "building" });
   const now = change(i.id, {
-    status, result: x.result, question: x.question || undefined, branch: x.branch || i.branch, commit: x.commit || i.commit, tested: x.tested || i.tested,
+    status, result: x.result, question: x.question || undefined, branch: x.branch || i.branch, commit: x.commit || i.commit, tested: x.tested || i.tested, check: x.check || i.check, link: x.link || i.link,
     approved: status === "review" && i.approved?.commit === x.commit ? i.approved : undefined, // a new commit needs a new yes
     readyAt: status === "review" && i.commit !== x.commit ? nowIso() : i.readyAt,
   });
   const what = now.text.split("\n")[0].slice(0, 150);
   say(undefined, WHO, now.question ? `Has a question about: ${what}` : status === "review" ? `Ready to review: ${what}` : status === "cant" ? `Can't be done: ${what}` : `Working on: ${what}`, now.question || status === "review" ? "approval" : "info");
   return now;
+}
+
+// ---------- is it live? ----------
+// The commit Studio runs comes from the build (Coolify's SOURCE_COMMIT). An idea is live once that commit contains
+// the idea's commit: the same one, or a later one on GitHub. Without the running commit, only the owner can mark it live.
+const HEX = /^[0-9a-f]{40}$/;
+export const runningCommit = (): string => {
+  const c = (process.env.STUDIO_COMMIT || process.env.SOURCE_COMMIT || "").trim().toLowerCase();
+  return HEX.test(c) ? c : "";
+};
+const seen = new Map<string, { yes: boolean; at: number }>();
+async function contains(running: string, commit: string): Promise<boolean> {
+  if (running === commit) return true;
+  const repo = githubRepo();
+  if (!repo) return false;
+  const key = `${commit}..${running}`;
+  const c = seen.get(key);
+  if (c && (c.yes || Date.now() - c.at < 3600_000)) return c.yes;
+  const token = githubToken();
+  const r = await fetch(`https://api.github.com/repos/${repo}/compare/${commit}...${running}`, { headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal: AbortSignal.timeout(15000) });
+  const yes = r.ok && ["ahead", "identical"].includes(((await r.json()) as any).status);
+  seen.set(key, { yes, at: Date.now() });
+  return yes;
+}
+let liveAt = 0;
+export async function liveTick(now = Date.now()) {
+  const running = runningCommit();
+  if (!running || now - liveAt < 600_000) return;
+  liveAt = now;
+  for (const i of ideas().filter((x) => x.status === "review" && x.commit && HEX.test(x.commit))) {
+    if (!(await contains(running, i.commit!).catch(() => false))) continue;
+    change(i.id, { status: "live", liveAt: nowIso() });
+    say(undefined, WHO, `Now live: ${i.text.split("\n")[0].slice(0, 150)}`, "done");
+  }
 }
 
 // ---------- what could be better ----------

@@ -103,6 +103,9 @@ export interface Idea {
   question?: string;            // waits for the owner's answer
   approved?: { commit: string; by: string; at: string }; // "make it live", for this commit only
   readyAt?: string;
+  check?: string;               // how the owner can see it working, in plain words
+  link?: string;                // the Studio screen to look at, a path inside Studio
+  liveAt?: string;              // when Studio was first seen running this commit (or the owner marked it live)
   at: string;
   updatedAt: string;
 }
@@ -215,6 +218,9 @@ export interface Lead {
   autoAt?: string;              // when automatic sending took this lead
   heldAt?: string;              // the check kept it back for the owner
   heldWhy?: string;             // Studio's own reason at that moment; the warning is cleared once the owner acts
+  readyAt?: string;             // written and checked ahead of time; subject and body hold the email
+  sendAt?: string;              // when the ready email goes out, inside their office hours
+  forDay?: string;              // the sending day it was written for (owner's time zone), for the daily cap on tries
   skip?: string;                // why it is never emailed automatically
   bouncedAt?: string;
   warning?: string;
@@ -272,6 +278,23 @@ export interface Ebook {
   check: string[];              // what the last check was unsure about
 }
 export interface OutreachDay { day: string; found: number; sent: number; held: number; replies: number; sales: number }
+/** Automatic emails written ahead of time, and when they go out. */
+export interface OutreachQueue {
+  day: string;
+  target: number;
+  drafting: number;
+  ready: number;           // written and checked, no send time yet
+  scheduled: number;
+  scheduledToday: number;
+  sentToday: number;
+  held: number;
+  heldWhy: { why: string; n: number }[];
+  failed: number;
+  bounced: number;
+  next: { id: string; at: string; name: string; trade: string; country: string }[];
+  waiting?: { why: string; until: string }; // writing more waits for a usage limit or the budget
+  stopped?: string;                          // why nothing is going out right now
+}
 export interface OutreachView {
   leads: (Lead & { blocked?: string })[];
   total: number;                // that match the filters

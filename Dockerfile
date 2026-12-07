@@ -33,6 +33,9 @@ COPY mcp ./mcp
 COPY --from=build /app/web/dist ./web/dist
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
+# The commit this image was built from (Coolify passes SOURCE_COMMIT), so Studio can tell which ideas are live. Last, so it doesn't undo the cache.
+ARG SOURCE_COMMIT=
+ENV STUDIO_COMMIT=${SOURCE_COMMIT}
 VOLUME /data
 EXPOSE 4300
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

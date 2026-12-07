@@ -85,6 +85,7 @@ const write = (x: object = {}) => (api.mail = (p) => (/^You draft|Draft the firs
 const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
 const on = (x: object = {}) => O.saveOutreach({ auto: true, ...x });
+db.setSetting("timezone", "Asia/Karachi"); // the owner's: the same on every machine, the fixer's container too
 write();
 facts();
 
@@ -165,17 +166,18 @@ test("UK businesses need to show they're a company at that moment; office hours 
   sites["india.example"] = page("India Eyes");
   const india = lead("India Eyes", { country: "UK", region: undefined, company: "India Eyes Ltd" });
   mock.timers.setTime(Date.parse("2026-12-03T08:40:00Z"));
-  await go(); // 8:46 in London
-  assert.equal(O.get(india).autoAt, undefined);
-  await go(20);
+  await go(); // 8:46 in London: written and checked ahead of time, nothing goes out before 9:00
   assert.match(O.get(india).warning!, /registered company/);
+  assert.equal(server.delivered.length, n);
+  await go(20);
   sites["juliet.example"] = page("Juliet Eyes", "Juliet Eyes Limited. Registered in England no. 00000000");
   const juliet = lead("Juliet Eyes", { country: "UK", region: undefined, company: "Juliet Eyes Ltd" });
   const kilo = lead("Kilo Eyes"); // 4 in the morning in Ohio
   await go();
-  assert.equal(O.get(juliet).state, "sent");
   await go();
-  assert.equal(O.get(kilo).state, "new");
+  assert.equal(O.get(juliet).state, "sent");
+  assert.equal(O.get(kilo).state, "new"); // written for 9:00 in Ohio, not sent before
+  assert.ok(Date.parse(O.get(kilo).sendAt!) >= Date.parse("2026-12-03T14:00:00Z"));
   assert.equal(server.delivered.length, n + 1);
   mock.timers.setTime(Date.parse("2026-12-05T15:00:00Z")); // Saturday
   await go();
@@ -215,11 +217,24 @@ test("at least 5 minutes apart, at most the chosen number a day, and one click s
   await go(3);
   await go();
   assert.equal(server.delivered.length, n + 2);
+  // the third is written ahead for the next day, with its own time in their office hours
+  const quebec = O.all("new").find((l) => l.name === "Quebec Eyes")!;
+  assert.ok(quebec.readyAt && quebec.sendAt);
+  assert.notEqual(A.queue().day, quebec.forDay);
+  O.saveOutreach({ auto: false }); // one click stops it: a ready email doesn't go out
+  mock.timers.setTime(Date.parse(quebec.sendAt!) + 60_000);
+  await go();
+  assert.equal(server.delivered.length, n + 2);
+  assert.equal(O.get(quebec.id).state, "new");
+  // switched off while an email is being checked: it isn't kept
   mock.timers.setTime(Date.parse("2026-12-09T15:00:00Z"));
-  api.facts = ((old) => (p: string) => (O.saveOutreach({ auto: false }), old!(p)))(api.facts); // switched off while the last check runs
+  on({ autoLimit: 2 });
+  O.change(quebec.id, { readyAt: undefined, sendAt: undefined, forDay: undefined, autoAt: undefined });
+  api.facts = ((old) => (p: string) => (O.saveOutreach({ auto: false }), old!(p)))(api.facts);
   await go();
   facts();
   assert.equal(server.delivered.length, n + 2);
+  assert.equal(O.get(quebec.id).readyAt, undefined);
   assert.equal(O.all("new").filter((l) => l.name === "Quebec Eyes").length, 1);
   await go();
   assert.equal(server.delivered.length, n + 2);
@@ -623,4 +638,49 @@ test("the fixer's token opens only the fixer's endpoints", async () => {
   const { callerOf } = await import(`../src/hosted.ts?fixer=${Date.now()}`);
   assert.equal(callerOf({ headers: { authorization: `Bearer ${"f".repeat(40)}` } } as any)?.kind, "fixer");
   assert.equal(callerOf({ headers: { authorization: `Bearer ${"g".repeat(40)}` } } as any), undefined);
+});
+
+test("the next day's emails are written in the evening and go out at their time without Claude; the owner hears early when fewer are ready", async () => {
+  mock.timers.setTime(Date.parse("2027-01-21T08:30:00Z")); // Thursday, 13:30 in Karachi: outside the hours for writing a later day
+  on({ autoLimit: 1 });
+  O.saveOutreach({ autoTrades: ["optical"] });
+  const uk = (name: string) => {
+    sites[`${name.split(" ")[0].toLowerCase()}.example`] = page(name, `${name} Limited. Registered in England no. 00000000`);
+    return lead(name, { country: "UK", region: undefined, company: `${name} Ltd`, score: 9 });
+  };
+  const sierra = uk("Sierra Eyes");
+  const tango = uk("Tango Eyes");
+  await go();
+  await go();
+  assert.ok(O.get(sierra).readyAt);
+  assert.equal(O.get(sierra).sendAt, "2027-01-21T09:00:00.000Z"); // 9:00 in London
+  assert.equal(O.get(tango).readyAt, undefined); // tomorrow's waits for the evening
+  // at the send time Claude isn't needed: it can't be reached, and the email still goes out
+  const n = server.delivered.length;
+  const broken = () => {
+    throw new Error("Test data: Claude can't be reached");
+  };
+  api.mail = broken;
+  api.facts = broken;
+  mock.timers.setTime(Date.parse("2027-01-21T09:01:00Z"));
+  await go();
+  assert.equal(server.delivered.length, n + 1);
+  assert.equal(O.get(sierra).state, "sent");
+  write();
+  facts();
+  // the evening before, in the owner's time zone: tomorrow's email is written, checked and given its time
+  mock.timers.setTime(Date.parse("2027-01-21T13:00:00Z")); // 18:00 in Karachi
+  await go();
+  assert.ok(O.get(tango).readyAt);
+  assert.equal(O.get(tango).sendAt, "2027-01-22T09:00:00.000Z");
+  const q = A.queue();
+  assert.equal([q.scheduled, q.sentToday].join(), "1,1");
+  assert.equal(q.next[0].id, tango);
+  // before UK office hours, if fewer are ready than the owner asked for, they hear it then, not at the send time
+  O.saveOutreach({ autoLimit: 2 });
+  mock.timers.setTime(Date.parse("2027-01-22T08:00:00Z")); // 13:00 in Karachi
+  A.shortfall(Date.now());
+  A.shortfall(Date.now());
+  assert.equal(events().filter((e) => /Only 1 of 2 emails are ready for today/.test(e.text)).length, 1);
+  O.saveOutreach({ auto: false });
 });

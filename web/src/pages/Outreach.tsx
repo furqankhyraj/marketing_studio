@@ -4,10 +4,10 @@ import { Link, useSearchParams } from "react-router";
 import { Settings2, Upload, Users } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 import { request } from "../lib/api";
-import { fmtDateTime, relTime, type Tone } from "../lib/format";
+import { fmtDateTime, fmtTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
-import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachSettings, type OutreachView } from "../../../shared/company.ts";
+import { COACHES, type Hook, type LeadDetail, type LeadState, type OutreachQueue, type OutreachSettings, type OutreachView } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -80,6 +80,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         {!!total && <span className="text-sm text-zinc-500">{v.sentToday} of {v.settings.dailyLimit} sent today</span>}
       </div>
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
+      {!!total && v.settings.auto && <Queue />}
       {!!total && <Auto v={v} busy={busy} open={() => setSettings(true)} redo={() => act("redo", async () => `${(await request<{ count: number }>("POST", `${API}/redo`)).count} drafts will be written again`)} off={() => act("auto", async () => (await request("PUT", `${API}/settings`, { auto: false }), "Automatic sending is off"))} />}
       {!!v.replies.length && (
         <section>
@@ -158,6 +159,65 @@ function Auto({ v, busy, open, redo, off }: { v: OutreachView; busy: string; ope
         </div>
       )}
     </div>
+  );
+}
+/** Studio's fixed reasons for holding an email (heldType), said to the owner. */
+const HELD_SAY: Record<string, [string, string]> = {
+  "a claim failed the fact check": ["failed the fact check", "failed the fact check"],
+  "bank or fintech, the owner checks it": ["is for a bank or fintech", "are for a bank or fintech"],
+  "reads as machine-written": ["didn't read like a person wrote it", "didn't read like a person wrote them"],
+  "their website couldn't be read": ["has a website Studio couldn't read", "have a website Studio couldn't read"],
+  "their website says no sales emails": ["has a website that says no sales emails", "have a website that says no sales emails"],
+  "sending stopped before it went": ["was stopped before it went", "were stopped before they went"],
+  "changed after approval": ["changed after you approved it", "changed after you approved them"],
+};
+/** The day's automatic emails: written ahead of time, each with its send time. */
+function Queue() {
+  const { data: q } = useApi(() => request<OutreachQueue>("GET", `${API}/queue`), [], { poll: () => 30000 });
+  if (!q) return null;
+  const have = q.scheduledToday + q.sentToday;
+  const box = (n: number, label: string) => (
+    <div className="min-w-24">
+      <div className="text-lg font-semibold tabular-nums">{n}</div>
+      <div className="text-xs text-zinc-500">{label}</div>
+    </div>
+  );
+  return (
+    <Card className="space-y-3 p-4 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">Today's emails</h2>
+        <span className={have < q.target ? "text-amber-700 dark:text-amber-300" : "text-zinc-500"}>{have} of {q.target} ready or sent for today</span>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-3">
+        {box(q.sentToday, "Sent today")}
+        {box(q.scheduled, "Waiting for their office hours")}
+        {box(q.ready, "Checked, send time not set")}
+        {box(q.drafting, "Being written")}
+        {box(q.held, "Held for you")}
+        {!!q.failed && box(q.failed, "Couldn't write")}
+        {!!q.bounced && box(q.bounced, "Came back today")}
+      </div>
+      {!!q.heldWhy.length && <p className="text-zinc-600 dark:text-zinc-400">Held for you: {q.heldWhy.map((h) => `${h.n} ${HELD_SAY[h.why]?.[h.n === 1 ? 0 : 1] ?? `because ${h.why}`}`).join(", ")}.</p>}
+      {q.stopped && (
+        <p className="text-zinc-600 dark:text-zinc-400">
+          {q.stopped}.{q.waiting && ` Studio can write more again at ${fmtTime(q.waiting.until)} (${q.waiting.why}).`}
+        </p>
+      )}
+      {!!q.next.length && (
+        <div>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-zinc-500">Next to go out</h3>
+          <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
+            {q.next.map((n) => (
+              <li key={n.id} className="flex gap-3 py-1.5">
+                <span className="w-24 shrink-0 tabular-nums text-zinc-500">{fmtDateTime(n.at)}</span>
+                <span dir="auto" className="content-text truncate">{n.name}</span>
+                <span className="ms-auto shrink-0 text-zinc-500">{n.trade}, {n.country}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
   );
 }
 function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }) {

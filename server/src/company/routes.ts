@@ -12,13 +12,13 @@ import { workerMode } from "../cloud-config.ts";
 import { reportSettings, reportTick, setReport } from "./daily-report.ts";
 import { addEbook, deleteEbook, ebookFile, ebooks, editEbook, recoverEbooks, rewriteEbook, sampleFile } from "./ebooks.ts";
 import { orderTick } from "./ebook-orders.ts";
-import { addIdea, changeIdea, deleteIdea, ideas, improvements, orderIdeas, reportIdea, takeIdea } from "./ideas.ts";
+import { addIdea, changeIdea, deleteIdea, ideas, improvements, liveTick, orderIdeas, reportIdea, takeIdea } from "./ideas.ts";
 import { importTasks, parseTasks } from "./import.ts";
 import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
-import { autoTick } from "./outreach-auto.ts";
+import { autoTick, queue } from "./outreach-auto.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
 import { changeLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
@@ -276,6 +276,7 @@ export function registerCompanyRoutes(app: Express) {
   });
   // ----- outreach: approving an email goes through the approvals above -----
   app.get("/api/company/outreach", (req, res) => res.json(leads(req.query)));
+  app.get("/api/company/outreach/queue", (_req, res) => res.json(queue()));
   app.get("/api/company/outreach/:id", (req, res) => res.json(lead(id(req))));
   app.put("/api/company/outreach/settings", (req, res) => {
     owner(req);
@@ -314,7 +315,7 @@ export function startCompanyWorkers() {
   recoverMail();
   recoverOutreach();
   recoverEbooks();
-  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
+  const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), liveTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
 }

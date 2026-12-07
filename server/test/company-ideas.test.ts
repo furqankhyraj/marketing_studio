@@ -149,3 +149,24 @@ test("a held email the owner already acted on keeps its reason, not \"other erro
   assert.ok(!types.includes("other error"));
   db.db.prepare("DELETE FROM company_leads WHERE id IN ('k1', 'k2')").run();
 });
+
+test("an idea shows how to check it, and goes live once Studio runs its commit", async () => {
+  const C = "c".repeat(40);
+  const { idea } = (await call("POST", "/ideas", { text: "Sample idea four" })).body ?? {};
+  const i = idea ?? I.ideas().find((x) => x.text === "Sample idea four")!;
+  const send = (link: string) => job("POST", "/ideas/report", { id: i.id, status: "ready", summary: "Test data", branch: "idea-four", commit: C, tested: "Test data", check: "Open Outreach and look at the top box.", link });
+  I.takeIdea(); // other ideas may be first; take until this one is building
+  while (I.ideas().find((x) => x.id === i.id)!.status === "new") I.takeIdea();
+  for (const bad of ["https://example.com", "//example.com", "javascript:alert(1)"]) assert.equal((await send(bad)).status, 400);
+  assert.equal((await send("/company/outreach")).status, 200);
+  assert.deepEqual([I.ideas().find((x) => x.id === i.id)!.check, I.ideas().find((x) => x.id === i.id)!.link], ["Open Outreach and look at the top box.", "/company/outreach"]);
+  delete process.env.STUDIO_COMMIT;
+  await I.liveTick();
+  assert.equal(I.ideas().find((x) => x.id === i.id)!.status, "review"); // the running commit isn't known
+  process.env.STUDIO_COMMIT = C;
+  await I.liveTick(Date.now() + 3600_000);
+  const now = I.ideas().find((x) => x.id === i.id)!;
+  assert.equal(now.status, "live");
+  assert.ok(now.liveAt);
+  delete process.env.STUDIO_COMMIT;
+});

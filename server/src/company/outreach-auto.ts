@@ -1,5 +1,6 @@
 // Automatic outreach, when the owner has switched it on (Outreach → Sending). It covers first emails, and the one follow-up to an e-book idea.
-// One lead at a time: read their website now, write the email, have every claim compared with that text in a separate run, send.
+// One lead at a time, ahead of time: read their website, write the email, have every claim compared with that text in a separate run,
+// then give it a send time in their office hours. At that time it is only sent (see "the day ahead" below).
 // Anything that doesn't pass waits for the owner in Approvals. Once a day it also completes the leads it has, and looks for new ones when few are left.
 import { nanoid } from "nanoid";
 import { COACHES, type CompanyRun, type Lead } from "../../../shared/company.ts";
@@ -20,6 +21,7 @@ import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, writeParts } from "./outreach-write.ts";
 import { paused, say, today, WaitError } from "./store.ts";
+import { heldType } from "./ideas.ts";
 
 const WHO = "Outreach";
 const READY_DAYS = 10; // research keeps this many days of sending ready, at the owner's daily number
@@ -33,18 +35,9 @@ usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l
 /** Every business that was emailed, has an email waiting, or asked not to be emailed. */
 export function contacted(): Set<string> {
   const keys = new Set(noEmailList().map((n) => mailDomain(n.address)).filter(Boolean));
-  for (const l of all()) if (l.state !== "new" || l.triedAt || l.sale || (l.email && barred(l.email))) businessKeys(l).forEach((k) => keys.add(k));
+  for (const l of all()) if (l.state !== "new" || l.triedAt || l.readyAt || l.sale || (l.email && barred(l.email))) businessKeys(l).forEach((k) => keys.add(k));
   return keys;
 }
-function nextLead(now: number): Lead | undefined {
-  const done = contacted();
-  const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
-  const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
-  return all("new")
-    .filter((l) => usable.is(l) && !(l.autoAt && dayOf(l.autoAt) === today()) && officeHours(now, zonesOf(l)) && !businessKeys(l).some((k) => done.has(k)))
-    .sort((a, b) => turn(b) - turn(a) || b.score - a.score)[0];
-}
-/** Why nothing may go out by itself right now, or undefined. Asked again in the last moment before sending. */
 function off(): string | undefined {
   const m = mailSettings();
   if (!outreachSettings().auto) return "Automatic sending was switched off";
@@ -83,25 +76,119 @@ const factCheck = async (l: Lead, list: string[], site: string) => faults(list, 
 /** Why the email reads as machine-written, or undefined. */
 const human = async (w: { subject: string; body: string }, reader: string) => ((t) => (t.length ? machineLike(t) : undefined))(await aiTells(`Subject: ${w.subject}\n\n${w.body}`, reader, NORMAL.first, () => !off()));
 
-// ---------- one email ----------
+// ---------- the day ahead ----------
+// Emails are written and checked ahead of time, each with its own send time inside the lead's office hours. At that time Studio
+// only sends: no Claude, so a usage limit can't stop it. Emails for a later day are written in the evening and night (owner's
+// time zone); today's can be caught up at any time. Same daily number, same checks, same holds.
+const PREP_FROM = 18; // the evening before, in the owner's time zone
+const PREP_UNTIL = 13; // until early afternoon: UK office hours start at 14:00 in Karachi
+const STEP_MS = 5 * 60_000; // send times are at least this far apart (the same gap as before)
+const HORIZON_MS = 40 * 3600_000; // how far ahead send times are planned
+const STALE_MS = 3 * 86400_000; // older than this, an unsent email is written again from their website as it is then
 let busy = false;
-let wait = 0;
+let wait = 0; // Claude can't be used before then (a usage limit, the budget or errors); sending goes on
 let failed = 0; // leads in a row that Studio couldn't write to or check
+let drafting: string | undefined; // the lead being written now
+let lastWait: { why: string; until: number } | undefined;
+const NOT_READY = { readyAt: undefined, sendAt: undefined, forDay: undefined, subject: undefined, body: undefined, hook: undefined, proof: undefined };
+const hourThere = (now: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: db.getSettings().timezone, hour: "2-digit", hourCycle: "h23" }).format(now));
+const dayAt = (t: number) => dayOf(new Date(t).toISOString());
+/** Written, checked and waiting to go out. */
+export const readyLeads = () => all("new").filter((l) => l.readyAt);
+const autoSentOn = (day: string) => all().filter((l) => l.auto && l.triedAt && dayOf(l.triedAt) === day).length;
+/** Send times already given, and emails already sent, per day. */
+function booked(): { taken: number[]; perDay: Map<string, number> } {
+  const times = readyLeads().filter((l) => l.sendAt).map((l) => Date.parse(l.sendAt!));
+  const perDay = new Map<string, number>([[today(), autoSentOn(today())]]);
+  for (const t of times) perDay.set(dayAt(t), (perDay.get(dayAt(t)) ?? 0) + 1);
+  const sent = all().filter((l) => l.triedAt && Date.now() - Date.parse(l.triedAt) < HORIZON_MS).map((l) => Date.parse(l.triedAt!)); // the 5 minutes count from emails just sent too
+  return { taken: [...times, ...sent], perDay };
+}
+/** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
+function freeSlot(l: Lead, now: number, b = booked()): number | undefined {
+  const limit = outreachSettings().autoLimit;
+  for (let t = now; t < now + HORIZON_MS; t += t === now ? STEP_MS - (now % STEP_MS) : STEP_MS) {
+    if ((b.perDay.get(dayAt(t)) ?? 0) >= limit || b.taken.some((x) => Math.abs(x - t) < STEP_MS) || !officeHours(t, zonesOf(l))) continue;
+    return t;
+  }
+}
+/** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
+function schedule(now: number) {
+  for (const l of readyLeads()) {
+    if (now - Date.parse(l.readyAt!) > STALE_MS) change(l.id, NOT_READY);
+    else if (l.sendAt && Date.parse(l.sendAt) <= now && !officeHours(now, zonesOf(l))) change(l.id, { sendAt: undefined }); // missed: the next free time
+  }
+  const b = booked();
+  for (const l of readyLeads().filter((x) => !x.sendAt).sort((x, y) => y.score - x.score)) {
+    const t = freeSlot(l, now, b);
+    if (t === undefined) continue;
+    b.taken.push(t);
+    b.perDay.set(dayAt(t), (b.perDay.get(dayAt(t)) ?? 0) + 1);
+    change(l.id, { sendAt: new Date(t).toISOString() });
+  }
+}
+/** Tries for a sending day: at most twice the day's number, as before. */
+const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
+/** The next lead worth writing now, with the send time it would get. */
+function nextToWrite(now: number): { l: Lead; t: number } | undefined {
+  const s = outreachSettings();
+  const done = contacted();
+  const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
+  const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
+  const list = all("new")
+    .filter((l) => usable.is(l) && !l.readyAt && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
+    .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
+  const b = booked();
+  const evening = hourThere(now) >= PREP_FROM || hourThere(now) < PREP_UNTIL;
+  const tried = new Set<string>();
+  for (const l of list.slice(0, 40)) {
+    const zone = zonesOf(l).join();
+    if (tried.has(zone)) continue; // the same time zone gets the same answer
+    tried.add(zone);
+    const t = freeSlot(l, now, b);
+    if (t === undefined || triesFor(dayAt(t)) >= s.autoLimit * 2) continue;
+    if (dayAt(t) !== today() && !evening) continue; // a later day's emails are written in the evening and night
+    return { l, t };
+  }
+}
+/** Sends the ready email whose time has come. Needs no Claude. */
+async function sendDue(now: number) {
+  const l = readyLeads().filter((x) => x.sendAt && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
+  if (!l) return;
+  const domain = mailDomain(l.email);
+  if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
+  await release({ ...l, readyAt: undefined, sendAt: undefined }, undefined, now);
+}
 export async function autoNext(now = Date.now()) {
   const s = outreachSettings();
-  if (busy || now < wait || !s.auto || off() || problem() || workerMode() || !llmMode() || !myTurn(now) || all("approved").length || all("sending").length) return;
-  const took = all().filter((l) => l.autoAt && dayOf(l.autoAt) === today());
-  if (took.filter((l) => l.triedAt).length >= s.autoLimit || took.length >= s.autoLimit * 2) return;
-  const next = all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
-  const l = next ?? nextLead(now);
-  if (!l) return;
+  if (busy || !s.auto || off() || problem() || workerMode()) return;
   busy = true;
   try {
-    await (next ? followUp(l, now) : handle(l, now));
+    schedule(now);
+    const free = () => myTurn(now) && !all("approved").length && !all("sending").length;
+    if (free()) await sendDue(now);
+    if (now < wait || !llmMode()) return;
+    // the one follow-up to an e-book idea is still written when it's due, and sent at once
+    const due1 = all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+    if (due1 && free()) return void (await attempt(due1, () => followUp(due1, now), now));
+    const next = nextToWrite(now);
+    if (!next) return;
+    await attempt(next.l, () => write(next.l, dayAt(next.t)), now);
+    schedule(now);
+    if (free()) await sendDue(now);
+  } finally {
+    busy = false;
+  }
+}
+async function attempt(l: Lead, run: () => Promise<void>, now: number) {
+  drafting = l.id;
+  try {
+    await run();
   } catch (e: any) {
     if (e instanceof WaitError) {
-      change(l.id, { autoAt: l.autoAt }); // the agents' limit is used up: the lead keeps its turn
+      change(l.id, { autoAt: l.autoAt, forDay: l.forDay }); // the agents' limit is used up: the lead keeps its turn
       wait = now + 30 * 60_000;
+      lastWait = { why: String(e.message), until: wait };
       return;
     }
     if (get(l.id).state !== l.state || off()) return;
@@ -112,8 +199,62 @@ export async function autoNext(now = Date.now()) {
     say(undefined, WHO, `Automatic emails keep failing: ${why}`, "failed");
     void alertOwner("Automatic outreach isn't working", `Studio couldn't write or check an email for the last 3 leads, so nothing was sent to them. It keeps trying with other leads.\n\nThe last error: ${why}`);
   } finally {
-    busy = false;
+    drafting = undefined;
   }
+}
+/** Why nothing is going out right now, in plain words, or undefined when it is. For the queue on the Outreach page. */
+export function notSendingWhy(now = Date.now()): string | undefined {
+  const s = outreachSettings();
+  if (!s.auto) return "Automatic sending is switched off";
+  const o = off() ?? problem();
+  if (o) return o;
+  if (all("approved").length || all("sending").length) return "An email you approved goes out first";
+  if (autoSentOn(today()) >= s.autoLimit) return `Today's ${s.autoLimit} automatic emails have gone out`;
+  const w = lastWait && lastWait.until > now ? lastWait : undefined;
+  const next = readyLeads().filter((l) => l.sendAt).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
+  if (!next) return w ? "Nothing is ready to send, and Studio can't write more right now" : "Nothing is ready to send yet";
+  if (Date.parse(next.sendAt!) > now) return "Waiting for the next send time. Each email goes out in the business's office hours";
+}
+/** What the queue looks like, for the Outreach page. */
+export function queue(now = Date.now()) {
+  const d = today();
+  const leads = all();
+  const ready = readyLeads();
+  const held = leads.filter((l) => l.heldAt && dayOf(l.heldAt) === d);
+  const w = lastWait && lastWait.until > now ? lastWait : undefined;
+  return {
+    day: d,
+    target: outreachSettings().autoLimit,
+    drafting: drafting ? 1 : 0,
+    ready: ready.filter((l) => !l.sendAt).length,
+    scheduled: ready.filter((l) => l.sendAt).length,
+    scheduledToday: ready.filter((l) => l.sendAt && dayAt(Date.parse(l.sendAt)) === d).length,
+    sentToday: autoSentOn(d),
+    held: held.length,
+    heldWhy: [...held.reduce((m, l) => m.set(heldReason(l), (m.get(heldReason(l)) ?? 0) + 1), new Map<string, number>())].map(([why, n]) => ({ why, n })),
+    failed: leads.filter((l) => l.autoAt && dayOf(l.autoAt) === d && /^Couldn't write or check/.test(l.warning ?? "")).length,
+    bounced: leads.filter((l) => l.bouncedAt && dayOf(l.bouncedAt) === d).length,
+    next: ready.filter((l) => l.sendAt).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!)).slice(0, 8).map((l) => ({ id: l.id, at: l.sendAt!, name: l.name, trade: l.trade, country: l.country })),
+    waiting: w ? { why: plainWait(w.why), until: new Date(w.until).toISOString() } : undefined,
+    stopped: notSendingWhy(now),
+  };
+}
+/** Why writing waits, in the owner's words: the usage limit or the budget, else the message as it came. */
+const plainWait = (why: string) => (/usage limit|rate limit|\b429\b/i.test(why) ? "the AI usage limit resets then" : /budget|spend/i.test(why) ? "the spending limit allows more then" : why);
+const heldReason = (l: Lead) => heldType(l.heldWhy ?? l.warning);
+/** Once a day, before UK office hours: tell the owner if fewer emails are ready than they asked for. */
+let shortSaid = "";
+export function shortfall(now: number) {
+  const s = outreachSettings();
+  const d = today();
+  if (!s.auto || shortSaid === d || hourThere(now) !== PREP_UNTIL || [0, 6].includes(new Date(now).getUTCDay())) return;
+  shortSaid = d;
+  const q = queue(now);
+  const have = q.scheduledToday + q.sentToday;
+  if (have >= s.autoLimit) return;
+  const why = q.waiting ? ` Studio can write more again at ${new Date(q.waiting.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: db.getSettings().timezone })} (${q.waiting.why}).` : q.held ? ` ${q.held} ${q.held === 1 ? "was" : "were"} held for you to check.` : "";
+  say(undefined, WHO, `Only ${have} of ${s.autoLimit} emails are ready for today.${why} Studio keeps writing more while there's time.`, "approval");
+  void alertOwner(`Only ${have} of ${s.autoLimit} outreach emails are ready for today`, `Studio writes and checks the day's emails ahead of time. For today, ${have} of the ${s.autoLimit} you asked for are ready, each with its send time.${why}\n\nStudio keeps writing more while there's time today. The Outreach page shows the queue.`);
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof">; why?: string; first?: string }> {
@@ -150,8 +291,9 @@ export async function prepare(l: Lead): Promise<{ skip: string } | { w: Pick<Lea
     last = { ...p, why };
   }
 }
-async function handle(l: Lead, now: number) {
-  change(l.id, { autoAt: nowIso(), warning: undefined });
+/** Writes and checks one lead's email for a sending day. It passes: ready, with a send time. It doesn't: held for the owner, as before. */
+async function write(l: Lead, day: string) {
+  change(l.id, { autoAt: nowIso(), forDay: day, warning: undefined });
   const domain = mailDomain(l.email);
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
   const r = await prepare(l);
@@ -160,7 +302,10 @@ async function handle(l: Lead, now: number) {
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || blocked(fresh) || off()) return;
-  await release({ ...fresh, ...r.w, warning: undefined }, r.why, now);
+  const next = { ...fresh, ...r.w, warning: undefined };
+  const why = r.why ?? ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
+  if (why) return void put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
+  put({ ...next, readyAt: nowIso() });
 }
 /** The one follow-up to an e-book idea. Their answer, if any, is in the mailbox by now: off() checks that it was read. */
 async function followUp(l: Lead, now: number) {
@@ -254,6 +399,7 @@ function usualOffer(list: Lead[], trade: string): string {
 /** Runs every minute. */
 export async function autoTick(now = Date.now()) {
   const s = outreachSettings();
+  shortfall(now);
   if (s.auto && s.autoTrades.includes(COACHES) && !off() && !workerMode() && llmMode()) {
     ensureSample();
     void findCoaches(() => !off());
