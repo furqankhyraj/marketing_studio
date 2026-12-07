@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 // Every background timer in the server, in one list: its name, how often it runs, whether it stays off on the render PC,
 // and when it last ran, finished and failed. The Company → Health tab shows this list.
 //
@@ -17,6 +18,8 @@ export interface JobStatus {
   lastOkAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  /** Things the last run couldn't do but that weren't errors, e.g. a brand skipped because nobody has a Claude token. */
+  notes?: string[];
 }
 
 export interface JobOptions {
@@ -34,6 +37,12 @@ export interface JobOptions {
 }
 
 const jobs = new Map<string, JobStatus>();
+const current = new AsyncLocalStorage<string[]>();
+/** Adds a note to the job that is running right now (shown in Health until its next run). Outside a job it does nothing. */
+export function jobNote(text: string) {
+  const notes = current.getStore();
+  if (notes && !notes.includes(text) && notes.length < 20) notes.push(text);
+}
 const iso = () => new Date().toISOString();
 const msg = (e: unknown) => String((e as { message?: string })?.message ?? e).slice(0, 500);
 
@@ -47,8 +56,9 @@ export function track(opts: Omit<JobOptions, "firstMs" | "keepAlive">, fn: () =>
     st.running = true;
     st.runs++;
     st.lastStartAt = iso();
+    const notes: string[] = [];
     try {
-      await fn();
+      await current.run(notes, fn);
       st.lastOkAt = iso();
     } catch (e) {
       st.failures++;
@@ -58,6 +68,7 @@ export function track(opts: Omit<JobOptions, "firstMs" | "keepAlive">, fn: () =>
     } finally {
       st.running = false;
       st.lastEndAt = iso();
+      st.notes = notes.length ? notes : undefined;
     }
   };
 }

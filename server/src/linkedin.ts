@@ -34,7 +34,7 @@ import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPr
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
 import { startJob } from "./core/jobs.ts";
 import { registerApprovalSource } from "./approvals.ts";
-import { asBrandOwner } from "./core/user-settings.ts";
+import { asBrandOwner, claudeReady } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -620,6 +620,7 @@ export async function linkedinTick(now = new Date()) {
     const date = localDate(now, s.timezone);
     if (!s.days.includes(weekday(date))) continue;
     if (now < atLocal(date, parseHm(s.time, "08:00"), s.timezone)) continue;
+    if (!claudeReady(isPage(id) ? id.slice(0, -PAGE.length) : id, deps.available)) continue; // waits, without using up today's tries, until someone adds a token
     db.db.prepare("INSERT OR IGNORE INTO linkedin_runs(brand_id, date) VALUES(?, ?)").run(id, date);
     // claimed in the database, so two processes (a rolling deploy) never write two posts
     const t = now.getTime();

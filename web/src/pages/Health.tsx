@@ -18,6 +18,7 @@ export type JobStatus = {
   lastOkAt?: string;
   lastError?: string;
   lastErrorAt?: string;
+  notes?: string[];
 };
 
 export function every(ms: number): string {
@@ -34,6 +35,7 @@ export function jobState(j: JobStatus, now = Date.now()): { label: string; tone:
   if (!j.lastStartAt) return { label: "Not run yet", tone: "gray" };
   if (now - Date.parse(j.lastStartAt) > 3 * j.everyMs + 60_000) return { label: "Late", tone: "amber" };
   if (j.lastErrorAt && (!j.lastOkAt || j.lastErrorAt > j.lastOkAt)) return { label: "Last run failed", tone: "red" };
+  if (j.notes?.some((n) => /no Claude token/.test(n))) return { label: "No token", tone: "amber" };
   return { label: "OK", tone: "green" };
 }
 
@@ -42,12 +44,12 @@ export function Health() {
   if (r.error && !r.data) return <EmptyState icon={<Activity className="size-6" />} title="Couldn't load the job list. Try refreshing.">{(r.error as Error).message}</EmptyState>;
   if (!r.data) return <Skeleton className="h-64" />;
   const jobs = r.data.jobs;
-  const failing = jobs.filter((j) => ["Last run failed", "Late", "Stuck"].includes(jobState(j).label)).length;
+  const failing = jobs.filter((j) => ["Last run failed", "Late", "Stuck", "No token"].includes(jobState(j).label)).length;
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {jobs.length} background jobs on this server.{" "}
-        {failing ? <b className="text-red-700 dark:text-red-300">{failing} need a look.</b> : "All fine."} Run history starts over when the server restarts.
+        {failing ? <b className="text-red-700 dark:text-red-300">{failing} {failing === 1 ? "job needs" : "jobs need"} a look.</b> : "All fine."} Run history starts over when the server restarts.
       </p>
       <Card className="overflow-x-auto p-0">
         <table className="w-full min-w-[44rem] text-left text-sm">
@@ -71,6 +73,7 @@ export function Health() {
                       {j.runs} {j.runs === 1 ? "run" : "runs"}{j.failures ? `, ${j.failures} failed` : ""}
                       {j.skipsOnRenderPc ? " · never runs on the render PC" : ""}
                     </div>
+                    {j.notes?.map((n) => <div key={n} className="mt-1 text-xs text-amber-700 dark:text-amber-300">{n}</div>)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-zinc-600 dark:text-zinc-400">{every(j.everyMs)}</td>
                   <td className="px-4 py-2.5"><Badge tone={st.tone}>{st.label}</Badge></td>

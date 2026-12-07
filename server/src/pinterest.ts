@@ -26,7 +26,7 @@ import { smartLower } from "./hashtags.ts";
 import { startJob } from "./core/jobs.ts";
 import crypto from "node:crypto";
 import { registerApprovalSource } from "./approvals.ts";
-import { asBrandOwner } from "./core/user-settings.ts";
+import { asBrandOwner, claudeReady } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const LEASE_MIN = 30;
@@ -638,7 +638,8 @@ export async function pinterestTick() {
     for (const b of db.listBrands()) {
       if (!pinterestOf(b).enabled) continue;
       try {
-        const r = await asBrandOwner(b.id, () => runPinterest(b.id));
+        claudeReady(b.id); // without Claude the pins use the built-in wording; Health says so
+      const r = await asBrandOwner(b.id, () => runPinterest(b.id));
         if (r.created.length) console.log(`[pinterest] ${b.name}: ${r.summary}`);
       } catch (e: any) {
         console.warn(`[pinterest] ${b.name}: ${e?.message ?? e}`);

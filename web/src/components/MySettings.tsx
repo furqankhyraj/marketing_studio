@@ -7,6 +7,7 @@ import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { Button, Field, Input, Select, Skeleton } from "./ui";
 import { SecretField, Section } from "./settings-ui";
+import { isOwner, useMe } from "../state/me";
 
 type Secret = { set: boolean; last4?: string };
 const SECRETS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "etsyApiKey"] as const;
@@ -28,6 +29,7 @@ export function MySettings() {
   const [sec, setSec] = useState(blankSecrets);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const me = useMe();
   useEffect(() => void (q.data && setP(plainOf(q.data))), [q.data]);
   if (!q.data) return q.error ? <p className="text-sm text-zinc-500">Couldn't load your settings: {(q.error as Error).message}</p> : <Skeleton className="h-64" />;
   const v = q.data;
@@ -142,6 +144,9 @@ export function MySettings() {
           {secret("etsyApiKey", "Etsy API key", "keystring:shared_secret")}
         </Section>
       </div>
+      {me && !isOwner(me) && (
+        <p className="text-sm text-zinc-500">The daily spend limit, outreach and the company mailbox are set by the owner, so you can't change them here.</p>
+      )}
       <div className="flex justify-end">
         <Button type="submit" variant="primary" loading={saving} icon={<Save className="size-4" />}>Save my settings</Button>
       </div>

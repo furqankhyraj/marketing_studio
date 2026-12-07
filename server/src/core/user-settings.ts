@@ -12,6 +12,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Express, Request } from "express";
 import * as db from "../db.ts";
 import { seal, unseal } from "../vault.ts";
+import { llmAvailable } from "../llm.ts";
+import { jobNote } from "./jobs.ts";
 
 db.db.exec(`CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT, PRIMARY KEY (user_id, key))`);
 
@@ -37,6 +39,15 @@ function ownerOf(brandId: string): string | undefined {
 export function asBrandOwner<T>(brandId: string | undefined, fn: () => T): T {
   const owner = brandId ? ownerOf(brandId) : undefined;
   return owner ? actingFor.run(owner, fn) : fn();
+}
+
+/** Whether a brand's background job can write with Claude: its owner's token or key, else the company's. When neither
+ *  exists the running job's Health row says so (a note, not an error), so a skipped or template-only run is never silent. */
+export function claudeReady(brandId: string, available: () => boolean = llmAvailable): boolean {
+  if (asBrandOwner(brandId, available)) return true;
+  const r = db.db.prepare("SELECT data FROM brands WHERE id = ?").get(brandId) as { data: string } | undefined;
+  jobNote(`${r ? JSON.parse(r.data).name : brandId}: no Claude token or API key for its owner or the company`);
+  return false;
 }
 
 let read: ReturnType<typeof db.db.prepare> | undefined; // prepared once: settings are read very often

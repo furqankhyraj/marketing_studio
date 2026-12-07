@@ -106,6 +106,21 @@ test("clearing a value brings the company value back", async () => {
   db.userStore.run(MEMBER, () => assert.equal(db.secrets.claudeOauth(), COMPANY));
 });
 
+
+test("a brand job whose owner and company have no Claude token says so in its Health row", async () => {
+  const J = await import("../src/core/jobs.ts");
+  const saved = db.getSetting("claudeOauthToken");
+  db.db.prepare("DELETE FROM settings WHERE key = 'claudeOauthToken'").run();
+  let ready: boolean | undefined;
+  await J.track({ name: "t-claude", label: "Test: needs Claude", everyMs: 60_000 }, () => db.outsideUser(() => void (ready = U.claudeReady("b-legacy"))))();
+  assert.equal(ready, false);
+  assert.deepEqual(J.listJobs().find((j) => j.name === "t-claude")?.notes, ["Old brand: no Claude token or API key for its owner or the company"]);
+  db.db.prepare("INSERT INTO settings(key, value) VALUES('claudeOauthToken', ?)").run(saved!);
+  await J.track({ name: "t-claude", label: "Test: needs Claude", everyMs: 60_000 }, () => db.outsideUser(() => void (ready = U.claudeReady("b-legacy"))))();
+  assert.equal(ready, true);
+  assert.equal(J.listJobs().find((j) => j.name === "t-claude")?.notes, undefined);
+});
+
 test("no token ever reaches the log", () => {
   for (const line of logged) for (const t of [TOKEN_A, TOKEN_B, COMPANY]) assert.ok(!line.includes(t), line);
 });
