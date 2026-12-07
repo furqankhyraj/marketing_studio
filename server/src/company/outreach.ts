@@ -22,7 +22,7 @@ import { httpErr, paused, say, today, WaitError } from "./store.ts";
 
 const WHO = "Outreach";
 const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
-const jitter = () => 20_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
+const jitter = () => 25_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
 let gap = GAP_MS;
 const MAX_A_DAY = 100; // the owner's number, 5 Dec 2026
 const PAGE = 100;

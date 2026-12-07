@@ -323,5 +323,5 @@ export function startCompanyWorkers() {
   const tick = () => void Promise.all([approvalEmailTick(), clonesTick(), liveTick(), db.outsideUser(() => mailTick()), db.outsideUser(() => outreachTick()), db.outsideUser(() => autoTick()), db.outsideUser(() => ukTick()), db.outsideUser(() => mxTick()), db.outsideUser(async () => orderTick()), db.outsideUser(async () => healthTick())]).catch((e) => console.warn("[company]", e?.message ?? e));
   setTimeout(tick, 20_000).unref?.();
   setInterval(tick, 60_000).unref?.();
-  setInterval(() => void db.outsideUser(() => autoSend()).catch((e) => console.warn("[company]", e?.message ?? e)), 5_000).unref?.(); // sending never waits for writing; every 5 seconds, so a 20 to 30 second gap is kept, not rounded up to a minute
+  setInterval(() => void db.outsideUser(() => autoSend()).catch((e) => console.warn("[company]", e?.message ?? e)), 5_000).unref?.(); // sending never waits for writing; every 5 seconds, so a 25 to 35 second gap is kept, not rounded up to a minute
 }
