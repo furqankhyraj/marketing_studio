@@ -150,6 +150,25 @@ test("a held email the owner already acted on keeps its reason, not \"other erro
   db.db.prepare("DELETE FROM company_leads WHERE id IN ('k1', 'k2')").run();
 });
 
+test("every reason Studio holds an email for has its own label, not \"other error\"", () => {
+  const reasons = [
+    "Not sent automatically. For UK Manual Review and Send", // a follow-up: no full stop
+    "Not sent automatically. For UK Manual Review and Send. Test reason",
+    "Not sent automatically. The website doesn't mention this business's name",
+    "Their office hours ended",
+    "Not sent automatically. You sent the first email yourself, so the follow-up waits for you too",
+    "You're rewriting it with a note",
+    "Rewritten with your note. Read it, then send, edit or skip it.",
+    "Not confirmed yet as an active company on the UK register",
+    "No email address", "Asked not to be emailed", "Already bought from you",
+    "Automatic sending was interrupted", "Studio couldn't check your mailbox for an answer",
+  ];
+  for (const r of reasons) assert.ok(!/other error/.test(I.heldType(r)), r);
+  assert.equal(I.heldType("Not sent automatically. For UK Manual Review and Send"), "UK register didn't confirm it, the owner sends it");
+  assert.equal(I.heldType("Their office hours ended"), "sending stopped before it went");
+  assert.equal(I.heldType("Something unknown happened"), "other error"); // anything else: as before
+});
+
 test("an idea shows how to check it, and goes live once Studio runs its commit", async () => {
   const C = "c".repeat(40);
   const { idea } = (await call("POST", "/ideas", { text: "Sample idea four" })).body ?? {};

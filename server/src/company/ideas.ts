@@ -182,7 +182,13 @@ const HELD: [RegExp, string][] = [
   [/^Your signature, address or mailbox changed/, "changed after approval"],
   [/^This looks like a sole trader, not a company/, "a UK sole trader, the owner decides"],
   [/^You held it so you could read it first$/, "the owner held it to read"],
-  [/^For UK Manual Review and Send\./, "UK register didn't confirm it, the owner sends it"],
+  [/^For UK Manual Review and Send(?:\.|$)/, "UK register didn't confirm it, the owner sends it"], // a follow-up's reason has no full stop
+  [/^The website doesn't mention this business's name$/, "their website doesn't name the business"],
+  [/^Their office hours ended$/, "sending stopped before it went"],
+  [/^You sent the first email yourself, so the follow-up waits for you too$/, "follow-up to an email the owner sent"],
+  [/^(?:You're rewriting it with a note|Rewritten with your note\.)/, "the owner rewrote it with a note"],
+  [/^Not confirmed yet as an active company on the UK register$/, "not yet checked on the UK register"],
+  [/^(?:No email address|Asked not to be emailed|Already bought from you)$/, "no longer one to email"],
   [/^Studio only sends to UK and US businesses on its own/, "outside the UK and US"],
   [/ isn't on your list of trades for automatic emails$/, "trade not on the automatic list"],
 ];
