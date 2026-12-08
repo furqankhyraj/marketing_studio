@@ -21,11 +21,12 @@ import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books
 import { complains, draftProblem, GAP, ownWords, refuses } from "./mail-text.ts";
 import { barAddress, barred, mailSettings, onAutoReply, onNewMail, openReplies, sendFirst } from "./mailbox.ts";
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
+import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes in Settings → Limits
 
 const WHO = "Outreach";
-const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
-const jitter = () => 25_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
-let gap = GAP_MS;
+const gapMs = () => lim("outreach.sendGapSeconds") * 1000; // between two emails: 30 s by default (owner, 7 Dec 2026), with a little randomness after each
+const jitter = () => Math.max(5_000, gapMs() - 5_000 + Math.floor(Math.random() * 10_000)); // counted from the start of the last send, so the send itself is inside it
+let gap = gapMs();
 const PAGE = 100;
 const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, reply "no" and I won\'t email again.'; // offeredNo() in mail-text.ts knows this line
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
@@ -623,7 +624,7 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
         } else if (e?.message !== "changed") {
           if (!error) say(undefined, WHO, `Couldn't send from the mailbox: ${e?.message ?? e}`, "failed");
           error = String(e?.message ?? e);
-          nextTry = now + GAP_MS;
+          nextTry = now + gapMs();
         }
         if (started || e?.refused) stopAuto(`The mail server refused an email: ${e?.message ?? e}`);
       }

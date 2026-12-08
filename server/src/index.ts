@@ -12,6 +12,7 @@ import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, H
 import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
 import { registerUserSettingsRoutes } from "./core/user-settings.ts";
+import { registerLimitRoutes } from "./core/limits.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -704,6 +705,7 @@ registerVoiceProfileRoutes(app); // the owner's voice from their own reels, appr
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones
+registerLimitRoutes(app, (await import("./engage.ts")).dashboardOnly); // /api/limits: the owner tunes speeds, retries and time limits without a code change
 (await import("./approvals.ts")).registerApprovalRoutes(app, (await import("./engage.ts")).dashboardOnly); // the one approvals inbox: posts, LinkedIn, pins and (owner) company items
 (await import("./autopost-routes.ts")).registerAutopostRoutes(app); // image posts, autopilot, occasions
 

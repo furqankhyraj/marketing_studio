@@ -27,10 +27,10 @@ import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, wi
 import { ANGLES, ebookPitch, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
 import { events, httpErr, paused, say, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
+import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes in Settings → Limits
 
 const WHO = "Outreach";
-const VISITS = 1500; // websites a day, for research: 100 emails a day need a lot of new leads
-const REWRITES = 1; // one more try after the fact check or the auditor refuses it, so Claude's limit isn't spent on one lead (7 Dec 2026)
+const rewrites = () => lim("outreach.rewrites"); // more tries after the fact check or the auditor refuses it: 1 by default, so Claude's limit isn't spent on one lead (7 Dec 2026)
 export const DROPPED = "Its email still read as machine-written after a rewrite, so Studio moved on to the next lead"; // dropped, not held (owner, 7 Dec 2026)
 const TEXT = 20_000; // characters of their website an email is checked against
 
@@ -138,10 +138,10 @@ const human = async (w: { subject: string; body: string }, reader: string) => ((
 // only sends: no Claude, so a usage limit can't stop it. Whenever Claude is free, today's emails come first, then the next
 // working days', up to 3 days ahead: a buffer, so a usage limit or a slow day never leaves a sending day empty (owner, 7 Dec
 // 2026: "jb bhi outreach start hoti hai koi naya masla ajata hai"). Same daily number, same checks, same holds.
-const PREP_UNTIL = 13; // the owner hears at 13:00 their time (before UK office hours) if today's emails aren't all ready
-const STEP_MS = 30_000; // send times are at least this far apart: about 2 a minute (owner, 7 Dec 2026)
-const HORIZON_MS = 72 * 3600_000; // how far ahead send times are planned
-const STALE_MS = 4 * 86400_000; // older than this, an unsent email is written again from their website as it is then
+const prepUntil = () => lim("outreach.readyByHour"); // the owner hears at this hour their time (13:00, before UK office hours) if today's emails aren't all ready
+const stepMs = () => lim("outreach.sendGapSeconds") * 1000; // send times are at least this far apart: about 2 a minute (owner, 7 Dec 2026)
+const horizonMs = () => lim("outreach.planAheadHours") * 3600_000; // how far ahead send times are planned
+const staleMs = () => lim("outreach.staleDays") * 86400_000; // older than this, an unsent email is written again from their website as it is then
 let busy = false;
 let wait = 0; // Claude can't be used before then (a usage limit, the budget or errors); sending goes on
 let failed = 0; // leads in a row that Studio couldn't write to or check
@@ -150,7 +150,7 @@ let step = ""; // what writing it is doing now, so a stall shows where it is
 let idle: { at: string; why: string } | undefined; // why nothing was written at the last minute's turn
 const at = (what: string) => void (step = what);
 const rest = (why: string) => void (idle = { at: nowIso(), why });
-const WRITE_MS = 20 * 60_000; // one email normally takes a few minutes: after this the next lead gets its turn
+const writeMs = () => lim("outreach.writeMinutes") * 60_000; // one email normally takes a few minutes: after this the next lead gets its turn
 const TOO_SLOW = "Writing this email took more than 20 minutes, so Studio moved on to the next lead.";
 const picks = new Map<string, number>(); // how often each lead was picked for writing today: a check that keeps sending a lead back can't block the rest
 let picksDay = "";
@@ -176,15 +176,16 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
   const times = readyLeads().filter((l) => l.sendAt).map((l) => Date.parse(l.sendAt!));
   const perDay = new Map<string, number>([[today(), autoSentOn(today())]]);
   for (const t of times) perDay.set(dayAt(t), (perDay.get(dayAt(t)) ?? 0) + 1);
-  const sent = having("triedAt", undefined, new Date(Date.now() - HORIZON_MS).toISOString()).map((l) => Date.parse(l.triedAt!)); // the 5 minutes count from emails just sent too
+  const sent = having("triedAt", undefined, new Date(Date.now() - horizonMs()).toISOString()).map((l) => Date.parse(l.triedAt!)); // the 5 minutes count from emails just sent too
   return { taken: [...times, ...sent], perDay };
 }
 /** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
-function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS, dayOk: (day: string) => boolean = () => true): number | undefined {
+function freeSlot(l: Lead, now: number, b = booked(), before = now + horizonMs(), dayOk: (day: string) => boolean = () => true): number | undefined {
   const limit = outreachSettings().autoLimit;
   const gap = spread(limit);
   const zones = zonesOf(l);
-  const end = Math.min(before, now + HORIZON_MS);
+  const end = Math.min(before, now + horizonMs());
+  const STEP_MS = stepMs();
   let t = now;
   while (t < end) {
     const next = (Math.floor(t / QUARTER) + 1) * QUARTER; // the day and office hours only change on a quarter hour: checked once per quarter
@@ -198,13 +199,13 @@ function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS,
 const QUARTER = 15 * 60_000;
 /** Send times spread over a working day (about 7 office hours) instead of all at the start: 100 a day is one every 4 minutes (owner, 9 Dec 2026). */
 const DAY_MS = 7 * 3600_000;
-export const spread = (limit: number) => Math.min(5 * 60_000, Math.max(STEP_MS, Math.floor(DAY_MS / Math.max(1, limit) / STEP_MS) * STEP_MS));
+export const spread = (limit: number, STEP_MS = stepMs()) => Math.min(5 * 60_000, Math.max(STEP_MS, Math.floor(DAY_MS / Math.max(1, limit) / STEP_MS) * STEP_MS));
 /** A ready email may get a send time: not skipped, and in the UK only once the register confirmed the company. */
 const bookable = (l: Lead) => !l.skip && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
 function schedule(now: number) {
   for (const l of readyLeads()) {
-    if (now - Date.parse(l.readyAt!) > STALE_MS) change(l.id, NOT_READY);
+    if (now - Date.parse(l.readyAt!) > staleMs()) change(l.id, NOT_READY);
     else if (l.sendAt && !bookable(l)) change(l.id, { sendAt: undefined }); // waits for the UK register check, or was skipped
     else if (l.sendAt && Date.parse(l.sendAt) <= now && !officeHours(now, zonesOf(l))) change(l.id, { sendAt: undefined }); // missed: the next free time
   }
@@ -229,7 +230,10 @@ function schedule(now: number) {
     if (at !== was) change(l.id, { sendAt: new Date(at).toISOString() });
   }
 }
-/** Tries for a sending day: at most twice the day's number, as before. */
+/** Tries for a sending day: at most "Emails written a day" (Settings → Limits), so writing can run ahead of sending. */
+const writePerDay = () => lim("outreach.writePerDay"); // its own number, independent of the send limit (owner, 8 Dec 2026)
+/** First emails Studio started writing today, whichever day they're for. */
+const writtenToday = () => all().filter((l) => l.forDay && l.autoAt && dayOf(l.autoAt) === today()).length;
 const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
 /** A lead picked 3 times today that still isn't written or skipped: it waits until tomorrow, with the reason on it. */
 function parked(l: Lead): boolean {
@@ -244,13 +248,13 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
   const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
   const list = all("new")
-    .filter((l) => usable.is(l) && !l.readyAt && !parked(l) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < MX_RETRY_MS) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
+    .filter((l) => usable.is(l) && !l.readyAt && !parked(l) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
     .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
   const b = booked();
   const tried = new Set<string>();
   let later: { l: Lead; day: string } | undefined;
   const tries = new Map<string, number>();
-  const triesOk = (day: string) => (tries.has(day) || tries.set(day, triesFor(day)), tries.get(day)! < s.autoLimit * 2); // a day whose tries are used up is passed over for the next one, not the lead (9 Dec 2026)
+  const triesOk = (day: string) => (tries.has(day) || tries.set(day, triesFor(day)), tries.get(day)! < writePerDay()); // a day whose tries are used up is passed over for the next one, not the lead (9 Dec 2026)
   for (const l of list) { // every lead: each time zone is only looked at once, so a zone whose best lead ranks low still gets its open hours
     const zone = zonesOf(l).join();
     if (tried.has(zone)) continue; // the same time zone gets the same answer
@@ -263,7 +267,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   // the leads only the owner sends to, at most the day's number of them. UK ones the register didn't confirm come before
   // tomorrow's automatic leads, so the owner has them to read in UK hours; the rest only when nothing else is to write
   const owner = `owner:${today()}`;
-  const mine = triesFor(owner) < s.autoLimit ? all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => Number(ukManual(b)) - Number(ukManual(a)) || b.score - a.score)[0] : undefined;
+  const mine = triesFor(owner) < writePerDay() ? all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => Number(ukManual(b)) - Number(ukManual(a)) || b.score - a.score)[0] : undefined;
   if (mine && (ukManual(mine) || !later)) return { l: mine, day: owner };
   return later;
 }
@@ -307,8 +311,9 @@ export async function autoNext(now = Date.now()) {
     // the day 3 and day 7 follow-ups to a matched offer come before new first emails: most replies come from them (owner, 8 Dec 2026)
     const due2 = sending && all("sent").find((x) => touchDue(x, now) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due2 && free()) return void (await attempt(due2, () => touchUp(due2, now), now));
-    // with sending off, written emails wait for the owner: no more than two days' worth pile up
-    if (!s.auto && readyLeads().filter((l) => !l.sendAt).length >= s.autoLimit * 2) return rest("Enough written emails are waiting for you or for sending to be switched on");
+    // with sending off, written emails wait for the owner: no more than a day's writing piles up
+    if (!s.auto && readyLeads().filter((l) => !l.sendAt).length >= writePerDay()) return rest("Enough written emails are waiting for you or for sending to be switched on");
+    if (writtenToday() >= writePerDay()) return rest(`Today's limit of ${writePerDay()} emails is reached (Settings → Limits). Writing starts again tomorrow.`);
     const next = nextToWrite(now);
     if (!next) return rest("No lead can be written for a free send time now");
     idle = undefined;
@@ -329,7 +334,7 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
   try {
     const job = run();
     job.catch(() => {}); // a run that ran out of time may still fail later: nobody waits for it then
-    const slow = new Promise<"slow">((ok) => (timer = setTimeout(ok, WRITE_MS, "slow")));
+    const slow = new Promise<"slow">((ok) => (timer = setTimeout(ok, writeMs(), "slow")));
     if ((await Promise.race([job, slow])) === "slow") {
       gaveUp.add(l.id); // if it finishes later, its email is thrown away
       change(l.id, { tries: (get(l.id).tries ?? 0) + 1, warning: TOO_SLOW });
@@ -478,7 +483,7 @@ let shortSaid = "";
 export function shortfall(now: number) {
   const s = outreachSettings();
   const d = today();
-  if (!s.auto || shortSaid === d || hourThere(now) !== PREP_UNTIL || [0, 6].includes(new Date(now).getUTCDay())) return;
+  if (!s.auto || shortSaid === d || hourThere(now) !== prepUntil() || [0, 6].includes(new Date(now).getUTCDay())) return;
   shortSaid = d;
   const q = queue(now);
   const have = q.scheduledToday + q.sentToday;
@@ -550,7 +555,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
     const unverified = note ? ownersOnly(r.parts, own, note) : undefined;
     if (!fault) return { w, first, why, unverified }; // why: a reason found on their website for the owner to decide (no sales emails, another name)
     // what the check or the auditor found goes back to the writer, word for word; the bar stays the same
-    if (n >= REWRITES) return { w, why: fault, first, machine: !r.why, unverified };
+    if (n >= rewrites()) return { w, why: fault, first, machine: !r.why, unverified };
     last = { ...p, why: fault };
   }
 }
@@ -623,8 +628,8 @@ export const mailDns = {
     return unsure ? "unsure" : "no"; // every mail server it lists is gone: today's two bounces were these
   },
 };
-const MX_TRIES = 3;
-const MX_RETRY_MS = 3 * 3600_000;
+const mxTries = () => lim("outreach.mxTries");
+const mxRetryMs = () => lim("outreach.mxRetryHours") * 3600_000;
 /** Checks one lead's mail server and keeps the answer: true when it may be written to. */
 async function mxOk(l: Lead, now = Date.now()): Promise<boolean> {
   if (l.mx?.ok) return true;
@@ -634,7 +639,7 @@ async function mxOk(l: Lead, now = Date.now()): Promise<boolean> {
   if (r === "yes") return change(l.id, { mx: { at: nowIso(), ok: true } }), true;
   if (r === "no") return change(l.id, { mx: { at: nowIso(), ok: false }, skip: NO_MAIL }), false;
   const tries = (l.mx?.tries ?? 0) + 1;
-  change(l.id, { mx: { at: new Date(now).toISOString(), tries }, ...(tries >= MX_TRIES ? { skip: NO_DNS } : {}) });
+  change(l.id, { mx: { at: new Date(now).toISOString(), tries }, ...(tries >= mxTries() ? { skip: NO_DNS } : {}) });
   return false;
 }
 let mxBusy = false;
@@ -643,7 +648,7 @@ export async function mxTick(now = Date.now()) {
   if (mxBusy) return;
   mxBusy = true;
   try {
-    const due = all("new").filter((l) => usable.is(l) && !l.mx?.ok && !(l.mx?.tries && now - Date.parse(l.mx.at) < MX_RETRY_MS)).slice(0, 40);
+    const due = all("new").filter((l) => usable.is(l) && !l.mx?.ok && !(l.mx?.tries && now - Date.parse(l.mx.at) < mxRetryMs())).slice(0, 40);
     let gone = 0;
     for (const l of due) if (!(await mxOk(l, now)) && get(l.id).skip === NO_MAIL) gone++;
     if (gone) say(undefined, WHO, `Skipped ${gone} lead${gone === 1 ? "" : "s"} whose mail server doesn't exist, so nothing bounces`, "info");
@@ -686,13 +691,13 @@ async function followUp(l: Lead, now: number) {
 }
 /** A follow-up to a matched offer is due: day 3 for the second email, day 7 for the third, counted from the first. Any reply, bounce or
  *  opt-out ends the thread (the lead leaves "sent"), and so does an address that may not be emailed. */
-const TOUCH_DAYS = { 2: 3, 3: 7 } as const;
+const touchDays = (touch: 2 | 3) => lim(touch === 2 ? "outreach.followUp1Days" : "outreach.followUp2Days"); // 3 and 7 by default
 export function touchDue(l: Lead, now: number): boolean {
   if (!rules.followUps || l.state !== "sent" || !l.pitch || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
   const touch = ((l.touch ?? 1) + 1) as 2 | 3;
   if (touch > 3) return false;
   const first = Date.parse(l.earlier?.[0]?.sentAt ?? l.sentAt);
-  return now - first >= TOUCH_DAYS[touch] * 86400_000 && now - Date.parse(l.sentAt) >= 2 * 86400_000;
+  return now - first >= touchDays(touch) * 86400_000 && now - Date.parse(l.sentAt) >= 2 * 86400_000;
 }
 /** A new angle for the same service: one not used in this thread, this industry's first, else any. */
 function nextAngle(l: Lead): string {
@@ -727,7 +732,7 @@ async function touchUp(l: Lead, now: number) {
     const tells = bad ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
     const no = bad ?? (tells.length ? machineLike(tells) : undefined);
     if (!no) break;
-    if (n >= REWRITES) return void change(l.id, { tries: (l.tries ?? 0) + 1, warning: `The follow-up didn't pass its checks: ${no}` });
+    if (n >= rewrites()) return void change(l.id, { tries: (l.tries ?? 0) + 1, warning: `The follow-up didn't pass its checks: ${no}` });
     last = { ...t, why: no };
   }
   failed = 0;
@@ -768,12 +773,12 @@ export async function research() {
   searching = true; // a restart part way through carries on from the day's counts
   const started = Date.now();
   const before = { visits: d.visits, found: d.found, filled: d.filled };
-  const out = () => d.visits >= visitCap() || paused() || Date.now() - started > BATCH_MS || strained();
+  const out = () => d.visits >= visitCap() || paused() || Date.now() - started > lim("finder.batchMinutes") * 60_000 || strained();
   const met = () => d.found >= target;
   try {
     // first the leads we already have, but know too little about
     const known = all("new").filter((l) => !l.readAt && !l.skip && ownDomain(l.website) && (l.country === "UK" || l.country === "US") && (!l.email || (l.country === "UK" && !l.company)));
-    await pool(known, PARALLEL, out, async ({ id }) => {
+    await pool(known, lim("finder.parallel"), out, async ({ id }) => {
       d.visits++;
       const l = get(id);
       const site = await readSite(l.website).catch(() => undefined);
@@ -804,7 +809,7 @@ export async function research() {
         place.set(draft.id, p);
         fresh.push(draft);
       }
-      await pool(fresh, PARALLEL, () => out() || met(), async (draft) => {
+      await pool(fresh, lim("finder.parallel"), () => out() || met(), async (draft) => {
         d.visits++;
         markRead(ownDomain(draft.website)!);
         let why: string | undefined;
@@ -841,7 +846,7 @@ export async function research() {
   } finally {
     searching = false;
     if (met() || d.visits >= visitCap()) d.done = true;
-    else if (d.visits === before.visits && !strained()) d.restUntil = Date.now() + REST_MS; // nothing new to read just now: the open data is read again later
+    else if (d.visits === before.visits && !strained()) d.restUntil = Date.now() + lim("finder.restMinutes") * 60_000; // nothing new to read just now: the open data is read again later
     saveLeadDay(d);
   }
   const k = (x: number) => x.toLocaleString("en-GB");
@@ -857,21 +862,18 @@ async function pool<T>(items: T[], n: number, stop: () => boolean, fn: (x: T) =>
 // ---------- the day's new leads ----------
 // websites of new businesses already read: the open data repeats them, and one without a lead isn't read again for 90 days
 db.db.exec("CREATE TABLE IF NOT EXISTS company_lead_seen (domain TEXT PRIMARY KEY, at TEXT NOT NULL)");
-const SEEN_DAYS = 90;
-const readLately = (domain: string) => !!db.db.prepare("SELECT 1 FROM company_lead_seen WHERE domain = ? AND at > ?").get(domain, new Date(Date.now() - SEEN_DAYS * 86400_000).toISOString());
+const seenMs = () => lim("finder.seenDays") * 86400_000;
+const readLately = (domain: string) => !!db.db.prepare("SELECT 1 FROM company_lead_seen WHERE domain = ? AND at > ?").get(domain, new Date(Date.now() - seenMs()).toISOString());
 const markRead = (domain: string) => db.db.prepare("INSERT INTO company_lead_seen (domain, at) VALUES (?, ?) ON CONFLICT(domain) DO UPDATE SET at = excluded.at").run(domain, nowIso());
 /** Once a day: the marks on websites read more than 90 days ago go. They only stop a second read; what was learned about each business stays in company_businesses (owner, 8 Dec 2026). */
 export function forgetOldSeen(now = Date.now()) {
   if (db.getSetting("outreachSeenCleaned") === today()) return;
-  db.db.prepare("DELETE FROM company_lead_seen WHERE at < ?").run(new Date(now - SEEN_DAYS * 86400_000).toISOString());
+  db.db.prepare("DELETE FROM company_lead_seen WHERE at < ?").run(new Date(now - seenMs()).toISOString());
   db.setSetting("outreachSeenCleaned", today());
 }
 const LEAD_TARGET = 1000; // new leads a day, UK and US together (owner, 7 Dec 2026). Not a sending number: that stays the owner's daily number
 const leadTarget = () => outreachSettings().leadTarget ?? LEAD_TARGET;
-const visitCap = () => Math.max(VISITS, leadTarget() * 25); // websites a day: about 1 in 20 gives a lead (8 Dec 2026)
-const BATCH_MS = 10 * 60_000; // one turn reads for this long, then the next minute's tick carries on
-const REST_MS = 3600_000;
-const PARALLEL = 6; // different websites at once; each one is still read slowly
+const visitCap = () => Math.max(lim("finder.minSitesPerDay"), leadTarget() * lim("finder.sitesPerLead")); // websites a day: about 1 in 20 gives a lead (8 Dec 2026)
 /** The server's memory in use (the container's, without file cache) and load, replaceable in tests. Undefined outside a container. */
 export const host = {
   memory: (): number | undefined => {
@@ -886,9 +888,8 @@ export const host = {
   load: () => os.loadavg()[0],
   cpus: () => os.availableParallelism(),
 };
-const MEMORY_MAX = 1.3 * 1024 ** 3; // of the server's 1.5 GiB: above this, reading websites waits
 /** Lead finding waits while memory runs short, or while an email is being written and the processor is busy: writing keeps its pace. */
-const strained = () => (host.memory() ?? 0) > MEMORY_MAX || (!!drafting && host.load() > host.cpus());
+const strained = () => (host.memory() ?? 0) > lim("finder.memoryPauseGiB") * 1024 ** 3 || (!!drafting && host.load() > host.cpus() * lim("finder.cpuPause")); // memory: of the server's 1.5 GiB, 1.3 by default
 interface LeadDay { day: string; visits: number; found: number; filled: number; done?: boolean; restUntil?: number; noted?: boolean }
 /** Today's counts. When a day ends short of the target, the owner hears the real number and what reaching it would take. */
 export function leadDay(): LeadDay {

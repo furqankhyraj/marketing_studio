@@ -9,9 +9,10 @@ import { aiTells, NORMAL } from "./human-check.ts";
 import { barred, lastSent, sendOwn } from "./mailbox.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { httpErr, say } from "./store.ts";
+import { limit } from "../core/limits.ts";
 
 db.db.exec("CREATE TABLE IF NOT EXISTS company_sent_by_sessions (id TEXT PRIMARY KEY, at TEXT NOT NULL, data TEXT NOT NULL)");
-const A_DAY = 50; // emails a day this way: a session gone wrong stops here
+const aDay = () => limit("mailbox.sendPerDay"); // emails a day this way: a session gone wrong stops here (Settings → Limits)
 const MAX_BYTES = 15 * 1024 * 1024; // all attachments together
 
 export interface OwnEmail { to: string[]; cc: string[]; subject: string; text: string; html?: string; inReplyTo?: string; references?: string[]; thread?: boolean; attachments: { filename: string; content: Buffer; contentType: string }[]; ownerApproved: boolean; by: string }
@@ -44,7 +45,7 @@ export const sentLog = (limit = 50): SentLog[] => (db.db.prepare("SELECT data FR
 /** Checks it, then sends it. Throws with the reason when it may not go. */
 export async function sendEmail(e: OwnEmail): Promise<SentLog> {
   const day = nowIso().slice(0, 10);
-  if (sentLog(A_DAY + 1).filter((x) => x.at.startsWith(day)).length >= A_DAY) throw httpErr(429, `${A_DAY} emails went out this way today already. Try again tomorrow`);
+  if (sentLog(aDay() + 1).filter((x) => x.at.startsWith(day)).length >= aDay()) throw httpErr(429, `${aDay()} emails went out this way today already. Try again tomorrow`);
   const out = [...e.to, ...e.cc].find((a) => barred(a));
   if (out) throw httpErr(409, `${out} is on the do-not-email list`);
   const ask = [...e.to, ...e.cc].map((to) => ownerOnly({ to, texts: [] })).find(Boolean) ?? ownerOnly({ texts: [e.subject, e.text, ...e.attachments.map((a) => a.filename)] });

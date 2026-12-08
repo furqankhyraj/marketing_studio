@@ -150,6 +150,7 @@ const BY_ID: [RegExp, string][] = [
 const BY_FIELD: Record<string, string> = { postId: "posts", sessionId: "chat_sessions", jobId: "clip_jobs", pinId: "pins", reportId: "research_reports", assetId: "assets", mediaAssetId: "assets", automationId: "automations" };
 const OWNER_ONLY: [string, RegExp][] = [
   ["PATCH", /^\/api\/settings$/],
+  ["PATCH", /^\/api\/limits$/],
   ["POST", /^\/api\/settings\//],
   ["*", /^\/api\/storage/],
   ["*", /^\/api\/company/i],

@@ -125,7 +125,7 @@ test("a draft uses only the lead's facts and waits for approval of its exact tex
   assert.match((await approve("Sample Dental")).body.error, /mailbox/i);
   await M.saveMailSettings({ address: "owner@example.test", password: "test-password", name: "Sample Owner", imapHost: "127.0.0.1", imapPort: server.imapPort, smtpHost: "127.0.0.1", smtpPort: server.smtpPort, signature: "Sample Owner\nSample Co" });
   assert.match((await approve("Sample Dental")).body.error, /postal address/);
-  assert.equal((await call("PUT", "/outreach/settings", { dailyLimit: 500 })).status, 400);
+  assert.equal((await call("PUT", "/outreach/settings", { dailyLimit: -1 })).status, 400);
   await call("PUT", "/outreach/settings", { address: "1 Sample Street, Testville", dailyLimit: 1 });
   const l = of("Sample Dental");
   assert.match(l.text!, /^From: owner@example\.test\nTo: hello@dental\.example\nSubject: Online booking\n\n[\s\S]+Sample Co\n1 Sample Street, Testville\n\n[\s\S]+reply "no"/);

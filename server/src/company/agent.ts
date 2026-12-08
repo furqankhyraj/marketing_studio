@@ -8,6 +8,7 @@ import { llmMode } from "../llm.ts";
 import { webTools } from "../web/tools.ts";
 import { runInClaudeCode } from "./harness.ts";
 import { httpErr, reserve, runCost, settle } from "./store.ts";
+import { EMAIL_STEP, limit } from "../core/limits.ts";
 
 // USD per million tokens, from platform.claude.com/docs/en/about-claude/pricing (checked 4 December 2026)
 interface Price { in: number; out: number; read: number; write: number }
@@ -27,11 +28,10 @@ export function costOf(model: string, u: Anthropic.Usage): number {
 export const NO_ACCESS = "Add your Claude subscription token or an Anthropic API key in Settings so the agents can work";
 const MAX_TOKENS = 20_000;
 const FETCH_TOKENS = 6_000;
-const MAX_TURNS = 8;
-const WEB_TURNS = 10; // more for an agent that searches and reads
 
 /** One outreach email's write, fact check or audit normally takes about a minute: a run past this is stuck. */
-export const EMAIL_RUN_MS = 5 * 60_000;
+/** Marks a run as one email step: its time limit is Settings → Limits → "Time for one email step". */
+export const EMAIL_RUN_MS = EMAIL_STEP;
 export interface AgentJob<T> {
   system: string;
   prompt: string;
@@ -81,7 +81,7 @@ export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: 
   }
   let container: string | undefined;
   let misses = 0;
-  for (let turn = 0; turn < MAX_TURNS + (job.web ? WEB_TURNS : 0); turn++) {
+  for (let turn = 0; turn < limit("agents.maxTurns") + (job.web ? limit("agents.webTurns") : 0); turn++) {
     if (!stillMine()) throw httpErr(409, "This run was cancelled");
     const hold = reserve(run.id, worstCase(model, messages, job.system, job.web, job.images?.length ?? 0));
     let res: Anthropic.Message;

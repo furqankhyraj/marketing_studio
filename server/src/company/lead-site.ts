@@ -6,6 +6,7 @@ import { politeGet } from "../web/read.ts";
 import type { Signals } from "../../../shared/company.ts";
 import { noSignals, scan } from "./outreach-match.ts";
 import { careersLink, openingOn } from "./careers.ts";
+import { limit as lim } from "../core/limits.ts";
 
 export interface Site { text: string; emails: string[]; noSales: boolean; chat?: string; signals?: Signals } // chat: the chat assistant their pages run, if Studio knows it
 const PAGES = 4;
@@ -184,14 +185,14 @@ export const STATE_CODES = STATES.flatMap(([s]) => s.split(" "));
 /** Every time zone the business may be in. A state with two zones, or an unknown state, has to suit all of them. */
 export const zonesOf = (l: { country: string; region?: string }): string[] =>
   l.country === "UK" ? ["Europe/London"] : STATES.find(([s]) => l.region && s.split(" ").includes(l.region))?.[1] ?? [ET, PT, "America/Anchorage", "Pacific/Honolulu"];
-/** Monday to Friday, 9:00 to 16:00 there. */
+/** Monday to Friday, 9:00 to 16:00 there by default (Settings → Limits). */
 const hourFormats = new Map<string, Intl.DateTimeFormat>(); // one per zone: making one is slow
 export const officeHours = (now: number, zones: string[]) =>
   zones.every((timeZone) => {
     let f = hourFormats.get(timeZone);
     if (!f) hourFormats.set(timeZone, (f = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", hour: "2-digit", hourCycle: "h23" })));
     const p = Object.fromEntries(f.formatToParts(now).map((x) => [x.type, x.value]));
-    return !/^S/.test(p.weekday) && Number(p.hour) >= 9 && Number(p.hour) < 16;
+    return !/^S/.test(p.weekday) && Number(p.hour) >= lim("outreach.officeStart") && Number(p.hour) < lim("outreach.officeEnd");
   });
 
 // ---------- is every claim true? ----------

@@ -14,9 +14,10 @@ import { cliPath } from "../llm.ts";
 import { webTools } from "../web/tools.ts";
 import type { AgentJob } from "./agent.ts";
 import { httpErr, noteLimit, paused, reserve, resetsAt, runCost, settle, settleUnknown, WaitError } from "./store.ts";
+import { EMAIL_STEP, limit } from "../core/limits.ts";
 
-const RUN_USD = 1; // most one run may use, counted at API prices
-const RUN_MS = 30 * 60_000;
+const runUsd = () => limit("agents.runUsd"); // most one run may use, counted at API prices (Settings → Limits)
+const runMsOf = (job: { runMs?: number }) => (job.runMs === EMAIL_STEP ? limit("agents.emailRunMinutes") : job.runMs ? job.runMs / 60_000 : limit("agents.runMinutes")) * 60_000;
 const KEEP_ENV = /^(PATH|HOME|USER|LANG|LC_ALL|TZ|TMPDIR|TEMP|TMP|SYSTEMROOT|USERPROFILE|APPDATA|LOCALAPPDATA|HTTPS?_PROXY|NO_PROXY|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|ANTHROPIC_BASE_URL|DISABLE_AUTOUPDATER|CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC)$/i;
 
 /** The first thing that doesn't fit the schema, or undefined. Covers the keywords the roles' schemas use. */
@@ -107,14 +108,14 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
     };
 
   if (!stillMine()) throw httpErr(409, "This run was cancelled");
-  const hold = reserve(run.id, RUN_USD);
+  const hold = reserve(run.id, runUsd());
   const server = await serveTools(tools);
   const names = [...Object.keys(tools).map((n) => `mcp__studio__${n}`), ...(job.web ? ["WebSearch"] : [])];
   const system = `${job.system}${job.preview ? "\n\nBefore handing in, look at your images with preview_images and improve any that are hard to read or look plain." : ""}`;
   const env: NodeJS.ProcessEnv = { CLAUDE_CODE_OAUTH_TOKEN: secrets.claudeOauth(), ENABLE_TOOL_SEARCH: "false" };
   for (const [k, v] of Object.entries(process.env)) if (KEEP_ENV.test(k)) env[k] = v;
   const args = [
-    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, "--effort", "medium", "--max-budget-usd", String(RUN_USD),
+    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, "--effort", "medium", "--max-budget-usd", String(runUsd()),
     "--system-prompt", system, "--tools", job.web ? "WebSearch" : "", "--allowedTools", names.join(","), "--permission-mode", "dontAsk",
     "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: { studio: { type: "http", url: server.url } } }),
     "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
@@ -132,7 +133,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
       const watch = setInterval(() => {
         if (!stillMine()) stop = httpErr(409, "This run was cancelled");
         else if (paused()) stop = new WaitError("paused", "Agents are paused");
-        else if (Date.now() - started > (job.runMs ?? RUN_MS)) stop = httpErr(504, `One step took more than ${Math.round((job.runMs ?? RUN_MS) / 60_000)} minutes, so Studio stopped it`);
+        else if (Date.now() - started > runMsOf(job)) stop = httpErr(504, `One step took more than ${Math.round(runMsOf(job) / 60_000)} minutes, so Studio stopped it`);
         if (stop) child.kill("SIGKILL");
       }, 5_000);
       let buf = "";

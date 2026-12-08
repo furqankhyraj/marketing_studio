@@ -13,9 +13,8 @@ import { roleName } from "./roles.ts";
 import { advance, afterWork, work } from "./social.ts";
 import { claimJob, endJob, getTask, listRuns, listTasks, onWork, openJobs, paused, renewLease, requeueJob, saveRun, say, staleJobs, today, updateTask, WaitError, type Job } from "./store.ts";
 import { startJob } from "../core/jobs.ts";
+import { limit } from "../core/limits.ts";
 
-const AT_ONCE = 2;
-const TRIES = 2;
 let active = 0;
 let started = false;
 let alertOwner: (subject: string, text: string) => void = () => {};
@@ -25,7 +24,7 @@ export const onFailure = (fn: typeof alertOwner) => void (alertOwner = fn);
 export const blocked = (): string | undefined => db.companyView(() => (llmMode() ? undefined : NO_ACCESS)); // the company token, not the viewer's
 
 export function pump() {
-  while (started && active < AT_ONCE && !paused() && !blocked()) {
+  while (started && active < limit("agents.atOnce") && !paused() && !blocked()) {
     const job = claimJob();
     if (!job) return;
     active++;
@@ -72,7 +71,7 @@ async function runJobAsCompany(job: Job) {
     }
     close({ status: "failed", error: reason });
     if (!renewLease(job)) return; // cancelled, or another run has it
-    if (temporary(e) && job.attempts < TRIES) {
+    if (temporary(e) && job.attempts < limit("agents.tries")) {
       requeueJob(job, new Date(Date.now() + 5 * 60_000), "retry");
       say(job.taskId, who, `Failed, trying again in 5 minutes: ${reason}`, "failed");
       return;
@@ -87,7 +86,7 @@ function recover(all: boolean) {
   const stale = staleJobs(all);
   if (all) for (const r of listRuns(undefined, 500)) if (r.status === "running") saveRun({ ...r, status: "failed", endedAt: nowIso(), error: "The server restarted during this run" });
   for (const j of stale) {
-    if (j.attempts < TRIES) {
+    if (j.attempts < limit("agents.tries")) {
       requeueJob(j, new Date(), "restart");
       say(j.taskId, roleName(j.role), "Interrupted by a server restart, starting again", "failed");
     } else if (endJob(j, "failed")) {

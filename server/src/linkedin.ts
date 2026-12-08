@@ -35,6 +35,7 @@ import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, research
 import { startJob } from "./core/jobs.ts";
 import { registerApprovalSource } from "./approvals.ts";
 import { asBrandOwner, claudeReady } from "./core/user-settings.ts";
+import { limit } from "./core/limits.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const DAY = 86400_000;
@@ -604,8 +605,6 @@ async function warnExpiry(id: string, now: Date) {
 }
 
 // ---------- daily run ----------
-const ATTEMPTS = 3;
-const RETRY_MS = 30 * 60_000;
 export async function linkedinTick(now = new Date()) {
   if (workerMode()) return;
   // a process that stopped mid-post leaves "publishing" behind: nobody knows whether LinkedIn got it
@@ -624,7 +623,7 @@ export async function linkedinTick(now = new Date()) {
     db.db.prepare("INSERT OR IGNORE INTO linkedin_runs(brand_id, date) VALUES(?, ?)").run(id, date);
     // claimed in the database, so two processes (a rolling deploy) never write two posts
     const t = now.getTime();
-    if (!db.db.prepare("UPDATE linkedin_runs SET attempts = attempts + 1, last_at = ? WHERE brand_id = ? AND date = ? AND done = 0 AND attempts < ? AND last_at <= ?").run(t, id, date, ATTEMPTS, t - RETRY_MS).changes) continue;
+    if (!db.db.prepare("UPDATE linkedin_runs SET attempts = attempts + 1, last_at = ? WHERE brand_id = ? AND date = ? AND done = 0 AND attempts < ? AND last_at <= ?").run(t, id, date, limit("brands.linkedinTries"), t - limit("brands.linkedinRetryMinutes") * 60_000).changes) continue;
     try {
       const d = await asBrandOwner(isPage(id) ? id.slice(0, -PAGE.length) : id, () => createDraft(id, { origin: "daily", now }));
       db.db.prepare("UPDATE linkedin_runs SET done = 1, error = NULL WHERE brand_id = ? AND date = ?").run(id, date);
@@ -634,7 +633,7 @@ export async function linkedinTick(now = new Date()) {
       console.warn(`[linkedin] ${id}: ${msg}`);
       db.db.prepare("UPDATE linkedin_runs SET error = ? WHERE brand_id = ? AND date = ?").run(msg, id, date);
       const n = (db.db.prepare("SELECT attempts FROM linkedin_runs WHERE brand_id = ? AND date = ?").get(id, date) as { attempts: number }).attempts;
-      if (n >= ATTEMPTS) await mailOwner(id, isPage(id) ? "No company page draft today" : "No LinkedIn draft today", `<p>Studio couldn't write today's post after ${ATTEMPTS} tries: ${esc(msg)}</p>${button(pageUrl(id), "Open LinkedIn posts")}`, `Studio couldn't write today's post: ${msg}\n\n${pageUrl(id)}`);
+      if (n >= limit("brands.linkedinTries")) await mailOwner(id, isPage(id) ? "No company page draft today" : "No LinkedIn draft today", `<p>Studio couldn't write today's post after ${n} tries: ${esc(msg)}</p>${button(pageUrl(id), "Open LinkedIn posts")}`, `Studio couldn't write today's post: ${msg}\n\n${pageUrl(id)}`);
     }
   }
 }

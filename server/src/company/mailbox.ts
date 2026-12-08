@@ -21,10 +21,8 @@ import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { draftProblem, GAP, offeredNo, ownWords, refuses, replyHtml, saysNo } from "./mail-text.ts";
 import { httpErr, paused, say, WaitError } from "./store.ts";
+import { limit } from "../core/limits.ts";
 
-const EVERY_MS = 5 * 60_000;
-const PER_CHECK = 20;
-const KEEP_DAYS = 90;
 const WHO = "Mail assistant";
 
 db.db.exec(`
@@ -199,8 +197,8 @@ async function fetchNew(c: Config) {
         say(undefined, WHO, "The mailbox was renumbered by its server. Email from the last few minutes may have been missed, so have a look there", "failed");
         return;
       }
-      const fresh = (((await box.search({ uid: `${c.lastUid + 1}:*` }, { uid: true })) || []) as number[]).filter((u) => u > c.lastUid).sort((a, b) => a - b).slice(0, PER_CHECK);
-      const old = c.queue.slice(0, PER_CHECK - fresh.length);
+      const fresh = (((await box.search({ uid: `${c.lastUid + 1}:*` }, { uid: true })) || []) as number[]).filter((u) => u > c.lastUid).sort((a, b) => a - b).slice(0, limit("mailbox.perCheck"));
+      const old = c.queue.slice(0, limit("mailbox.perCheck") - fresh.length);
       const uids = [...fresh, ...old];
       if (uids.length)
         for (const x of await box.fetchAll(uids.join(","), { uid: true, internalDate: true, source: { maxLength: 2_000_000 } }, { uid: true })) {
@@ -277,8 +275,6 @@ let autoOff: () => string | undefined = () => "Automatic sending isn't set up";
 /** Whether it's their working hours now (weekdays, 9:00 to 16:00 where the lead is). Set by outreach. */
 let theirHours: (m: Mail) => boolean = () => false;
 export const onAutoReply = (fn: typeof autoOff, hours: typeof theirHours) => void ((autoOff = fn), (theirHours = hours));
-const AUTO_A_DAY = 2; // automatic replies to one address a day: a loop with another machine stops here
-const AUTO_ALL = 30; // automatic replies a day in all
 /** Why this drafted reply must wait for the owner, or undefined: then it goes out on its own. */
 function holdReply(m: Mail): string | undefined {
   if (!m.lead) return "It isn't a reply to an email you sent";
@@ -291,8 +287,8 @@ function holdReply(m: Mail): string | undefined {
   if (theirs) return theirs;
   const day = nowIso().slice(0, 10);
   const today = list("sent").filter((x) => x.auto && x.sentAt?.startsWith(day));
-  if (today.filter((x) => x.from === m.from).length >= AUTO_A_DAY) return `Studio already sent them ${AUTO_A_DAY} replies today`;
-  if (today.length >= AUTO_ALL) return `Studio already sent ${AUTO_ALL} replies on its own today`;
+  if (today.filter((x) => x.from === m.from).length >= limit("mailbox.autoPerAddress")) return `Studio already sent them ${limit("mailbox.autoPerAddress")} replies today`;
+  if (today.length >= limit("mailbox.autoPerDay")) return `Studio already sent ${limit("mailbox.autoPerDay")} replies on its own today`;
   return autoOff();
 }
 /** A reply that passed every check goes out now if it's their working hours, or waits for them. */
@@ -388,7 +384,7 @@ export async function mailTick(now = Date.now()) {
   if (busy || workerMode() || !c.password) return;
   busy = true;
   try {
-    if (!c.stopped && now - lastCheck >= EVERY_MS) {
+    if (!c.stopped && now - lastCheck >= limit("mailbox.checkMinutes") * 60_000) {
       lastCheck = now;
       try {
         await fetchNew(c);
@@ -399,7 +395,7 @@ export async function mailTick(now = Date.now()) {
         if (stopped) void alertOwner("Studio can't open your mailbox", `${why(e)}.\n\nChecking has stopped. Enter the password again in Company → Settings.`, "/company/settings#mailbox");
         save((x) => Object.assign(x, { error: why(e), stopped }));
       }
-      db.db.prepare("DELETE FROM company_mail WHERE at < ? AND state NOT IN ('new', 'reply', 'sending')").run(new Date(now - KEEP_DAYS * 86400_000).toISOString());
+      db.db.prepare("DELETE FROM company_mail WHERE at < ? AND state NOT IN ('new', 'reply', 'sending')").run(new Date(now - limit("mailbox.keepDays") * 86400_000).toISOString());
     }
     if (paused() || !llmMode()) return;
     // their order moved on, so what the draft says about it may be wrong now

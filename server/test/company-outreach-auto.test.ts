@@ -1341,7 +1341,10 @@ test("when today's tries are used up, the Writer keeps writing and books the ema
   assert.throws(() => O.saveOutreach({ dailyLimit: -1 }), /0 or more/);
   O.saveOutreach({ dailyLimit: 200 });
   const day = S2.today();
-  for (const n of ["Umber Eyes", "Vireo Eyes"]) O.change(lead(n), { forDay: day, autoAt: new Date().toISOString(), skip: "Test data" }); // today's 2 tries (twice the daily number)
+  const { setLimits } = await import("../src/core/limits.ts");
+  setLimits({ "outreach.writePerDay": 2 }, "test"); // a sending day takes at most this many tries ("Emails written a day")
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  for (const n of ["Umber Eyes", "Vireo Eyes"]) O.change(lead(n), { forDay: day, autoAt: yesterday, skip: "Test data" }); // today's 2 tries, written ahead yesterday
   const id = lead("Wren Eyes");
   write();
   facts();
@@ -1349,5 +1352,15 @@ test("when today's tries are used up, the Writer keeps writing and books the ema
   const later = O.all().filter((x) => (x.readyAt || x.sentAt) && x.forDay && x.forDay > day); // written for the next working day, not passed over
   assert.ok(later.length, JSON.stringify([day, O.all().filter((x) => x.name === "Kestrel Eyes").map((x) => [x.state, x.readyAt, x.forDay, x.sendAt, x.skip]), O.pipeline.health?.().find((h) => h.agent === "Writer")?.line]));
   assert.match(O.pipeline.health?.().find((h) => h.agent === "Writer")?.line ?? "", /^Wrote .+'s email\. Picking the next lead\.$/);
+  // "Emails written a day" also caps the day's writing: with 1, the email written above is today's last
+  setLimits({ "outreach.writePerDay": 1 }, "test");
+  const ready = O.all().filter((x) => x.readyAt).length;
+  lead("Yarrow Eyes");
+  write();
+  facts();
+  await go();
+  assert.equal(O.all().filter((x) => x.readyAt).length, ready);
+  assert.match(O.pipeline.health?.().find((h) => h.agent === "Writer")?.line ?? "", /Today's limit of 1 emails is reached/);
   O.saveOutreach({ dailyLimit: 20, autoLimit: 10 });
+  setLimits({ "outreach.writePerDay": null }, "test");
 });

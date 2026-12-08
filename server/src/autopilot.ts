@@ -13,6 +13,7 @@ import { enqueueRender, queueState } from "./render.ts";
 import { upcomingOccasions, type Occasion } from "./occasions.ts";
 import { startJob } from "./core/jobs.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { limit } from "./core/limits.ts";
 
 export const FORMATS = ["reel", "carousel", "image", "story"] as const;
 type Format = (typeof FORMATS)[number];
@@ -25,8 +26,6 @@ export const AUTOPILOT_DEFAULTS: AutopilotSettings = {
   occasions: true,
   render: true,
 };
-const MAX_PER_WEEK = 14;
-const MAX_PER_RUN = 12;          // never create more than this in one run
 const QUEUE_LOW_WATER = 2;       // only feed the render queue when it has fewer than this many waiting
 
 export function autopilotOf(brand: Brand): AutopilotSettings {
@@ -56,7 +55,7 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   const next: AutopilotSettings = { ...cur };
   if (typeof p.enabled === "boolean") next.enabled = p.enabled;
   if (p.postsPerWeek && typeof p.postsPerWeek === "object") {
-    for (const f of FORMATS) if (p.postsPerWeek[f] !== undefined) next.postsPerWeek[f] = clampInt(p.postsPerWeek[f], 0, MAX_PER_WEEK, cur.postsPerWeek[f]);
+    for (const f of FORMATS) if (p.postsPerWeek[f] !== undefined) next.postsPerWeek[f] = clampInt(p.postsPerWeek[f], 0, limit("brands.maxPostsPerWeek"), cur.postsPerWeek[f]);
   }
   if (p.approval) next.approval = p.approval;
   if (p.leadDays !== undefined) next.leadDays = clampInt(p.leadDays, 1, 21, cur.leadDays);
@@ -174,7 +173,7 @@ function interleave(deficit: Record<Format, number>): Format[] {
   return out;
 }
 
-export function planAutopilot(brand: Brand, now = new Date(), override: Partial<AutopilotSettings> = {}, maxPosts = MAX_PER_RUN): { items: AutopilotPlanItem[]; status: AutopilotStatus; pillarCursor: number } {
+export function planAutopilot(brand: Brand, now = new Date(), override: Partial<AutopilotSettings> = {}, maxPosts = limit("brands.maxPostsPerRun")): { items: AutopilotPlanItem[]; status: AutopilotStatus; pillarCursor: number } {
   const ap = { ...autopilotOf(brand), ...override };
   const status = autopilotStatus(brand, now, override);
   let formats = interleave(status.deficit).slice(0, maxPosts);
@@ -246,7 +245,7 @@ export async function runAutopilot(
   const ap = autopilotOf(brand);
   const now = opts.now ?? new Date();
   const override: Partial<AutopilotSettings> = opts.leadDays ? { leadDays: clampInt(opts.leadDays, 1, 21, ap.leadDays) } : {};
-  const { items, status, pillarCursor } = planAutopilot(brand, now, override, opts.maxPosts ?? MAX_PER_RUN);
+  const { items, status, pillarCursor } = planAutopilot(brand, now, override, opts.maxPosts ?? limit("brands.maxPostsPerRun"));
   if (opts.dryRun) {
     return { brandId, created: [], plan: items, status, dryRun: true, summary: items.length ? `Would make ${items.length} post(s)` : "Schedule is full — nothing to make" };
   }

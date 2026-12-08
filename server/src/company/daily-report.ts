@@ -14,10 +14,10 @@ import { lastDeliverability } from "./deliverability.ts";
 import { planToday, usableByZone } from "./outreach-auto.ts";
 import { pitchStats } from "./outreach.ts";
 import { dailyLimit, httpErr, listRuns, listTasks, openJobs, paused, say, spentOn } from "./store.ts";
+import { limit } from "../core/limits.ts";
 
 const WHO = "Daily email";
 const SHOWN = 5;
-const RETRY_MS = 15 * 60_000;
 const LATE_MS = 12 * 3600_000; // a server that was off sends it late, but not the next evening
 
 interface Saved { enabled: boolean; time: string; day?: string; sentAt?: string; failedDay?: string }
@@ -174,7 +174,7 @@ export async function reportTick(now = new Date()) {
     db.setSetting("companyEmailError", "");
     if (s.failedDay === day) say(undefined, WHO, "The daily email went out after all", "done");
   } catch (e: any) {
-    retryAt = now.getTime() + RETRY_MS;
+    retryAt = now.getTime() + limit("brands.reportRetryMinutes") * 60_000;
     db.setSetting("companyEmailError", `${nowIso().slice(0, 16)}: ${String(e?.message ?? e).slice(0, 300)}`);
     if (s.failedDay !== day) say(undefined, WHO, `Couldn't send today's email, trying again every 15 minutes: ${String(e?.message ?? e).slice(0, 300)}`, "failed");
     save({ failedDay: day });

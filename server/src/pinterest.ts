@@ -27,10 +27,10 @@ import { startJob } from "./core/jobs.ts";
 import crypto from "node:crypto";
 import { registerApprovalSource } from "./approvals.ts";
 import { asBrandOwner, claudeReady } from "./core/user-settings.ts";
+import { limit } from "./core/limits.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const LEASE_MIN = 30;
-const MAX_ATTEMPTS = 3;
 const OPEN: PinStatus[] = ["rendering", "ready", "queued", "claimed"];
 
 // ================================================================ storage
@@ -549,7 +549,7 @@ export function markFailed(id: string, error: string, retry = true): PinterestPi
   return updatePin(id, (x) => {
     x.error = str(error, 500) || "Publish failed";
     x.claimedAt = x.claimedBy = x.claimExpiresAt = undefined;
-    if (retry && x.attempts < MAX_ATTEMPTS) {
+    if (retry && x.attempts < limit("brands.pinTries")) {
       x.status = "queued";
       x.scheduledAt = new Date(Date.now() + 30 * 60_000).toISOString();
     } else x.status = "failed";
