@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT_DIR } from "./config.ts";
 
-type Req = { id: number; fn: "synthesizeScenes" | "transcribeWords" | "configure"; args: any[] };
+type Req = { id: number; fn: "synthesizeScenes" | "transcribeWords" | "transcribeHeard" | "tagAudio" | "configure"; args: any[] };
 
 const modPromise = import(pathToFileURL(path.join(ROOT_DIR, "voice", "src", "index.ts")).href);
 

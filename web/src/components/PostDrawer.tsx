@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AudioCheck } from "./AudioCheck";
 import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, request, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
@@ -275,6 +276,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               <audio src={mediaUrl(voiceover)} controls className="h-9 w-full" />
             </Card>
           )}
+          {(current.type === "reel" || current.type === "story") && <AudioCheck review={current.audioReview} revision={current.revision} />}
           <MusicPicker post={current} onChanged={(p) => { setCurrent(p); onChanged(p); if (!dirty) setDraft(structuredClone(p)); }} />
           <div className="space-y-1 text-xs text-zinc-500">
             <div>Type: <span className="font-medium capitalize text-zinc-700 dark:text-zinc-300">{current.type}</span>{html && <Badge tone="pink" className="ml-1.5">HTML engine</Badge>}</div>

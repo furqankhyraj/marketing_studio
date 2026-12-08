@@ -64,6 +64,8 @@ export interface Ctx {
   pal: Palette;
   headingFont: string; // CSS font-family stack
   bodyFont: string;
+  /** Arabic-script text in the reel: "urdu" is set in Lateef (1.3x, line-height 1.45), "arabic" in Noto Naskh Arabic. */
+  script?: "urdu" | "arabic";
   scenes: TimedScene[];
   cta: { text: string; keyword?: string; start: number; dur: number; end: number };
   total: number;
@@ -130,7 +132,7 @@ export function rich(s: string | undefined): string {
 /** Word spans for staggered reveals. If no *accent* marker exists and `autoAccentLast`, the last word is accented. */
 export function wordSpans(s: string | undefined, cls = "w", autoAccentLast = false): string {
   const t = tokens(s);
-  if (autoAccentLast && t.length > 1 && !t.some((x) => x.accent)) t[t.length - 1].accent = true;
+  if (autoAccentLast && t.length > 1 && !t.some((x) => x.accent)) t[accentWordIndex(t.map((x) => x.text), t.length - 1, -1)].accent = true;
   return t
     .map((x) => `<span class="${cls}${x.accent ? " acc" : ""}"><span class="wi">${esc(x.text)}</span></span>`)
     .join(" ");
@@ -237,7 +239,39 @@ export function palette(brand: BrandStyleRef): Palette {
 export function fontStack(primary: string | undefined, fallback: string, generic = "sans-serif"): string {
   const fams = [primary, fallback].filter(Boolean).map((f) => `"${String(f).replace(/["\\]/g, "")}"`);
   const sys = generic === "serif" ? `Georgia, "Times New Roman", serif` : `"Segoe UI", Arial, Helvetica, sans-serif`;
-  return [...new Set(fams)].join(", ") + ", " + sys;
+  // Latin fonts have no Arabic letters: Urdu falls through to Lateef (declared only for Urdu reels), Arabic to Naskh
+  return [...new Set(fams)].join(", ") + `, "${URDU_FAMILY}", "Noto Naskh Arabic", ` + sys;
+}
+
+// ---------------------------------------------------------------- Urdu / Arabic script
+// Urdu is always set in Lateef (Google Fonts, SIL OFL; 500 and 700), never Nastaliq. Lateef is small for its size, so it is
+// declared as "Lateef Urdu" with size-adjust 130%, and Urdu text gets line-height 1.45 of that size. Arabic keeps Naskh.
+// The render worker has Lateef installed (Dockerfile.worker), so local() is tried before Google's file.
+export const URDU_FAMILY = "Lateef Urdu";
+const LATEEF_FILES: Record<number, string> = {
+  500: "https://fonts.gstatic.com/s/lateef/v35/hESz6XVnNCxEvkb0Uj6QbK7a1HcuRVkM.woff2",
+  700: "https://fonts.gstatic.com/s/lateef/v35/hESz6XVnNCxEvkb0GjiQbK7a1HcuRVkM.woff2",
+};
+const ARABIC_RANGE = "U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC";
+export const URDU_LINE_HEIGHT = Math.round(1.45 * 1.3 * 100) / 100; // of the CSS font-size, Lateef being drawn 1.3x
+const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+/** Urdu vs Arabic from the letters (the renderer's rule): Urdu-only letters → urdu; Arabic-only or full vowel marks → arabic. */
+export function scriptOf(text: string): "urdu" | "arabic" | undefined {
+  if (!ARABIC_SCRIPT.test(text)) return undefined;
+  if (/[ٹڈڑںےھگچپژکیہ]/.test(text)) return "urdu";
+  if (/[ةيكى]/.test(text) || /[ً-ٍْٱ]/.test(text)) return "arabic";
+  return "urdu";
+}
+export function urduCss(): string {
+  const face = (w: number) =>
+    `@font-face{font-family:"${URDU_FAMILY}";src:local("Lateef ${w >= 700 ? "Bold" : "Medium"}"),local("Lateef-${w >= 700 ? "Bold" : "Medium"}"),url(${LATEEF_FILES[w]}) format("woff2");` +
+    `font-weight:${w >= 700 ? "650 1000" : "1 649"};font-style:normal;font-display:block;size-adjust:130%;unicode-range:${ARABIC_RANGE}}`;
+  // right to left, Lateef's line height, and nothing that breaks joined letters
+  return `${face(500)}${face(700)}
+#root .scene,#root #cta{direction:rtl}
+#root .scene *,#root #cta *{line-height:${URDU_LINE_HEIGHT}!important;letter-spacing:0!important;text-transform:none!important;font-style:normal!important}
+#root #cta .chandle{direction:ltr}
+`;
 }
 
 // ---------------------------------------------------------------- media / assets
@@ -300,7 +334,9 @@ export function makeCtx(def: TemplateDef, input: TemplateInput): Ctx {
   const total = round(t + ctaSec);
 
   const handle = brand.handle ? (brand.handle.startsWith("@") ? brand.handle : `@${brand.handle}`) : "";
+  const script = scriptOf(JSON.stringify([raw.map((s) => [s.headline, s.subtext, s.bullets]), input.cta?.text]));
   return {
+    script,
     brand,
     name: brand.name || "Brand",
     handle,
@@ -360,6 +396,7 @@ html,body{width:${W}px;height:${H}px;overflow:hidden;background:${p.dark}}
 :root{--primary:${p.primary};--secondary:${p.secondary};--accent:${p.accent};--bg:${p.background};--text:${p.text};
 --on-primary:${p.onPrimary};--on-secondary:${p.onSecondary};--on-accent:${p.onAccent};--on-bg:${p.onBackground};--dark:${p.dark};--light:${p.light};
 --fh:${ctx.headingFont};--fb:${ctx.bodyFont}}
+${ctx.script === "urdu" ? urduCss() : ctx.script === "arabic" ? "#root .scene,#root #cta{direction:rtl}\n#root .scene *,#root #cta *{letter-spacing:0!important;text-transform:none!important}\n#root #cta .chandle{direction:ltr}" : ""}
 #root{position:relative;width:${W}px;height:${H}px;overflow:hidden;isolation:isolate;background:var(--bg);font-family:var(--fb);color:var(--text)}
 .clip{position:absolute;inset:0;overflow:hidden}
 .safe{position:absolute;left:${SAFE.left}px;right:${SAFE.right}px;top:${SAFE.top}px;bottom:${SAFE.bottom}px}
@@ -423,7 +460,7 @@ export function ctaHtml(ctx: Ctx, o: CtaOpts): string {
   const parts: string[] = [];
   parts.push(logoTag(ctx, "clogo c-a"));
   if (kw) {
-    parts.push(`<div class="eyebrow c-b">${esc(o.eyebrow ?? "Comment")}</div>`);
+    parts.push(`<div class="eyebrow c-b">${esc(o.eyebrow === undefined || o.eyebrow === "Comment" ? chrome(ctx, "comment", "Comment") : o.eyebrow)}</div>`);
     parts.push(`<div class="kw c-kw ${kwCls}" style="background:${o.pillBg};color:${o.pillFg}">${esc(kw)}</div>`);
     parts.push(`<div class="ctext c-c">${rich(ctx.cta.text)}</div>`);
   } else {
@@ -466,7 +503,7 @@ if (document.querySelector("#cta .c-d")) tl.fromTo("#cta .c-d",{opacity:0},{opac
 // ---------------------------------------------------------------- document assembly
 export function assemble(def: TemplateDef, ctx: Ctx, parts: TemplateParts): string {
   return `<!doctype html>
-<html lang="en">
+<html lang="${ctx.script === "urdu" ? "ur" : ctx.script === "arabic" ? "ar" : "en"}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=${W}, height=${H}" />
@@ -517,4 +554,30 @@ export function thumbAt(ctx: Ctx): number {
   const s = ctx.scenes[0];
   if (!s) return round(ctx.cta.start + 1.5);
   return round(s.start + Math.max(0.6, s.dur - 0.5));
+}
+
+/** Urdu/Arabic function words (postpositions, auxiliaries, conjunctions): never the word to highlight. */
+const RTL_PARTICLES = new Set(["کی","کا","کے","کو","میں","ہیں","ہے","ہوں","ہو","سے","نے","نہ","بھی","تو","اور","پر","ہی","تک","یا","کہ","جو","اس","ان","یہ","وہ","گا","گی","گے","رہا","رہی","رہے","في","من","على","إلى","عن","أن","و","هو","هي","مع","ثم","قد","لا","ما"]);
+/**
+ * Which word to highlight. Latin text keeps `preferred`. In Urdu/Arabic a particle (کو، کی، میں، ہیں…) is never
+ * the point of a line, so step from `preferred` in `dir` to the nearest content word, then the other way.
+ */
+export function accentWordIndex(words: string[], preferred: number, dir: 1 | -1 = 1): number {
+  if (!words.length) return -1;
+  const p = Math.max(0, Math.min(words.length - 1, preferred));
+  const clean = (w: string) => w.replace(/[*\u060C\u061B\u061F\u06D4.,!?:;"'()]/g, "");
+  if (!/[\u0600-\u06FF]/.test(words.join(""))) return p;
+  const ok = (i: number) => clean(words[i]).length > 0 && !RTL_PARTICLES.has(clean(words[i]));
+  for (let i = p; i >= 0 && i < words.length; i += dir) if (ok(i)) return i;
+  for (let i = p - dir; i >= 0 && i < words.length; i -= dir) if (ok(i)) return i;
+  return p;
+}
+
+/** Template chrome in the reel's own script (English stays the default). */
+const CHROME: Record<"comment" | "save", { urdu: string; arabic: string }> = {
+  comment: { urdu: "کمنٹ میں لکھیں", arabic: "اكتب في التعليقات" },
+  save: { urdu: "بعد کے لیے محفوظ کر لیں", arabic: "احفظه لوقت لاحق" },
+};
+export function chrome(ctx: { script?: "urdu" | "arabic" }, key: keyof typeof CHROME, english: string): string {
+  return ctx.script ? CHROME[key][ctx.script] : english;
 }

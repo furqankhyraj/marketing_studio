@@ -6,7 +6,7 @@ Workflow:
 3. Plan/create: plan_content for a quick auto-plan, or write content yourself with create_reel / create_story / create_carousel (Remotion styles from list_styles), create_reel_from_html_template or create_html_reel (HyperFrames HTML+GSAP). Media: list_assets, upload_asset (local path), search_stock + add_stock_asset.
    - Before writing: list_hook_formulas + score_hook (aim 7+), lint_copy on caption/narration, research_top_reels for proven shapes. For reach add opener {kind: "fakeout" | "loading" | "beads"}.
    - Default reel: a selling hook with the proof visible in the first 1.5s (show, don't explain), 4–7 scenes of short on-screen text, few narrated words (voiceoverText gives an auto Kokoro voiceover + word-timed captions; leave it empty where music and pictures carry the scene), set captionStyle, one clear CTA keyword ("Comment GROW") with a matching create_automation. Numbered lists and open loops are options, not the default.
-4. wait_for_render → show the user the rendered media URL/thumbnail.
+4. wait_for_render → audio_review (it runs on every render: a reel that fails it can't be approved, so fix what it lists and render again) → show the user the rendered media URL/thumbnail.
 5. The user decides: approve (approve_post, optional scheduledAt), request_change (then wait_for_render again), or skip/delete.
 6. Schedule: approved posts auto-publish at their scheduled time; check get_calendar.
 

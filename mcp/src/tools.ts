@@ -18,6 +18,7 @@ import type {
 import { API_BASE, del, get, patch, post, sleep } from "./api.ts";
 import {
   assetLine,
+  audioText,
   auditText,
   automationLine,
   brandLine,
@@ -327,7 +328,7 @@ export function registerTools(server: McpServer) {
             language: z
               .enum(["en", "ur", "ur-roman", "ar"])
               .optional()
-              .describe("Posting language: en = English; ur = Urdu script (Urdu voice + Nastaliq captions); ur-roman = Urdu voice with Roman Urdu on-screen text; ar = Modern Standard Arabic (Arabic voice ar_kareem + Naskh captions)."),
+              .describe("Posting language: en = English; ur = Urdu script (Urdu voice + Lateef captions); ur-roman = Urdu voice with Roman Urdu on-screen text; ar = Modern Standard Arabic (Arabic voice ar_kareem + Naskh captions)."),
             voiceId: z
               .string()
               .optional()
@@ -828,10 +829,29 @@ export function registerTools(server: McpServer) {
       }
       if (p.status === "failed") return fail(`Render failed for ${p.id}: ${p.error ?? "unknown error"}`);
       if (p.status === "draft") return ok(`Post ${p.id} is a draft and is not rendering. Use update_post with render or ask the server to render it.\n${postLine(p)}`, slimPost(p));
+      const audioFailed = (p.type === "reel" || p.type === "story") && p.audioReview?.revision === p.revision && (p.audioReview.status === "fail" || p.audioReview.status === "error");
       return ok(
-        `${postDetail(p)}\n\nShow the user the media above and ask: approve (and when), request a change, or skip. Only call approve_post after an explicit yes.`,
+        audioFailed
+          ? `${postDetail(p)}\n\nThe sound check failed, so this reel can't be approved yet. Fix what it lists (narration text, music with set_post_music, levels) and render again, then wait_for_render. Don't ask the user to approve it as it is.`
+          : `${postDetail(p)}\n\nShow the user the media above and ask: approve (and when), request a change, or skip. Only call approve_post after an explicit yes.`,
         slimPost(p),
       );
+    }),
+  );
+
+  server.registerTool(
+    "audio_review",
+    {
+      title: "Audio check",
+      description:
+        "The audio reviewer's verdict on a rendered reel or story: whisper compares the voiceover with the script (any language), the levels are checked (about -14 LUFS, no clipping, voice clearly above the music, no long silence) and CLAP tags the music's mood and energy against the reel's mood, with better tracks from the library. It runs on every render; reels that fail can't be approved or published. Call it before asking the user to approve a reel, and fix what it lists first.",
+      inputSchema: { postId },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async ({ postId }) => {
+      const r = await get<{ post: Post; blocked: string | null }>(`/posts/${encodeURIComponent(postId)}/audio-review`);
+      const text = audioText(r.post) || "This post has no sound check (only reels and stories are checked).";
+      return ok(`${text}${r.blocked ? `\n\nBlocked: ${r.blocked}` : ""}`, r.post.audioReview ?? null);
     }),
   );
 

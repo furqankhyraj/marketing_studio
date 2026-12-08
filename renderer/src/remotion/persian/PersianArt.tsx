@@ -5,7 +5,7 @@
 //  - kashi: tile-mosaic wall (8-point stars + crosses in turquoise/lapis/ivory) with a lobed plaque
 //  - shab: night sky — gold star field, rising shamseh sunburst, dome silhouettes
 //  - kaghaz: kraft paper poster — black calligraphy, line-art eslimi medallion, red hand seal
-// Used by ImagePost (style "persian") and PinImage (layout "persian"). Arabic/Urdu text renders RTL in Naskh/Nastaliq.
+// Used by ImagePost (style "persian") and PinImage (layout "persian"). Arabic/Urdu text renders RTL in Lateef (Urdu) or Naskh (Arabic).
 import React from "react";
 import { AbsoluteFill, Img } from "remotion";
 import type { BrandStyleRef, MediaRef } from "../../../../shared/types.ts";
@@ -543,7 +543,7 @@ function Kashi(p: PersianCardProps) {
         {/* inscription band (katibeh) */}
         <path d={arch(ax, ay, aw, ah)} fill={C.deep} stroke={C.saffron} strokeWidth={2} />
         <path id="insPath" d={textArch} fill="none" />
-        <text fill={C.white} fontFamily={isUrdu(inscription) ? "'Noto Naskh Arabic', serif" : "'DM Serif Display', serif"} fontSize={ib * 0.5} letterSpacing={isUrdu(inscription) ? 0 : 3} dominantBaseline="central">
+        <text fill={C.white} fontFamily={isUrdu(inscription) ? FONTS.urdu : "'DM Serif Display', serif"} fontSize={ib * 0.5} letterSpacing={isUrdu(inscription) ? 0 : 3} dominantBaseline="central">
           <textPath href="#insPath" startOffset="0">
             {insText}
           </textPath>

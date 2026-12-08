@@ -19,6 +19,7 @@ for (const [key, sample] of Object.entries(SAMPLES)) {
   if (brandFilter && key !== brandFilter) continue;
   for (const t of listHtmlTemplates()) {
     if (tplFilter && tplFilter !== "all" && t.id !== tplFilter) continue;
+    if (!sample.scenes[t.id]) continue; // samples may cover only some templates
     const spec = buildFromTemplate(t.id, { brand: sample.brand, scenes: sample.scenes[t.id], cta: sample.cta });
     const dir = join(ROOT, "out", "preview", `${key}-${t.id}`);
     rmSync(dir, { recursive: true, force: true });

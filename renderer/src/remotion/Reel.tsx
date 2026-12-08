@@ -26,7 +26,7 @@ const SafeAudio: React.FC<{ src: string; volume: number | ((f: number) => number
 export const Reel: React.FC<ReelProps> = ({ spec }) => {
   const { fps, durationInFrames } = useVideoConfig();
   const style = getStyle(spec.style);
-  // Urdu text anywhere (headlines, narration captions, CTA): load Nastaliq/Naskh and wait for them.
+  // Urdu text anywhere (headlines, narration captions, CTA): load Lateef/Naskh and wait for them.
   const [urdu] = useState(() => {
     const u = isUrdu(JSON.stringify([spec.scenes, spec.captions, spec.cta, spec.opener]));
     if (u) loadUrduFonts(spec.language, JSON.stringify([spec.scenes, spec.captions, spec.opener]));

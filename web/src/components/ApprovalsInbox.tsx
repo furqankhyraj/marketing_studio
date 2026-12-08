@@ -1,5 +1,6 @@
 // The one approvals inbox: posts, LinkedIn drafts and pins from your own brands, and (for the owner) plans, emails,
 // e-books and Studio changes. Each approval covers exactly the version on screen.
+import { AudioCheck } from "./AudioCheck";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Check } from "lucide-react";
@@ -152,6 +153,7 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
         {i.about && <div className="mt-5 text-sm font-semibold">Your reply</div>}
         {i.kind === "plan" ? <Doc>{i.text}</Doc> : draft === undefined ? <Text className="mt-3">{i.text}</Text> : <Textarea autoFocus dir="auto" className="content-text mt-3 min-h-48" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Your reply, without the signature" />}
         {i.warning && <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">{i.warning}</p>}
+        {i.audio && <AudioCheck review={i.audio} className="mt-3" />}
         {note !== undefined && <Textarea autoFocus className="mt-4" placeholder="What should change?" value={note} onChange={(e) => setNote(e.target.value)} aria-label="What should change?" />}
         <div className="mt-4 flex flex-wrap gap-2">
           {draft !== undefined ? (

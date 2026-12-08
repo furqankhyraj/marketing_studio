@@ -5,10 +5,16 @@ import type React from "react";
 const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
 /** True when the text contains Arabic-script (Urdu) letters. */
 export const isUrdu = (text: string | undefined | null): boolean => ARABIC_SCRIPT.test(text ?? "");
-/** Nastaliq needs tall lines: its stacked letters and dots overlap the next line below ~1.9. */
-export const URDU_LINE_HEIGHT = 2.3;
-/** Arabic posts (spec.language "ar") use Naskh, which needs far less line height than Nastaliq. Set by loadUrduFonts. */
+/**
+ * Urdu is drawn in Lateef at 1.3x (size-adjust, see fonts.ts) with line-height 1.45 of that size: 1.45 × 1.3 ≈ 1.9 of
+ * the CSS font-size. Callers still pass the taller values tuned for the old Nastaliq font; Lateef doesn't need them.
+ */
+export const LATEEF_LINE = 1.45;
+export const URDU_LINE_HEIGHT = Math.round(LATEEF_LINE * 1.3 * 100) / 100;
+/** Arabic posts (spec.language "ar") use Naskh, which needs less line height. Set by loadUrduFonts. */
 let arabicMode = false;
+/** Average Lateef letter width at 1.3x, as a fraction of the CSS font-size (measured, see renderer test). */
+export const URDU_CHAR_W = 0.5;
 export function setArabicMode(v: boolean) {
   arabicMode = v;
 }
@@ -21,7 +27,8 @@ export function scriptLang(text: string): "ar" | "ur" | undefined {
   if (/[ً-ٍْٱ]/.test(text)) return "ar";
   return undefined;
 }
-const scriptLineHeight = (lh: number) => (arabicMode ? Math.min(lh, 1.65) : lh);
+// Urdu: always Lateef's 1.45, whatever the caller asked for; Arabic: Naskh, at most 1.65
+const scriptLineHeight = (lh: number) => (arabicMode ? Math.min(lh, 1.65) : URDU_LINE_HEIGHT);
 
 /**
  * Style overrides that make a headline/text block render Urdu correctly: right-to-left, tall line height,
@@ -44,8 +51,8 @@ export function fitText(
   const { maxW, maxH, max } = opts;
   const urdu = isUrdu(text);
   const min = opts.min ?? 28;
-  // Nastaliq glyphs are narrower per character but need much taller lines (see urduStyle).
-  const charW = urdu ? (arabicMode ? 0.5 : 0.42) : (opts.charW ?? 0.55) * (opts.uppercase ? 1.12 : 1);
+  // Lateef at 1.3x is about as wide per letter as Naskh (see urduStyle for the line height).
+  const charW = urdu ? (arabicMode ? 0.5 : URDU_CHAR_W) : (opts.charW ?? 0.55) * (opts.uppercase ? 1.12 : 1);
   const lineH = urdu ? scriptLineHeight(URDU_LINE_HEIGHT) : opts.lineH ?? 1.1;
   const words = (text || " ").split(/\s+/).filter(Boolean);
   const longest = Math.max(1, ...words.map((w) => w.length));
@@ -89,3 +96,20 @@ export function initials(name: string): string {
 }
 
 export const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Urdu/Arabic function words (postpositions, auxiliaries, conjunctions): never the word to highlight. */
+const RTL_PARTICLES = new Set(["کی","کا","کے","کو","میں","ہیں","ہے","ہوں","ہو","سے","نے","نہ","بھی","تو","اور","پر","ہی","تک","یا","کہ","جو","اس","ان","یہ","وہ","گا","گی","گے","رہا","رہی","رہے","في","من","على","إلى","عن","أن","و","هو","هي","مع","ثم","قد","لا","ما"]);
+/**
+ * Which word to highlight. Latin text keeps `preferred`. In Urdu/Arabic a particle (کو، کی، میں، ہیں…) is never
+ * the point of a line, so step from `preferred` in `dir` to the nearest content word, then the other way.
+ */
+export function accentWordIndex(words: string[], preferred: number, dir: 1 | -1 = 1): number {
+  if (!words.length) return -1;
+  const p = Math.max(0, Math.min(words.length - 1, preferred));
+  const clean = (w: string) => w.replace(/[*\u060C\u061B\u061F\u06D4.,!?:;"'()]/g, "");
+  if (!/[\u0600-\u06FF]/.test(words.join(""))) return p;
+  const ok = (i: number) => clean(words[i]).length > 0 && !RTL_PARTICLES.has(clean(words[i]));
+  for (let i = p; i >= 0 && i < words.length; i += dir) if (ok(i)) return i;
+  for (let i = p - dir; i >= 0 && i < words.length; i -= dir) if (ok(i)) return i;
+  return p;
+}

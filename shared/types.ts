@@ -29,7 +29,7 @@ export interface BrandBrain {
   contentPillars: string[];     // recurring themes
   competitors?: string[];       // similar creators/brands
   bestTimes?: string[];         // e.g. ["Tue 18:00","Thu 12:30","Sat 10:00"] local time
-  language?: string;            // default "en". "ur" = Urdu script (Piper Urdu voice + Nastaliq captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
+  language?: string;            // default "en". "ur" = Urdu script (Piper Urdu voice + Lateef captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
   voiceProfile?: VoiceProfile;  // the owner-approved voice from their own reels (voice-profile.ts); prompts use it only once approved
   wordsWeKeep?: string[];       // words and names the owner uses on purpose: rewrite suggestions never suggest replacing them
   voiceId?: string;             // optional per-brand narration voice (e.g. "ur_fasih", "ur_aegis_female", or a Kokoro id); default: settings.voice / ur_fasih for Urdu
@@ -273,6 +273,7 @@ export interface Post {
   renderProgress?: number;      // 0..1 while rendering
   error?: string;
   revision: number;
+  audioReview?: AudioReview;    // the audio reviewer's verdict on the render of `audioReview.revision` (reels and stories)
   changeRequests: { text: string; createdAt: string }[];
   createdAt: string;
   updatedAt: string;
@@ -1659,4 +1660,53 @@ export interface LinkedInDraft {
   notifyError?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------- audio reviewer (server/src/audio-review.ts)
+export type AudioCheckStatus = "pass" | "warn" | "fail" | "skipped";
+export interface AudioReviewVoice {
+  status: AudioCheckStatus;
+  lang: "en" | "ur" | "ar";
+  heard: string;                // what whisper heard in the finished reel
+  wordErrorRate?: number;       // English: share of script words missing / changed / added
+  charErrorRate?: number;       // Urdu, Arabic: share of letters wrong
+  missing: string[];            // script words not heard
+  changed: { said: string; heard: string }[];
+  cutEnd?: boolean;             // the last words of the script aren't heard
+  note?: string;                // why it was skipped
+}
+export interface AudioReviewMusic {
+  status: AudioCheckStatus;
+  trackId?: string;
+  track: string;
+  heardMood: string;            // CLAP's best mood for the track
+  moods: { mood: string; score: number }[];
+  energy: number;               // 1–5, from CLAP
+  targetMood: string;           // the mood Studio picks for this reel from the brand and the post
+  targetEnergy: number;
+  fit: "good" | "weak" | "mismatch";
+  why: string;
+  suggestions: { trackId: string; name: string; mood?: string }[];
+  note?: string;
+}
+export interface AudioReview {
+  revision: number;             // post.revision this render belongs to
+  checkedAt: string;
+  status: "pass" | "warn" | "fail" | "error";
+  reasons: string[];            // why it failed: what to fix
+  warnings: string[];
+  error?: string;               // status "error": the check itself couldn't run
+  voice?: AudioReviewVoice;
+  levels: {
+    status: AudioCheckStatus;
+    lufs?: number;
+    truePeak?: number;
+    voiceOverMusicDb?: number;  // how far the voice sits above the music while it speaks
+    longestSilenceSec: number;
+    silences: { start: number; end: number }[];
+    problems: string[];
+    notes: string[];
+  };
+  music?: AudioReviewMusic | { status: "skipped"; note: string };
+  tookMs?: number;
 }

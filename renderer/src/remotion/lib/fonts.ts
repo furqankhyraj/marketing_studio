@@ -49,15 +49,51 @@ function loadAll() {
 loadAll();
 
 // ---- Urdu (Arabic script) ----
-// Noto Nastaliq Urdu is the traditional Urdu style; Noto Naskh Arabic is the fallback (and covers glyphs
-// Nastaliq lacks). Loaded only for specs that contain Arabic-script text (see Reel / CarouselSlide), and
-// the render waits until both faces are ready so the first frames already have joined Nastaliq letters.
-const URDU_FAMILIES = [
-  { css: "Noto+Nastaliq+Urdu:wght@400;700", name: "Noto Nastaliq Urdu", faces: ["400", "700"] },
-  { css: "Noto+Naskh+Arabic:wght@400;700", name: "Noto Naskh Arabic", faces: ["400", "700"] },
-];
+// Urdu is set in Lateef (Google Fonts, SIL OFL; weights 500 and 700), never Nastaliq: the owner's rule. Lateef is small
+// for its size, so its faces are registered as "Lateef Urdu" with size-adjust 130%: every font stack and size in the app
+// stays as it is and Urdu letters come out 1.3x larger. Arabic posts (lang "ar") keep Noto Naskh Arabic, the standard
+// Arabic lettering, and Lateef isn't loaded for them. Noto Naskh Arabic is also the fallback for glyphs Lateef lacks.
+// Loaded only for specs with Arabic-script text (Reel / CarouselSlide / ImagePost / PinImage / ClipReel), and the render
+// waits until the faces are ready. The render worker has Lateef installed (Dockerfile.worker), so it works offline too.
+export const URDU_FAMILY = "Lateef Urdu";
+export const LATEEF_SCALE = 1.3;
+const LATEEF_CSS = "https://fonts.googleapis.com/css2?family=Lateef:wght@500;700&display=block";
+const NASKH_CSS = "https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;700&display=block";
+// the arabic subset Google serves for Lateef, used when the CSS can't be fetched (installed fonts are tried first anyway)
+const ARABIC_RANGE = "U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC";
+
+type Face = { src: string; weight: string; range?: string };
+async function googleFaces(href: string): Promise<Face[]> {
+  const css = await (await fetch(href)).text();
+  const out: Face[] = [];
+  for (const block of css.split("@font-face").slice(1)) {
+    const src = block.match(/src:\s*(url\([^)]+\)[^;]*);/)?.[1];
+    if (!src) continue;
+    out.push({ src, weight: block.match(/font-weight:\s*(\d+)/)?.[1] ?? "400", range: block.match(/unicode-range:\s*([^;]+);/)?.[1] });
+  }
+  return out;
+}
+const addFaces = (faces: FontFace[]) =>
+  Promise.allSettled(faces.map(async (f) => (document.fonts as unknown as { add: (f: FontFace) => void }).add(await f.load())));
+
+/** Lateef as "Lateef Urdu": 500 covers weights up to 649, 700 the bolder ones, both 1.3x larger. */
+export function lateefFaces(google: Face[]): { family: string; src: string; weight: string; sizeAdjust: string; unicodeRange: string }[] {
+  const local = (w: number) => (w >= 700 ? "local('Lateef Bold'), local('Lateef-Bold')" : "local('Lateef Medium'), local('Lateef-Medium')");
+  return [500, 700].map((w) => {
+    // only the Arabic-script part: Latin letters keep the stack's own Latin font
+    const g = google.find((f) => Number(f.weight) === w && (f.range ?? "").includes("0600"));
+    return {
+      family: URDU_FAMILY,
+      src: [local(w), g?.src].filter(Boolean).join(", "),
+      weight: w >= 700 ? "650 1000" : "1 649",
+      sizeAdjust: `${Math.round(LATEEF_SCALE * 100)}%`,
+      unicodeRange: g?.range ?? ARABIC_RANGE,
+    };
+  });
+}
+
 let urduLoaded = false;
-/** Arabic-script fonts. lang "ar" loads only Naskh (standard Arabic lettering); otherwise Nastaliq (Urdu) + Naskh. */
+/** Arabic-script fonts. lang "ar" loads only Naskh (standard Arabic lettering); otherwise Lateef (Urdu) + Naskh fallback. */
 export function loadUrduFonts(lang?: string, scriptText?: string) {
   const arabic = /^ar/i.test(lang ?? "") || (!lang && scriptText !== undefined && scriptLang(scriptText) === "ar");
   setArabicMode(arabic);
@@ -70,51 +106,19 @@ export function loadUrduFonts(lang?: string, scriptText?: string) {
     done = true;
     continueRender(handle);
   };
-  const timer = setTimeout(finish, 25000); // offline: continue with system fallbacks
-  if (arabic) {
-    // Arabic must never fall back to Nastaliq (it may be installed on the PC). Register the Naskh files under the
-    // "Noto Nastaliq Urdu" name too: a web font declared with that name shadows any installed font of that name,
-    // so every font stack in the app renders Arabic in Naskh.
-    const href = "https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;700&display=block";
-    fetch(href)
-      .then((r) => r.text())
-      .then(async (css) => {
-        const faces: FontFace[] = [];
-        for (const block of css.split("@font-face").slice(1)) {
-          const src = block.match(/src:\s*(url\([^)]+\)[^;]*);/)?.[1];
-          if (!src) continue;
-          const weight = block.match(/font-weight:\s*(\d+)/)?.[1] ?? "400";
-          const range = block.match(/unicode-range:\s*([^;]+);/)?.[1];
-          for (const family of ["Noto Naskh Arabic", "Noto Nastaliq Urdu"]) {
-            faces.push(new FontFace(family, src, { weight, display: "block", ...(range ? { unicodeRange: range } : {}) }));
-          }
-        }
-        await Promise.allSettled(faces.map(async (f) => (document.fonts as unknown as { add: (f: FontFace) => void }).add(await f.load())));
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        clearTimeout(timer);
-        finish();
-      });
-    return;
-  }
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  const families = arabic ? URDU_FAMILIES.filter((f) => /Naskh/.test(f.name)) : URDU_FAMILIES;
-  link.href = "https://fonts.googleapis.com/css2?" + families.map((f) => "family=" + f.css).join("&") + "&display=block";
-  link.onload = () => {
-    const sample = "اردو کی آواز سیکھیں ۔ ؟ ،";
-    const loads = families.flatMap((f) => f.faces.map((face) => document.fonts.load(face + " 48px \"" + f.name + "\"", sample)));
-    Promise.allSettled(loads).then(() => {
-      clearTimeout(timer);
-      finish();
-    });
-  };
-  link.onerror = () => {
+  const timer = setTimeout(finish, 25000); // offline: continue with installed fonts / system fallbacks
+  const naskh = googleFaces(NASKH_CSS)
+    .then((faces) => addFaces(faces.map((f) => new FontFace("Noto Naskh Arabic", f.src, { weight: f.weight, display: "block", ...(f.range ? { unicodeRange: f.range } : {}) }))))
+    .catch(() => undefined);
+  const lateef = arabic
+    ? Promise.resolve()
+    : googleFaces(LATEEF_CSS)
+        .catch(() => [] as Face[])
+        .then((g) => addFaces(lateefFaces(g).map((f) => new FontFace(f.family, f.src, { weight: f.weight, display: "block", unicodeRange: f.unicodeRange, sizeAdjust: f.sizeAdjust } as FontFaceDescriptors))));
+  Promise.allSettled([naskh, lateef]).finally(() => {
     clearTimeout(timer);
     finish();
-  };
-  document.head.appendChild(link);
+  });
 }
 
 const anton = "Anton";
@@ -136,8 +140,9 @@ const COND = "Impact, 'Arial Narrow', 'Segoe UI', sans-serif";
 const MONO = "Consolas, 'Courier New', monospace";
 
 const q = (f: string) => `'${f}'`;
-// Appended to every stack: Latin fonts have no Arabic glyphs, so Urdu text falls back per glyph to Nastaliq.
-const URDU = "'Noto Nastaliq Urdu', 'Noto Naskh Arabic'";
+// Appended to every stack: Latin fonts have no Arabic glyphs, so Urdu text falls back per glyph to Lateef
+// (Arabic posts don't load Lateef, so theirs falls through to Naskh).
+const URDU = `'${URDU_FAMILY}', 'Noto Naskh Arabic'`;
 
 export const FONTS = {
   condensed: `${q(anton)}, ${URDU}, ${COND}`,
@@ -152,7 +157,7 @@ export const FONTS = {
   heavy: `${q(montserrat)}, ${URDU}, ${SANS}`,
   soft: `${q(fraunces)}, ${URDU}, ${SERIF}`,
   display: `${q(dmSerif)}, ${URDU}, ${SERIF}`,
-  /** Urdu captions / explicit Urdu text: Nastaliq first, Naskh fallback. */
+  /** Urdu captions / explicit Urdu text: Lateef first, Naskh fallback. */
   urdu: `${URDU}, serif`,
 } as const;
 

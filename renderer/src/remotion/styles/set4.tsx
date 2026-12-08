@@ -1,6 +1,6 @@
 // persian — Persian / Iranian art: girih star tiles, a mihrab arch window, carpet borders with corner medallions
 // (lachak), a turning shamseh sunburst, gold and turquoise on a deep field. Text: elegant display serif; Urdu and
-// Arabic fall through to Nastaliq / Naskh automatically.
+// Arabic fall through to Lateef / Naskh automatically.
 import React from "react";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { StyleDef, SceneProps } from "./types.ts";

@@ -3,7 +3,7 @@ import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { ReelSpec } from "../../../../shared/types.ts";
 import { type Palette, ensureContrast } from "../lib/color.ts";
 import { FONTS } from "../lib/fonts.ts";
-import { splitWords, isUrdu } from "../lib/text.ts";
+import { splitWords, isUrdu, URDU_LINE_HEIGHT } from "../lib/text.ts";
 
 export { CAPTION_STYLES } from "../styles/meta.ts";
 
@@ -84,7 +84,7 @@ export function groupPhrases(words: CaptionWord[], fps: number): Phrase[] {
 // Overrides every caption style's Latin typography for Urdu words (inline styles need !important).
 const URDU_CAPTION_CSS = `.smcp-urdu-caption > span {
   font-family: ${FONTS.urdu} !important;
-  line-height: 2.2 !important;
+  line-height: ${URDU_LINE_HEIGHT} !important;
   letter-spacing: 0 !important;
   font-style: normal !important;
   text-transform: none !important;
@@ -125,7 +125,7 @@ export const Captions: React.FC<{ words: CaptionWord[]; styleId: string; pal: Pa
   const accentOnWhite = ensureContrast(pal.pop, "#ffffff", 3);
   const maxW = width - 120;
 
-  // Urdu phrases: right-to-left word order, Nastaliq font with tall lines. Highlighting stays per whole word
+  // Urdu phrases: right-to-left word order, Lateef at 1.3x with line-height 1.45. Highlighting stays per whole word
   // (each word is its own span), never per letter, so the joined letters are never split.
   const urdu = phrase.words.some((w) => isUrdu(w.text));
   const wordsEl = (render: (w: CaptionWord, i: number, active: boolean, spoken: boolean) => React.ReactNode, gap = "0 18px") => (

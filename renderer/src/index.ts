@@ -67,7 +67,8 @@ function getBrowserReady(): Promise<void> {
 
 export async function withBrowser<T>(fn: (browser: Awaited<ReturnType<typeof openBrowser>>) => Promise<T>): Promise<T> {
   await getBrowserReady();
-  const browser = await openBrowser("chrome", { chromiumOptions: { gl: "angle" } });
+  // RENDER_BROWSER_PATH: another Chrome headless shell, for machines where Remotion's own download doesn't start
+  const browser = await openBrowser("chrome", { chromiumOptions: { gl: "angle" }, ...(process.env.RENDER_BROWSER_PATH ? { browserExecutable: process.env.RENDER_BROWSER_PATH } : {}) });
   try {
     return await fn(browser);
   } finally {

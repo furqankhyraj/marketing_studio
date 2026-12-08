@@ -1,4 +1,7 @@
 // Social MCP Studio API server (port 4300).
+import { reviewAudio } from "./audio-review.ts";
+import { rawPathFor } from "./audio.ts";
+import { audioBlock } from "./audio-review-core.ts";
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import multer from "multer";
@@ -8,7 +11,7 @@ import http from "node:http";
 import { pathToFileURL } from "node:url";
 import { nanoid } from "nanoid";
 import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
-import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, nowIso } from "./config.ts";
+import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, localPathForUrl, nowIso } from "./config.ts";
 import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
 import { registerUserSettingsRoutes } from "./core/user-settings.ts";
@@ -517,10 +520,27 @@ app.post("/api/posts/:id/render", (req, res) => {
   if (x.status === "publishing") throw new HttpError(409, "Post is being published");
   res.json(enqueueRender(x.id));
 });
+// the audio reviewer's verdict (audio-review.ts): read it, or listen again on a machine that renders (not the hosted Studio)
+app.get("/api/posts/:id/audio-review", (req, res) => {
+  const x = postOr404(p(req, "id"));
+  res.json({ post: x, blocked: audioBlock(x, true) ?? null });
+});
+app.post("/api/posts/:id/audio-review", async (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (x.type !== "reel" && x.type !== "story") throw new HttpError(400, "Only reels and stories have a sound check");
+  const file = x.mediaUrls[0] ? localPathForUrl(x.mediaUrls[0].split("?")[0]) : undefined;
+  if (HOSTED || !file || !fs.existsSync(file) || !fs.existsSync(rawPathFor(file))) throw new HttpError(409, "The sound check runs with the render. Render the post again to check it");
+  if (["rendering", "publishing"].includes(x.status)) throw new HttpError(409, `Post is ${x.status}`);
+  await reviewAudio(x.id, file);
+  res.json({ post: db.getPost(x.id), blocked: audioBlock(db.getPost(x.id)!, true) ?? null });
+});
 app.post("/api/posts/:id/approve", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (["posted", "publishing"].includes(x.status)) throw new HttpError(409, `Post is already ${x.status}`);
   if (x.companyTaskId) throw new HttpError(403, "This post was made by the agent team. Approve it in Company → Approvals"); // there the approval covers the exact version
+  // the audio check must pass first (while it renders, the approval waits and finish() applies the same check)
+  const audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
+  if (audio) throw new HttpError(409, audio);
   const b = brandOr404(x.brandId);
   const sched = validIso(req.body?.scheduledAt) ?? (x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b));
   db.logEvent({ postId: x.id, brandId: x.brandId, action: "approved", detail: { scheduledAt: sched, revision: x.revision, title: x.title } });

@@ -116,11 +116,15 @@ const STEM_LUFS = -16;         // voice / music are first levelled to this, then
 const FMT = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
 const f3 = (n: number) => (Math.round(n * 1000) / 1000).toString();
 
-/** Build the audio filter graph (without the final loudnorm). Returns the graph and the input args. */
-async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean) {
+/**
+ * Build the audio filter graph (without the final loudnorm). Returns the graph and the input args.
+ * solo (audio reviewer): keep only the voice, or only the bed (music, effects, the render's own sound) as it sits under
+ * the voice, ducking included. The final loudnorm is one linear gain, so the levels measured this way match the master.
+ */
+async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, solo?: "voice" | "bed") {
   const inputs: string[] = ["-i", inp.videoPath];
   const g: string[] = [];
-  const mix: string[] = [];
+  let mix: string[] = [];
   let idx = 1;
   let voiceLabel: string | undefined;
 
@@ -149,14 +153,19 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean) {
 
   if (inp.music && fs.existsSync(inp.music.path) && inp.music.volume > 0) {
     const mi = idx++;
-    inputs.push("-stream_loop", "-1", "-i", inp.music.path);
+    // A track shorter than the reel loops inside the filter graph (aloop). ffmpeg's -stream_loop input
+    // option never finishes when a loop boundary lands exactly on the reel's end (4 s or 8 s music under
+    // an 8 s reel), which hung renders; aloop has no such case. A long-enough track needs no loop.
+    const musicSec = (await probeMedia(inp.music.path).catch(() => undefined))?.durationSec ?? 0;
+    const loop = !(musicSec >= D + 0.5) ? ",aloop=loop=-1:size=2147483647" : "";
+    inputs.push("-i", inp.music.path);
     const lufs = await fileLufs(inp.music.path);
     const level = STEM_LUFS - (lufs ?? STEM_LUFS);
     // relative level only matters when something else is in the mix; alone, the master loudnorm sets the level
     const rel = voiceLabel || videoHasAudio ? 20 * Math.log10(Math.max(0.01, inp.music.volume)) : 0;
     const fadeOut = Math.min(2, D / 4);
     g.push(
-      `[${mi}:a]${FMT},volume=${f3(Math.max(-30, Math.min(24, level + rel)))}dB,atrim=end=${f3(D)},asetpts=PTS-STARTPTS,` +
+      `[${mi}:a]${FMT}${loop},volume=${f3(Math.max(-30, Math.min(24, level + rel)))}dB,atrim=end=${f3(D)},asetpts=PTS-STARTPTS,` +
         `afade=t=in:st=0:d=${f3(Math.min(1, D / 4))},afade=t=out:st=${f3(Math.max(0, D - fadeOut))}:d=${f3(fadeOut)}[mus]`,
     );
     if (voiceLabel) {
@@ -178,6 +187,11 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean) {
   if (videoHasAudio) {
     g.push(`[0:a]${FMT}[orig]`);
     mix.push("[orig]");
+  }
+  if (solo) {
+    const isVoice = (l: string) => l === "[vmix]" || l === "[voice]";
+    for (const l of mix) if (isVoice(l) !== (solo === "voice")) g.push(`${l}anullsink`); // a dropped stream must still end somewhere
+    mix = mix.filter((l) => isVoice(l) === (solo === "voice"));
   }
   if (!mix.length) return undefined;
   const body = mix.length > 1 ? `${mix.join("")}amix=inputs=${mix.length}:normalize=0:duration=longest,` : `${mix[0]}`;
@@ -337,11 +351,12 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
   }
 }
 
-function rawPathFor(videoPath: string) {
+export function rawPathFor(videoPath: string) {
   return videoPath.replace(/\.mp4$/i, "") + ".raw.mp4";
 }
 
-async function masterFromPost(post: Post, rawPath: string, videoPath: string) {
+/** What goes into a post's mix: voice (with its timing), music, sound effects. Shared by mastering and the audio reviewer. */
+export async function mixInputsFor(post: Post, rawPath: string, videoPath: string): Promise<Omit<MasterInput, "videoPath" | "outPath">> {
   const spec = post.spec as AudioSpec;
   const s = getSettings();
   const voicePath = spec.voiceover?.src ? localPathForUrl(spec.voiceover.src) : undefined;
@@ -367,18 +382,66 @@ async function masterFromPost(post: Post, rawPath: string, videoPath: string) {
       console.warn("[audio] sound effects skipped:", e?.message ?? e);
     }
   }
+  return { voice: voicePath && fs.existsSync(voicePath) ? { path: voicePath, segments, delayMs } : undefined, music, sfx };
+}
+
+async function masterFromPost(post: Post, rawPath: string, videoPath: string) {
   const t0 = Date.now();
-  const r = await masterAudio({
-    videoPath: rawPath,
-    outPath: videoPath,
-    voice: voicePath && fs.existsSync(voicePath) ? { path: voicePath, segments, delayMs } : undefined,
-    music,
-    sfx,
-  });
+  const inputs = await mixInputsFor(post, rawPath, videoPath);
+  const r = await masterAudio({ videoPath: rawPath, outPath: videoPath, ...inputs });
   console.log(
-    `[audio] ${post.id}: mastered in ${((Date.now() - t0) / 1000).toFixed(1)}s — voice:${voicePath ? "yes" : "no"} music:${music ? path.basename(music.path) : "no"} sfx:${sfx ? "yes" : "no"} → ${r.lufs?.toFixed(1)} LUFS, ${r.truePeak?.toFixed(1)} dBTP`,
+    `[audio] ${post.id}: mastered in ${((Date.now() - t0) / 1000).toFixed(1)}s — voice:${inputs.voice ? "yes" : "no"} music:${inputs.music ? path.basename(inputs.music.path) : "no"} sfx:${inputs.sfx ? "yes" : "no"} → ${r.lufs?.toFixed(1)} LUFS, ${r.truePeak?.toFixed(1)} dBTP`,
   );
   return r;
+}
+
+/** Momentary loudness (every 100 ms) of the voice alone and of the bed alone, as mixed. Undefined without both. */
+/** Run ffmpeg and return only the stderr lines containing `needle` (all of them, however long the run). */
+function ffmpegLines(args: string[], needle: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!FFMPEG) return reject(new Error("ffmpeg not found (run npm install inside hyperframes/)"));
+    const p = spawn(FFMPEG, args, { windowsHide: true });
+    const kept: string[] = [];
+    let partial = "";
+    let tail = "";
+    p.stdout.resume();
+    p.stderr.on("data", (d) => {
+      const text = partial + d;
+      const lines = text.split("\n");
+      partial = lines.pop() ?? "";
+      for (const l of lines) if (l.includes(needle)) kept.push(l);
+      tail = (tail + d).slice(-1500);
+    });
+    p.on("error", reject);
+    p.on("close", (code) => {
+      if (partial.includes(needle)) kept.push(partial);
+      code === 0 ? resolve(kept.join("\n")) : reject(new Error(`ffmpeg exited ${code}: ${tail}`));
+    });
+  });
+}
+
+export async function stemLoudness(post: Post, rawPath: string, videoPath: string) {
+  const inputs = await mixInputsFor(post, rawPath, videoPath);
+  if (!inputs.voice || (!inputs.music && !inputs.sfx)) return undefined;
+  const info = await probeMedia(rawPath);
+  const D = info.durationSec || 1;
+  const { parseEbur128 } = await import("./audio-review-core.ts");
+  const log = async (solo: "voice" | "bed") => {
+    const built = await buildGraph({ videoPath: rawPath, outPath: "", ...inputs }, D, info.hasAudio, solo);
+    if (!built) return [];
+    // ebur128 logs each frame at verbose level only; keep just those lines (run() keeps the last 60 KB of
+    // stderr, which would drop the start of a long reel).
+    const stderr = await ffmpegLines(["-hide_banner", "-nostats", "-v", "verbose", ...built.inputs, "-filter_complex", `${built.graph};[mix]ebur128=framelog=verbose[out]`, "-map", "[out]", "-f", "null", "-"], "TARGET:");
+    return parseEbur128(stderr);
+  };
+  return { voice: await log("voice"), bed: await log("bed") };
+}
+
+/** ffmpeg silencedetect on a file's audio: stretches quieter than `db` for at least `minSec`. */
+export async function findSilences(file: string, db: number, minSec: number, durationSec: number) {
+  const { stderr } = await run(FFMPEG, ["-hide_banner", "-nostats", "-i", file, "-map", "0:a:0", "-af", `silencedetect=noise=${db}dB:d=${minSec}`, "-f", "null", "-"]);
+  const { parseSilences } = await import("./audio-review-core.ts");
+  return parseSilences(stderr, durationSec);
 }
 
 /**
@@ -411,6 +474,9 @@ export async function remixPost(postId: string): Promise<boolean> {
   const videoPath = localPathForUrl(url);
   if (!videoPath || !fs.existsSync(rawPathFor(videoPath))) return false;
   await masterFromPost(post, rawPathFor(videoPath), videoPath);
+  // new music, new mix: listen again (the old verdict was for the old mix)
+  const { reviewAudio } = await import("./audio-review.ts");
+  await reviewAudio(postId, videoPath);
   updatePost(postId, (x) => {
     x.updatedAt = new Date().toISOString();
   });

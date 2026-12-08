@@ -92,7 +92,7 @@ function ensureWhisperBinary(): Promise<void> {
   return readyPromise;
 }
 
-function ffmpegPath(): string | null {
+export function ffmpegPath(): string | null {
   try {
     const p = require("ffmpeg-static") as string | null;
     return p && fs.existsSync(p) ? p : null;
@@ -101,7 +101,7 @@ function ffmpegPath(): string | null {
   }
 }
 
-function run(bin: string, args: string[], timeoutMs = 10 * 60_000): Promise<void> {
+export function run(bin: string, args: string[], timeoutMs = 10 * 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const c = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
     let err = "";

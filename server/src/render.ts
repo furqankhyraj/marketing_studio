@@ -2,13 +2,15 @@
 // optionally generates a voiceover + word captions with voice/ before rendering Remotion reels.
 import path from "node:path";
 import fs from "node:fs";
-import type { Post, ReelSpec, CarouselSpec, HtmlReelSpec } from "../../shared/types.ts";
+import type { AudioReview, Post, ReelSpec, CarouselSpec, HtmlReelSpec } from "../../shared/types.ts";
 import { RENDERS_DIR, DATA_DIR, HOSTED, fileUrlFor } from "./config.ts";
 import { getPost, updatePost, listPosts, getSettings, secrets, getBrand, outsideUser } from "./db.ts";
 import { narrationFor, brandLanguage } from "./language.ts";
 import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } from "./engines.ts";
 import { isCarouselSpec, isHtmlSpec } from "./posts.ts";
 import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender } from "./audio.ts";
+import { reviewAudio } from "./audio-review.ts";
+import { audioBlock } from "./audio-review-core.ts";
 import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
@@ -92,7 +94,7 @@ export function remoteProgress(id: string, worker: string, p: number): boolean {
   progress(id, Math.min(0.99, p));
   return true;
 }
-export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string }): { ok: boolean; requeued?: boolean } {
+export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string; audioReview?: AudioReview }): { ok: boolean; requeued?: boolean } {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return { ok: false };
   leases.delete(id);
@@ -104,6 +106,11 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
     return { ok: true, requeued: true };
   }
   if (r.spec) updatePost(id, (x) => void (x.spec = r.spec));
+  // the worker's audio check for this render (an older worker sends none: the reel then can't be approved until rendered again)
+  updatePost(id, (x) => {
+    if (r.audioReview && r.audioReview.revision === x.revision) x.audioReview = r.audioReview;
+    else if (x.audioReview && x.audioReview.revision !== x.revision) delete x.audioReview;
+  });
   finish(id, r.mediaUrls, r.thumbnailUrl);
   // the branded cover the render PC made with this render (newer workers only; older ones send none)
   if (r.coverUrl)
@@ -243,7 +250,7 @@ async function renderOne(id: string) {
   const outDir = path.join(RENDERS_DIR, post.id, `r${post.revision}`);
   fs.mkdirSync(outDir, { recursive: true });
   const spec = post.spec as any;
-  // Arabic brands: stamp the language on the post so the renderer uses Naskh (not Urdu Nastaliq) for Arabic script.
+  // Arabic brands: stamp the language on the post so the renderer uses Naskh (not the Urdu Lateef) for Arabic script.
   if (spec && typeof spec === "object" && !spec.language && brandLanguage(getBrand(post.brandId)) === "ar") {
     spec.language = "ar";
     updatePost(id, (x) => void (x.spec.language = "ar"));
@@ -269,6 +276,7 @@ async function renderOne(id: string) {
   if (spec?.engine === "clip") {
     // clip cut from a long video (clips agent): ffmpeg cut/reframe → Remotion ClipReel → mastering
     const res = await (await import("./clips.ts")).renderClipPost(id, outDir, (p) => progress(id, p));
+    await reviewAudio(id, res.videoPath);
     finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
     return;
   }
@@ -279,6 +287,7 @@ async function renderOne(id: string) {
     const html = await prepareHtmlVoice(id, (getPost(id)?.spec ?? spec) as HtmlReelSpec, outDir, h);
     const res = await h.renderHtmlReel(html, outDir, (p) => progress(id, p * 0.97));
     await masterRender(id, res.videoPath); // mux voice + music, loudness-normalize
+    await reviewAudio(id, res.videoPath); // listen to it before anyone can approve it
     finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
     return;
   }
@@ -306,6 +315,7 @@ async function renderOne(id: string) {
   // voice + music are mixed after the render (ducking + loudness normalization), not by Remotion
   const res = await r.renderReel(rendererSpec(reel), outDir, (p) => progress(id, p));
   await masterRender(id, res.videoPath);
+  await reviewAudio(id, res.videoPath);
   finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
 }
 
@@ -315,7 +325,10 @@ function finish(id: string, mediaUrls: string[], thumb?: string) {
     x.thumbnailUrl = thumb;
     x.renderProgress = 1;
     x.error = undefined;
-    if (x.status === "rendering" || x.status === "changes_requested") x.status = x.approvedPending ? "approved" : "ready";
+    // a reel that fails the audio check goes back with the reason, even if it was approved while rendering
+    const audio = audioBlock(x, true);
+    if (x.status === "rendering" || x.status === "changes_requested") x.status = x.approvedPending && !audio ? "approved" : "ready";
+    if (audio) x.error = audio;
     delete x.approvedPending;
   });
 }

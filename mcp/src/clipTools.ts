@@ -39,7 +39,7 @@ export function registerClipTools(server: McpServer) {
         brandId: z.string().min(1).describe("Brand id (from list_brands)."),
         assetId: z.string().optional().describe("Video asset id of the brand (see list_assets)."),
         path: z.string().optional().describe("Or an absolute local path to the video file, e.g. C:\\Users\\me\\Videos\\lesson-12.mp4."),
-        language: z.enum(["auto", "en", "ur"]).optional().describe("Spoken language (default auto-detect). ur = Urdu or Urdu/English mix → Urdu-script captions in Nastaliq."),
+        language: z.enum(["auto", "en", "ur"]).optional().describe("Spoken language (default auto-detect). ur = Urdu or Urdu/English mix → Urdu-script captions in Lateef."),
         maxClips: z.number().int().min(1).max(20).optional().describe("How many clips (default 5)."),
         targetSec: z.tuple([z.number(), z.number()]).optional().describe("Clip length range in seconds (default [20, 60])."),
         layout: z.enum(["auto", "fill-blur", "center-crop", "split"]).optional().describe("auto (default: blurred background for 16:9, crop for vertical), fill-blur (whole frame + blurred background, best for screen recordings), center-crop (talking head), split (whole frame on top, bottom-right webcam corner below)."),

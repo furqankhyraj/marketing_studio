@@ -4,7 +4,7 @@ import type { BrandStyleRef, ReelSpec } from "../../../../shared/types.ts";
 import type { Palette } from "../lib/color.ts";
 import type { CtaTheme } from "../styles/types.ts";
 import { BrandMark } from "./Brand.tsx";
-import { fitText } from "../lib/text.ts";
+import { fitText, isArabicMode, isUrdu } from "../lib/text.ts";
 
 /** End card: "Comment KEYWORD" with brand mark, handle and CTA line. */
 export const CtaCard: React.FC<{ cta: ReelSpec["cta"]; brand: BrandStyleRef; pal: Palette; theme: CtaTheme }> = ({ cta, brand, pal, theme }) => {
@@ -19,6 +19,9 @@ export const CtaCard: React.FC<{ cta: ReelSpec["cta"]; brand: BrandStyleRef; pal
   const kwSize = keyword ? fitText(keyword, { maxW: width - 260, maxH: 220, max: 180, min: 60, charW: 0.62, uppercase: true }) : 0;
   const lineSize = fitText(line, { maxW: width - 200, maxH: keyword ? 260 : 520, max: keyword ? 64 : 110, min: 36, charW: 0.55 });
   const { Decor } = theme;
+  // the label above the keyword, in the reel's own script
+  const rtl = isUrdu(line) || isUrdu(brand.name);
+  const label = rtl ? (isArabicMode() ? "اكتب في التعليقات" : "کمنٹ میں لکھیں") : "Comment";
 
   return (
     <AbsoluteFill style={{ background: theme.background, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
@@ -29,7 +32,7 @@ export const CtaCard: React.FC<{ cta: ReelSpec["cta"]; brand: BrandStyleRef; pal
         </div>
         {keyword ? (
           <>
-            <div style={{ fontFamily: theme.bodyFont, fontWeight: 700, fontSize: 54, color: theme.fg, opacity: s1, letterSpacing: 6, textTransform: "uppercase", display: "flex", alignItems: "center", gap: 18 }}>
+            <div style={{ fontFamily: theme.bodyFont, fontWeight: 700, fontSize: 54, color: theme.fg, opacity: s1, letterSpacing: rtl ? 0 : 6, textTransform: rtl ? "none" : "uppercase", display: "flex", alignItems: "center", gap: 18 }}>
               <svg width="58" height="58" viewBox="0 0 24 24" fill="none">
                 <path
                   d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.8L3 20.5l1.4-4.6A8.4 8.4 0 0 1 3 11.5 8.6 8.6 0 0 1 12 3a8.6 8.6 0 0 1 9 8.5z"
@@ -38,7 +41,7 @@ export const CtaCard: React.FC<{ cta: ReelSpec["cta"]; brand: BrandStyleRef; pal
                   strokeLinejoin="round"
                 />
               </svg>
-              Comment
+              {label}
             </div>
             <div
               style={{

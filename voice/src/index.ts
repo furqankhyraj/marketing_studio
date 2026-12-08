@@ -322,3 +322,14 @@ export async function transcribeWords(
   lastTranscribeMethod = "none";
   return [];
 }
+
+/**
+ * What whisper.cpp actually hears in a file, with no alignment to a script and no estimated fallback: for the audio
+ * reviewer, which compares it with the script. Throws when whisper can't run. lang: "en" (base.en) or a language code
+ * for the multilingual model ("ur", "ar").
+ */
+export async function transcribeHeard(audioFile: string, opts: { lang?: string } = {}): Promise<Word[]> {
+  return transcribeWithWhisper(path.resolve(audioFile), { lang: opts.lang || "en" });
+}
+
+export { tagAudio, CLAP_MODEL } from "./clap.ts";

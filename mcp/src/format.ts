@@ -73,8 +73,22 @@ export function postDetail(p: Post): string {
     p.igPermalink ? `instagram: ${p.igPermalink}` : "",
     p.error ? `error: ${p.error}` : "",
     p.changeRequests?.length ? `change requests: ${p.changeRequests.map((c) => `"${c.text}"`).join("; ")}` : "",
+    audioText(p),
   ].filter(Boolean);
   return lines.join("\n");
+}
+
+/** The audio reviewer's verdict for reels and stories, in a few lines ("" for other posts). */
+export function audioText(p: Post): string {
+  if (p.type !== "reel" && p.type !== "story") return "";
+  const r = p.audioReview;
+  if (!r || r.revision !== p.revision) return p.mediaUrls?.length ? "sound check: not run on this version (render it again before asking for approval)" : "";
+  if (r.status === "error") return `sound check: couldn't run (${r.error}). Render it again`;
+  const l = r.levels;
+  const v = r.voice && r.voice.status !== "skipped" ? `voice ${r.voice.wordErrorRate !== undefined ? Math.round(r.voice.wordErrorRate * 100) + "% words" : Math.round((r.voice.charErrorRate ?? 0) * 100) + "% letters"} off script` : "";
+  const m = r.music && "fit" in r.music ? `music ${r.music.track} sounds ${r.music.heardMood} (energy ${r.music.energy}/5; reel wants ${r.music.targetMood}, ${r.music.targetEnergy}/5) → ${r.music.fit}${r.music.suggestions.length ? `; better: ${r.music.suggestions.map((s) => `${s.name} (${s.trackId})`).join(", ")}` : ""}` : "";
+  const nums = [v, l.lufs !== undefined ? `${l.lufs} LUFS` : "", l.truePeak !== undefined ? `peak ${l.truePeak} dBTP` : "", l.voiceOverMusicDb !== undefined ? `voice ${l.voiceOverMusicDb} dB over music` : "", `longest silence ${l.longestSilenceSec}s`, m].filter(Boolean).join("; ");
+  return [`sound check: ${r.status.toUpperCase()} — ${nums}`, ...r.reasons.map((x) => `  ✗ ${x}`), ...r.warnings.map((x) => `  ! ${x}`)].join("\n");
 }
 
 export function auditText(a: Audit): string {

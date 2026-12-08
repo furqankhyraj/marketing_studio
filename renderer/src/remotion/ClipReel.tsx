@@ -1,7 +1,7 @@
 // ClipReel: a vertical clip cut from a long video (server/src/clips.ts). The server pre-cuts and reframes the
 // segment to 1080x1920 with ffmpeg (fill-blur / center-crop / split); this composition plays it (muted — the server
 // masters the clip audio afterwards) and adds animated word captions, a hook title bar, the brand logo bug and a
-// progress bar. Urdu text uses the existing Nastaliq / RTL handling.
+// progress bar. Urdu text uses the shared Lateef / RTL handling.
 import React, { useMemo, useState } from "react";
 import { AbsoluteFill, Composition, OffthreadVideo, interpolate, spring, useCurrentFrame, useVideoConfig, type CalculateMetadataFunction } from "remotion";
 import type { ClipReelSpec } from "../../../shared/types.ts";

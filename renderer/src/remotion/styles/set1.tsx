@@ -7,7 +7,7 @@ import { MediaFill, MediaBox } from "../components/Media.tsx";
 import { Grain, Scrim, Vignette } from "../components/Brand.tsx";
 import { FadeUp, WordReveal } from "../components/Kinetic.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, pad2, urduStyle } from "../lib/text.ts";
+import { accentWordIndex, fitText, isUrdu, pad2, splitWords, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import { darken, ensureContrast, lighten, mix, readable, rgba, isDark } from "../lib/color.ts";
 
@@ -140,7 +140,7 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
           align="left"
           gap="0 0.2em"
           style={{ fontFamily: FONTS.condensed, fontSize: size, lineHeight: 0.95, color: fg }}
-          wordStyle={(i) => (i === 1 ? { color: ensureContrast(block, "#111111", 4.5), background: "#111111", padding: "0 0.1em" } : undefined)}
+          wordStyle={(i) => (i === accentWordIndex(splitWords(upper), 1) ? { color: ensureContrast(block, "#111111", 4.5), background: "#111111", padding: "0 0.1em" } : undefined)}
         />
         {scene.subtext ? (
           <FadeUp delay={18} distance={30}>
@@ -388,13 +388,16 @@ const MagazineScene: React.FC<SceneProps> = ({ scene, index, total, brand, pal, 
   const imgH = L.isReel ? 520 : 480;
   const top = L.isReel ? 260 : 130;
   const size = fitText(scene.headline, { maxW: L.innerW, maxH: L.isReel ? 250 : 330, max: 120, min: 50, charW: 0.55, lineH: 1.02 });
-  const first = (scene.subtext || "").charAt(0);
-  const rest = (scene.subtext || "").slice(1);
+  // drop cap only for Latin text: pulling out the first Urdu/Arabic letter would break the joined word
+  const dropCap = !isUrdu(scene.subtext);
+  const first = dropCap ? (scene.subtext || "").charAt(0) : "";
+  const rest = dropCap ? (scene.subtext || "").slice(1) : scene.subtext || "";
   return (
     <AbsoluteFill style={{ background: paperC }}>
-      <div style={{ position: "absolute", top: top - 70, left: L.side, right: L.side, display: "flex", justifyContent: "flex-start", fontFamily: FONTS.sans, fontWeight: 600, fontSize: 24, letterSpacing: 4, color: ink, textTransform: "uppercase" }}>
-        <span>
-          {brand.name} — Issue {pad2(index + 1)}/{pad2(total)}
+      {/* in a reel the brand chip (name and handle) sits on the same line at the top right: the masthead keeps only the number */}
+      <div style={{ position: "absolute", top: top - 70, left: L.side, right: L.isReel ? L.side + 500 : L.side, display: "flex", justifyContent: "flex-start", fontFamily: FONTS.sans, fontWeight: 600, fontSize: 24, letterSpacing: 4, color: ink, textTransform: "uppercase" }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {L.isReel ? `No. ${pad2(index + 1)}/${pad2(total)}` : `${brand.name} — Issue ${pad2(index + 1)}/${pad2(total)}`}
         </span>
       </div>
       <div style={{ position: "absolute", top: top - 30, left: L.side, height: 3, width: (L.W - L.side * 2) * rule, background: ink }} />
@@ -424,8 +427,8 @@ const MagazineScene: React.FC<SceneProps> = ({ scene, index, total, brand, pal, 
         {scene.subtext ? (
           <FadeUp delay={22}>
             <div style={{ display: "flex", gap: 24, marginTop: 28, borderTop: `2px solid ${ink}`, paddingTop: 24 }}>
-              <div style={{ fontFamily: FONTS.didone, fontSize: 96, lineHeight: 0.8, color: red }}>{first}</div>
-              <div style={{ fontFamily: FONTS.serif, fontSize: L.isReel ? 32 : 34, lineHeight: 1.35, color: "#2a2a2a", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{rest}</div>
+              {first ? <div style={{ fontFamily: FONTS.didone, fontSize: 96, lineHeight: 0.8, color: red }}>{first}</div> : null}
+              <div style={{ fontFamily: FONTS.serif, fontSize: L.isReel ? 32 : 34, lineHeight: 1.35, color: "#2a2a2a", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", ...(first ? {} : { flex: 1 }), ...urduStyle(rest) }}>{rest}</div>
             </div>
           </FadeUp>
         ) : null}

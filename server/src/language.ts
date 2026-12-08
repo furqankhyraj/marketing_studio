@@ -1,6 +1,6 @@
 // Brand / post language → narration voice + caption mode.
 // Brand-level setting: brand.brain.language ("en" | "ur" | "ur-roman"); per-post override: spec.language.
-//  - "ur":       Urdu-script voiceoverText (Piper Urdu voice), Urdu-script headlines + Nastaliq captions
+//  - "ur":       Urdu-script voiceoverText (Piper Urdu voice), Urdu-script headlines + Lateef captions
 //  - "ur-roman": Urdu-script voiceoverText for the voice, Roman Urdu (Latin) headlines; captions use
 //                scene.captionText (Roman Urdu) when present
 //  - "ar":       Arabic (Modern Standard Arabic): Arabic-script narration (Piper ar_kareem), Arabic headlines,
@@ -62,7 +62,7 @@ export function narrationFor(spec: ReelSpec, brand: Brand | undefined, settingsV
 /** Prompt guidance appended to LLM prompts (planner / change requests) for Urdu brands. */
 export function languageGuide(lang: BrandLanguage): string {
   if (lang === "ur")
-    return `LANGUAGE: Urdu. Write every "voiceoverText" in Urdu script (Nastaliq/Arabic letters, e.g. "آج ہم سیکھیں گے"), never Roman Urdu or English letters — write English terms phonetically in Urdu script (AI → "اے آئی", video → "ویڈیو", Instagram → "انسٹاگرام"). Write on-screen "headline", "subtext", "bullets" and carousel slide text in Urdu script too (short). Captions and hashtags may mix Urdu and English. Use natural spoken Pakistani Urdu, end sentences with "۔". The CTA keyword stays one UPPERCASE Latin word (e.g. LEARN).`;
+    return `LANGUAGE: Urdu. Write every "voiceoverText" in Urdu script (Arabic letters, e.g. "آج ہم سیکھیں گے"), never Roman Urdu or English letters — write English terms phonetically in Urdu script (AI → "اے آئی", video → "ویڈیو", Instagram → "انسٹاگرام"). Write on-screen "headline", "subtext", "bullets" and carousel slide text in Urdu script too (short). Captions and hashtags may mix Urdu and English. Use natural spoken Pakistani Urdu, end sentences with "۔". The CTA keyword stays one UPPERCASE Latin word (e.g. LEARN).`;
   if (lang === "ur-roman")
     return `LANGUAGE: Roman Urdu on screen, Urdu voice. Write every "voiceoverText" in Urdu script (Arabic letters, e.g. "آج ہم سیکھیں گے"; English terms phonetically: AI → "اے آئی") — it is read by an Urdu text-to-speech voice that cannot read Latin letters. For each scene also give "captionText": the same sentence in Roman Urdu (Latin letters, e.g. "Aaj hum seekhein ge"). Write "headline", "subtext", "bullets", slide text and the Instagram caption in Roman Urdu. The CTA keyword stays one UPPERCASE Latin word.`;
   if (lang === "ar")

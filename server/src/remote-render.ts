@@ -12,7 +12,7 @@ import os from "node:os";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Express, Request } from "express";
-import type { Brand, Post } from "../../shared/types.ts";
+import type { AudioReview, Brand, Post } from "../../shared/types.ts";
 import { DATA_DIR, HOSTED, SERVER_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { cloudConfig } from "./cloud-config.ts";
@@ -23,6 +23,13 @@ import { startJob } from "./core/jobs.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
+/** The audio check a worker sends with a render: kept only when it has the shape the gate reads. */
+function audioReviewOf(v: unknown): AudioReview | undefined {
+  const r = v as AudioReview | undefined;
+  if (!r || typeof r !== "object" || !Number.isFinite(r.revision) || !["pass", "warn", "fail", "error"].includes(r.status) || !Array.isArray(r.reasons) || !Array.isArray(r.warnings)) return undefined;
+  const json = JSON.stringify(r);
+  return json.length <= 200_000 ? (JSON.parse(json) as AudioReview) : undefined;
+}
 const MAX_FILE = 1024 * 1024 * 1024; // 1 GB per file
 
 /** A path sent by a client, resolved inside `root`; throws when it tries to leave it. */
@@ -156,6 +163,7 @@ export function registerWorkerRoutes(app: Express) {
       mediaUrls,
       thumbnailUrl: typeof b.thumbnailUrl === "string" && b.thumbnailUrl.startsWith(SERVER_URL + "/files/") ? b.thumbnailUrl : undefined,
       coverUrl: coverUrlOf(String(req.params.id), b.coverUrl),
+      audioReview: audioReviewOf(b.audioReview),
     });
     res.json(out);
   });
@@ -325,7 +333,7 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
 
     // 4. upload what the finished post points at, then hand the post back with the server's addresses. An older
     //    hosted Studio ignores coverUrl (the uploaded cover file just sits in the post's render folder).
-    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl, ...(coverUrl ? { coverUrl } : {}) });
+    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl, ...(coverUrl ? { coverUrl } : {}), ...(done.audioReview ? { audioReview: done.audioReview } : {}) });
     for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
     const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
     const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });

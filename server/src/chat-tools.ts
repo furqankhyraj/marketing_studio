@@ -1,6 +1,7 @@
 // Chat assistant tools. Mirrors the MCP connector's tool list (mcp/src/tools.ts) but calls the server's
 // internal functions directly instead of going over HTTP. Also holds the post-edit helpers shared by the
 // Claude agent and the rule-based (no-key) router.
+import { audioBlock } from "./audio-review-core.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -492,6 +493,8 @@ export function approvePost(postId: string, scheduledAt?: string): Post {
   const x = postOrThrow(postId);
   if (["posted", "publishing"].includes(x.status)) throw new ChatError(409, `Post is already ${x.status}`);
   if (x.companyTaskId) throw new ChatError(403, "This post was made by the agent team. Approve it in Company → Approvals");
+  const audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
+  if (audio) throw new ChatError(409, audio);
   const b = brandOrThrow(x.brandId);
   const t = scheduledAt ? Date.parse(scheduledAt) : NaN;
   const sched = !isNaN(t) ? new Date(t).toISOString() : x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b);

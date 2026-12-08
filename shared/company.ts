@@ -1,4 +1,5 @@
 // The company portal: work board, agent team, approvals inbox and GitHub clone history (server/src/company/*).
+import type { AudioReview } from "./types.ts";
 export type TaskStatus = "todo" | "working" | "waiting" | "failed" | "done" | "cancelled"; // waiting = needs the owner
 export const DEPARTMENTS = ["social", "support", "sales", "qa", "development", "finance", "hr", "operations", "general"] as const;
 export type Department = (typeof DEPARTMENTS)[number];
@@ -129,6 +130,7 @@ export interface ApprovalItem {
   about?: string;               // what this answers (an email someone sent): untrusted text
   draft?: string;               // the part of text the owner may edit first
   fileUrl?: string;             // a file to look at before approving, like the e-book's PDF
+  audio?: AudioReview;          // reels: the audio reviewer's verdict on this render
 }
 
 export interface CompanyState {

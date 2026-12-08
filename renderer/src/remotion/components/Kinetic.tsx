@@ -6,7 +6,7 @@ export type RevealKind = "rise" | "pop" | "fade" | "slide" | "drop" | "blur" | "
 
 /**
  * Kinetic headline: each word animates in with a stagger. Urdu text animates whole words only (never per
- * letter, which would break the joined letters), flows right-to-left and gets Nastaliq-friendly line height.
+ * letter, which would break the joined letters), flows right-to-left and gets Lateef's line height.
  */
 export const WordReveal: React.FC<{
   text: string;
@@ -22,7 +22,7 @@ export const WordReveal: React.FC<{
   const { fps } = useVideoConfig();
   const words = splitWords(text);
   const urdu = isUrdu(text);
-  // Urdu: "type" reveals letters and "rise" clips Nastaliq's tall glyphs, so both become a whole-word fade;
+  // Urdu: "type" reveals letters and "rise" clips the tall Urdu glyphs, so both become a whole-word fade;
   // left-aligned layouts mirror to the right.
   const kind: RevealKind = urdu && (kind0 === "type" || kind0 === "rise") ? "fade" : kind0;
   const align = urdu && align0 === "left" ? "right" : align0;

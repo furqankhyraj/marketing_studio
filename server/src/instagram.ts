@@ -3,6 +3,7 @@
 //  - "facebook_login": Instagram API with Unified Login / Facebook Login for Business → graph.facebook.com
 // Doc sources: igauth.ts header. Tokens are stored in the DB and never logged or returned; error messages are
 // built from API error bodies only (never URLs with tokens).
+import { audioBlock } from "./audio-review-core.ts";
 import fs from "node:fs";
 import type { Post } from "../../shared/types.ts";
 import { IG_API_VERSION, IG_REDIRECT_URI, localPathForUrl, publicUrlFor, nowIso } from "./config.ts";
@@ -427,6 +428,12 @@ export async function publishPost(postId: string): Promise<Post> {
   const p0 = getPost(postId);
   if (!p0) throw new IgError("Post not found");
   if (!p0.mediaUrls.length) throw new IgError("Post has no rendered media yet — render it first");
+  // a reel whose audio check failed never goes out: it goes back to Ready with the reason
+  const audio = audioBlock(p0, false);
+  if (audio) {
+    if (p0.status === "approved") updatePost(postId, (x) => Object.assign(x, { status: "ready", error: audio }));
+    throw new IgError(audio);
+  }
   const notApproved = blockedReason(p0);
   if (notApproved) {
     if (p0.status === "approved" && !/scheduled time/.test(notApproved)) updatePost(postId, (x) => Object.assign(x, { status: "ready", error: notApproved }));

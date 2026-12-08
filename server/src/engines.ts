@@ -57,6 +57,10 @@ export interface VoiceModule {
     opts: { voice?: string; speed?: number; lang?: "en" | "ur" | "auto"; outDir: string },
   ): Promise<{ path: string; durationMs: number; scenes: { id: string; startMs: number; endMs: number }[] }>;
   transcribeWords(audioFile: string, opts?: { lang?: "en" | "ur" | "auto" }): Promise<{ text: string; startMs: number; endMs: number }[]>;
+  /** Raw whisper.cpp words, never aligned to a script (audio reviewer). Throws when whisper can't run. */
+  transcribeHeard?(audioFile: string, opts?: { lang?: string }): Promise<{ text: string; startMs: number; endMs: number }[]>;
+  /** CLAP zero-shot tags per label group, averaged over a few windows of the part the reel uses (audio reviewer). */
+  tagAudio?(file: string, groups: Record<string, string[]>, opts?: { usedSec?: number; durationSec?: number }): Promise<Record<string, { label: string; score: number }[]>>;
   searchStock(query: string, opts: { kind: "video" | "image"; orientation?: "portrait"; perPage?: number }): Promise<StockItem[]>;
   downloadStock(url: string, outFile: string): Promise<string>;
 }
@@ -122,6 +126,36 @@ function callWorker(fn: string, args: any[]): Promise<any> {
   });
 }
 
+/**
+ * Run one call in its own short-lived voice worker that exits afterwards. For the CLAP music tagger: its model
+ * takes ~700 MB that onnxruntime never gives back to the OS, so in the long-lived worker it would stay resident
+ * through the next render (the render worker is capped at 3 GB, no swap). A process exit frees all of it.
+ */
+function callOnce(fn: string, args: any[]): Promise<any> {
+  const tsx = import.meta.resolve("tsx");
+  const child = fork(fileURLToPath(new URL("./voice-worker.ts", import.meta.url)), [], {
+    execArgv: ["--import", tsx],
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    env: process.env,
+  });
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (err: Error | null, v?: any) => {
+      if (done) return;
+      done = true;
+      child.kill();
+      err ? reject(err) : resolve(v);
+    };
+    child.on("message", (m: any) => {
+      if (m.id === 2) finish(m.ok ? null : new Error(m.error), m.result);
+    });
+    child.on("error", (e) => finish(e));
+    child.on("exit", () => finish(new Error("voice worker exited")));
+    if (lastConfig) child.send({ id: 1, fn: "configure", args: [lastConfig] });
+    child.send({ id: 2, fn, args });
+  });
+}
+
 export const loadVoice = async (): Promise<VoiceModule> => {
   const mod = await load<VoiceModule>("voice");
   return {
@@ -133,6 +167,8 @@ export const loadVoice = async (): Promise<VoiceModule> => {
     },
     synthesizeScenes: (scenes, opts) => callWorker("synthesizeScenes", [scenes, opts]),
     transcribeWords: (audioFile, opts) => callWorker("transcribeWords", [audioFile, opts ?? {}]),
+    transcribeHeard: (audioFile, opts) => callWorker("transcribeHeard", [audioFile, opts ?? {}]),
+    tagAudio: (file, groups, opts) => callOnce("tagAudio", [file, groups, opts ?? {}]),
   };
 };
 

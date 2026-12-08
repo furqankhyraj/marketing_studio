@@ -1,6 +1,7 @@
 // One inbox for everything that needs the owner's yes. Each part of Studio adds a source; an approval covers exactly the
 // version the owner saw (contentHash), and only the signed-in dashboard can give it. Emails carry the exact content and a
 // link that opens the page; opening a link never approves anything.
+import { audioBlock } from "./audio-review-core.ts";
 import type { Express, Request } from "express";
 import type { ApprovalItem } from "../../shared/company.ts";
 import type { Post } from "../../shared/types.ts";
@@ -102,12 +103,15 @@ registerApprovalSource({
         source: "post", id: p.id, brandId: p.brandId, kind: "publish" as const, title: p.title, text: `${fullCaption(p)}${p.altText?.some(Boolean) ? `\n\nImage description: ${p.altText.join(" / ")}` : ""}`,
         imageUrls: p.mediaUrls, when, warning: db.getBrand(p.brandId)?.igConnected ? undefined : "Instagram isn't connected for this brand, so it won't go out until you connect it",
         contentHash: postHash(p, when), createdAt: p.createdAt, detailUrl: `/library?post=${p.id}`, canSendBack: !!p.companyTaskId,
+        ...(p.audioReview && p.audioReview.revision === p.revision ? { audio: p.audioReview } : {}),
       };
     }),
   approve: (id, seen, by) => {
     const p = readyPost(id);
     const when = postTime(p);
     if (postHash(p, when) !== seen) throw httpErr(409, "This post or its time changed since you opened it. Look at the new version, then approve");
+    const audio = audioBlock(p, true);
+    if (audio) throw httpErr(409, audio);
     db.updatePost(id, (x: Post) => {
       x.scheduledAt = when;
       x.status = "approved";

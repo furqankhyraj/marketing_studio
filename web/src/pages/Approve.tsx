@@ -12,6 +12,7 @@ import { PostDrawer } from "../components/PostDrawer";
 import { PostChat } from "../components/chat/PostChat";
 import { Badge, Button, Card, EmptyState, Modal, PageHeader, Skeleton, StatusBadge, Textarea } from "../components/ui";
 import { notifyApprovalsChanged } from "../state/approvals";
+import { AudioCheck } from "../components/AudioCheck";
 
 const QUEUE = ["ready", "rendering", "changes_requested", "draft", "failed"];
 const ORDER: Record<string, number> = { ready: 0, rendering: 1, changes_requested: 2, draft: 3, failed: 4 };
@@ -225,6 +226,7 @@ function ApproveInner({ brandId }: { brandId: string }) {
                   <SwipeCard key={p.id} post={p} top={p.id === top.id} onDecide={(d) => decide(p, d)} onOpen={() => setOpen(p)} />
                 ))}
               </div>
+              <AudioCheck review={top.audioReview} revision={top.revision} className="mt-3 w-full max-w-[22rem]" />
               <div className="mt-6 flex items-center gap-5">
                 <button
                   onClick={() => window.dispatchEvent(new CustomEvent("sms-swipe", { detail: "left" }))}

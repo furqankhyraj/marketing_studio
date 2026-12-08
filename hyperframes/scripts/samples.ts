@@ -92,4 +92,27 @@ export const saqqa: Sample = {
   },
 };
 
-export const SAMPLES: Record<string, Sample> = { etsy, saqqa };
+// Urdu test sample (made-up bakery, test data only): checks Lateef, right to left and line height
+export const urdu: Sample = {
+  brand: {
+    name: "Tandoor Ghar (test)",
+    handle: "@tandoorghar_test",
+    colors: { primary: "#8A3B12", secondary: "#E9C79B", accent: "#1F5F4A", background: "#FFF7EC", text: "#2A1708" },
+  },
+  cta: { text: "اور ہم آپ کو مینو بھیج دیں گے", keyword: "ROTI" },
+  scenes: {
+    "kinetic-type": [
+      { id: "1", durationSec: 2.6, headline: "گھر کی بنی *روٹی* کا ذائقہ", subtext: "ہر صبح تازہ، ہمارے چھوٹے تنور سے" },
+      { id: "2", durationSec: 2.6, headline: "آٹا ہم خود پیستے ہیں" },
+      { id: "3", durationSec: 2.8, headline: "تین دن میں آپ کے گھر", bullets: ["مفت ڈلیوری", "پورے شہر میں"] },
+    ],
+    "listicle-5-tips": [
+      { id: "0", durationSec: 3, headline: "روٹی کو *نرم* رکھنے کے طریقے", subtext: "ہمارے تنور سے آپ کے کچن تک" },
+      { id: "1", durationSec: 3, headline: "کپڑے میں لپیٹیں", subtext: "گرم روٹی کو صاف سوتی کپڑے میں رکھیں۔" },
+      { id: "2", durationSec: 3, headline: "فریج سے دور رکھیں", subtext: "ٹھنڈک سے روٹی جلدی سخت ہو جاتی ہے۔" },
+      { id: "3", durationSec: 3, headline: "توے پر دوبارہ گرم کریں", bullets: ["ہلکی آنچ", "چند سیکنڈ"] },
+    ],
+  },
+};
+
+export const SAMPLES: Record<string, Sample> = { etsy, saqqa, urdu };

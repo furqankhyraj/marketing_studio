@@ -59,12 +59,13 @@
 | **Publish** | Instagram, Facebook Pages and LinkedIn profiles on schedule. LinkedIn company pages by hand until LinkedIn approves your app. Pinterest through a publishing agent. |
 | **Reply** | Instagram comment-to-DM automation, thank-you replies, and answers from approved facts. |
 | **Sell** | Product data from Shopify and Etsy, approved offers with tracked links, and Meta ads that start paused. |
-| **Languages** | English, Urdu, Roman Urdu and Arabic. |
+| **Languages** | English, Urdu, Roman Urdu and Arabic. Urdu is set in Lateef, Arabic in Noto Naskh Arabic. |
 
 ## You stay in charge
 
 - Nothing is posted until you approve it, or approve the rule behind it (a fixed weekly series, a reply list).
 - Editing an approved post sends it back to you.
+- Every reel and story gets a sound check after it renders. One that fails can't be approved or published until it's fixed.
 - Ads are created paused. Turning one on or changing its budget needs your explicit yes.
 - The history shows who changed what.
 
@@ -192,7 +193,14 @@ Not hosted yet, still PC-only: HTML template reels, stock search, a cover re-ren
 
 **Market research & strategy engine.** Pipeline `intake → keywords → discover → profile → social → ads → analyze → strategy`. Discovery via LLM reasoning plus the Etsy API (weighted by real sales) and Play Store. Ads from the Meta Ad Library, Google Ads Transparency Center and TikTok Ad Library, either through Apify actors or through `research_add_findings`, where the agent browses the libraries itself and feeds back what it saw. Analysis: ad counts per platform, active vs inactive, longest-running creatives, hooks / offers / CTAs, posting cadence. Output: positioning, messaging, 30-day plan, ad concepts, SEO keywords, quick wins, KPIs; JSON or Markdown; one-call apply to the Brand Brain; optional weekly refresh.
 
-**Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. The script of each text block is detected automatically.
+**Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. The script of each text block is detected automatically. Urdu text uses Lateef (500/700), drawn 1.3× larger than Latin text with line height about 1.45, since Lateef runs small; Arabic stays in Noto Naskh Arabic.
+
+**Sound check.** Each rendered reel and story is listened to before it reaches Approvals, and the result shows on the post:
+- **Voice:** whisper.cpp transcribes the finished video and compares it with the script, in English, Urdu or Arabic. Missing, cut-off or garbled words past a set share fail the check.
+- **Levels:** loudness near -14 LUFS, no clipping (true peak at most -1 dBTP), the voice clearly above the music, no dead silence of 3 seconds or more.
+- **Music fit:** [CLAP](https://huggingface.co/laion/clap-htsat-unfused) (Apache-2.0, runs locally) tags the track's mood and energy. If they don't suit the reel and the brand's tone, the check says so and suggests tracks from the library.
+
+A failed check sends the post back with the reasons. Approval needs a passing check on the current version. The limits live in code, not settings. MCP: `audio_review`. The CLAP model (about 160 MB) downloads on the first check.
 
 **Attention engine (the first three seconds).** Built from studying reels that hold viewers:
 
@@ -375,7 +383,7 @@ This needs LinkedIn's Community Management API, which LinkedIn reviews and gives
 |---|---|
 | Brand & strategy | `list_brands` `create_brand` `get_brand` `analyze_brand` `update_brand_brain` `run_audit` `get_latest_audit` `plan_content` `suggest_hooks` `apply_hook` `score_hook` `list_hook_formulas` `lint_copy` `beat_sheet` `voice_profile` `list_occasions` |
 | Market research | `research_start` `research_status` `research_report` `research_add_findings` `research_rank_reels` `research_top_reels` `research_apply` |
-| Content creation | `create_reel` `create_html_reel` `create_reel_from_html_template` `create_image_post` `update_image_post` `create_carousel` `create_story` `render_cover` `request_change` `update_post` `wait_for_render` `get_post` `list_posts` `delete_post` |
+| Content creation | `create_reel` `create_html_reel` `create_reel_from_html_template` `create_image_post` `update_image_post` `create_carousel` `create_story` `render_cover` `request_change` `update_post` `wait_for_render` `audio_review` `get_post` `list_posts` `delete_post` |
 | Clips | `clips_start_job` `clips_job_status` `clips_make_custom` |
 | Media & audio | `list_assets` `upload_asset` `search_stock` `add_stock_asset` `list_styles` `list_html_templates` `list_voices` `list_music` `set_post_music` `generate_alt_text` |
 | Autopilot & calendar | `get_autopilot` `set_autopilot` `run_autopilot` `autopilot_digest` `get_calendar` |

@@ -1,4 +1,4 @@
-import { at, brandBar, ctaHtml, esc, fit, mediaTag, mix, readable, rgba, rich, wordSpans, type Ctx, type TemplateDef, type TimedScene } from "./common.ts";
+import { at, brandBar, chrome, ctaHtml, esc, fit, mediaTag, mix, readable, rgba, rich, wordSpans, type Ctx, type TemplateDef, type TimedScene } from "./common.ts";
 
 function introScene(ctx: Ctx, s: TimedScene, count: number): string {
   return `<section id="s${s.idx}" class="clip scene intro" data-start="${s.start}" data-duration="${s.dur}" data-track-index="1">
@@ -7,7 +7,7 @@ function introScene(ctx: Ctx, s: TimedScene, count: number): string {
     <div class="bignum">${count}</div>
     <h1 class="head" style="font-size:${fit(s.headline, 120, 64, 16)}px">${wordSpans(s.headline, "w")}</h1>
     ${s.subtext ? `<p class="sub">${rich(s.subtext)}</p>` : ""}
-    <div class="save">&#128278; Save this for later</div>
+    <div class="save">&#128278; ${esc(chrome(ctx, "save", "Save this for later"))}</div>
   </div></div>
 </section>`;
 }
@@ -67,8 +67,8 @@ export const listicleTips: TemplateDef = {
 .tip .head2 .acc{color:${numC}}
 .tip .sub{font:500 42px/1.35 var(--fb);color:${rgba(p.onBackground, 0.8)}}
 .tip .bl{list-style:none;display:flex;flex-direction:column;gap:14px}
-.tip .bl li{font:700 38px/1.2 var(--fb);padding-left:52px;position:relative}
-.tip .bl li::before{content:"";position:absolute;left:0;top:10px;width:26px;height:26px;border-radius:8px;background:var(--accent)}
+.tip .bl li{font:700 38px/1.2 var(--fb);padding-inline-start:52px;position:relative}
+.tip .bl li::before{content:"";position:absolute;inset-inline-start:0;top:10px;width:26px;height:26px;border-radius:8px;background:var(--accent)}
 `;
     let n = 0;
     const body =
