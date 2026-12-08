@@ -1337,7 +1337,9 @@ test("when today's tries are used up, the Writer keeps writing and books the ema
   mock.timers.setTime(Date.parse("2027-04-12T15:00:00Z")); // a Monday, 11:00 in Ohio, after the wait an earlier test left
   O.saveOutreach({ dailyLimit: 200, autoLimit: 1, auto: true, autoWrite: true });
   assert.equal(O.outreachSettings().dailyLimit, 200); // no fixed ceiling of 100 any more (owner, 8 Dec 2026)
-  assert.throws(() => O.saveOutreach({ dailyLimit: 1001 }), /from 0 to 1000/);
+  assert.equal(O.saveOutreach({ dailyLimit: 5000 }).dailyLimit, 5000); // no maximum (owner, 8 Dec 2026)
+  assert.throws(() => O.saveOutreach({ dailyLimit: -1 }), /0 or more/);
+  O.saveOutreach({ dailyLimit: 200 });
   const day = S2.today();
   for (const n of ["Umber Eyes", "Vireo Eyes"]) O.change(lead(n), { forDay: day, autoAt: new Date().toISOString(), skip: "Test data" }); // today's 2 tries (twice the daily number)
   const id = lead("Wren Eyes");

@@ -26,7 +26,6 @@ const WHO = "Outreach";
 const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
 const jitter = () => 25_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
 let gap = GAP_MS;
-const MAX_A_DAY = 1000; // only a guard against a typo: the owner sets the number in Outreach → Sending (owner, 8 Dec 2026: "is ko hard coded nahi rakho")
 const PAGE = 100;
 const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, reply "no" and I won\'t email again.'; // offeredNo() in mail-text.ts knows this line
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
@@ -87,7 +86,7 @@ export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
   if (typeof b.address === "string") s.address = b.address.trim().slice(0, 300);
   if (b.dailyLimit !== undefined) s.dailyLimit = Number(b.dailyLimit);
-  if (!Number.isInteger(s.dailyLimit) || s.dailyLimit < 0 || s.dailyLimit > MAX_A_DAY) throw httpErr(400, `Choose a daily limit from 0 to ${MAX_A_DAY}`);
+  if (!Number.isInteger(s.dailyLimit) || s.dailyLimit < 0) throw httpErr(400, "Choose a whole number of emails a day, 0 or more"); // no maximum: the owner's number (owner, 8 Dec 2026)
   if (b.autoLimit !== undefined) s.autoLimit = Number(b.autoLimit);
   if (!Number.isInteger(s.autoLimit) || s.autoLimit < 1) throw httpErr(400, "Choose at least 1 automatic email a day");
   s.autoLimit = Math.min(s.autoLimit, Math.max(1, s.dailyLimit));

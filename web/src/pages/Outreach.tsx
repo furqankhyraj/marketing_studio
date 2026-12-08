@@ -731,7 +731,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
     <Modal open onClose={onClose} title="Sending" footer={<Button variant="primary" loading={busy} disabled={!limit || !autoLimit} onClick={save}>Save</Button>}>
       <div className="space-y-5">
         <Field label="Your postal address" hint="Goes under every email, with a line on how to opt out"><Textarea dir="auto" value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Your postal address" /></Field>
-        <Field label="Emails a day" hint="Approved emails go out one at a time, about 30 seconds apart. Going up fast from one mailbox can land emails in spam. Raise it in steps."><Input type="number" min={0} max={1000} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
+        <Field label="Emails a day" hint="Approved emails go out one at a time, about 30 seconds apart. Going up fast from one mailbox can land emails in spam. Raise it in steps."><Input type="number" min={0} value={limit} onChange={(e) => setLimit(e.target.value)} aria-label="Emails a day" /></Field>
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium">Write automatically: {autoWrite ? "on" : "off"}</p>
