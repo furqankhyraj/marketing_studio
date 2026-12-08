@@ -1378,3 +1378,14 @@ test("at night, emails Studio can book are written first; UK Manual Review takes
   const order = O.all().filter((x) => x.autoAt && x.autoAt >= since).sort((a, b) => a.autoAt!.localeCompare(b.autoAt!)).map((x) => x.forDay?.startsWith("owner:") ? "manual" : "booked");
   assert.deepEqual(order.slice(0, 3), ["booked", "manual", "booked"], JSON.stringify(order));
 });
+
+test("when the owner raises the day's lead number after it was reached, the Finder carries on the same day", async () => {
+  db.setSetting("companyLeadDay", JSON.stringify({ day: S2.today(), visits: 100, found: 5, filled: 0, done: true }));
+  O.saveOutreach({ leadTarget: 5 });
+  await A.research();
+  assert.equal(A.leadDay().done, true); // the number is reached: stays stopped
+  O.saveOutreach({ leadTarget: 10 });
+  await A.research();
+  assert.notEqual(A.leadDay().done, true);
+  O.saveOutreach({ leadTarget: 1000 });
+});

@@ -773,6 +773,7 @@ export async function research() {
   if (searching || paused() || workerMode()) return;
   const d = leadDay();
   const target = leadTarget();
+  if (d.done && d.found < target && d.visits < visitCap()) (d.done = false), saveLeadDay(d); // the owner raised the day's number: carry on today
   if (d.done || (d.restUntil && Date.now() < d.restUntil) || strained()) return;
   searching = true; // a restart part way through carries on from the day's counts
   const started = Date.now();
