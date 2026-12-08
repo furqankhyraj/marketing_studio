@@ -26,7 +26,7 @@ const WHO = "Outreach";
 const GAP_MS = 30_000; // between two emails: about 2 a minute (owner, 7 Dec 2026), with a little randomness after each
 const jitter = () => 25_000 + Math.floor(Math.random() * 10_000); // counted from the start of the last send, so the send itself is inside it
 let gap = GAP_MS;
-const MAX_A_DAY = 100; // the owner's number, 5 Dec 2026
+const MAX_A_DAY = 1000; // only a guard against a typo: the owner sets the number in Outreach → Sending (owner, 8 Dec 2026: "is ko hard coded nahi rakho")
 const PAGE = 100;
 const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, reply "no" and I won\'t email again.'; // offeredNo() in mail-text.ts knows this line
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;

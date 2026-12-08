@@ -180,7 +180,7 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
   return { taken: [...times, ...sent], perDay };
 }
 /** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
-function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS): number | undefined {
+function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS, dayOk: (day: string) => boolean = () => true): number | undefined {
   const limit = outreachSettings().autoLimit;
   const gap = spread(limit);
   const zones = zonesOf(l);
@@ -188,7 +188,7 @@ function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS)
   let t = now;
   while (t < end) {
     const next = (Math.floor(t / QUARTER) + 1) * QUARTER; // the day and office hours only change on a quarter hour: checked once per quarter
-    if ((b.perDay.get(dayAt(t)) ?? 0) >= limit || !officeHours(t, zones)) {
+    if ((b.perDay.get(dayAt(t)) ?? 0) >= limit || !officeHours(t, zones) || !dayOk(dayAt(t))) {
       t = next;
       continue;
     }
@@ -249,12 +249,14 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const b = booked();
   const tried = new Set<string>();
   let later: { l: Lead; day: string } | undefined;
+  const tries = new Map<string, number>();
+  const triesOk = (day: string) => (tries.has(day) || tries.set(day, triesFor(day)), tries.get(day)! < s.autoLimit * 2); // a day whose tries are used up is passed over for the next one, not the lead (9 Dec 2026)
   for (const l of list) { // every lead: each time zone is only looked at once, so a zone whose best lead ranks low still gets its open hours
     const zone = zonesOf(l).join();
     if (tried.has(zone)) continue; // the same time zone gets the same answer
     tried.add(zone);
-    const t = freeSlot(l, now, b);
-    if (t === undefined || triesFor(dayAt(t)) >= s.autoLimit * 2) continue;
+    const t = freeSlot(l, now, b, undefined, triesOk);
+    if (t === undefined) continue;
     if (t - now < SOON_MS) return { l, day: dayAt(t) }; // a lead whose office is open soon goes first: tomorrow's leads don't take tonight's turns
     later ??= { l, day: dayAt(t) };
   }
@@ -313,6 +315,8 @@ export async function autoNext(now = Date.now()) {
     if (picksDay !== today()) (picks.clear(), (picksDay = today()));
     picks.set(next.l.id, (picks.get(next.l.id) ?? 0) + 1);
     await attempt(next.l, () => write(next.l, next.day), now);
+    const done = get(next.l.id); // what the last turn did, so the Writer's line never just says "nothing to write" while it works
+    if (!drafting || drafting === next.l.id) rest(done.readyAt ? `Wrote ${done.name}'s email. Picking the next lead` : done.skip ? `Skipped ${done.name}: ${done.skip.replace(/[.]$/, "")}` : done.state === "drafted" ? `Held ${done.name}'s email for you` : `Tried ${done.name}. Picking the next lead`);
     await autoSend(Date.now());
   } finally {
     busy = false;

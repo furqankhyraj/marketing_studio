@@ -1332,3 +1332,20 @@ test("an opening on their careers page beats every other signal: the email names
 test("send times are spread over the working day: 100 a day is one every 4 minutes, never closer than 30 seconds or further than 5 minutes", () => {
   assert.deepEqual([A.spread(100), A.spread(1000), A.spread(2)], [240_000, 30_000, 300_000]);
 });
+
+test("when today's tries are used up, the Writer keeps writing and books the email into the next working day's office hours", async () => {
+  mock.timers.setTime(Date.parse("2027-04-12T15:00:00Z")); // a Monday, 11:00 in Ohio, after the wait an earlier test left
+  O.saveOutreach({ dailyLimit: 200, autoLimit: 1, auto: true, autoWrite: true });
+  assert.equal(O.outreachSettings().dailyLimit, 200); // no fixed ceiling of 100 any more (owner, 8 Dec 2026)
+  assert.throws(() => O.saveOutreach({ dailyLimit: 1001 }), /from 0 to 1000/);
+  const day = S2.today();
+  for (const n of ["Umber Eyes", "Vireo Eyes"]) O.change(lead(n), { forDay: day, autoAt: new Date().toISOString(), skip: "Test data" }); // today's 2 tries (twice the daily number)
+  const id = lead("Wren Eyes");
+  write();
+  facts();
+  await go();
+  const later = O.all().filter((x) => (x.readyAt || x.sentAt) && x.forDay && x.forDay > day); // written for the next working day, not passed over
+  assert.ok(later.length, JSON.stringify([day, O.all().filter((x) => x.name === "Kestrel Eyes").map((x) => [x.state, x.readyAt, x.forDay, x.sendAt, x.skip]), O.pipeline.health?.().find((h) => h.agent === "Writer")?.line]));
+  assert.match(O.pipeline.health?.().find((h) => h.agent === "Writer")?.line ?? "", /^Wrote .+'s email\. Picking the next lead\.$/);
+  O.saveOutreach({ dailyLimit: 20, autoLimit: 10 });
+});
