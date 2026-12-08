@@ -14,6 +14,7 @@ import type {
   MusicTrack,
   Post,
   PostStatus,
+  RejectionSummary,
 } from "../../shared/types.ts";
 import { API_BASE, del, get, patch, post, sleep } from "./api.ts";
 import {
@@ -177,6 +178,7 @@ export function registerTools(server: McpServer) {
     safe(async ({ brandId }) => {
       const b = await fetchBrand(brandId);
       const br = b.brain;
+      const rej = await get<RejectionSummary>(`/brands/${encodeURIComponent(brandId)}/rejections`).catch(() => undefined);
       const text = [
         brandLine(b),
         br
@@ -195,6 +197,12 @@ export function registerTools(server: McpServer) {
               ...(br.voiceProfile?.approvedAt ? [`Own voice (approved, from their reels): uses ${br.voiceProfile.wordsUsed.slice(0, 10).join(", ") || "-"}; never says ${br.voiceProfile.wordsNeverSaid.slice(0, 10).join(", ") || "-"}${br.voiceProfile.pace ? `; pace ${br.voiceProfile.pace}` : ""}${br.voiceProfile.wordsPerSec ? ` (${br.voiceProfile.wordsPerSec} words/s)` : ""}`] : []),
             ].join("\n")
           : "No brand brain yet — run analyze_brand (or fill it with update_brand_brain).",
+        ...(rej?.total
+          ? [
+              `Rejected by the owner (${rej.total}): ${rej.byReason.map((r) => `${r.label} ×${r.count}`).join(", ")}. Don't repeat these:`,
+              ...rej.recent.slice(0, 8).map((r) => `  - "${r.title}" (${r.type}${r.style ? `, ${r.style}` : ""}${r.musicMood ? `, ${r.musicMood} music` : ""}): ${r.reasons.join(", ")}${r.note ? ` — ${r.note}` : ""}`),
+            ]
+          : []),
       ].join("\n");
       return ok(text, b);
     }),

@@ -1710,3 +1710,39 @@ export interface AudioReview {
   music?: AudioReviewMusic | { status: "skipped"; note: string };
   tookMs?: number;
 }
+
+// ---------- rejected posts (Approvals: Reject & delete) ----------
+/** Why the owner rejected a post. The labels are the owner's own words. */
+export const REJECT_REASONS = [
+  { id: "unclear", label: "Samajh nahi aai" },
+  { id: "music", label: "Music theek nahi" },
+  { id: "design", label: "Design acha nahi" },
+  { id: "text", label: "Text/caption ghalat" },
+  { id: "topic", label: "Topic pasand nahi" },
+  { id: "other", label: "Aur" },
+] as const;
+export type RejectReasonId = (typeof REJECT_REASONS)[number]["id"];
+
+/** What's kept of a rejected post after its media is deleted: enough to learn from, nothing else. */
+export interface Rejection {
+  id: ID;
+  postId: ID;
+  brandId: ID;
+  title: string;
+  hook?: string;
+  type: PostType;
+  style?: string;
+  trackId?: string;   // the music track it used
+  musicMood?: string; // that track's mood, when known
+  trackName?: string; // that track's name, for showing to the owner
+  reasons: RejectReasonId[];
+  note?: string;
+  by?: string;
+  createdAt: string;
+}
+/** Per-brand summary: how often each reason came up, and the latest rejections. */
+export interface RejectionSummary {
+  total: number;
+  byReason: { id: RejectReasonId; label: string; count: number }[];
+  recent: Rejection[];
+}

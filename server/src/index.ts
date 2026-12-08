@@ -1,6 +1,7 @@
 // Social MCP Studio API server (port 4300).
 import { reviewAudio } from "./audio-review.ts";
 import { claudeStatus, testClaude } from "./claude-status.ts";
+import { rejectAndDelete, rejectionSummary } from "./rejections.ts";
 import { llmMode } from "./llm.ts";
 import { rawPathFor } from "./audio.ts";
 import { audioBlock } from "./audio-review-core.ts";
@@ -527,6 +528,15 @@ app.delete("/api/posts/:id", (req, res) => {
   fs.rmSync(path.join(RENDERS_DIR, x.id), { recursive: true, force: true });
   res.json({ ok: true });
 });
+// Reject & delete (Approvals): reasons from the owner, the media and the post go, a short record stays (rejections.ts)
+app.post("/api/posts/:id/reject", async (req, res) => {
+  // the owner's own click in the dashboard only: an agent or API token can't reject and delete (it can ask for a change)
+  if ((HOSTED && (req as any).principal !== "session") || req.get("x-actor") !== "dashboard") throw new HttpError(403, "Reject this yourself in the Studio dashboard");
+  const x = postOr404(p(req, "id"));
+  const by = HOSTED ? String((req as any).user?.login ?? (req as any).user?.id ?? "owner") : "owner (local Studio)";
+  res.json({ ok: true, rejection: await rejectAndDelete(x.id, req.body ?? {}, by) });
+});
+app.get("/api/brands/:id/rejections", (req, res) => res.json(rejectionSummary(brandOr404(p(req, "id")).id)));
 app.post("/api/posts/:id/render", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (x.status === "publishing") throw new HttpError(409, "Post is being published");

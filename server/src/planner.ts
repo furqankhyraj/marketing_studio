@@ -13,6 +13,7 @@ import { enqueueRender, configureVoice } from "./render.ts";
 import { brandLanguage, languageGuide } from "./language.ts";
 import { capHashtags, heuristicHashtags, keywordFirstCaption, shortTopic, smartLower } from "./hashtags.ts";
 import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "./imagepost.ts";
+import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 
 export interface Idea {
   type: PostType;
@@ -184,7 +185,8 @@ Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in 
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
 ${REEL_STRUCTURE}
 ${COPY_RULES}
-${OWN_VOICE_RULE}`;
+${OWN_VOICE_RULE}
+${REJECTED_RULE}`;
 
 async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}): Promise<Idea[]> {
   const proven = provenHooks(brand.id);
@@ -192,6 +194,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
   const input = {
     brand: { name: brand.name, website: brand.website, instagram: brand.instagramHandle },
     brain: brainForPrompt(brain), // the approved voice profile as brain.ownVoice; never a draft
+    ...(rejectedForPrompt(brand.id).length ? { rejectedBefore: rejectedForPrompt(brand.id) } : {}), // what the owner rejected, and why
     make: { reel: counts.reel, carousel: counts.carousel, story: counts.story },
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),

@@ -9,6 +9,7 @@ import express, { type Express } from "express";
 import type { Brand, MusicRef, MusicTrack, Post } from "../../shared/types.ts";
 import { DATA_DIR, SERVER_URL, localPathForUrl } from "./config.ts";
 import * as db from "./db.ts";
+import { rejectedTrackIds } from "./rejections.ts";
 import { MOODS, getMood, moodDurationSec } from "./musicgen.ts";
 import { probeMedia } from "./audio.ts";
 
@@ -282,8 +283,10 @@ export function pickMood(brand: Brand | undefined, post: Pick<Post, "title" | "h
 export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
   const brand = db.getBrand(post.brandId);
   const mood = pickMood(brand, post);
-  const lib = (await libraryTracks()).filter((t) => t.mood === mood);
-  const candidates: MusicTrack[] = [...builtinTracks().filter((t) => t.mood === mood), ...lib];
+  const rejected = rejectedTrackIds(post.brandId); // tracks the owner rejected for this brand's music: never picked again
+  const all: MusicTrack[] = [...builtinTracks(), ...(await libraryTracks())].filter((t) => !rejected.has(t.id));
+  let candidates = all.filter((t) => t.mood === mood);
+  if (!candidates.length && rejected.size) candidates = all; // every track of that mood was rejected: any other one
   if (!candidates.length) return undefined;
   const t = candidates[hashStr(post.id) % candidates.length];
   return { src: t.url, trackId: t.id, auto: true, ...(t.credit ? { credit: t.credit } : {}) };

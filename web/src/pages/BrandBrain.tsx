@@ -8,6 +8,7 @@ import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { AssetThumb, Dropzone, NeedBrand, StockDialog, validateFiles } from "../components/media";
+import { RejectionsCard } from "../components/RejectionsCard";
 import { Badge, Button, Card, ChipInput, Field, Input, PageHeader, Progress, SectionTitle, Select, Skeleton, Textarea } from "../components/ui";
 import { VoiceProfileCard } from "../components/VoiceProfileCard";
 
@@ -299,6 +300,8 @@ function BrainEditor({ brandId }: { brandId: string }) {
       </div>
 
       {brand.brain && <VoiceProfileCard brandId={brandId} videos={(assetsQ.data ?? []).filter((a) => a.kind === "video")} />}
+
+      <RejectionsCard brandId={brandId} />
 
       <Card className="mt-6 p-5">
         <SectionTitle

@@ -1,9 +1,10 @@
 // The one approvals inbox: posts, LinkedIn drafts and pins from your own brands, and (for the owner) plans, emails,
 // e-books and Studio changes. Each approval covers exactly the version on screen.
 import { AudioCheck } from "./AudioCheck";
+import { RejectDialog } from "./RejectDialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Check } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import { Button, Card, EmptyState, FilterChip, Skeleton, Textarea } from "./ui";
 import { request } from "../lib/api";
 import { cx, fmtDateTime, mediaUrl } from "../lib/format";
@@ -122,6 +123,7 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
   const [note, setNote] = useState<string>();
   const [draft, setDraft] = useState<string>();
   const [busy, setBusy] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const saveDraft = async () => {
     setBusy("draft");
     try {
@@ -169,7 +171,8 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
               {(i.source === "outreach" || i.source === "ebook") && <Link to={i.detailUrl}><Button size="lg">Open and edit</Button></Link>}
               {(i.source === "linkedin" || i.source === "pin") && <Link to={i.detailUrl}><Button size="lg">{i.source === "linkedin" ? "Pick a time on the LinkedIn page" : "Open on the Pinterest page"}</Button></Link>}
               {i.canSendBack && <Button size="lg" disabled={!!busy} onClick={() => setNote("")}>Ask for changes</Button>}
-              {i.kind !== "plan" && i.source !== "idea" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.source === "linkedin" || i.source === "pin" ? "Skipped. It won't be posted." : i.kind === "publish" ? "Won't be published. It's kept as a draft" : i.draft !== undefined ? "Skipped. No reply is sent" : "Declined")}>{i.source === "linkedin" || i.source === "pin" ? "Skip" : i.kind === "publish" ? "Don't publish" : i.draft !== undefined ? "Skip" : "Decline"}</Button>}
+              {i.source === "post" && <Button size="lg" variant="ghost" disabled={!!busy} onClick={() => setRejecting(true)}><Trash2 className="size-4" />Reject &amp; delete</Button>}
+              {i.kind !== "plan" && i.source !== "idea" && i.source !== "post" && <Button size="lg" variant="ghost" loading={busy === "reject"} disabled={!!busy} onClick={() => send("reject", {}, i.source === "linkedin" || i.source === "pin" ? "Skipped. It won't be posted." : i.kind === "publish" ? "Won't be published. It's kept as a draft" : i.draft !== undefined ? "Skipped. No reply is sent" : "Declined")}>{i.source === "linkedin" || i.source === "pin" ? "Skip" : i.kind === "publish" ? "Don't publish" : i.draft !== undefined ? "Skip" : "Decline"}</Button>}
             </>
           ) : (
             <>
@@ -179,6 +182,17 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
           )}
         </div>
       </div>
+      {i.source === "post" && (
+        <RejectDialog
+          post={rejecting ? { id: i.id, title: i.title } : null}
+          onClose={() => setRejecting(false)}
+          onDone={() => {
+            setRejecting(false);
+            toast("success", "Rejected and deleted", "Its files are gone. Your reasons are saved for this brand.");
+            stale();
+          }}
+        />
+      )}
     </Card>
   );
 }
