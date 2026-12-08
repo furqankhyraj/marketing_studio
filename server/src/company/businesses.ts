@@ -32,7 +32,7 @@ export const businessCount = () => (db.db.prepare("SELECT COUNT(*) AS n FROM com
 
 // ---------- the Market data view ----------
 /** Signals the owner can filter on: [key in Signals, label]. */
-export const SIGNALS = [["booking", "online booking"], ["chat", "a chat tool"], ["pixel", "the Meta pixel"], ["analytics", "Google Analytics"], ["newsletter", "an email signup"], ["reviews", "a reviews widget"], ["blog", "a blog"], ["instagram", "an Instagram link"], ["facebook", "a Facebook link"], ["contactForm", "a contact form"], ["https", "https"], ["viewport", "a phone layout"]] as const;
+export const SIGNALS = [["hiring", "open roles"], ["booking", "online booking"], ["chat", "a chat tool"], ["pixel", "the Meta pixel"], ["analytics", "Google Analytics"], ["newsletter", "an email signup"], ["reviews", "a reviews widget"], ["blog", "a blog"], ["instagram", "an Instagram link"], ["facebook", "a Facebook link"], ["contactForm", "a contact form"], ["https", "https"], ["viewport", "a phone layout"]] as const;
 const SIGNAL_KEYS = new Set<string>(SIGNALS.map(([k]) => k));
 export interface MarketFilter { country?: string; trade?: string; platform?: string; has?: string; no?: string; lead?: "yes" | "no"; email?: "yes"; olderThan?: number }
 /** The WHERE clause for a filter. Only known columns and signal names get in. */
@@ -59,8 +59,8 @@ const count = (f: MarketFilter) => { const [w, v] = where(f); return (db.db.prep
 const groups = (col: string, f: MarketFilter) => { const [w, v] = where(f); return (db.db.prepare(`SELECT COALESCE(${col}, 'none') AS k, COUNT(*) AS n FROM company_businesses ${w} GROUP BY k ORDER BY n DESC LIMIT 50`).all(...v) as { k: string; n: number }[]); };
 export function market(f: MarketFilter, limit = 50): MarketView {
   const [w, v] = where(f);
-  const rows = (db.db.prepare(`SELECT key, name, trade, city, region, country, website, email, platform, why, lead_id, last_at FROM company_businesses ${w} ORDER BY last_at DESC LIMIT ?`).all(...v, Math.min(limit, 500)) as any[])
-    .map((r) => ({ key: r.key, name: r.name, trade: r.trade, place: [r.city, r.region ?? (r.country === "US" ? "" : r.country)].filter(Boolean).join(", "), country: r.country, website: r.website, email: !!r.email, platform: r.platform ?? undefined, why: r.why ?? undefined, leadId: r.lead_id ?? undefined, at: r.last_at }));
+  const rows = (db.db.prepare(`SELECT key, name, trade, city, region, country, website, email, platform, why, lead_id, last_at, json_extract(signals, '$.hiring.role') AS hiring, json_extract(signals, '$.hiring.url') AS hiring_url FROM company_businesses ${w} ORDER BY last_at DESC LIMIT ?`).all(...v, Math.min(limit, 500)) as any[])
+    .map((r) => ({ key: r.key, name: r.name, trade: r.trade, place: [r.city, r.region ?? (r.country === "US" ? "" : r.country)].filter(Boolean).join(", "), country: r.country, website: r.website, email: !!r.email, platform: r.platform ?? undefined, why: r.why ?? undefined, leadId: r.lead_id ?? undefined, at: r.last_at, ...(r.hiring ? { hiring: { role: r.hiring, url: r.hiring_url } } : {}) }));
   const signals = SIGNALS.map(([k, label]) => ({ key: k, label, has: count({ ...f, no: undefined, has: k }), no: count({ ...f, has: undefined, no: k }) }));
   return { total: count(f), all: businessCount(), rows, countries: groups("country", {}), trades: groups("trade", { country: f.country }), platforms: groups("platform", { country: f.country, trade: f.trade }), signals, withEmail: count({ ...f, email: "yes", lead: "no" }) };
 }

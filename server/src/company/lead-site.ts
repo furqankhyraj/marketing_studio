@@ -5,6 +5,7 @@ import { htmlToText } from "../answer-core.ts";
 import { politeGet } from "../web/read.ts";
 import type { Signals } from "../../../shared/company.ts";
 import { noSignals, scan } from "./outreach-match.ts";
+import { careersLink, openingOn } from "./careers.ts";
 
 export interface Site { text: string; emails: string[]; noSales: boolean; chat?: string; signals?: Signals } // chat: the chat assistant their pages run, if Studio knows it
 const PAGES = 4;
@@ -34,6 +35,7 @@ export async function readSite(website: string): Promise<Site> {
   const todo = [start];
   const seen = new Set<string>();
   let chat: string | undefined;
+  let careers: string | undefined;
   const signals = noSignals();
   for (let n = 0; todo.length && n < PAGES; n++) {
     const url = todo.shift()!;
@@ -65,6 +67,7 @@ export async function readSite(website: string): Promise<Site> {
         }
       }
     }
+    if (!n) careers = careersLink($, r.url, (h) => domainOf(h) === domain);
     // the contact page usually has the hours and address, the legal pages the company number: one of each, and one about them
     if (!n) {
       const one = (re: RegExp) => todo.find((u) => re.test(new URL(u).pathname));
@@ -74,6 +77,22 @@ export async function readSite(website: string): Promise<Site> {
     const text = htmlToText($("body").html() ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
     texts.push(text);
     for (const m of text.toLowerCase().match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []) emails.add(m.replace(/\.$/, ""));
+  }
+  // one more page: their careers page, if the home page links to one. Its text goes with the rest, so the fact check sees the opening as it is today
+  if (careers && !seen.has(careers) && texts.length) {
+    try {
+      const r = await politeGet(careers, { patient: true, maxWaitMs: 30_000 });
+      if (domainOf(new URL(r.url).hostname) === domain && /html/i.test(r.type || "text/html")) {
+        const $ = cheerio.load(r.body);
+        $("script,style,noscript,svg,template").remove();
+        const o = openingOn($);
+        if (o) {
+          signals.hiring = { role: o.role, kind: o.kind, url: r.url, seen: new Date().toISOString(), ...(o.service ? { service: o.service } : {}) };
+          const t = htmlToText($("body").html() ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+          texts.splice(1, 0, `Their careers page:\n${t.slice(0, 4000)}`); // early, so the 40,000-character cut never drops it
+        }
+      }
+    } catch {} // a careers page that won't load changes nothing
   }
   const text = texts.join("\n\n").slice(0, 40_000);
   if (text.length < 300) throw new Error("The website shows too little text to check");

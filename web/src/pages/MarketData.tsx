@@ -67,7 +67,7 @@ export function MarketData({ changed }: { changed: () => void }) {
           <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
             {v.rows.map((r) => (
               <li key={r.key} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-1.5">
-                <span className="min-w-0"><a href={r.website} target="_blank" rel="noreferrer" dir="auto" className="content-text font-medium underline decoration-zinc-300 underline-offset-2">{r.name}</a> <span className="text-zinc-500">{[r.trade, r.place, r.platform].filter(Boolean).join(" · ")}</span></span>
+                <span className="min-w-0"><a href={r.website} target="_blank" rel="noreferrer" dir="auto" className="content-text font-medium underline decoration-zinc-300 underline-offset-2">{r.name}</a> <span className="text-zinc-500">{[r.trade, r.place, r.platform].filter(Boolean).join(" · ")}</span>{r.hiring && <> · <a href={r.hiring.url} target="_blank" rel="noreferrer" dir="auto" className="content-text text-teal-800 underline underline-offset-2 dark:text-teal-300">Hiring: {r.hiring.role}</a></>}</span>
                 <span className="text-zinc-500">{r.leadId ? "Already a lead" : r.why ?? (r.email ? "Has an email: not added yet" : "")}</span>
               </li>
             ))}

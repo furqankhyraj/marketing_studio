@@ -482,7 +482,7 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
 const SEGMENT: Record<string, string> = { coach: "Coaches and consultants", salon: "Salons and beauty", dental: "Dentists", clinic: "Clinics and opticians", trades: "Trades", restaurant: "Restaurants and cafés", ecommerce: "Online stores", agency: "Marketing agencies", webagency: "Web and IT agencies", finance: "HR, payroll and accounting", charity: "Charities", startup: "Tech startups", other: "Other" };
 /** What Studio saw in their website's code, in one line. */
 function seen(s: Signals): string {
-  const has = [s.platform && `runs on ${s.platform}`, s.instagram && "links to Instagram", s.facebook && "links to Facebook", s.tiktok && "links to TikTok", s.pixel && "has the Meta pixel", s.analytics && `runs ${s.analytics}`, s.chat && `has a chat tool (${s.chat})`, s.booking && `takes bookings through ${s.booking}`, s.reviews && `shows reviews (${s.reviews})`, s.newsletter && "has an email signup", s.blog && "has a blog", s.contactForm && "has a contact form"].filter(Boolean);
+  const has = [s.platform && `runs on ${s.platform}`, s.instagram && "links to Instagram", s.facebook && "links to Facebook", s.tiktok && "links to TikTok", s.pixel && "has the Meta pixel", s.analytics && `runs ${s.analytics}`, s.chat && `has a chat tool (${s.chat})`, s.booking && `takes bookings through ${s.booking}`, s.reviews && `shows reviews (${s.reviews})`, s.newsletter && "has an email signup", s.blog && "has a blog", s.contactForm && "has a contact form", s.hiring && `lists a ${s.hiring.role} opening on its careers page`].filter(Boolean);
   const lacks = [s.https === false && "doesn't use a secure connection (https)", s.viewport === false && "isn't set up for phones", s.description === false && "has no search-result description"].filter(Boolean) as string[];
   const old = s.copyright && s.copyright <= new Date().getFullYear() - 2 ? ` The footer still says © ${s.copyright}.` : "";
   const and = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(", ")} and ${x.at(-1)}` : x[0]);
@@ -520,6 +520,7 @@ function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: bo
     ["Trade", l.trade], ["Place", [l.city, l.country].filter(Boolean).join(", ")], ["Phone", l.phone], ["Email", !open && l.email], ["Company", !open && l.company],
     ["Found by an automatic check", l.found], ["We could offer", !l.pitch && l.offer],
     ["Website", l.website && <a href={l.website} target="_blank" rel="noreferrer" className="break-all underline">{l.website}</a>],
+    ["Job opening", l.signals?.hiring && <><a href={l.signals.hiring.url} target="_blank" rel="noreferrer" className="break-words underline">{l.signals.hiring.role}</a> <span className="text-zinc-500">on their careers page, seen {when(l.signals.hiring.seen, true)}</span></>],
     ["Job page", l.jobs && <a href={l.jobs} target="_blank" rel="noreferrer" className="break-all underline">{l.jobs}</a>],
   ];
   return (

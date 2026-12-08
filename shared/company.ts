@@ -294,11 +294,12 @@ export interface Signals {
   contactForm?: boolean;        // a form to get in touch, on any page read
   analytics?: string;           // Google Analytics or Tag Manager
   popup?: string;               // a signup or abandoned-cart popup tool, like Privy
+  hiring?: { role: string; kind: "marketing" | "web" | "ads" | "support" | "finance"; url: string; seen: string; service?: Service }; // an opening on their own careers page: the strongest signal (owner, 8 Dec 2026)
 }
 export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "ebook";
 export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
 export interface PitchStat { by: "offer" | "angle" | "segment" | "email"; key: string; label: string; sent: number; replied: number }
-export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string } // idea: the e-book idea a coach was found with
+export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings {
   address: string;
@@ -420,7 +421,7 @@ export interface MarketView {
   total: number;                // that match the filter
   all: number;                  // kept in all
   withEmail: number;            // matching ones with an email on their own site that aren't leads yet
-  rows: { key: string; name: string; trade: string; place: string; country: string; website: string; email: boolean; platform?: string; why?: string; leadId?: string; at: string }[];
+  rows: { key: string; name: string; trade: string; place: string; country: string; website: string; email: boolean; platform?: string; why?: string; leadId?: string; at: string; hiring?: { role: string; url: string } }[];
   countries: { k: string; n: number }[];
   trades: { k: string; n: number }[];
   platforms: { k: string; n: number }[];

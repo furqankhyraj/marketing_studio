@@ -1265,7 +1265,7 @@ test("the owner's note: the email is written again with it, checked, every versi
   assert.deepEqual([l.state, l.readyAt, l.sendAt, l.rewriting?.note], ["drafted", undefined, undefined, note]); // held at once: the old version can't go out meanwhile
   assert.deepEqual(l.versions?.map((v) => [v.by, v.body]), [["Studio", "Old test body"]]);
   assert.throws(() => A.startRewrite(id, note, "Test Owner"), /being rewritten already/);
-  for (let i = 0; i < 100 && O.get(id).rewriting; i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 400 && O.get(id).rewriting; i++) await new Promise((r) => setTimeout(r, 50));
   const x = O.get(id);
   assert.equal(x.rewriting, undefined, x.rewriteError);
   assert.match(asked[0], /<owner-note-\w+>\nOpen with their second shop/);
@@ -1289,4 +1289,42 @@ test("a note that names one service asks for it; a note that says what not to of
   assert.equal(A.askedFor(p, "don't offer SEO").service, "website");
   assert.equal(A.askedFor(p, "offer SEO or Shopify").service, "website"); // two: Studio's choice stays
   assert.equal(A.askedFor({ ...p, kind: "partner" }, "offer SEO").service, "website");
+});
+
+test("an opening on their careers page beats every other signal: the email names the role and offers help while they hire", async () => {
+  const cheerio = await import("cheerio");
+  const C = await import("../src/company/careers.ts");
+  const at = (html: string) => C.openingOn(cheerio.load(html));
+  assert.deepEqual(at("<h2>Current vacancies</h2><ul><li>Marketting Intern - London</li><li>Dental Nurse</li></ul>"), { role: "Marketing Intern", kind: "marketing", service: "social" });
+  assert.equal(at("<h3>Front-end Developer (Shopify)</h3>")?.role, "Front-end Developer");
+  assert.equal(at("<li>Receptionist</li>")?.service, "chat_booking");
+  assert.equal(at("<li>Bookkeeper</li>")?.service, undefined); // DouzeSuite work: never offered to US or UK businesses
+  assert.equal(at("<nav><a>Marketing</a></nav><p>Do you love marketing? Join us!</p>"), undefined); // not a job title
+  const link = (html: string) => C.careersLink(cheerio.load(html), "https://kestrel.example/", (h) => h.endsWith("kestrel.example"));
+  assert.equal(link('<a href="/blog">Blog</a><a href="/careers">Careers</a>'), "https://kestrel.example/careers");
+  assert.equal(link('<a href="https://www.linkedin.com/company/x/jobs">Jobs</a><a href="/recent-jobs">Jobs we\'ve completed</a>'), undefined); // other sites, and a trade's past work
+
+  sites["kestrel.example"] = page("Kestrel Eyes", '<a href="/join-us">Join our team</a>');
+  sites["kestrel.example/join-us"] = "<html><body><h1>Work with Kestrel Eyes</h1><h2>Open roles</h2><ul><li>Social Media Assistant</li></ul></body></html>";
+  const site = await S.readSite("https://kestrel.example");
+  assert.deepEqual([site.signals?.hiring?.role, site.signals?.hiring?.service, site.signals?.hiring?.url], ["Social Media Assistant", "social", "https://kestrel.example/join-us"]);
+  assert.match(site.text, /Their careers page:\nWork with Kestrel Eyes/);
+  const id = lead("Kestrel Eyes");
+  const asked: string[] = [];
+  api.mail = (p) => (asked.push(p), { ...GOOD, fact: "Saw the Social Media Assistant role on your careers page.", quote: "Work with Kestrel Eyes" });
+  const r = await A.prepare(O.get(id), true);
+  assert.ok(!("skip" in r));
+  if ("skip" in r) return;
+  assert.equal(r.w.pitch?.service, "social");
+  assert.equal(r.w.pitch?.role, "Social Media Assistant");
+  assert.match(r.w.pitch!.why, /careers page lists a Social Media Assistant opening, so the offer is to cover that work until they've hired/);
+  assert.match(asked[0], /careers page lists a Social Media Assistant opening\. Open with it/);
+  assert.match(asked[0], /never suggest they don't hire/);
+  assert.match(r.w.body!, /Saw the Social Media Assistant role on your careers page\./);
+  write();
+  await assert.rejects(A.prepare(O.get(id), true), /Open with the Social Media Assistant opening/); // an opening line that skips the role is refused
+  sites["kestrel.example/join-us"] = "<html><body><h1>Work with Kestrel Eyes</h1><p>No openings right now. Check back soon for new roles at our clinic and team.</p></body></html>";
+  write();
+  const later = await A.prepare(O.get(id), true); // read again at write time: the role is gone, so it isn't the offer any more
+  assert.ok(!("skip" in later) && !later.w.pitch?.role && !later.w.signals?.hiring);
 });

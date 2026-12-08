@@ -519,7 +519,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
   const leads = all();
   const used = usedToday(leads, today());
   const idea = bookIdea(l);
-  const found = (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used);
+  const found = (signals.hiring?.service && match(l, signals, site.chat, used)) || (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used); // an opening on their careers page comes first
   const pitch = note && found ? askedFor(found, note) : found;
   if (!pitch) return { skip: NO_GAP };
   const own = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site.chat)}`;

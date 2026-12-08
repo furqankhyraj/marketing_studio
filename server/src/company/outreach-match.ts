@@ -175,6 +175,7 @@ export const ANGLES: { id: string; industry: Industry | "any"; services: Service
   { id: "any-booking", industry: "any", services: ["chat_booking"], idea: "An enquiry that waits for a reply may go somewhere else" },
   { id: "coach-ebook", industry: "coach", services: ["ebook"], idea: "People who aren't ready to book a coach often look for a guide or an example first" },
   { id: "coach-ebook-trust", industry: "coach", services: ["ebook"], idea: "A short guide lets someone get a feel for a coach's way of working before they get in touch" },
+  { id: "any-hiring", industry: "any", services: [], idea: "Until someone starts in a new role, that work often falls to whoever has time" }, // only for an opening on their careers page
   { id: "any-ebook", industry: "any", services: ["ebook"], idea: "A free download gives a first-time visitor a reason to come back" },
 ];
 
@@ -200,6 +201,8 @@ export function match(l: Pick<Lead, "trade">, s: Signals, chat: string | undefin
   const social = !!(s.instagram || s.facebook || s.tiktok);
   const care = CARE.includes(industry);
   const c: [Service, number, string][] = [];
+  // an opening on their careers page beats every other signal: help with that work while they hire (owner, 8 Dec 2026)
+  if (s.hiring?.service) return { ...pick(industry, [[s.hiring.service, 10, `Their careers page lists a ${s.hiring.role} opening, so the offer is to cover that work until they've hired`]], used, "customer"), angle: "any-hiring", role: s.hiring.role };
   // firms that sell what we sell get a partner offer, not a customer pitch (owner, 8 Dec 2026)
   if (industry === "agency") return pick(industry, [["white_label", 10, "A marketing or social media agency, so the offer is to do content work for their clients, not to sell to them directly"]], used, "partner");
   if (industry === "webagency") return pick(industry, [["ai_partner", 10, "A web or IT agency, so the offer is to build and look after AI tools for their clients, alongside them"]], used, "partner");
