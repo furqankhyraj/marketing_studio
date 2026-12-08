@@ -1268,7 +1268,7 @@ test("the owner's note: the email is written again with it, checked, every versi
   for (let i = 0; i < 400 && O.get(id).rewriting; i++) await new Promise((r) => setTimeout(r, 50));
   const x = O.get(id);
   assert.equal(x.rewriting, undefined, x.rewriteError);
-  assert.match(asked[0], /<owner-note-\w+>\nOpen with their second shop/);
+  assert.match(asked[0], /<owner-note-[\w-]+>\nOpen with their second shop/);
   assert.equal(x.versions?.length, 2);
   assert.deepEqual([x.versions![1].by, x.versions![1].note, x.versions![1].unverified], ["Test Owner", note, ["Your second shop in Testford opened this spring."]]);
   assert.match(x.body!, /second shop in Testford/);
@@ -1327,4 +1327,8 @@ test("an opening on their careers page beats every other signal: the email names
   write();
   const later = await A.prepare(O.get(id), true); // read again at write time: the role is gone, so it isn't the offer any more
   assert.ok(!("skip" in later) && !later.w.pitch?.role && !later.w.signals?.hiring);
+});
+
+test("send times are spread over the working day: 100 a day is one every 4 minutes, never closer than 30 seconds or further than 5 minutes", () => {
+  assert.deepEqual([A.spread(100), A.spread(1000), A.spread(2)], [240_000, 30_000, 300_000]);
 });

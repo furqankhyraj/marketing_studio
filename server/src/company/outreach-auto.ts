@@ -182,6 +182,7 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
 /** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
 function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS): number | undefined {
   const limit = outreachSettings().autoLimit;
+  const gap = spread(limit);
   const zones = zonesOf(l);
   const end = Math.min(before, now + HORIZON_MS);
   let t = now;
@@ -191,10 +192,13 @@ function freeSlot(l: Lead, now: number, b = booked(), before = now + HORIZON_MS)
       t = next;
       continue;
     }
-    for (; t < next && t < end; t = t - (t % STEP_MS) + STEP_MS) if (!b.taken.some((x) => Math.abs(x - t) < STEP_MS)) return t;
+    for (; t < next && t < end; t = t - (t % STEP_MS) + STEP_MS) if (!b.taken.some((x) => Math.abs(x - t) < gap)) return t;
   }
 }
 const QUARTER = 15 * 60_000;
+/** Send times spread over a working day (about 7 office hours) instead of all at the start: 100 a day is one every 4 minutes (owner, 9 Dec 2026). */
+const DAY_MS = 7 * 3600_000;
+export const spread = (limit: number) => Math.min(5 * 60_000, Math.max(STEP_MS, Math.floor(DAY_MS / Math.max(1, limit) / STEP_MS) * STEP_MS));
 /** A ready email may get a send time: not skipped, and in the UK only once the register confirmed the company. */
 const bookable = (l: Lead) => !l.skip && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
