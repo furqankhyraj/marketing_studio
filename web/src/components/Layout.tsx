@@ -10,6 +10,7 @@ import { cx } from "../lib/format";
 import { useBrands } from "../state/brand";
 import { useTheme } from "../state/theme";
 import { isOwner, useMe } from "../state/me";
+import { ClaudeStatusBadge } from "./ClaudeStatusBadge";
 import { useApprovalCount } from "../state/approvals";
 import { AssistantLauncher } from "./chat/Assistant";
 
@@ -288,6 +289,7 @@ export function Layout() {
             </div>
             <BrandSwitcher />
             <div className="flex-1" />
+            <ClaudeStatusBadge />
             {mock && <span className="hidden rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 sm:inline dark:bg-amber-900/60 dark:text-amber-200">Mock data</span>}
             <NavLink to="/new" className="hidden sm:block">
               <span className="brand-gradient inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-medium text-white shadow-sm hover:brightness-110">

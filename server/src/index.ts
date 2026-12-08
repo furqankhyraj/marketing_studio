@@ -1,5 +1,7 @@
 // Social MCP Studio API server (port 4300).
 import { reviewAudio } from "./audio-review.ts";
+import { claudeStatus, testClaude } from "./claude-status.ts";
+import { llmMode } from "./llm.ts";
 import { rawPathFor } from "./audio.ts";
 import { audioBlock } from "./audio-review-core.ts";
 import express, { type Request, type Response, type NextFunction } from "express";
@@ -82,6 +84,16 @@ app.get("/api/health", (req, res) => {
   res.json({ ok: true, version: VERSION, role: ROLE, render: queueState(), ...(HOSTED ? {} : { renderWorker: renderWorkerState() }) });
 });
 
+// Studio's own Claude: OK, limited (with the reset time when Claude said it) or an error, from real calls; the owner can
+// run one tiny real call to check (at most once a minute; owner only, see accounts.ts OWNER_ONLY).
+app.get("/api/claude-status", (_req, res) => res.json({ ...claudeStatus(), configured: !!llmMode() }));
+app.post("/api/claude-status/test", async (_req, res, next) => {
+  try {
+    res.json({ ...(await testClaude(llmMode())), configured: !!llmMode() });
+  } catch (e) {
+    next(e);
+  }
+});
 app.get("/api/settings", (_req, res) => res.json(db.companyView(() => db.getSettings()))); // the company values; personal ones are under /api/me/settings
 app.patch("/api/settings", (req, res) => {
   const b = req.body ?? {};

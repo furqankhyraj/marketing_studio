@@ -13,6 +13,7 @@ import { getSettings, secrets } from "../db.ts";
 import { cliPath } from "../llm.ts";
 import { webTools } from "../web/tools.ts";
 import type { AgentJob } from "./agent.ts";
+import { noteClaudeOk } from "../claude-status.ts";
 import { httpErr, noteLimit, paused, reserve, resetsAt, runCost, settle, settleUnknown, WaitError } from "./store.ts";
 import { EMAIL_STEP, limit } from "../core/limits.ts";
 
@@ -173,6 +174,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
     run.outputTokens += u.output_tokens ?? 0;
   }
   if (stop) throw stop;
+  if (result && !result.is_error) noteClaudeOk("call", "subscription"); // the badge in the header: Claude answered
   if (done) return done.work;
   const said = String(result?.result ?? err).slice(0, 300);
   if (result?.subtype === "error_max_budget_usd") throw httpErr(502, "The agent used its allowance for one run without finishing");

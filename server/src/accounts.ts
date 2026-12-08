@@ -153,6 +153,7 @@ const OWNER_ONLY: [string, RegExp][] = [
   ["PATCH", /^\/api\/limits$/],
   ["POST", /^\/api\/settings\//],
   ["*", /^\/api\/storage/],
+  ["POST", /^\/api\/claude-status\/test$/], // one real Claude call on the Studio's own token
   ["*", /^\/api\/company/i],
   ["*", /^\/api\/web\//i], // the server reads web pages for the caller
   ["*", /^\/api\/users/],

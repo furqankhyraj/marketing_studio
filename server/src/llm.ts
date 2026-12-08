@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import { anthropicKey, getSettings, getSetting, secrets } from "./db.ts";
+import { isLimitMessage, noteClaudeError, noteClaudeLimited, noteClaudeOk, resetFromHeaders } from "./claude-status.ts";
 
 /**
  * Which backend writes text:
@@ -70,7 +71,13 @@ function runClaudeCli(system: string, user: string, model: string, timeoutMs = 2
           } catch {
             return reject(new Error(`claude CLI returned no JSON: ${(err || out).slice(0, 300)}`));
           }
-          if (r.is_error || r.subtype !== "success") return reject(new Error(`Claude subscription: ${String(r.result ?? r.subtype ?? "error").slice(0, 300)}`));
+          if (r.is_error || r.subtype !== "success") {
+            const said = String(r.result ?? r.subtype ?? "error").slice(0, 300);
+            if (r.api_error_status === 429 || isLimitMessage(said)) noteClaudeLimited(said, "call", "subscription");
+            else if (r.api_error_status) noteClaudeError(said, "call", "subscription");
+            return reject(new Error(`Claude subscription: ${said}`));
+          }
+          noteClaudeOk("call", "subscription");
           resolve(String(r.result ?? ""));
         });
         child.stdin.end(user);
@@ -123,12 +130,20 @@ export async function askJson<T = any>(system: string, user: string, maxTokens =
     return extractJson(text) as T;
   }
   const c = getClient();
-  const res = await c.messages.create({
-    model,
-    max_tokens: maxTokens,
-    system: system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.",
-    messages: [{ role: "user", content: user }],
-  });
+  let res: Anthropic.Message;
+  try {
+    res = await c.messages.create({
+      model,
+      max_tokens: maxTokens,
+      system: system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.",
+      messages: [{ role: "user", content: user }],
+    });
+  } catch (e: any) {
+    const said = String(e?.message ?? e);
+    if (e?.status === 429 || isLimitMessage(said)) noteClaudeLimited(said, "call", "api", e?.headers ? resetFromHeaders(e.headers) : undefined);
+    throw e;
+  }
+  noteClaudeOk("call", "api");
   const text = res.content
     .map((b: any) => (b.type === "text" ? b.text : ""))
     .join("")
