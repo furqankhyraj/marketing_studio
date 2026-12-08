@@ -96,6 +96,7 @@ beforeEach(() => {
 
 const now = new Date().toISOString();
 function brand(id: string, mode: "instagram_login" | "facebook_login" = "facebook_login", page = true) {
+  if (page) for (const b of db.listBrands()) if (b.facebookPage?.pageId === "100000000000003") db.updateBrand(b.id, (x) => void (x.facebookPage = undefined)); // one Page per brand (account guard)
   db.saveBrand({ id, name: id, analysisStatus: "done", igConnected: true, igUserId: `ig${id}`, igAuthMode: mode, createdAt: now, updatedAt: now, ...(page ? { facebookPage: { enabled: true, pageId: "100000000000003" } } : {}) });
   db.setIgCreds(id, { token: mode === "facebook_login" ? "EAA_test_system_user_token" : "IGAA_test_token_not_real", username: id });
 }

@@ -19,6 +19,7 @@ import path from "node:path";
 import { nanoid } from "nanoid";
 import type { Brand, Post } from "../../shared/types.ts";
 import { DATA_DIR, IG_API_VERSION, localPathForUrl, nowIso, publicUrlFor } from "./config.ts";
+import { guardAccount } from "./core/account-guard.ts";
 import * as db from "./db.ts";
 import { appSecretProof, normalizeMode } from "./igauth.ts";
 import { fbReelProblems, probeMp4 } from "./mp4probe.ts";
@@ -145,6 +146,7 @@ export async function crossPostToPage(postId: string): Promise<{ ok: boolean; id
   };
   try {
     if (!s.pageId) return done({ ok: false, skipped: "no Page id set" });
+    guardAccount(p.brandId, "facebook", s.pageId, p.id); // only the Page saved on the post's own brand
     if (p.type === "story") return done({ ok: false, skipped: "stories aren't copied to the Page" });
     const caption = fullCaption(p);
     const pub = db.getSettings().publicBaseUrl;
@@ -217,6 +219,10 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
   const done = b.facebookReposts?.[igMediaId] ?? post?.fbPostId;
   if (done && !o.force) throw Object.assign(new Error(`Already on the Facebook Page (${done})`), { status: 409 });
 
+  // a bare Instagram media id must not be another brand's post
+  const owner = db.db.prepare("SELECT brand_id FROM posts WHERE json_extract(data, '$.igMediaId') = ?").get(igMediaId) as { brand_id: string } | undefined;
+  if (owner && owner.brand_id !== brandId) throw Object.assign(new Error("That Instagram post belongs to another brand"), { status: 403 });
+  guardAccount(brandId, "facebook", s.pageId, post?.id);
   const c = db.getIgCreds(brandId);
   if (!c || normalizeMode(b.igAuthMode) !== "facebook_login") throw Object.assign(new Error("Needs the brand connected with Unified login"), { status: 400 });
   const token = await pageToken(brandId, s.pageId);

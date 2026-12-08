@@ -1,6 +1,6 @@
 // The one approvals inbox: posts, LinkedIn drafts and pins from your own brands, and (for the owner) plans, emails,
 // e-books and Studio changes. Each approval covers exactly the version on screen.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Check } from "lucide-react";
 import { Button, Card, EmptyState, FilterChip, Skeleton, Textarea } from "./ui";
@@ -8,6 +8,7 @@ import { request } from "../lib/api";
 import { cx, fmtDateTime, mediaUrl } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
+import { useBrands } from "../state/brand";
 import type { ApprovalItem } from "../../../shared/company.ts";
 
 const Text = ({ children, className }: { children: ReactNode; className?: string }) => <div dir="auto" className={cx("content-text whitespace-pre-wrap break-words text-sm", className)}>{children}</div>;
@@ -33,13 +34,49 @@ const YES: Record<ApprovalItem["kind"], string> = { publish: "Approve and schedu
 const GROUPS: [string, string][] = [["mail", "Email replies"], ["ebook", "E-books to deliver"], ["post", "Posts"], ["linkedin", "LinkedIn"], ["pin", "Pinterest"], ["plan", "Plans"], ["idea", "Changes to Studio"], ["outreach", "Outreach emails"], ["", "Other"]];
 const groupOf = (i: ApprovalItem) => (GROUPS.some(([g]) => g === i.source) ? i.source : "");
 const A_FEW = 3; // of each group, when all are shown
+/** Items without a brand are the owner's company work: outreach, email replies, e-books, Studio changes. */
+const COMPANY = "company";
+const brandKey = (i: ApprovalItem) => i.brandId ?? COMPANY;
+const PICKED_BRAND = "sms-approvals-brand"; // the brand last picked, so the page opens on it again
+const stored = () => {
+  try {
+    return localStorage.getItem(PICKED_BRAND) ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
 export function ApprovalsInbox({ onChange, only }: { onChange?: () => void; only?: string }) {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [picked, setPicked] = useState<string>();
+  const known = useBrands()?.brands ?? [];
   const { data, setData, error, reload } = useApi(() => request<ApprovalItem[]>("GET", "/api/approvals"), [], { poll: () => 15000 });
   const first = params.get("item");
-  const items = (data ?? []).filter((i) => !only || i.source === only);
-  const linked = items.find((i) => `${i.source}:${i.id}` === first);
+  // one brand at a time (owner, 9 Dec 2026): ?brand=<id> (or "company"), remembered for next time
+  const brand = only ? undefined : params.get("brand") ?? undefined;
+  useEffect(() => {
+    if (only || params.has("brand")) return;
+    const last = stored();
+    if (last && (last === COMPANY || known.some((b) => b.id === last))) setParams((p) => (p.set("brand", last), p), { replace: true });
+  }, [only, params, setParams, known]);
+  const pickBrand = (k?: string) => {
+    setPicked(undefined);
+    try {
+      if (k) localStorage.setItem(PICKED_BRAND, k);
+      else localStorage.removeItem(PICKED_BRAND);
+    } catch {
+      /* the choice just isn't remembered */
+    }
+    setParams((p) => (k ? p.set("brand", k) : p.delete("brand"), p), { replace: true });
+  };
+  const names = useRef(new Map<string, string>()); // a brand's name stays on its chip after its last item is decided
+  for (const i of data ?? []) if (i.brandId && i.brandName) names.current.set(i.brandId, i.brandName);
+  const nameOf = (k: string) => (k === COMPANY ? "Company work" : names.current.get(k) ?? known.find((b) => b.id === k)?.name ?? "This brand");
+  const emptyTitle = (k: string) => (k === COMPANY ? "No company work is waiting for you" : `Nothing from ${names.current.get(k) ?? known.find((b) => b.id === k)?.name ?? "this brand"} is waiting for you`);
+  const mine = (data ?? []).filter((i) => !only || i.source === only);
+  const brands = [...new Set(mine.map(brandKey))].map((k) => ({ k, name: nameOf(k), n: mine.filter((i) => brandKey(i) === k).length })).sort((a, b) => Number(a.k === COMPANY) - Number(b.k === COMPANY) || a.name.localeCompare(b.name));
+  if (brand && !brands.some((b) => b.k === brand)) brands.push({ k: brand, name: nameOf(brand), n: 0 }); // picked, with nothing waiting: still there to switch back from
+  const items = mine.filter((i) => !brand || brandKey(i) === brand);
+  const linked = mine.find((i) => `${i.source}:${i.id}` === first); // a link opens its item whichever brand is picked
   const groups = GROUPS.map(([id, label]) => ({ id, label, list: items.filter((i) => groupOf(i) === id) })).filter((g) => g.list.length);
   const one = groups.find((g) => g.id === picked) ?? (groups.length === 1 ? groups[0] : undefined); // its last item may just have been decided
   const card = (i: ApprovalItem) => <Approval key={`${i.source}:${i.id}`} i={i} done={(list) => { setData(list); onChange?.(); }} stale={() => void reload(true)} />;
@@ -48,7 +85,17 @@ export function ApprovalsInbox({ onChange, only }: { onChange?: () => void; only
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       {first && !data.some((i) => `${i.source}:${i.id}` === first) && <Notice>The item in that link isn't waiting any more. It was decided, or it changed.</Notice>}
-      {!items.length && <EmptyState icon={<Check className="size-6" />} title={only ? "No email needs a reply" : "Nothing needs your approval"} />}
+      {!only && brands.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by brand">
+          <FilterChip active={!brand} onClick={() => pickBrand(undefined)} count={mine.length}>All brands</FilterChip>
+          {brands.map((b) => <FilterChip key={b.k} active={b.k === brand} onClick={() => pickBrand(b.k)} count={b.n}>{b.name}</FilterChip>)}
+        </div>
+      )}
+      {!items.length && (brand ? (
+        <EmptyState icon={<Check className="size-6" />} title={emptyTitle(brand)} action={<Button onClick={() => pickBrand(undefined)}>Show all brands</Button>} />
+      ) : (
+        <EmptyState icon={<Check className="size-6" />} title={only ? "No email needs a reply" : "Nothing needs your approval"} />
+      ))}
       {linked && card(linked)}
       {groups.length > 1 && (
         <div className="flex flex-wrap gap-2">

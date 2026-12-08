@@ -262,7 +262,7 @@ test("publishing an as-is image sends the stored JPEG URL, caption, hashtags and
 
 test("no invented alt text for as-is images; carousel children carry each stored JPEG; Unified login uses graph.facebook.com", async () => {
   assert.deepEqual(heuristicAltText({ type: "image", spec: { kind: "photo", sources: [] } as any, mediaUrls: ["x"] }, "Azkaar"), []);
-  db.saveBrand({ ...brand, id: "azfb", igAuthMode: "facebook_login" });
+  db.saveBrand({ ...brand, id: "azfb", igUserId: "1790", igAuthMode: "facebook_login" }); // its own account: one account per brand (account guard)
   db.setIgCreds("azfb", { token: "EAA_test_system_user_token_not_real", username: "az" });
   const a = await asset("azfb", "s1.png", 1080, 1350);
   const b = await asset("azfb", "s2.png", 1080, 1350);

@@ -236,6 +236,7 @@ test("publish a reel for a Unified-login brand: containers, status and media_pub
   mkBrand("fb4");
   db.setSetting("fbAppSecret", "test_secret_not_real");
   await ig.connectWithToken("fb4", FB_TOKEN, undefined, undefined, "facebook_login");
+  for (const b of db.listBrands()) if (b.id !== "fb4" && b.igUserId === db.getBrand("fb4")!.igUserId) db.updateBrand(b.id, (x) => void (x.igUserId = `${x.igUserId}-${b.id}`)); // one account per brand (account guard)
   calls = [];
   const out = await ig.publishPost(mkPost("fb4").id);
   assert.equal(out.status, "posted");
@@ -358,6 +359,7 @@ test("regression: an Instagram-Login brand routes everything to graph.instagram.
   mkBrand("legacy", { igConnected: true, igUserId: "1789", instagramHandle: "legacy_ig" });
   const expires = new Date(Date.now() + 2 * 86400000).toISOString();
   db.setIgCreds("legacy", { token: IG_TOKEN, expires, username: "legacy_ig" });
+  for (const b of db.listBrands()) if (b.id !== "legacy" && b.igUserId === "1789") db.updateBrand(b.id, (x) => void (x.igUserId = `1789-${b.id}`)); // one account per brand (account guard)
   calls = [];
 
   assert.equal(ig.defaultMode("legacy"), "instagram_login");
@@ -381,4 +383,58 @@ test("regression: an Instagram-Login brand routes everything to graph.instagram.
   const b = db.getBrand("legacy")!;
   assert.equal(b.igAuthMode, undefined, "no migration: the stored brand is not rewritten to a mode");
   assert.equal(b.igUserId, "1789");
+});
+
+// ---------- a post goes out only on its own brand's account (owner, 9 Dec 2026) ----------
+test("post A of brand X, approved while Approvals shows brand Y, goes only to brand X's Instagram account with X's token", async () => {
+  mkBrand("x-brand", { igConnected: true, igUserId: "17841400000000101", instagramHandle: "x_shop" });
+  mkBrand("y-brand", { igConnected: true, igUserId: "17841400000000202", instagramHandle: "y_shop" });
+  db.setIgCreds("x-brand", { token: "IGAA_test_token_brand_x_000000", expires: new Date(Date.now() + 30 * 86400000).toISOString(), username: "x_shop" });
+  db.setIgCreds("y-brand", { token: "IGAA_test_token_brand_y_000000", expires: new Date(Date.now() + 30 * 86400000).toISOString(), username: "y_shop" });
+  // The brand filter on the Approvals page lives only in the browser: approving sends the item's source and id, and
+  // publishing takes the brand from the stored post. Nothing on screen can point it at brand Y.
+  calls = [];
+  const out = await ig.publishPost(mkPost("x-brand").id);
+  assert.equal(out.status, "posted");
+  const graph = graphCalls();
+  assert.ok(graph.some((c) => c.url.includes("/17841400000000101/media_publish")));
+  for (const c of graph) {
+    assert.ok(!c.url.includes("17841400000000202"), `never brand Y's account: ${c.url}`);
+    assert.ok(!c.url.includes("IGAA_test_token_brand_y") && JSON.stringify(c.body ?? "").indexOf("IGAA_test_token_brand_y") < 0, "never brand Y's token");
+  }
+});
+
+test("if another brand has the same Instagram account saved, nothing is published: the post goes back to Approvals, logged", async () => {
+  mkBrand("z-brand", { igConnected: true, igUserId: "17841400000000101", instagramHandle: "x_shop" }); // a copy of brand X's account
+  db.setIgCreds("z-brand", { token: "IGAA_test_token_brand_z_000000", expires: new Date(Date.now() + 30 * 86400000).toISOString(), username: "x_shop" });
+  const p = mkPost("z-brand");
+  calls = [];
+  await assert.rejects(ig.publishPost(p.id), /Not published: the same Instagram account is also saved for Brand x-brand/);
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0, "nothing sent to Instagram");
+  const after = db.getPost(p.id)!;
+  assert.equal(after.status, "ready"); // waits in Approvals again; the scheduler won't retry it
+  assert.match(after.error ?? "", /Not published/);
+  const ev = db.db.prepare("SELECT action, detail FROM post_events WHERE post_id = ? AND action = 'wrong_account_blocked'").get(p.id) as { action: string; detail: string };
+  assert.match(ev.detail, /17841400000000101/);
+  // brand X itself is blocked too while the clash lasts, and works again once it's fixed
+  await assert.rejects(ig.publishPost(mkPost("x-brand").id), /also saved for Brand z-brand/);
+  db.updateBrand("z-brand", (b) => void (b.igUserId = "17841400000000303"));
+  assert.equal((await ig.publishPost(mkPost("x-brand").id)).status, "posted");
+});
+
+test("the Facebook copy goes only to the Page saved for the post's brand: a Page saved for two brands is refused before any call", async () => {
+  const fb = await import("../src/fbpage.ts");
+  mkBrand("fx-brand", { facebookPage: { enabled: true, pageId: "100000000000101" } });
+  mkBrand("fy-brand", { facebookPage: { enabled: true, pageId: "100000000000101" } });
+  const p = mkPost("fx-brand", { status: "posted", type: "image", mediaUrls: ["https://studio.example.test/files/x.jpg"] });
+  calls = [];
+  const r = await fb.crossPostToPage(p.id);
+  assert.equal(r?.ok, false);
+  assert.match(r?.error ?? "", /also saved for Brand fy-brand/);
+  assert.equal(calls.length, 0, "nothing sent to Facebook");
+  assert.match(db.getPost(p.id)!.fbError ?? "", /Not published/);
+  // a bare Instagram media id from another brand's post can't be reposted to this brand's Page
+  db.updatePost(p.id, (x) => void (x.igMediaId = "ig-media-of-fx"));
+  db.updateBrand("fy-brand", (b) => void (b.facebookPage = { enabled: true, pageId: "100000000000202" }));
+  await assert.rejects(fb.repostToPage("fy-brand", { igMediaId: "ig-media-of-fx" }), /belongs to another brand/);
 });

@@ -97,7 +97,7 @@ db.setSetting("timezone", TZ);
 db.setSetting("publicBaseUrl", "https://studio.example.test");
 const nowIso = new Date().toISOString();
 function mkBrand(id: string): Brand {
-  db.saveBrand({ id, name: `Brand ${id}`, analysisStatus: "done", igConnected: true, igUserId: "1789", createdAt: nowIso, updatedAt: nowIso });
+  db.saveBrand({ id, name: `Brand ${id}`, analysisStatus: "done", igConnected: true, igUserId: `1789${id}` /* one account per brand (account guard) */, createdAt: nowIso, updatedAt: nowIso });
   db.setIgCreds(id, { token: "IGAA_test_token_not_real_123456", expires: new Date(Date.now() + 30 * 86400000).toISOString(), username: id });
   return db.getBrand(id)!;
 }

@@ -15,6 +15,7 @@ import {
 import { heuristicAltText } from "./alttext.ts";
 import { cleanupAfterPublish } from "./cleanup.ts";
 import { crossPostToPage } from "./fbpage.ts";
+import { guardAccount, WrongAccountError } from "./core/account-guard.ts";
 import { blockedReason } from "./company/guard.ts";
 import {
   type IgAuthMode, normalizeMode, graphBase, buildState, fbLoginDialogUrl, fbCodeExchangeUrl, appSecretProof,
@@ -431,7 +432,13 @@ export async function publishPost(postId: string): Promise<Post> {
     if (p0.status === "approved" && !/scheduled time/.test(notApproved)) updatePost(postId, (x) => Object.assign(x, { status: "ready", error: notApproved }));
     throw new IgError(notApproved);
   }
-  const { ctx, igUserId } = creds(p0.brandId);
+  const { ctx, igUserId } = creds(p0.brandId); // the brand comes from the stored post, never from the request
+  try {
+    guardAccount(p0.brandId, "instagram", igUserId, postId);
+  } catch (e) {
+    if (e instanceof WrongAccountError) updatePost(postId, (x) => Object.assign(x, { status: "ready", error: e.message })); // back to Approvals, so the scheduler doesn't try again
+    throw e;
+  }
   updatePost(postId, (x) => {
     x.status = "publishing";
     x.error = undefined;
@@ -485,6 +492,7 @@ export async function publishPost(postId: string): Promise<Post> {
       );
     }
     await waitForContainer(creationId, ctx);
+    guardAccount(getPost(postId)?.brandId ?? "", "instagram", igUserId, postId); // again, right before it goes out
     const pub = await post(`${igUserId}/media_publish`, ctx, { creation_id: creationId });
     let permalink: string | undefined;
     try {
