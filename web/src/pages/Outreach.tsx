@@ -609,7 +609,7 @@ function RewriteBox({ id, versions = [], rewriting, error, refresh }: { id: stri
     try {
       await request("POST", `${API}/${id}/rewrite`, { note });
       setNote("");
-      toast("success", "Rewriting it with your note");
+      toast("success", "Rewriting now");
     } catch (e) {
       fail(e, "That didn't work");
     }
@@ -620,10 +620,10 @@ function RewriteBox({ id, versions = [], rewriting, error, refresh }: { id: stri
   return (
     <div className="space-y-3">
       {rewriting ? (
-        <p className="rounded-xl border border-zinc-200 px-4 py-3 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">Rewriting with your note: <i dir="auto" className="content-text">“{rewriting.note}”</i>. Studio reads their website again and checks the new version. It won't be sent until you send it.</p>
+        <p className="rounded-xl border border-zinc-200 px-4 py-3 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">Rewriting with your note. Nothing goes out until you send it.</p>
       ) : (
         <>
-          <Field label="Tell the writer what to change" hint="In English or Roman Urdu. The email is written again from their website and goes through the same checks. It isn't sent until you send it">
+          <Field label="Tell the writer what to change" hint="In English or Roman Urdu. Studio reads their website again and writes a new email. It gets the same checks and isn't sent until you send it.">
             <Textarea dir="auto" className="content-text min-h-20" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="For example: offer local search, not a new website" aria-label="Tell the writer what to change" />
           </Field>
           <Button loading={busy} disabled={busy || !note.trim()} onClick={go}>Rewrite</Button>
@@ -664,7 +664,7 @@ function Corrections({ list, open }: { list: Correction[]; open: (id: string) =>
   return (
     <section>
       <H2>What you keep correcting</H2>
-      <p className="mt-1 text-sm text-zinc-500">From your rewrite notes. The writer's rules stay as they are unless you change them.</p>
+      <p className="mt-1 text-sm text-zinc-500">From your rewrite notes. The writer's rules only change when you change them.</p>
       <Card className="mt-2 divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
         {list.map((c) => (
           <div key={c.kind} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">

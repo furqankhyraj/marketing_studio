@@ -549,7 +549,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
 // ---------- rewriting with the owner's note (owner, 8 Dec 2026) ----------
 // The owner tells the writer what to change, in their own words. Same website read, same fact check, same wording check.
 // Never sent on its own afterwards: a ready email is held first, and the new version waits for the owner to send, edit or skip it.
-export const REWRITTEN = "Rewritten with your note. Read it, then send, edit or skip it";
+export const REWRITTEN = "Rewritten with your note. Read it, then send, edit or skip it.";
 export function startRewrite(id: string, note: unknown, by: string): Lead {
   const text = typeof note === "string" ? note.replace(/\s+/g, " ").trim() : "";
   if (!text) throw httpErr(400, "Tell the writer what to change");
@@ -557,7 +557,7 @@ export function startRewrite(id: string, note: unknown, by: string): Lead {
   const l = get(id);
   if (l.rewriting) throw httpErr(409, "This email is being rewritten already");
   if (l.follow) throw httpErr(409, "Follow-ups can't be rewritten with a note yet");
-  if (!l.body || !(l.state === "drafted" || (l.state === "new" && l.readyAt))) throw httpErr(409, "Only an email that is waiting or held can be rewritten");
+  if (!l.body || !(l.state === "drafted" || (l.state === "new" && l.readyAt))) throw httpErr(409, "You can only rewrite an email that is waiting or held");
   const at = nowIso();
   const versions = l.versions?.length ? l.versions : [{ at: l.readyAt ?? l.heldAt ?? l.at, by: "Studio", subject: l.subject ?? "", body: l.body }];
   // held while it is rewritten, so the old version can't go out meanwhile
@@ -571,11 +571,11 @@ async function rewrite(id: string, note: string, by: string) {
   try {
     r = await prepare(get(id), true, note);
   } catch (e: any) {
-    error = e instanceof WaitError ? `Studio couldn't rewrite it now: ${e.message}` : `The writer stopped: ${String(e?.message ?? e).slice(0, 200)}`;
+    error = e instanceof WaitError ? `Couldn't rewrite it: ${e.message}` : `Couldn't rewrite it: ${String(e?.message ?? e).slice(0, 200)}`;
   }
   const l = get(id);
   if (!l.rewriting || l.state !== "drafted") return void change(id, { rewriting: undefined }); // sent, skipped or changed meanwhile: the new version isn't used
-  if (!r || "skip" in r) return void change(id, { rewriting: undefined, rewriteError: error ?? `Studio didn't rewrite it: ${r && "skip" in r ? r.skip : "unknown"}` });
+  if (!r || "skip" in r) return void change(id, { rewriting: undefined, rewriteError: error ?? `Couldn't rewrite it: ${r && "skip" in r ? r.skip : "unknown"}` });
   const v: LeadVersion = { at: nowIso(), by, note, subject: r.w.subject ?? "", body: r.w.body ?? "", ...(r.unverified ? { unverified: r.unverified } : {}), ...(r.why ? { why: r.why } : {}) };
   const flag = r.unverified ? `Owner-supplied, not verified on site: “${r.unverified.join(" ")}”` : undefined;
   change(id, { ...r.w, versions: [...(l.versions ?? []), v].slice(-20), rewriting: undefined, edited: true, heldAt: l.heldAt ?? nowIso(), heldWhy: REWRITTEN, warning: [r.why, flag].filter(Boolean).join(". ") || undefined });
