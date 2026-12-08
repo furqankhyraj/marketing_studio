@@ -13,6 +13,7 @@ import zlib from "node:zlib";
 import type { Lead } from "../../../shared/company.ts";
 import { DATA_DIR, nowIso } from "../config.ts";
 import { all, change, put } from "./outreach.ts";
+import * as db from "../db.ts";
 import { say } from "./store.ts";
 import { readSite } from "./lead-site.ts";
 import { DatabaseSync } from "node:sqlite";
@@ -43,13 +44,23 @@ export function isCompany(r: Reg): boolean {
 }
 const sameTown = (a: string, b: string) => !!a.trim() && nameKey(a) === nameKey(b);
 /** The company number their website shows, if any (see companyOnSite). */
-export const numberOnSite = (company: string) => /Company no\. ((?:SC|NI|OC|SO|NC)\d{6}|\d{8})\b/.exec(company)?.[1];
+export const numberOnSite = (company: string) => numbersOnSite(company)[0];
+/** Every register number the one on their website could be: many sites leave out the leading zeros ("5000696" is 05000696), and a
+ * Scottish or Northern Irish one may leave out its SC or NI (9 Dec 2026: 0 of 25 UK leads were confirmed because of this). */
+export function numbersOnSite(company: string): string[] {
+  const m = /Company no\. ((?:SC|NI|OC|SO|NC)\d{6}|\d{5,8})\b/i.exec(company);
+  if (!m) return [];
+  const n = m[1].toUpperCase();
+  if (/^[A-Z]/.test(n)) return [n];
+  const six = n.length <= 6 ? n.padStart(6, "0") : /^00\d{6}$/.test(n) ? n.slice(2) : ""; // "00738707" may be what Studio made of a Scottish "738707"
+  return [n.padStart(8, "0"), ...(six ? ["SC", "NI"].map((p) => p + six) : [])];
+}
 /** The registered name their website shows, like "Sample Optics Ltd", if any. */
 const nameOnSite = (company: string) => (/\b(?:Ltd|Limited|LLP|PLC)\b/i.test(company) && !numberOnSite(company) ? company.replace(/\s*\(on their website\)\s*$/, "") : undefined);
 /** Which register entry is this business, from the entries found for it. Strict: when unsure, there's no match. */
 export function decide(l: Pick<Lead, "name" | "city" | "company">, found: Reg[], site?: string): Reg | undefined {
-  const no = numberOnSite(l.company ?? "");
-  if (no) return found.find((r) => r.no === no && isCompany(r));
+  const nos = numbersOnSite(l.company ?? "");
+  if (nos.length) return found.find((r) => nos.includes(r.no) && isCompany(r));
   const own = nameOnSite(l.company ?? "");
   const same = (key: string) => found.filter((r) => isCompany(r) && nameKey(r.name) === key && key);
   if (own) {
@@ -88,13 +99,14 @@ export const register = {
   dir: path.join(DATA_DIR, "companies-house"),
 };
 async function viaApi(l: Lead, key: string): Promise<Reg[]> {
-  const no = numberOnSite(l.company ?? "");
-  if (no) {
+  const nos = numbersOnSite(l.company ?? "");
+  for (const no of nos) {
     const r = await register.get(`${API}/company/${no}`, key);
-    if (r.status === 404) return [];
+    if (r.status === 404) continue;
     if (r.status !== 200) throw new Error(`Companies House answered ${r.status}`);
     return [{ no: r.json.company_number, name: r.json.company_name ?? "", status: r.json.company_status ?? "", type: r.json.type ?? "", town: r.json.registered_office_address?.locality ?? "" }];
   }
+  if (nos.length) return [];
   const out: Reg[] = [];
   for (const q of [...new Set([nameOnSite(l.company ?? ""), l.name].filter(Boolean) as string[])]) {
     const r = await register.get(`${API}/search/companies?q=${encodeURIComponent(q)}&items_per_page=20&restrictions=active-companies`, key);
@@ -251,8 +263,8 @@ export async function refresh(now = Date.now()): Promise<void> {
 function stored(l: Lead): Reg[] {
   const d = registerDb()!;
   const row = (r: any): Reg => ({ no: r.no, name: r.name, status: r.status, type: r.type, town: r.town, postcode: r.postcode });
-  const no = numberOnSite(l.company ?? "");
-  if (no) return (d.prepare("SELECT * FROM companies WHERE no = ?").all(no) as any[]).map(row);
+  const nos = numbersOnSite(l.company ?? "");
+  if (nos.length) return (d.prepare(`SELECT * FROM companies WHERE no IN (${nos.map(() => "?").join(",")})`).all(...nos) as any[]).map(row);
   const keys = [...new Set([nameKey(l.name), nameKey(nameOnSite(l.company ?? "") ?? "")].filter(Boolean))];
   return keys.flatMap((k) => (d.prepare("SELECT * FROM companies WHERE key = ? LIMIT 50").all(k) as any[]).map(row));
 }
@@ -298,6 +310,15 @@ export function resetHeld(): number {
   return list.length;
 }
 resetHeld();
+/** Once (9 Dec 2026): UK leads refused because the number on their website was read without its leading zeros or SC/NI are checked again. */
+export function recheckNumbers(): number {
+  if (db.getSetting("ukRecheckedNumbers")) return 0;
+  const list = all("new").filter((l) => l.country === "UK" && l.ukCheck?.ok === false && l.ukCheck.why === NOT_COMPANY && /Company no\. (?:\d{5,7}|00\d{6})\b/i.test(l.company ?? ""));
+  for (const l of list) change(l.id, { ukCheck: undefined });
+  db.setSetting("ukRecheckedNumbers", nowIso());
+  return list.length;
+}
+recheckNumbers();
 /** Once: UK leads skipped before 8 Dec 2026 because the register didn't confirm them get written for the owner instead. */
 export function unskip(): number {
   const list = all("new").filter((l) => l.country === "UK" && OLD.has(l.skip ?? ""));

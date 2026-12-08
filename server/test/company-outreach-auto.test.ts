@@ -1411,3 +1411,14 @@ test("several emails are written at once (Settings → Limits), each lead once, 
   db.setSetting("limit:outreach.writeAtOnce", "1");
   void ids;
 });
+
+test("a company number without its leading zeros or its SC is still found on the register", async () => {
+  const U = await import("../src/company/uk-register.ts");
+  assert.deepEqual(U.numbersOnSite("Company no. 5000696"), ["05000696"]);
+  assert.deepEqual(U.numbersOnSite("Company no. 738707"), ["00738707", "SC738707", "NI738707"]);
+  assert.deepEqual(U.numbersOnSite("Company no. 00738707 (on their website)"), ["00738707", "SC738707", "NI738707"]);
+  assert.deepEqual(U.numbersOnSite("Company no. SC123456"), ["SC123456"]);
+  const reg = (no: string) => ({ no, name: "Test Data Optometry Ltd", status: "active", type: "ltd", town: "Aberdeen" });
+  assert.equal(U.decide({ name: "Test Data Optometry", city: "Aberdeen", company: "Company no. 738707" }, [reg("SC738707")])?.no, "SC738707");
+  assert.equal(U.decide({ name: "Test Data Optometry", city: "Frome", company: "Company no. 2180315" }, [reg("02180315")])?.no, "02180315");
+});

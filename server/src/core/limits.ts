@@ -28,7 +28,7 @@ const HOUR = (group: string, key: string, label: string, hint: string, def: numb
 export const LIMITS: LimitDef[] = [
   // outreach: writing and sending
   L("Outreach", "outreach.writePerDay", "Emails written a day", "How many first emails Studio writes and checks each day. It can be higher than the daily send number (Outreach → Sending); the extra emails are booked for the following days.", "emails", 250),
-  L("Outreach", "outreach.writeAtOnce", "Emails written at once", "How many emails Studio writes at the same time. More is faster but uses Claude faster; the budget caps and the server's memory and CPU checks still apply.", "emails", 3),
+  L("Outreach", "outreach.writeAtOnce", "Emails written at once", "How many emails Studio writes at the same time. More is faster but uses Claude faster; the budget caps and the server's memory and CPU checks still apply.", "emails", 3, 1),
   L("Outreach", "outreach.ukManualPerDay", "UK Manual Review written a day", "UK businesses the company register didn't confirm are written for you to send yourself. Studio writes at most this many a day, taking turns with emails it can book; the rest of the day goes to emails it can book.", "emails", 20),
   L("Outreach", "outreach.sendGapSeconds", "Gap between two emails", "Studio waits at least this long between two sends.", "seconds", 30, 1),
   HOUR("Outreach", "outreach.officeStart", "Office hours start", "Emails go out only after this hour in the business's own time zone, Monday to Friday.", 9),
