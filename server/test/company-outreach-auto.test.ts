@@ -1364,3 +1364,17 @@ test("when today's tries are used up, the Writer keeps writing and books the ema
   O.saveOutreach({ dailyLimit: 20, autoLimit: 10 });
   setLimits({ "outreach.writePerDay": null }, "test");
 });
+
+test("at night, emails Studio can book are written first; UK Manual Review takes turns with them, up to its own daily number", async () => {
+  mock.timers.setTime(Date.parse("2027-04-14T01:00:00Z")); // a Wednesday: 2 at night in London, 9 in the evening in Ohio
+  O.saveOutreach({ dailyLimit: 200, autoLimit: 100, auto: true, autoWrite: true });
+  lead("Xerus Eyes", { country: "UK", region: undefined, company: "Xerus Eyes Ltd", ukCheck: { at: new Date().toISOString(), ok: false, why: "Test data" } });
+  lead("Yak Eyes");
+  lead("Zebu Eyes");
+  write();
+  facts();
+  const since = new Date().toISOString();
+  for (let i = 0; i < 3; i++) await go(2);
+  const order = O.all().filter((x) => x.autoAt && x.autoAt >= since).sort((a, b) => a.autoAt!.localeCompare(b.autoAt!)).map((x) => x.forDay?.startsWith("owner:") ? "manual" : "booked");
+  assert.deepEqual(order.slice(0, 3), ["booked", "manual", "booked"], JSON.stringify(order));
+});

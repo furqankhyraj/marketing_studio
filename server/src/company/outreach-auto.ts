@@ -264,11 +264,15 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
     if (t - now < SOON_MS) return { l, day: dayAt(t) }; // a lead whose office is open soon goes first: tomorrow's leads don't take tonight's turns
     later ??= { l, day: dayAt(t) };
   }
-  // the leads only the owner sends to, at most the day's number of them. UK ones the register didn't confirm come before
-  // tomorrow's automatic leads, so the owner has them to read in UK hours; the rest only when nothing else is to write
+  // the leads only the owner sends to come after the ones Studio can book (master, 9 Dec 2026: Manual Review took every turn at night).
+  // UK ones the register didn't confirm take turns with bookable ones up to their own daily number; the rest only when nothing else is to write
   const owner = `owner:${today()}`;
   const mine = triesFor(owner) < writePerDay() ? all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => Number(ukManual(b)) - Number(ukManual(a)) || b.score - a.score)[0] : undefined;
-  if (mine && (ukManual(mine) || !later)) return { l: mine, day: owner };
+  const writtenNow = all().filter((x) => x.autoAt && dayOf(x.autoAt) === today());
+  const manualToday = writtenNow.filter((x) => x.forDay === owner && x.country === "UK").length;
+  const bookableToday = writtenNow.length - writtenNow.filter((x) => x.forDay?.startsWith("owner:")).length;
+  const turnForManual = !!mine && ukManual(mine) && manualToday < lim("outreach.ukManualPerDay") && manualToday < bookableToday; // a bookable one first, then they take turns
+  if (mine && (!later || turnForManual)) return { l: mine, day: owner };
   return later;
 }
 /** Sends the ready email whose time has come. Needs no Claude. */
