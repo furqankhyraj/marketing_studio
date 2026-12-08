@@ -29,6 +29,8 @@ export const LIMITS: LimitDef[] = [
   // outreach: writing and sending
   L("Outreach", "outreach.writePerDay", "Emails written a day", "How many first emails Studio writes and checks each day. It can be higher than the daily send number (Outreach → Sending); the extra emails are booked for the following days.", "emails", 250),
   L("Outreach", "outreach.writeAtOnce", "Emails written at once", "How many emails Studio writes at the same time. More is faster but uses Claude faster; the budget caps and the server's memory and CPU checks still apply.", "emails", 3, 1),
+  L("Outreach", "outreach.sendGoal", "Emails sent a day (goal)", "The Finder, checker and Writer keep going until this many emails are written and booked for the next sending day. What actually goes out still follows the daily send limit in Outreach → Sending, office hours and the UK rule.", "emails", 250),
+  L("Outreach", "outreach.bookAheadDays", "Keep booked ahead (sending days)", "Once today is full, Studio keeps writing and booking emails for this many more sending days. Each day is filled up to the goal or the send limit, whichever is lower. Every booked email is checked again just before it goes out.", "days", 2),
   L("Outreach", "outreach.ukManualPerDay", "UK Manual Review written a day", "UK businesses the company register didn't confirm are written for you to send yourself. Studio writes at most this many a day, taking turns with emails it can book; the rest of the day goes to emails it can book.", "emails", 20),
   L("Outreach", "outreach.sendGapSeconds", "Gap between two emails", "Studio waits at least this long between two sends.", "seconds", 30, 1),
   HOUR("Outreach", "outreach.officeStart", "Office hours start", "Emails go out only after this hour in the business's own time zone, Monday to Friday.", 9),
@@ -43,6 +45,7 @@ export const LIMITS: LimitDef[] = [
   L("Outreach", "outreach.mxTries", "Mail server checks per lead", "How many times Studio checks that a lead's domain can receive email before giving up.", "times", 3, 1),
   L("Outreach", "outreach.mxRetryHours", "Wait between mail server checks", "", "hours", 3),
   // finding leads
+  L("Finder", "finder.refillBelow", "Start finding more leads below", "When fewer leads than this are left to write to, the Finder starts again on its own, even if the day's lead number is already reached. It stops once more than this are left.", "leads", 400),
   L("Finder", "finder.sitesPerLead", "Websites read per lead", "Studio reads this many websites for each lead in the daily target.", "sites", 25, 1),
   L("Finder", "finder.minSitesPerDay", "Minimum websites read a day", "", "sites", 1500),
   L("Finder", "finder.parallel", "Websites read at once", "Each site is still read at a gentle pace. More is faster but uses more memory.", "sites", 6, 1),

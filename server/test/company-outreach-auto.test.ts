@@ -97,6 +97,7 @@ const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
 const on = (x: object = {}) => O.saveOutreach({ auto: true, ...x });
 db.setSetting("timezone", "Asia/Karachi");
+db.setSetting("limit:finder.refillBelow", "0"); // the Finder stops at the day's numbers; its own test refills
 db.setSetting("limit:outreach.writeAtOnce", "1"); // one at a time, so each test sees the emails in order; its own test writes several // the owner's: the same on every machine, the fixer's container too
 write();
 facts();
@@ -1390,6 +1391,35 @@ test("when the owner raises the day's lead number after it was reached, the Find
   await A.research();
   assert.notEqual(A.leadDay().done, true);
   O.saveOutreach({ leadTarget: 1000 });
+});
+
+test("with few leads left to write to, the Finder keeps going past the day's numbers until there are enough", async () => {
+  db.setSetting("companyLeadDay", JSON.stringify({ day: S2.today(), visits: 999_999, found: 5, filled: 0, done: true }));
+  O.saveOutreach({ leadTarget: 5 });
+  await A.research();
+  assert.equal(A.leadDay().done, true); // enough leads left (the refill is off): stays stopped
+  const left = A.leadsLeft(true);
+  db.setSetting("limit:finder.refillBelow", String(left + 1));
+  mock.timers.setTime(Date.now() + 6_000); // past the 5-second cache of the limits
+  await A.research();
+  assert.notEqual(A.leadDay().done, true); // fewer than the threshold: it starts again, though the day's number and websites are used up
+  db.setSetting("limit:finder.refillBelow", "0");
+  mock.timers.setTime(Date.now() + 6_000);
+  O.saveOutreach({ leadTarget: 1000 });
+});
+
+test("the pipeline page shows the day's goal against the send limit and the yield per day", () => {
+  db.setSetting("limit:outreach.sendGoal", "250");
+  O.saveOutreach({ dailyLimit: 100, auto: false });
+  const v = O.leads({});
+  assert.equal(v.goal.goal, 250);
+  assert.equal(v.goal.sendCap, 100); // the page then says to raise it in Sending; Studio doesn't change it
+  const today = v.days.find((d) => d.day === S2.today())!;
+  for (const k of ["found", "usable", "written", "dropped", "booked"] as const) assert.equal(typeof today[k], "number");
+  assert.ok(today.usable <= today.found);
+  assert.ok(today.booked <= today.written);
+  assert.equal(v.goal.ahead[0].day, S2.today());
+  assert.equal(v.goal.ahead.length, 3); // today and 'Keep booked ahead' (2) days after
 });
 
 test("several emails are written at once (Settings → Limits), each lead once, and a lead with nothing to offer is dropped without being read again", async () => {

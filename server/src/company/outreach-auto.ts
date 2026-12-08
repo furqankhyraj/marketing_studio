@@ -6,7 +6,7 @@ import { promises as dnsp } from "node:dns";
 import fs from "node:fs";
 import os from "node:os";
 import { nanoid } from "nanoid";
-import { COACHES, type AgentHealth, type CompanyRun, type Lead, type LeadVersion, type Pitch, type Service } from "../../../shared/company.ts";
+import { COACHES, type AgentHealth, type CompanyRun, type OutreachGoal, type Lead, type LeadVersion, type Pitch, type Service } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
@@ -25,7 +25,7 @@ import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
 import { ANGLES, ebookPitch, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
-import { events, httpErr, paused, say, today, WaitError } from "./store.ts";
+import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes in Settings → Limits
 
@@ -140,8 +140,9 @@ const human = async (w: { subject: string; body: string }, reader: string) => ((
 // 2026: "jb bhi outreach start hoti hai koi naya masla ajata hai"). Same daily number, same checks, same holds.
 const prepUntil = () => lim("outreach.readyByHour"); // the owner hears at this hour their time (13:00, before UK office hours) if today's emails aren't all ready
 const stepMs = () => lim("outreach.sendGapSeconds") * 1000; // send times are at least this far apart: about 2 a minute (owner, 7 Dec 2026)
-const horizonMs = () => lim("outreach.planAheadHours") * 3600_000; // how far ahead send times are planned
-const staleMs = () => lim("outreach.staleDays") * 86400_000; // older than this, an unsent email is written again from their website as it is then
+// how far ahead send times are planned: at least today and 'Keep booked ahead' more sending days (owner, 9 Dec 2026: "booked may hamesha cheezain booked ho advance may")
+const horizonMs = () => Math.max(lim("outreach.planAheadHours") * 3600_000, (lim("outreach.bookAheadDays") + 1) * 86400_000);
+const staleMs = () => Math.max(lim("outreach.staleDays"), lim("outreach.bookAheadDays") + 2) * 86400_000; // older than this, an unsent email is written again from their website as it is then
 let busy = false;
 let wait = 0; // Claude can't be used before then (a usage limit, the budget or errors); sending goes on
 let failed = 0; // leads in a row that Studio couldn't write to or check
@@ -182,8 +183,9 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
 }
 /** The first free send time for this lead: in their office hours, at least 5 minutes from any other, within the day's number. */
 function freeSlot(l: Lead, now: number, b = booked(), before = now + horizonMs(), dayOk: (day: string) => boolean = () => true): number | undefined {
-  const limit = outreachSettings().autoLimit;
-  const gap = spread(limit);
+  const cap = outreachSettings().autoLimit;
+  const gap = spread(cap);
+  const limit = Math.min(cap, lim("outreach.sendGoal") || cap); // a day is full at the goal or the send limit, whichever is lower
   const zones = zonesOf(l);
   const end = Math.min(before, now + horizonMs());
   const STEP_MS = stepMs();
@@ -241,6 +243,36 @@ function parked(l: Lead): boolean {
   if (picksDay !== today() || (picks.get(l.id) ?? 0) < PICKS) return false;
   if (l.warning !== PARKED) change(l.id, { warning: PARKED });
   return true;
+}
+/** Leads still to write to: fine to email, not written, not dropped, not emailed. Below 'Start finding more leads below' the Finder starts again (owner, 9 Dec 2026). */
+let left: { at: number; n: number } | undefined;
+export function leadsLeft(fresh = false): number {
+  if (!fresh && left && Date.now() - left.at < 30_000) return left.n;
+  const done = contacted();
+  const n = all("new").filter((l) => usable.is(l) && !l.readyAt && !businessKeys(l).some((k) => done.has(k))).length;
+  left = { at: Date.now(), n };
+  return n;
+}
+const lowOnLeads = () => leadsLeft() < lim("finder.refillBelow");
+/** Today's sending goal against what is sent and booked, for the pipeline page. */
+export function goal(now = Date.now()): OutreachGoal {
+  const s = outreachSettings();
+  const d = today();
+  const ready = readyLeads().filter((l) => l.sendAt);
+  const sent = autoSentOn(d);
+  const on = (day: string) => ready.filter((l) => dayAt(Date.parse(l.sendAt!)) === day).length;
+  const booked = on(d);
+  const ahead = Array.from({ length: lim("outreach.bookAheadDays") + 1 }, (_, i) => dayAt(now + i * 86400_000)).map((day, i) => ({ day, booked: on(day) + (i ? 0 : sent) }));
+  const g: OutreachGoal = { goal: lim("outreach.sendGoal"), sent, booked, ahead, sendCap: s.auto ? s.autoLimit : s.dailyLimit, leadsLeft: leadsLeft(), refillBelow: lim("finder.refillBelow") };
+  // the Claude budget: at today's cost per written email, how many more it covers
+  const written = all().filter((l) => l.autoAt && dayOf(l.autoAt) === d && (l.readyAt || l.triedAt || l.heldAt || l.sentAt)).length;
+  const spent = spentOn(d);
+  const need = g.goal - sent - booked;
+  if (written >= 5 && spent > 0 && need > 0) {
+    const more = Math.max(0, Math.floor((dailyLimit() - spent) / (spent / written)));
+    if (more < need) g.budgetEmails = sent + booked + more;
+  }
+  return g;
 }
 /** The next lead worth writing now, with the send time it would get. */
 function nextToWrite(now: number): { l: Lead; day: string } | undefined {
@@ -786,13 +818,15 @@ export async function research() {
   if (searching || paused() || workerMode()) return;
   const d = leadDay();
   const target = leadTarget();
-  if (d.done && d.found < target && d.visits < visitCap()) (d.done = false), saveLeadDay(d); // the owner raised the day's number: carry on today
+  if (d.done && ((d.found < target && d.visits < visitCap()) || lowOnLeads())) (d.done = false), saveLeadDay(d); // the owner raised the day's number, or few leads are left to write to: carry on today
   if (d.done || (d.restUntil && Date.now() < d.restUntil) || strained()) return;
   searching = true; // a restart part way through carries on from the day's counts
   const started = Date.now();
   const before = { visits: d.visits, found: d.found, filled: d.filled };
-  const out = () => d.visits >= visitCap() || paused() || Date.now() - started > lim("finder.batchMinutes") * 60_000 || strained();
-  const met = () => d.found >= target;
+  // with few leads left to write to, the day's numbers don't stop it: it keeps finding until there are enough (owner, 9 Dec 2026). The memory and CPU checks still do
+  const capped = () => d.visits >= visitCap() && !lowOnLeads();
+  const out = () => capped() || paused() || Date.now() - started > lim("finder.batchMinutes") * 60_000 || strained();
+  const met = () => d.found >= target && !lowOnLeads();
   try {
     // first the leads we already have, but know too little about
     const known = all("new").filter((l) => !l.readAt && !l.skip && ownDomain(l.website) && (l.country === "UK" || l.country === "US") && (!l.email || (l.country === "UK" && !l.company)));
@@ -855,6 +889,7 @@ export async function research() {
           return keep();
         }
         put({ ...draft, ...(site?.signals ? { signals: site.signals } : {}), at: nowIso() }); // the signals let the Writer drop a lead with nothing to offer before reading it again
+        if (left) left.n++;
         keep(draft.id);
         d.found++;
       });
@@ -863,7 +898,7 @@ export async function research() {
     say(undefined, WHO, `Looking for new leads stopped early: ${String(e?.message ?? e).slice(0, 200)}`, "failed");
   } finally {
     searching = false;
-    if (met() || d.visits >= visitCap()) d.done = true;
+    if (met() || capped()) d.done = true;
     else if (d.visits === before.visits && !strained()) d.restUntil = Date.now() + lim("finder.restMinutes") * 60_000; // nothing new to read just now: the open data is read again later
     saveLeadDay(d);
   }
@@ -969,7 +1004,7 @@ function health(now = Date.now()): AgentHealth[] {
   const finder: AgentHealth = pause ? { agent: "Finder", state: "stopped", line: pause, recent: [], errors: [] }
     : d.done ? { agent: "Finder", state: "waiting", line: found >= target ? `Today's ${target.toLocaleString()} new leads are found. It starts again tomorrow.` : `Read today's ${d.visits.toLocaleString()} websites and stopped for the day, with ${found.toLocaleString()} new leads.`, recent: [], errors: [] }
     : d.restUntil && d.restUntil > now ? { agent: "Finder", state: "waiting", line: `Nothing new to read just now. Looks again at ${clock(d.restUntil)}.`, recent: [], errors: [] }
-    : { agent: "Finder", state: "working", line: `${searching ? "Reading websites now. " : ""}${found.toLocaleString()} new leads today from ${d.visits.toLocaleString()} websites read.`, recent: [], errors: [] };
+    : { agent: "Finder", state: "working", line: `${searching ? "Reading websites now. " : ""}${found.toLocaleString()} new leads today from ${d.visits.toLocaleString()} websites read.${found >= target && lowOnLeads() ? ` Only ${leadsLeft().toLocaleString()} leads are left to write to, which is under ${lim("finder.refillBelow").toLocaleString()}, so it keeps looking.` : ""}`, recent: [], errors: [] };
   finder.recent = recent("Finder");
   finder.errors = failed(/^Looking for (?:new leads|business coaches) stopped early/);
   // Checker
@@ -1001,3 +1036,4 @@ function health(now = Date.now()): AgentHealth[] {
   return [finder, checker, writerH, scheduler];
 }
 pipeline.health = () => health();
+pipeline.goal = goal;

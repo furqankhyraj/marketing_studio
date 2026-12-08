@@ -23,7 +23,7 @@ const STATE: Record<LeadState, { label: string; tone: Tone }> = {
 const STAGE: Record<Stage, string> = { found: "Found", checked: "Checked", written: "Written", booked: "Booked", sent: "Sent", replied: "Replied", held: "Held", dropped: "Dropped" };
 const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written: "violet", booked: "violet", sent: "blue", replied: "green", held: "amber", dropped: "red" };
 const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
-const WHAT: Record<string, string> = { found: "were found as new leads", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
+const WHAT: Record<string, string> = { found: "were found as new leads", usable: "were found that day and are still fine to email", written: "had an email written that day", dropped: "were dropped by the Writer that day", booked: "had an email written and booked that day", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
 const FILTERS = ["q", "state", "country", "trade", "email", "stage", "day", "what", "agent"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
 const H2 = ({ children }: { children: ReactNode }) => <h2 className="mt-8 font-serif text-lg font-semibold">{children}</h2>;
@@ -248,6 +248,7 @@ function Today({ v, show }: { v: OutreachView; show: (f: Record<string, string>)
           {written > 0 && <><Num onClick={() => show({ stage: "written" })} title="Show written emails">{n(written)}</Num> written{v.settings.auto ? " and waiting for a send time" : ", waiting for you"}.</>}
         </p>
       </div>
+      <Goal g={v.goal} meter={meter} />
       <div>
         <div className="text-3xl font-semibold leading-none"><Num onClick={() => show({ day, what: "replies" })} title="Show today's replies">{n(today?.replies ?? 0)}</Num></div>
         <p className="mt-3 max-w-64 text-sm text-zinc-600 dark:text-zinc-400">{today?.replies === 1 ? "reply" : "replies"} today.{v.replies.length ? ` ${v.replies.length} waiting for your answer.` : ""}</p>
@@ -382,10 +383,25 @@ function Board({ cols, open, show }: { cols: BoardColumn[]; open: (id: string) =
   );
 }
 /** The last 7 days; every number opens its leads. */
+function Goal({ g, meter }: { g: OutreachView["goal"]; meter: (x: number, of: number) => ReactNode }) {
+  const have = g.sent + g.booked;
+  return (
+    <div>
+      <div className="text-3xl font-semibold leading-none">{n(have)}<span className="text-base font-normal text-zinc-500"> / {n(g.goal)}</span></div>
+      {meter(have, g.goal)}
+      <p className="max-w-64 text-sm text-zinc-600 dark:text-zinc-400">
+        sent or booked today, out of the {n(g.goal)} goal. {n(g.leadsLeft)} leads left to write to.{g.leadsLeft < g.refillBelow && ` That's under ${n(g.refillBelow)}, so the Finder is looking for more.`}
+      </p>
+      {g.ahead.length > 1 && <p className="mt-1 max-w-64 text-sm text-zinc-600 dark:text-zinc-400">Booked ahead: {g.ahead.map((a, i) => `${i === 0 ? "today" : i === 1 ? "tomorrow" : i === 2 ? "day after" : dayName(a.day)} ${n(a.booked)}`).join(", ")}.</p>}
+      {g.goal > g.sendCap && <p className="mt-1 max-w-64 text-sm text-amber-700 dark:text-amber-400">The goal is {n(g.goal)} but the send limit is {n(g.sendCap)}. Raise the limit in Sending.</p>}
+      {g.budgetEmails !== undefined && <p className="mt-1 max-w-64 text-sm text-amber-700 dark:text-amber-400">Today's Claude budget will run out at about {n(g.budgetEmails)} emails.</p>}
+    </div>
+  );
+}
 function Days({ v, show }: { v: OutreachView; show: (f: Record<string, string>) => void }) {
-  const shown = v.days.filter((d) => d.found || d.sent || d.held || d.replies || d.sales);
+  const shown = v.days.filter((d) => d.found || d.written || d.dropped || d.sent || d.held || d.replies || d.sales);
   const hidden = v.days.length - shown.length;
-  const cols = [["found", "New leads"], ["sent", "Sent"], ["held", "Held for you"], ["replies", "Replies"], ["sales", "Sales"]] as const;
+  const cols = [["found", "New leads"], ["usable", "Still usable"], ["written", "Written"], ["dropped", "Dropped"], ["booked", "Booked"], ["sent", "Sent"], ["held", "Held for you"], ["replies", "Replies"], ["sales", "Sales"]] as const;
   return (
     <section>
       <H2>Last 7 days</H2>
@@ -395,7 +411,7 @@ function Days({ v, show }: { v: OutreachView; show: (f: Record<string, string>) 
           <tbody>{shown.map((d) => <tr key={d.day} className="border-t border-zinc-100 dark:border-zinc-800"><td className="whitespace-nowrap py-1.5 pe-6">{dayName(d.day)}</td>{cols.map(([k]) => <td key={k} className="py-1.5 pe-6">{d[k] ? <Num onClick={() => show({ day: d.day, what: k })} title={`Show the leads that ${WHAT[k]} that day`}>{n(d[k])}</Num> : <span className="text-zinc-400">0</span>}</td>)}</tr>)}</tbody>
         </table>
       </Card>
-      <p className="mt-2 text-sm text-zinc-500">{hidden > 0 && `No activity on the other ${hidden === 1 ? "day" : `${hidden} days`}. `}Leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>
+      <p className="mt-2 text-sm text-zinc-500">{hidden > 0 && `No activity on the other ${hidden === 1 ? "day" : `${hidden} days`}. `}The first five columns: new leads found, how many are still usable, emails written, leads the Writer dropped with nothing to offer, and emails booked for a send time. The other columns are what happened to those emails. Leads come from <a className="underline" href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps Foundation</a> and the businesses' own websites.</p>
     </section>
   );
 }

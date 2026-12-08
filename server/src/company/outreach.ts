@@ -5,7 +5,7 @@
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { AgentHealth, BoardColumn, CompanyRun, Correction, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import type { AgentHealth, BoardColumn, CompanyRun, Correction, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea, SERVICES } from "./outreach-match.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
@@ -251,7 +251,8 @@ export function leads(q: any): OutreachView {
     : what === "sent" ? [l.sentAt, l.first?.sentAt, ...(l.earlier ?? []).map((e) => e.sentAt)].some((x) => x && dayOf(x) === day)
     : what === "held" ? !!l.heldAt && dayOf(l.heldAt) === day
     : what === "replies" ? !!l.reply && dayOf(l.reply.at) === day
-    : what === "sales" ? !!l.sale && dayOf(l.sale.at) === day : true;
+    : what === "sales" ? !!l.sale && dayOf(l.sale.at) === day
+    : what in YIELD ? YIELD[what as keyof typeof YIELD](l, day) : true;
   const match = every.filter(
     (l) =>
       (!q.stage || (q.stage === "sent" ? onDay(l, "sent", today) : l.stage === q.stage)) && (!q.day || onDay(l, String(q.what ?? "found"), String(q.day))) &&
@@ -266,6 +267,7 @@ export function leads(q: any): OutreachView {
   return {
     leads: match.sort((a, b) => (q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
     total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: { ...leadsToday(), found: every.filter((l) => onDay(l, "found", today)).length }, // one definition: leads added today that can be written to
+    goal: pipeline.goal?.() ?? { goal: lim("outreach.sendGoal"), sent: 0, booked: 0, ahead: [], sendCap: 0, leadsLeft: 0, refillBelow: lim("finder.refillBelow") },
     ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
@@ -276,7 +278,7 @@ function forUkManual(every: Lead[]): UkManual[] {
     .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning, versions: l.versions, rewriting: l.rewriting, rewriteError: l.rewriteError }));
 }
 /** Set by outreach-auto.ts: how the Finder, Checker, Writer and Scheduler are doing. */
-export const pipeline: { health?: () => AgentHealth[] } = {};
+export const pipeline: { health?: () => AgentHealth[]; goal?: () => OutreachGoal } = {};
 const BOARD: Stage[] = ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"];
 /** The board, the parts' health and the reply stats, kept for up to 5 seconds while no lead changes: the page asks every 10 seconds (8 Dec 2026). */
 let stats: { key: string; at: number; v: Pick<OutreachView, "board" | "health" | "hooks" | "pitches" | "corrections"> } | undefined;
@@ -341,15 +343,29 @@ function leadsToday(): OutreachView["leadsToday"] {
   } catch {}
   return { found: 0, filled: 0, visits: 0, target };
 }
+const wrote = (l: Lead) => !!(l.readyAt || l.triedAt || l.heldAt || l.sentAt);
+const tookOn = (l: Lead, day: string) => !!l.autoAt && dayOf(l.autoAt) === day;
+/** The day's yield, lead by lead: found → usable → written (or dropped) → booked (owner, 9 Dec 2026). */
+const YIELD = {
+  usable: (l: Lead, day: string) => l.source === "research" && dayOf(l.at) === day && (!l.skip || wrote(l)),
+  written: (l: Lead, day: string) => tookOn(l, day) && wrote(l),
+  dropped: (l: Lead, day: string) => tookOn(l, day) && !!l.skip && !wrote(l),
+  booked: (l: Lead, day: string) => tookOn(l, day) && !l.forDay?.startsWith("owner:") && !!(l.sendAt || l.sentAt || l.triedAt),
+};
 /** What happened on each of the last 7 days. */
 function days(every: Lead[]): OutreachDay[] {
-  const out = new Map(Array.from({ length: 7 }, (_, i) => dayOf(new Date(Date.now() - i * 86400_000).toISOString())).map((day) => [day, { day, found: 0, sent: 0, held: 0, replies: 0, sales: 0 }]));
+  const out = new Map(Array.from({ length: 7 }, (_, i) => dayOf(new Date(Date.now() - i * 86400_000).toISOString())).map((day) => [day, { day, found: 0, usable: 0, written: 0, dropped: 0, booked: 0, sent: 0, held: 0, replies: 0, sales: 0 }]));
   const add = (iso: string | undefined, k: Exclude<keyof OutreachDay, "day">) => {
     const d = iso && out.get(dayOf(iso));
     if (d) d[k]++;
   };
   for (const l of every) {
     if (l.source === "research") add(l.at, "found");
+    for (const k of Object.keys(YIELD) as (keyof typeof YIELD)[]) {
+      const day = k === "usable" ? dayOf(l.at) : l.autoAt && dayOf(l.autoAt);
+      const d = day && out.get(day);
+      if (d && YIELD[k](l, day)) d[k]++;
+    }
     add(l.sentAt, "sent");
     if (l.first?.sentAt !== l.sentAt) add(l.first?.sentAt, "sent");
     add(l.heldAt, "held");

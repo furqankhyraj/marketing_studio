@@ -342,7 +342,27 @@ export interface Ebook {
   readAt?: string;
   check: string[];              // what the last check was unsure about
 }
-export interface OutreachDay { day: string; found: number; sent: number; held: number; replies: number; sales: number }
+/** One day of outreach. found → usable → written → booked is the day's yield: where the leads found turn into emails (owner, 9 Dec 2026). */
+export interface OutreachDay {
+  day: string;
+  found: number;   // new leads the Finder kept
+  usable: number;  // of those, still fine to email (not refused by a check)
+  written: number; // emails the Writer wrote that day
+  dropped: number; // leads the Writer looked at that day and dropped without writing
+  booked: number;  // of the written ones, booked for a send time (or already sent) by Studio
+  sent: number; held: number; replies: number; sales: number;
+}
+/** The day's sending goal against what is booked and sent (Settings → Limits → Emails sent a day). */
+export interface OutreachGoal {
+  goal: number;
+  sent: number;       // sent today
+  booked: number;     // booked to go out later today
+  ahead: { day: string; booked: number }[]; // today (sent too) and the 'Keep booked ahead' days after it
+  sendCap: number;    // today's send limit (Outreach → Sending)
+  leadsLeft: number;  // leads still to write to
+  refillBelow: number;
+  budgetEmails?: number; // about how many emails today's Claude budget still covers, when it won't reach the goal
+}
 /** Automatic emails written ahead of time, and when they go out. */
 export interface OutreachQueue {
   day: string;
@@ -373,6 +393,7 @@ export interface OutreachView {
   days: OutreachDay[];
   usable: number;               // left for automatic sending
   leadsToday: { found: number; filled: number; visits: number; target: number }; // new leads found today, older ones completed, websites read
+  goal: OutreachGoal;
   redo: number;                 // waiting drafts it could write again
   hooks: { hook: Hook; sent: number; replied: number }[]; // replied leaves out those who opted out
   pitches: PitchStat[];         // replies by offer, angle, kind of business and email in the thread (owner, 8 Dec 2026)
