@@ -39,6 +39,7 @@ const A = await import("../src/company/outreach-auto.ts");
 const noMail = new Set<string>(); // made-up domains that take no email
 A.mailDns.takes = async (d) => (noMail.has(d) ? "no" : "yes"); // no DNS in tests
 const S = await import("../src/company/lead-site.ts");
+const { noSignals: noSig } = await import("../src/company/outreach-match.ts");
 const W = await import("../src/company/outreach-write.ts");
 W.rules.oneOpening = false;
 W.rules.followUps = false; // its own test switches follow-ups on
@@ -95,7 +96,8 @@ const write = (x: object = {}) => (api.mail = (p) => (/^You draft|Draft the firs
 const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
 const on = (x: object = {}) => O.saveOutreach({ auto: true, ...x });
-db.setSetting("timezone", "Asia/Karachi"); // the owner's: the same on every machine, the fixer's container too
+db.setSetting("timezone", "Asia/Karachi");
+db.setSetting("limit:outreach.writeAtOnce", "1"); // one at a time, so each test sees the emails in order; its own test writes several // the owner's: the same on every machine, the fixer's container too
 write();
 facts();
 
@@ -1388,4 +1390,24 @@ test("when the owner raises the day's lead number after it was reached, the Find
   await A.research();
   assert.notEqual(A.leadDay().done, true);
   O.saveOutreach({ leadTarget: 1000 });
+});
+
+test("several emails are written at once (Settings → Limits), each lead once, and a lead with nothing to offer is dropped without being read again", async () => {
+  mock.timers.setTime(Date.parse("2027-04-19T15:00:00Z")); // a Monday, 11:00 in Ohio
+  O.saveOutreach({ dailyLimit: 200, autoLimit: 100, auto: true, autoWrite: true });
+  db.setSetting("limit:outreach.writeAtOnce", "3");
+  const ids = ["Agouti Eyes", "Bongo Eyes", "Civet Eyes"].map((n) => lead(n));
+  const dull = lead("Dingo Eyes", { signals: { ...noSig(), pages: 2, instagram: "x", facebook: "x", pixel: true, analytics: "Google Analytics", booking: "Calendly", chat: "Tidio", blog: true, newsletter: "Klaviyo", reviews: "Judge.me", schema: true, description: true, https: true, viewport: true, contactForm: true } });
+  write();
+  facts();
+  const reads = visited.length;
+  await go(2);
+  const done = O.all().filter((x) => x.autoAt && x.autoAt >= new Date(Date.now() - 3 * 60_000).toISOString());
+  assert.ok(done.length >= 3, JSON.stringify(done.map((x) => x.name)));
+  assert.equal(new Set(done.map((x) => x.id)).size, done.length);
+  const d = O.get(dull);
+  if (d.autoAt) assert.match(d.skip ?? "", /Nothing on their website points/); // dropped from what the Finder saw
+  assert.ok(!visited.slice(reads).includes("dingo.example"));
+  db.setSetting("limit:outreach.writeAtOnce", "1");
+  void ids;
 });

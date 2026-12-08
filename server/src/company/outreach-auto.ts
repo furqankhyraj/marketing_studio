@@ -145,7 +145,8 @@ const staleMs = () => lim("outreach.staleDays") * 86400_000; // older than this,
 let busy = false;
 let wait = 0; // Claude can't be used before then (a usage limit, the budget or errors); sending goes on
 let failed = 0; // leads in a row that Studio couldn't write to or check
-let drafting: string | undefined; // the lead being written now
+let drafting: string | undefined; // the lead started last of those being written now
+const writing = new Set<string>(); // every lead being written now: "Emails written at once" in Settings → Limits
 let step = ""; // what writing it is doing now, so a stall shows where it is
 let idle: { at: string; why: string } | undefined; // why nothing was written at the last minute's turn
 const at = (what: string) => void (step = what);
@@ -270,7 +271,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const mine = triesFor(owner) < writePerDay() ? all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => Number(ukManual(b)) - Number(ukManual(a)) || b.score - a.score)[0] : undefined;
   const writtenNow = all().filter((x) => x.autoAt && dayOf(x.autoAt) === today());
   const manualToday = writtenNow.filter((x) => x.forDay === owner && x.country === "UK").length;
-  const bookableToday = writtenNow.length - writtenNow.filter((x) => x.forDay?.startsWith("owner:")).length;
+  const bookableToday = writtenNow.filter((x) => !x.forDay?.startsWith("owner:") && (x.readyAt || x.triedAt)).length; // written ones only: a lead dropped before writing doesn't earn Manual Review a turn
   const turnForManual = !!mine && ukManual(mine) && manualToday < lim("outreach.ukManualPerDay") && manualToday < bookableToday; // a bookable one first, then they take turns
   if (mine && (!later || turnForManual)) return { l: mine, day: owner };
   return later;
@@ -318,14 +319,22 @@ export async function autoNext(now = Date.now()) {
     // with sending off, written emails wait for the owner: no more than a day's writing piles up
     if (!s.auto && readyLeads().filter((l) => !l.sendAt).length >= writePerDay()) return rest("Enough written emails are waiting for you or for sending to be switched on");
     if (writtenToday() >= writePerDay()) return rest(`Today's limit of ${writePerDay()} emails is reached (Settings → Limits). Writing starts again tomorrow.`);
-    const next = nextToWrite(now);
-    if (!next) return rest("No lead can be written for a free send time now");
-    idle = undefined;
-    if (picksDay !== today()) (picks.clear(), (picksDay = today()));
-    picks.set(next.l.id, (picks.get(next.l.id) ?? 0) + 1);
-    await attempt(next.l, () => write(next.l, next.day), now);
-    const done = get(next.l.id); // what the last turn did, so the Writer's line never just says "nothing to write" while it works
-    if (!drafting || drafting === next.l.id) rest(done.readyAt ? `Wrote ${done.name}'s email. Picking the next lead` : done.skip ? `Skipped ${done.name}: ${done.skip.replace(/[.]$/, "")}` : done.state === "drafted" ? `Held ${done.name}'s email for you` : `Tried ${done.name}. Picking the next lead`);
+    // several at once (master, 9 Dec 2026): each is picked after the one before has taken its turn, so no lead is written twice
+    const jobs: Promise<void>[] = [];
+    for (let i = 0; i < Math.max(1, lim("outreach.writeAtOnce")) && writtenToday() < writePerDay(); i++) {
+      const next = nextToWrite(now);
+      if (!next) break;
+      idle = undefined;
+      if (picksDay !== today()) (picks.clear(), (picksDay = today()));
+      picks.set(next.l.id, (picks.get(next.l.id) ?? 0) + 1);
+      jobs.push(attempt(next.l, () => write(next.l, next.day), now).then(() => {
+        const done = get(next.l.id); // what the last turn did, so the Writer's line never just says "nothing to write" while it works
+        if (!writing.size) rest(done.readyAt ? `Wrote ${done.name}'s email. Picking the next lead` : done.skip ? `Skipped ${done.name}: ${done.skip.replace(/[.]$/, "")}` : done.state === "drafted" ? `Held ${done.name}'s email for you` : `Tried ${done.name}. Picking the next lead`);
+      }));
+      if (now < wait) break; // the first one met a usage limit or the budget
+    }
+    if (!jobs.length) return rest("No lead can be written for a free send time now");
+    await Promise.all(jobs);
     await autoSend(Date.now());
   } finally {
     busy = false;
@@ -333,6 +342,7 @@ export async function autoNext(now = Date.now()) {
 }
 async function attempt(l: Lead, run: () => Promise<void>, now: number) {
   drafting = l.id;
+  writing.add(l.id);
   gaveUp.delete(l.id);
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -360,7 +370,8 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     void alertOwner("Automatic outreach isn't working", `Studio couldn't write or check an email for the last 3 leads, so nothing was sent to them. It keeps trying with other leads.\n\nThe last error: ${why}`);
   } finally {
     clearTimeout(timer);
-    drafting = undefined;
+    writing.delete(l.id);
+    drafting = [...writing].at(-1);
     step = "";
   }
 }
@@ -662,6 +673,8 @@ export async function mxTick(now = Date.now()) {
 }
 async function write(l: Lead, day: string) {
   change(l.id, { autoAt: nowIso(), forDay: day, warning: undefined });
+  // nothing to offer by what the Finder already saw: dropped at once, without the mailbox, Claude or another read of their website (master, 9 Dec 2026)
+  if (l.signals?.pages && !bookIdea(l) && !l.signals.hiring && !match(l, l.signals, l.signals.chat)) return void change(l.id, { skip: NO_GAP });
   const domain = mailDomain(l.email);
   at("looking in the mailbox for earlier email with them");
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
@@ -841,7 +854,7 @@ export async function research() {
           why = met() ? "Read after today's lead target was reached" : draft.email ? "Its email address failed a check" : "No email on their own website";
           return keep();
         }
-        put({ ...draft, at: nowIso() });
+        put({ ...draft, ...(site?.signals ? { signals: site.signals } : {}), at: nowIso() }); // the signals let the Writer drop a lead with nothing to offer before reading it again
         keep(draft.id);
         d.found++;
       });
@@ -966,11 +979,12 @@ function health(now = Date.now()): AgentHealth[] {
   // Writer
   const w = offWrite();
   const busyOn = drafting ? get(drafting) : undefined;
+  const others = [...writing].filter((id) => id !== drafting).length;
   const lastFail = leads.filter((l) => l.autoAt && Date.parse(l.autoAt) > day && /^Couldn't write or check/.test(l.warning ?? "")).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!)).slice(0, 5);
   const writerH: AgentHealth = {
     agent: "Writer",
     state: w ? (/switched off|paused/.test(w) ? "stopped" : "waiting") : busyOn ? "working" : "waiting",
-    line: w ? `${w}.` : busyOn ? `On ${busyOn.name}${step ? `, ${step} now` : ""}.` : lastWait && lastWait.until > now ? `Waiting until ${clock(lastWait.until)}: ${plainWait(lastWait.why)}.` : `${idle?.why ?? "Nothing to write just now"}.`,
+    line: w ? `${w}.` : busyOn ? `On ${busyOn.name}${step ? `, ${step} now` : ""}${others ? `, and ${others} more at the same time` : ""}.` : lastWait && lastWait.until > now ? `Waiting until ${clock(lastWait.until)}: ${plainWait(lastWait.why)}.` : `${idle?.why ?? "Nothing to write just now"}.`,
     recent: recent("Writer"),
     errors: [...lastFail.map((l) => ({ at: l.autoAt!, text: l.warning!, id: l.id, name: l.name })), ...failed(/^Automatic emails keep failing/)].slice(0, 5),
   };
