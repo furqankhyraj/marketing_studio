@@ -17,7 +17,7 @@ import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
 import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, localPathForUrl, nowIso } from "./config.ts";
 import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
-import { moveOwnerTokens, registerUserSettingsRoutes } from "./core/user-settings.ts";
+import { registerUserSettingsRoutes, saveOwnerSecret } from "./core/user-settings.ts";
 import { registerLimitRoutes } from "./core/limits.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
@@ -114,8 +114,8 @@ app.patch("/api/settings", (req, res) => {
   if (typeof b.claudeOauthToken === "string") b.claudeOauthToken = b.claudeOauthToken.replace(/\s+/g, ""); // terminals wrap the long token across lines
   if (typeof b.claudeOauthToken === "string" && b.claudeOauthToken && !/^sk-ant-oat\d*-[A-Za-z0-9_-]{20,}$/.test(b.claudeOauthToken)) throw bad("That doesn't look like a Claude Code token (it starts with sk-ant-oat01-). Run `claude setup-token` to get one.");
   if (b.llmProvider !== undefined && !["auto", "api", "subscription"].includes(b.llmProvider)) throw bad("llmProvider must be auto, api or subscription");
+  for (const k of ["anthropicApiKey", "claudeOauthToken"] as const) if (typeof b[k] === "string" && saveOwnerSecret(k, b[k].trim())) delete b[k]; // hosted: sealed as the owner's, used for everything
   for (const k of ["anthropicApiKey", "igAppSecret", "fbAppSecret", "pexelsApiKey", "pixabayApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
-  if (typeof b.claudeOauthToken === "string" || typeof b.anthropicApiKey === "string") moveOwnerTokens(false); // the owner's own copy can't shadow the new one
   if (typeof b.cloudUrl === "string") {
     const u = b.cloudUrl.trim().replace(/\/+$/, "");
     if (u && !/^https?:\/\//.test(u)) throw bad("cloudUrl must start with https://");

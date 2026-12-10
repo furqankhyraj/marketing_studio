@@ -92,9 +92,14 @@ const companyStore = new AsyncLocalStorage<boolean>();
  *  the company settings page. */
 export const companyView = <T>(fn: () => T): T => companyStore.run(true, fn);
 const mineOr = (key: string): string | undefined => (companyStore.getStore() ? undefined : userValue(key)) || getSetting(key) || undefined;
+/** The Studio owner's Claude token or API key, kept sealed with their settings, is the company's too: one token for everything
+ *  (owner, 10 Dec 2026). Set by core/user-settings.ts. */
+let ownerValue: UserValue = () => undefined;
+export const setOwnerValueResolver = (fn: UserValue) => void (ownerValue = fn);
+const sharedOr = (key: string): string | undefined => (companyStore.getStore() ? undefined : userValue(key)) || ownerValue(key) || getSetting(key) || undefined;
 
 export function anthropicKey(): string | undefined {
-  return mineOr("anthropicApiKey") || process.env.ANTHROPIC_API_KEY || undefined;
+  return sharedOr("anthropicApiKey") || process.env.ANTHROPIC_API_KEY || undefined;
 }
 export const secrets = {
   igAppSecret: () => getSetting("igAppSecret") || process.env.IG_APP_SECRET || undefined,
@@ -103,7 +108,7 @@ export const secrets = {
   pixabay: () => mineOr("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
   etsy: () => mineOr("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
   apify: () => mineOr("apifyToken") || process.env.APIFY_TOKEN || undefined,
-  claudeOauth: () => mineOr("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
+  claudeOauth: () => sharedOr("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
 };
 /** The owner's time zone. Read often (every date Studio works out), so it is kept until the setting changes. */
 let tz: string | undefined;

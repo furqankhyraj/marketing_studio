@@ -12,7 +12,6 @@ for (const k of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "PEXELS_API_KEY
 
 const db = await import("../src/db.ts");
 const U = await import("../src/core/user-settings.ts");
-const vault = await import("../src/vault.ts");
 const express = (await import("express")).default;
 
 // fake values made up for this test, shaped like the real thing
@@ -89,21 +88,21 @@ test("a brand's background job uses that brand owner's token; old brands without
   });
 });
 
-test("the Studio owner has one token for everything: saved as theirs, it is the company's, and an older own copy moves over once", () => {
+test("the Studio owner has one token for everything: kept sealed as theirs, it is also the company's", () => {
   U.updateFor(OWNER.id, { claudeOauthToken: TOKEN_B });
-  assert.equal(db.getSetting("claudeOauthToken"), TOKEN_B);
-  assert.equal(db.db.prepare("SELECT 1 FROM user_settings WHERE user_id = ? AND key = 'claudeOauthToken'").get(OWNER.id), undefined);
-  assert.deepEqual(U.viewFor(OWNER.id).claudeOauthToken, { set: true, last4: "TSTB" });
+  assert.equal(db.getSetting("claudeOauthToken"), COMPANY); // nothing new in plain settings
   assert.equal(db.outsideUser(() => db.companyView(() => db.secrets.claudeOauth())), TOKEN_B); // Outreach and the agent team
-  // a copy saved as the owner's own before this change
-  const { seal } = vault;
-  db.db.prepare("INSERT INTO user_settings(user_id, key, value, updated_at) VALUES(?, 'claudeOauthToken', ?, ?)").run(OWNER.id, seal(TOKEN_A), at);
-  db.setSetting("claudeOauthToken", COMPANY);
-  U.moveOwnerTokens();
-  assert.equal(db.getSetting("claudeOauthToken"), TOKEN_A);
-  assert.equal(db.db.prepare("SELECT 1 FROM user_settings WHERE user_id = ? AND key = 'claudeOauthToken'").get(OWNER.id), undefined);
+  assert.equal(U.asBrandOwner(undefined, () => db.secrets.claudeOauth()), TOKEN_B);
+  db.userStore.run(MEMBER, () => assert.equal(db.secrets.claudeOauth(), TOKEN_A)); // a member's own still comes first
+  // Settings → Studio → AI saves the owner's sealed copy, not plain text
+  assert.equal(U.saveOwnerSecret("claudeOauthToken", TOKEN_A), true);
+  assert.equal(db.getSetting("claudeOauthToken"), COMPANY);
+  assert.equal(db.companyView(() => db.secrets.claudeOauth()), TOKEN_A);
+  const raw = db.db.prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'claudeOauthToken'").get(OWNER.id) as { value: string };
+  assert.ok(!raw.value.includes("TSTA"));
   assert.ok(!logged.some((l) => l.includes("TSTA") || l.includes("TSTB")));
-  db.setSetting("claudeOauthToken", COMPANY);
+  U.updateFor(OWNER.id, { claudeOauthToken: "" });
+  assert.equal(db.companyView(() => db.secrets.claudeOauth()), COMPANY);
 });
 
 test("only the dashboard can change personal settings, and bad input is refused without echoing it", async () => {
