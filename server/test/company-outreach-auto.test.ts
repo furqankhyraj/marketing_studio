@@ -861,6 +861,11 @@ test("UK leads are checked on Companies House's free bulk file when there's no A
   mock.timers.tick(4 * 3600_000);
   await U.refresh();
   assert.equal(fetched.filter((u) => u.endsWith(".zip")).length, 1);
+  // a stored file under a week old isn't replaced, though Companies House puts out a new one most days: the download page isn't even read
+  const pages = fetched.length;
+  mock.timers.setTime(Date.parse("2027-01-04T12:00:00Z"));
+  await U.refresh();
+  assert.equal(fetched.length, pages);
   // a lookup that fails (their website can't be read) is tried again later, and skipped after 3 tries
   const late = uk("Quill Eyes");
   sites["quill.example"] = 500;

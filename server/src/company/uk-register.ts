@@ -15,6 +15,7 @@ import { DATA_DIR, nowIso } from "../config.ts";
 import { all, change, put } from "./outreach.ts";
 import * as db from "../db.ts";
 import { say } from "./store.ts";
+import { limit as lim } from "../core/limits.ts";
 import { readSite } from "./lead-site.ts";
 import { DatabaseSync } from "node:sqlite";
 
@@ -230,8 +231,12 @@ export const ENOUGH = { companies: 1_000_000 };
 /** Looks for a newer bulk file once a day; downloads it, reads it into a new database and swaps that in. */
 export async function refresh(now = Date.now()): Promise<void> {
   if (refreshing || now < nextLook) return;
-  refreshing = true;
   nextLook = now + 86400_000;
+  // Companies House now puts out a file most days, and each import takes the server about 11 minutes at half its CPU (10 Dec 2026).
+  // The stored one is kept until it is 'UK register: get a newer file after' days old; the API check covers companies newer than that
+  const day = /(\d{4}-\d{2}-\d{2})\.zip$/.exec(storedFile() ?? "")?.[1];
+  if (day && now - Date.parse(`${day}T12:00:00Z`) < lim("outreach.ukRegisterDays") * 86400_000) return;
+  refreshing = true;
   const zip = path.join(register.dir, "download.zip");
   const next = path.join(register.dir, "register.next.sqlite");
   try {
