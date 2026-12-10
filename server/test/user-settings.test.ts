@@ -12,6 +12,7 @@ for (const k of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "PEXELS_API_KEY
 
 const db = await import("../src/db.ts");
 const U = await import("../src/core/user-settings.ts");
+const vault = await import("../src/vault.ts");
 const express = (await import("express")).default;
 
 // fake values made up for this test, shaped like the real thing
@@ -84,11 +85,25 @@ test("each person gets their own token and defaults; anyone without one gets the
 test("a brand's background job uses that brand owner's token; old brands without an owner use the Studio owner's", () => {
   db.outsideUser(() => {
     assert.equal(U.asBrandOwner("b-member", () => db.secrets.claudeOauth()), TOKEN_A);
-    U.updateFor(OWNER.id, { claudeOauthToken: TOKEN_B });
-    assert.equal(U.asBrandOwner("b-legacy", () => db.secrets.claudeOauth()), TOKEN_B);
-    assert.equal(U.asBrandOwner(undefined, () => db.secrets.claudeOauth()), COMPANY);
-    U.updateFor(OWNER.id, { claudeOauthToken: "" });
+    assert.equal(U.asBrandOwner("b-legacy", () => db.secrets.claudeOauth()), COMPANY);
   });
+});
+
+test("the Studio owner has one token for everything: saved as theirs, it is the company's, and an older own copy moves over once", () => {
+  U.updateFor(OWNER.id, { claudeOauthToken: TOKEN_B });
+  assert.equal(db.getSetting("claudeOauthToken"), TOKEN_B);
+  assert.equal(db.db.prepare("SELECT 1 FROM user_settings WHERE user_id = ? AND key = 'claudeOauthToken'").get(OWNER.id), undefined);
+  assert.deepEqual(U.viewFor(OWNER.id).claudeOauthToken, { set: true, last4: "TSTB" });
+  assert.equal(db.outsideUser(() => db.companyView(() => db.secrets.claudeOauth())), TOKEN_B); // Outreach and the agent team
+  // a copy saved as the owner's own before this change
+  const { seal } = vault;
+  db.db.prepare("INSERT INTO user_settings(user_id, key, value, updated_at) VALUES(?, 'claudeOauthToken', ?, ?)").run(OWNER.id, seal(TOKEN_A), at);
+  db.setSetting("claudeOauthToken", COMPANY);
+  U.moveOwnerTokens();
+  assert.equal(db.getSetting("claudeOauthToken"), TOKEN_A);
+  assert.equal(db.db.prepare("SELECT 1 FROM user_settings WHERE user_id = ? AND key = 'claudeOauthToken'").get(OWNER.id), undefined);
+  assert.ok(!logged.some((l) => l.includes("TSTA") || l.includes("TSTB")));
+  db.setSetting("claudeOauthToken", COMPANY);
 });
 
 test("only the dashboard can change personal settings, and bad input is refused without echoing it", async () => {

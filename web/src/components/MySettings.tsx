@@ -81,8 +81,14 @@ export function MySettings() {
       </p>
       <div className="grid gap-6 lg:grid-cols-2">
         <Section icon={<Bot className="size-5" />} title="Claude account" desc="Studio writes your captions, scripts and replies with this. Your brands' daily jobs use it too.">
-          {secret("claudeOauthToken", "Claude subscription token (Pro/Max)", "sk-ant-oat01-…", <>Run <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono dark:bg-zinc-800">claude setup-token</code> in a terminal, sign in, and paste what it prints.</>)}
-          {secret("anthropicApiKey", "Anthropic API key (pay as you go)", "sk-ant-…")}
+          {me && isOwner(me) ? (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">Your Claude token goes in one place, Settings → Studio → AI. Studio uses it for everything.</p>
+          ) : (
+            <>
+              {secret("claudeOauthToken", "Claude subscription token (Pro/Max)", "sk-ant-oat01-…", <>Run <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono dark:bg-zinc-800">claude setup-token</code> in a terminal, sign in, and paste what it prints.</>)}
+              {secret("anthropicApiKey", "Anthropic API key (pay as you go)", "sk-ant-…")}
+            </>
+          )}
           <Field label="Use">
             <Select value={p.llmProvider} onChange={(e) => setP({ ...p, llmProvider: e.target.value })}>
               <option value="">Automatic: subscription if set, otherwise API key</option>

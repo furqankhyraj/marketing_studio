@@ -14,6 +14,7 @@ interface ClaudeStatus {
   detail?: string;
   remaining?: { requests?: number; tokens?: number };
   lastTestAt?: string;
+  hint?: string;
   configured: boolean;
 }
 
@@ -122,6 +123,12 @@ export function ClaudeStatusBadge() {
               <>
                 <dt className="text-zinc-500">Details</dt>
                 <dd className="break-words">{s.detail}</dd>
+              </>
+            )}
+            {s.hint && (
+              <>
+                <dt className="text-zinc-500">What to do</dt>
+                <dd className="break-words font-medium">{s.hint}</dd>
               </>
             )}
           </dl>

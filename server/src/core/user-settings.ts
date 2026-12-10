@@ -66,6 +66,21 @@ export function userValue(userId: string, key: string): string | undefined {
     return undefined;
   }
 }
+// The owner has one Claude token (and one API key) for everything: Outreach, the agent team, their brands and the status
+// test. Saved as theirs, it is the company's (owner, 10 Dec 2026: "there are no different claude session token").
+const SHARED = ["claudeOauthToken", "anthropicApiKey"] as const;
+const isShared = (userId: string, k: string) => (SHARED as readonly string[]).includes(k) && userId === db.getSetting("ownerUserId");
+/** Once: a token the owner saved as their own before this moves to the company setting, and their own copy goes. The value isn't logged. */
+export function moveOwnerTokens(copy = true) {
+  const owner = db.getSetting("ownerUserId");
+  if (!owner) return;
+  for (const k of SHARED) {
+    const v = copy ? userValue(owner, k) : undefined; // after the company value was just saved, the old copy only goes
+    if (v) db.setSetting(k, v);
+    if (readRaw(owner, k) !== undefined) db.db.prepare("DELETE FROM user_settings WHERE user_id = ? AND key = ?").run(owner, k);
+  }
+}
+moveOwnerTokens();
 db.setUserValueResolver((key) => {
   if (!isSecret(key) && !isPlain(key)) return undefined;
   const u = actingUserId();
@@ -81,7 +96,7 @@ export type UserSettingsView = Record<SecretKey, SecretView> & Partial<Record<Pl
 export function viewFor(userId: string): UserSettingsView {
   const out: Record<string, unknown> = {};
   for (const k of SECRET_KEYS) {
-    const v = userValue(userId, k);
+    const v = isShared(userId, k) ? db.getSetting(k) || undefined : userValue(userId, k);
     out[k] = v ? { set: true, last4: v.slice(-4) } : { set: false };
   }
   for (const k of PLAIN_KEYS) {
@@ -102,7 +117,10 @@ export function updateFor(userId: string, patch: Record<string, unknown>): UserS
       const v = k === "claudeOauthToken" ? raw.replace(/\s+/g, "") : raw.trim(); // terminals wrap the long token across lines
       if (v && k === "claudeOauthToken" && !TOKEN.test(v)) throw httpErr(400, "That doesn't look like a Claude Code token (it starts with sk-ant-oat01-). Run `claude setup-token` to get one.");
       if (v.length > 4000) throw httpErr(400, `${k} is too long`);
-      writes.push([k, v ? seal(v) : undefined]);
+      if (isShared(userId, k)) {
+        db.setSetting(k, v); // the company's: one token for everything
+        writes.push([k, undefined]);
+      } else writes.push([k, v ? seal(v) : undefined]);
     } else if (isPlain(k)) {
       let v = raw === null ? "" : String(raw).trim();
       if (k === "llmProvider" && v && !["auto", "api", "subscription"].includes(v)) throw httpErr(400, "llmProvider must be auto, api or subscription");

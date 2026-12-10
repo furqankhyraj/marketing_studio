@@ -17,7 +17,7 @@ import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
 import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, localPathForUrl, nowIso } from "./config.ts";
 import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
-import { registerUserSettingsRoutes } from "./core/user-settings.ts";
+import { moveOwnerTokens, registerUserSettingsRoutes } from "./core/user-settings.ts";
 import { registerLimitRoutes } from "./core/limits.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
@@ -87,10 +87,14 @@ app.get("/api/health", (req, res) => {
 
 // Studio's own Claude: OK, limited (with the reset time when Claude said it) or an error, from real calls; the owner can
 // run one tiny real call to check (at most once a minute; owner only, see accounts.ts OWNER_ONLY).
-app.get("/api/claude-status", (_req, res) => res.json({ ...claudeStatus(), configured: !!llmMode() }));
+// Both read the company's Claude, the one Outreach and the agent team use: a person's own token (Settings → Claude account)
+// made the test pass while the company token was revoked and the agents kept failing (10 Dec 2026)
+const companyClaude = () => db.companyView(() => ({ ...claudeStatus(), configured: !!llmMode() }));
+app.get("/api/claude-status", (_req, res) => res.json(companyClaude()));
 app.post("/api/claude-status/test", async (_req, res, next) => {
   try {
-    res.json({ ...(await testClaude(llmMode())), configured: !!llmMode() });
+    await db.companyView(() => testClaude(llmMode()));
+    res.json(companyClaude());
   } catch (e) {
     next(e);
   }
@@ -111,6 +115,7 @@ app.patch("/api/settings", (req, res) => {
   if (typeof b.claudeOauthToken === "string" && b.claudeOauthToken && !/^sk-ant-oat\d*-[A-Za-z0-9_-]{20,}$/.test(b.claudeOauthToken)) throw bad("That doesn't look like a Claude Code token (it starts with sk-ant-oat01-). Run `claude setup-token` to get one.");
   if (b.llmProvider !== undefined && !["auto", "api", "subscription"].includes(b.llmProvider)) throw bad("llmProvider must be auto, api or subscription");
   for (const k of ["anthropicApiKey", "igAppSecret", "fbAppSecret", "pexelsApiKey", "pixabayApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
+  if (typeof b.claudeOauthToken === "string" || typeof b.anthropicApiKey === "string") moveOwnerTokens(false); // the owner's own copy can't shadow the new one
   if (typeof b.cloudUrl === "string") {
     const u = b.cloudUrl.trim().replace(/\/+$/, "");
     if (u && !/^https?:\/\//.test(u)) throw bad("cloudUrl must start with https://");

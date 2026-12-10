@@ -62,3 +62,18 @@ test("Test now: needs a token or key, then runs at most once a minute", async ()
   assert.ok(s.lastTestAt);
   await assert.rejects(S.testClaude("subscription"), (e: any) => e.status === 429 && /less than a minute ago/.test(e.message));
 });
+
+test("a refused token says where the agents' token is; the status reads the company token, not a person's own", () => {
+  S.noteClaudeError("Failed to authenticate. API Error: 401 OAuth token revoked", "call", "subscription");
+  const s = S.claudeStatus();
+  assert.equal(s.state, "error");
+  assert.match(s.hint ?? "", /Settings → Studio → AI/);
+  S.noteClaudeError("Something else went wrong", "call", "subscription");
+  assert.equal(S.claudeStatus().hint, undefined); // only for a refused token
+  db.setSetting("claudeOauthToken", "test-company-value");
+  db.setUserValueResolver((k) => (k === "claudeOauthToken" ? "test-personal-value" : undefined));
+  assert.equal(db.secrets.claudeOauth(), "test-personal-value"); // a request by someone with their own token
+  assert.equal(db.companyView(() => db.secrets.claudeOauth()), "test-company-value"); // what Outreach, the agent team and the status test use
+  db.setUserValueResolver(() => undefined);
+  db.setSetting("claudeOauthToken", "");
+});

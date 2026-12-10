@@ -18,7 +18,10 @@ export interface ClaudeStatus {
   detail?: string; // Claude's own words, shortened
   remaining?: { requests?: number; tokens?: number }; // from API rate-limit headers, when there are any
   lastTestAt?: string;
+  hint?: string; // what to do, when Claude refused the token
 }
+/** Claude refused the token itself (revoked, expired or wrong), not a limit or an outage. */
+export const tokenRefused = (said = "") => /OAuth token (?:revoked|has expired)|Failed to authenticate|invalid x-api-key|authentication_error|Invalid bearer token/i.test(said);
 
 const KEY = "claudeStatus";
 const read = (): ClaudeStatus | undefined => {
@@ -55,6 +58,8 @@ export function claudeStatus(): ClaudeStatus {
     if (l?.hitAt && (!s.checkedAt || Date.parse(l.hitAt) > Date.parse(s.checkedAt)))
       s = { ...s, state: "limited", checkedAt: l.hitAt, how: "call", resetAt: l.until, detail: "Your Claude subscription has reached its usage limit", remaining: undefined };
   } catch {}
+  if (s.state === "error" && tokenRefused(s.detail))
+    s = { ...s, hint: s.mode === "api" ? "Claude refused the API key. Put a working key in Settings → Studio → AI." : "Claude refused the subscription token. Run claude setup-token and paste the new token in Settings → Studio → AI." };
   return s;
 }
 
