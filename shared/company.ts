@@ -411,7 +411,7 @@ export interface OutreachView {
 }
 /** A column of the board. "sent" counts today's only; the rest count every lead in that stage now. */
 export interface BoardColumn { stage: Stage; n: number; top: { id: string; name: string; place: string; at?: string; note?: string }[] }
-export interface AgentHealth { agent: "Finder" | "Checker" | "Writer" | "Scheduler"; state: "working" | "waiting" | "stopped"; line: string; recent: { id: string; name: string; stage: Stage; why?: string; at: string }[]; errors: { at: string; text: string; id?: string; name?: string }[] }
+export interface AgentHealth { agent: "Finder" | "Checker" | "Writer" | "Scheduler"; state: "working" | "waiting" | "stopped"; line: string; recent: { id: string; name: string; stage: Stage; why?: string; at: string }[]; errors: { at: string; text: string; id?: string; name?: string }[]; retry?: boolean /* the Writer offers "Try again now" */ }
 /** A card in "UK Manual Review and Send". */
 export interface UkManual { id: string; name: string; email: string; website: string; why: string; subject: string; body: string; text: string; contentHash: string; state: LeadState; warning?: string; versions?: LeadVersion[]; rewriting?: Lead["rewriting"]; rewriteError?: string }
 export interface MailSettings {

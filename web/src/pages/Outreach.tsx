@@ -109,7 +109,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
       {v.settings.stopped && !v.settings.auto && <Note>Automatic sending stopped ({v.settings.stopped}).</Note>}
       {!!total && <Today v={v} show={show} />}
-      {!!v.health.length && <Health list={v.health} open={open} show={show} />}
+      {!!v.health.length && <Health list={v.health} open={open} show={show} busy={busy === "retry"} retry={() => act("retry", async () => ((r) => (r.leads ? `Retrying ${r.leads === 1 ? "1 lead" : `${r.leads} leads`} that failed today` : "Retrying now"))(await request<{ leads: number }>("POST", `${API}/retry`)))} />}
       {!!total && <Flow />}
       {!!total && <Board cols={v.board} open={open} show={show} />}
       {!!v.replies.length && (
@@ -258,7 +258,7 @@ function Today({ v, show }: { v: OutreachView; show: (f: Record<string, string>)
 }
 const LOOK: Record<AgentHealth["state"], [string, string]> = { working: ["Working", "text-teal-700 dark:text-teal-400"], waiting: ["Waiting", "text-amber-700 dark:text-amber-400"], stopped: ["Stopped", "text-red-700 dark:text-red-400"] };
 /** One row per part; opening a row shows what it did lately and what went wrong. */
-function Health({ list, open, show }: { list: AgentHealth[]; open: (id: string) => void; show: (f: Record<string, string>) => void }) {
+function Health({ list, open, show, retry, busy }: { list: AgentHealth[]; open: (id: string) => void; show: (f: Record<string, string>) => void; retry: () => void; busy: boolean }) {
   const [shown, setShown] = useState<string>();
   return (
     <section>
@@ -268,11 +268,14 @@ function Health({ list, open, show }: { list: AgentHealth[]; open: (id: string) 
           const on = shown === a.agent;
           return (
             <div key={a.agent}>
-              <button className="grid w-full grid-cols-[6.5rem_6rem_1fr] gap-3 px-4 py-2.5 text-start hover:bg-zinc-50 dark:hover:bg-zinc-800/50" aria-expanded={on} onClick={() => setShown(on ? undefined : a.agent)}>
-                <b>{a.agent}</b>
-                <span className={LOOK[a.state][1]}>● {LOOK[a.state][0]}</span>
-                <span>{a.line}{!!a.errors.length && <span className="text-red-700 dark:text-red-400"> {a.errors.length} {a.errors.length === 1 ? "problem" : "problems"} today.</span>}</span>
-              </button>
+              <div className="flex flex-col hover:bg-zinc-50 sm:flex-row sm:items-center sm:gap-3 dark:hover:bg-zinc-800/50">
+                <button className="grid min-w-0 flex-1 grid-cols-[5.5rem_1fr] gap-x-3 gap-y-0.5 px-4 py-2.5 text-start sm:grid-cols-[6.5rem_6rem_1fr]" aria-expanded={on} onClick={() => setShown(on ? undefined : a.agent)}>
+                  <b>{a.agent}</b>
+                  <span className={LOOK[a.state][1]}>● {LOOK[a.state][0]}</span>
+                  <span className="col-span-2 sm:col-span-1">{a.line}{!!a.errors.length && <span className="text-red-700 dark:text-red-400"> {a.errors.length} {a.errors.length === 1 ? "problem" : "problems"} today.</span>}</span>
+                </button>
+                {a.retry && <Button className="mx-4 mb-2.5 shrink-0 self-start sm:mb-0 sm:ms-0 sm:self-auto" loading={busy} disabled={busy} onClick={retry} title="Retry with Claude now, e.g. after adding a new token">Try again now</Button>}
+              </div>
               {on && (
                 <div className="space-y-3 border-t border-dashed border-zinc-200 px-4 py-3 dark:border-zinc-800">
                   {!!a.errors.length && (
@@ -316,8 +319,8 @@ function Flow() {
     );
   };
   return (
-    <section>
-      <H2>How a lead moves</H2>
+    <details className="mt-8">
+      <summary className="cursor-pointer font-serif text-lg font-semibold">How a lead moves</summary>
       <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200 bg-[#fffdf9] p-3 dark:border-zinc-800">
         <svg viewBox="0 0 1100 400" className="block h-auto w-full min-w-[860px]" role="img" aria-label="Finder, then Checker, then Writer, then Scheduler. Dropped leads below each part. Held and UK manual emails go to the Scheduler once you press Send.">
           <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a8378" /></marker></defs>
@@ -353,7 +356,7 @@ function Flow() {
         <p>A lead that stops anywhere keeps the reason, and you see it on the lead's timeline.</p>
         <p>Held and UK manual emails only go to the Scheduler after you press Send.</p>
       </div>
-    </section>
+    </details>
   );
 }
 /** Every stage with its count and the latest few; the count opens all of them. */
@@ -489,6 +492,8 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
         <b dir="auto" className="content-text">{l.name}</b>
         <span className="block break-words text-zinc-500">{[l.trade, l.city, l.country, l.email].filter(Boolean).join(" · ")}</span>
         {note && <span className="block text-amber-800 dark:text-amber-300">{note}</span>}
+        {l.stage === "booked" && <span className="block text-violet-800 dark:text-violet-300">{l.sendAt ? `Goes out ${when(l.sendAt, true)} (your time)` : "Approved, waiting its turn to send"}</span>}
+        {l.stage === "sent" && l.sentAt && <span className="block text-zinc-500">Sent {when(l.sentAt, true)} (your time)</span>}
       </span>
       <span className="flex shrink-0 gap-1">{l.sale && <Badge tone="green">Sale</Badge>}<Badge tone={l.stage ? STAGE_TONE[l.stage] : STATE[l.state].tone}>{l.want ? "Drafting" : l.stage ? STAGE[l.stage] : STATE[l.state].label}</Badge></span>
     </button>

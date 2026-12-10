@@ -265,7 +265,7 @@ export function leads(q: any): OutreachView {
   for (const l of every) counts[l.state] = (counts[l.state] ?? 0) + 1;
   const used = (k: "country" | "trade") => [...new Set(every.map((l) => l[k]).filter(Boolean))].sort();
   return {
-    leads: match.sort((a, b) => (q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
+    leads: match.sort((a, b) => (q.stage === "booked" ? soonest(a.sendAt, b.sendAt) : q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(0, Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
     total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: { ...leadsToday(), found: every.filter((l) => onDay(l, "found", today)).length }, // one definition: leads added today that can be written to
     goal: pipeline.goal?.() ?? { goal: lim("outreach.sendGoal"), sent: 0, booked: 0, ahead: [], sendCap: 0, leadsLeft: 0, refillBelow: lim("finder.refillBelow") },
     ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
@@ -279,6 +279,8 @@ function forUkManual(every: Lead[]): UkManual[] {
 }
 /** Set by outreach-auto.ts: how the Finder, Checker, Writer and Scheduler are doing. */
 export const pipeline: { health?: () => AgentHealth[]; goal?: () => OutreachGoal } = {};
+/** Booked emails by send time, soonest first; one without a send time yet (approved, waiting its turn) last. */
+const soonest = (a?: string, b?: string) => (a === b ? 0 : !a ? 1 : !b ? -1 : a < b ? -1 : 1);
 const BOARD: Stage[] = ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"];
 /** The board, the parts' health and the reply stats, kept for up to 5 seconds while no lead changes: the page asks every 10 seconds (8 Dec 2026). */
 let stats: { key: string; at: number; v: Pick<OutreachView, "board" | "health" | "hooks" | "pitches" | "corrections"> } | undefined;
@@ -292,11 +294,11 @@ function pageStats(every: Lead[], today: string, onDay: (l: Lead, what: string, 
 function board(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean): BoardColumn[] {
   return BOARD.map((stage) => {
     const list = every.filter((l) => (stage === "sent" ? onDay(l, "sent", today) : l.stage === stage));
-    const at = (l: Lead) => (stage === "booked" ? l.sendAt : stage === "sent" ? l.sentAt : l.log?.at(-1)?.at) ?? l.at;
-    const top = list.sort((a, b) => (stage === "booked" ? at(a).localeCompare(at(b)) : at(b).localeCompare(at(a)))).slice(0, 3);
+    const at = (l: Lead) => (stage === "sent" ? l.sentAt : l.log?.at(-1)?.at) ?? l.at;
+    const top = list.sort((a, b) => (stage === "booked" ? soonest(a.sendAt, b.sendAt) : at(b).localeCompare(at(a)))).slice(0, 3);
     return {
       stage, n: list.length,
-      top: top.map((l) => ({ id: l.id, name: l.name, place: [l.city, l.region ?? (l.country === "US" ? "" : l.country)].filter(Boolean).join(", "), at: stage === "booked" || stage === "sent" ? at(l) : undefined, note: stage === "held" ? (ukManual(l) ? "UK manual" : l.heldWhy?.replace(/^Not sent automatically\. /, "").slice(0, 80)) : stage === "dropped" ? (l.skip ?? l.log?.at(-1)?.why)?.slice(0, 80) : undefined })),
+      top: top.map((l) => ({ id: l.id, name: l.name, place: [l.city, l.region ?? (l.country === "US" ? "" : l.country)].filter(Boolean).join(", "), at: stage === "booked" ? l.sendAt : stage === "sent" ? at(l) : undefined, note: stage === "held" ? (ukManual(l) ? "UK manual" : l.heldWhy?.replace(/^Not sent automatically\. /, "").slice(0, 80)) : stage === "dropped" ? (l.skip ?? l.log?.at(-1)?.why)?.slice(0, 80) : undefined })),
     };
   });
 }

@@ -407,6 +407,31 @@ async function attempt(l: Lead, run: () => Promise<void>, now: number) {
     step = "";
   }
 }
+/** The owner's "Try again now" on the Writer (owner, 10 Dec 2026: a new Claude token was added but writing kept waiting).
+ * Ends the Writer's wait after a Claude error or limit, and gives today's leads that failed to write their turn back. Nothing else
+ * changes: the budget, the pause, the checks and the holds still apply, so a limit that still holds just stops it again. */
+export function retryWriting(now = Date.now()): { leads: number } {
+  if (paused()) throw httpErr(409, "Studio is paused. Resume it first.");
+  wait = 0;
+  lastWait = undefined;
+  failed = 0;
+  idle = undefined;
+  try {
+    const l = JSON.parse(db.getSetting("claudeLimit") ?? "null");
+    if (l?.until && Date.parse(l.until) > now) db.setSetting("claudeLimit", JSON.stringify({ ...l, until: new Date(now).toISOString() })); // a restart doesn't bring the old wait back
+  } catch {}
+  let n = 0;
+  for (const l of all("new")) {
+    if (!(l.autoAt && dayOf(l.autoAt) === today() && /^Couldn't write or check/.test(l.warning ?? "")) || writing.has(l.id)) continue;
+    change(l.id, { tries: Math.max(0, (l.tries ?? 1) - 1), warning: undefined, autoAt: undefined });
+    n++;
+  }
+  picks.clear();
+  say(undefined, WHO, `Writer retried${n ? `: ${n === 1 ? "1 lead" : `${n} leads`} that failed today` : ""}`, "info", "/company/outreach");
+  return { leads: n };
+}
+/** Whether the Writer's row offers "Try again now": it is waiting after a Claude error or limit, or failed today. */
+const canRetry = (now: number, errors: number) => !paused() && ((!!lastWait && lastWait.until > now) || (wait > now && !lastWait) || errors > 0);
 /** Why other work on the same Claude subscription (the fixer) should wait: outreach still has emails to write for the
  * day ahead and the day's number isn't reached, or it's waiting for the limit to reset. Undefined when it may run.
  * After 6 hours of waiting the fixer gets an hour, so a fix isn't put off for ever. */
@@ -1023,6 +1048,7 @@ function health(now = Date.now()): AgentHealth[] {
     recent: recent("Writer"),
     errors: [...lastFail.map((l) => ({ at: l.autoAt!, text: l.warning!, id: l.id, name: l.name })), ...failed(/^Automatic emails keep failing/)].slice(0, 5),
   };
+  if (!w && canRetry(now, writerH.errors.length)) writerH.retry = true;
   // Scheduler
   const why = notSendingWhy(now);
   const next = readyLeads().filter((l) => l.sendAt).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];

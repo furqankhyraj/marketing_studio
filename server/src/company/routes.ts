@@ -18,7 +18,7 @@ import { blocked, onFailure, pump, startCompany } from "./queue.ts";
 import { ROLES } from "./roles.ts";
 import { advance, answerQuestion, briefSaved, cleanQuestion, startSocial } from "./social.ts";
 import { disconnectMail, editDraft, mailTick, mailView, recoverMail, retryMail, saveMailSettings, sortOlder, unbar } from "./mailbox.ts";
-import { autoSend, autoTick, mxTick, outreachFirst, queue, startRewrite } from "./outreach-auto.ts";
+import { autoNext, autoSend, autoTick, mxTick, outreachFirst, queue, retryWriting, startRewrite } from "./outreach-auto.ts";
 import { getUser } from "../accounts.ts";
 import { deliverabilityTick } from "./deliverability.ts";
 import { ukTick } from "./uk-register.ts";
@@ -331,6 +331,12 @@ export function registerCompanyRoutes(app: Express) {
     owner(req);
     res.json({ drafting: wantDrafts(req.body?.ids) });
     db.outsideUser(() => outreachTick()).catch((e) => console.warn("[outreach]", e?.message ?? e));
+  });
+  // "Try again now" on the Writer: ends its wait after a Claude error or limit, e.g. once a new token is added (owner, 10 Dec 2026)
+  app.post("/api/company/outreach/retry", (req, res) => {
+    owner(req);
+    res.json(retryWriting());
+    db.outsideUser(() => autoNext()).catch((e) => console.warn("[outreach]", e?.message ?? e));
   });
   app.post("/api/company/outreach/redo", (req, res) => {
     owner(req);
