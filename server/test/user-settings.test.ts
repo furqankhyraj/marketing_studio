@@ -137,10 +137,13 @@ test("the company token and API key are sealed when saved, and old plain ones ar
   db.setSetting("anthropicApiKey", undefined);
   // the owner's own token, which is the company's (e114ce1): sealed at rest, real last 4 on the settings page, the Writer reads it
   U.updateFor(OWNER.id, { claudeOauthToken: TOKEN_B });
-  assert.ok(raw("claudeOauthToken").startsWith("sealed:") && !raw("claudeOauthToken").includes("TSTB"));
+  const plain = db.db.prepare("SELECT 1 FROM settings WHERE value LIKE '%TSTB%' UNION ALL SELECT 1 FROM user_settings WHERE value LIKE '%TSTB%'").get();
+  assert.equal(plain, undefined, "the owner's token is nowhere in plain text");
+  assert.ok(raw("claudeOauthToken").startsWith("sealed:"));
   assert.deepEqual(U.viewFor(OWNER.id).claudeOauthToken, { set: true, last4: "TSTB" });
   assert.equal(db.outsideUser(() => db.companyView(() => db.secrets.claudeOauth())), TOKEN_B);
   assert.ok(!logged.some((l) => l.includes("TSTB") || l.includes("KEYZ")));
+  U.updateFor(OWNER.id, { claudeOauthToken: "" });
   db.setSetting("claudeOauthToken", COMPANY);
 });
 
