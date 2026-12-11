@@ -25,6 +25,9 @@ const STAGE: Record<Stage, string> = { found: "Found", checked: "Checked", writt
 const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written: "violet", booked: "violet", sent: "blue", replied: "green", held: "amber", dropped: "red" };
 const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
 const WHAT: Record<string, string> = { found: "were found as new leads", usable: "were found that day and are still fine to email", written: "had an email written that day", dropped: "were dropped by the Writer that day", booked: "had an email written and booked that day", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
+/** The page's tabs, kept in ?view= so a tab survives a reload and can be linked to. */
+export const VIEWS = ["overview", "pipeline", "leads", "inbox", "insights"] as const;
+type View = (typeof VIEWS)[number];
 const FILTERS = ["q", "state", "country", "trade", "email", "stage", "day", "what", "agent"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
 const H2 = ({ children }: { children: ReactNode }) => <h2 className="mt-8 font-serif text-lg font-semibold">{children}</h2>;
@@ -70,11 +73,19 @@ export function Outreach({ onChange }: { onChange: () => void }) {
     setParams((p) => {
       for (const k of ["stage", "day", "what", "agent", "state", "page"]) p.delete(k);
       for (const [k, x] of Object.entries(f)) p.set(k, x);
+      p.set("view", "leads"); // a number opens the leads behind it
       return p;
     }, { replace: true });
     setTimeout(() => list.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const open = (id: string) => set("lead", id);
+  const view = (VIEWS.find((x) => x === params.get("view")) ?? "overview") as View;
+  const setView = (x: View) =>
+    setParams((p) => {
+      if (x === "overview") p.delete("view");
+      else p.set("view", x);
+      return p;
+    }, { replace: true });
   const refresh = async () => {
     await reload(true);
     onChange();
@@ -106,71 +117,116 @@ export function Outreach({ onChange }: { onChange: () => void }) {
   const filter = params.get("stage") ? (params.get("stage") === "sent" ? "Sent today" : STAGE[params.get("stage") as Stage])
     : params.get("day") ? `${dayName(params.get("day")!)}: ${{ found: "new leads", sent: "emailed", held: "held for you", replies: "replies", sales: "sales" }[params.get("what") ?? "found"]}`
     : params.get("agent") ? `Handled by ${BY[params.get("agent") as StageBy]} in the last 24 hours` : "";
+  const inbox = v.replies.length + v.ukManual.length + (v.corrections?.length ?? 0);
+  const tabs: { id: View; label: string; count?: number }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "pipeline", label: "Pipeline" },
+    { id: "leads", label: "Leads", count: total },
+    { id: "inbox", label: "Inbox", count: inbox },
+    { id: "insights", label: "Insights" },
+  ];
   return (
     <div className="space-y-4">
       <input ref={file} type="file" accept=".csv,text/csv" className="hidden" aria-label="Leads file" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
       <Switches v={v} saved={refresh} more={() => setSettings(true)} />
       {v.problem && !!total && <Note>{v.problem}. {/mailbox first|Connect/.test(v.problem) ? <Link to="/company/settings#mailbox" className="font-medium underline">Open settings</Link> : !v.settings.address && <button className="font-medium underline" onClick={() => setSettings(true)}>Add it</button>}</Note>}
       {v.settings.stopped && !v.settings.auto && <Note>Automatic sending stopped ({v.settings.stopped}).</Note>}
-      {!!total && <Today v={v} show={show} />}
-      {!!v.health.length && <Health list={v.health} open={open} show={show} busy={busy === "retry"} retry={() => act("retry", async () => ((r) => (r.leads ? `Retrying ${r.leads === 1 ? "1 lead" : `${r.leads} leads`} that failed today` : "Retrying now"))(await request<{ leads: number }>("POST", `${API}/retry`)))} />}
-      {!!total && <Flow />}
-      {!!total && <Board cols={v.board} open={open} show={show} />}
-      {!!v.replies.length && (
-        <section>
-          <H2>Replies waiting for you</H2>
-          <Card className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
-            {v.replies.map((r) => (
-              <button key={r.id} className="block w-full px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(r.id)}>
-                <b dir="auto" className="content-text">{r.name}</b> <span className="text-zinc-500">{relTime(r.at)}</span>
-                <span dir="auto" className="content-text block break-words">{r.text}</span>
-              </button>
-            ))}
-          </Card>
-        </section>
-      )}
-      {!!v.ukManual.length && <UkManualSection list={v.ukManual} changed={refresh} />}
-      {!!v.corrections?.length && <Corrections list={v.corrections} open={open} />}
-      {!!total && v.days.some((d) => d.found || d.sent || d.held || d.replies || d.sales) && <Days v={v} show={show} />}
-      {!!v.redo && (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {v.redo} older {v.redo === 1 ? "draft waits" : "drafts wait"} for you. <button className="font-medium underline" disabled={!!busy} onClick={() => act("redo", async () => ((n) => `${n} ${n === 1 ? "draft" : "drafts"} will be written again`)((await request<{ count: number }>("POST", `${API}/redo`)).count))}>Write {v.redo === 1 ? "it" : "them"} again</button>
-        </p>
-      )}
-      <div ref={list} className="scroll-mt-4">
-        <H2>Leads</H2>
+      <div role="tablist" aria-label="Outreach sections" className="-mx-4 flex gap-1 overflow-x-auto border-b border-zinc-200 px-4 sm:mx-0 sm:px-0 dark:border-zinc-800">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={view === t.id}
+            onClick={() => setView(t.id)}
+            className={cx("-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition", view === t.id ? "border-violet-600 text-violet-700 dark:text-violet-300" : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200")}
+          >
+            {t.label}
+            {!!t.count && <span className={cx("rounded-full px-1.5 text-xs", t.id === "inbox" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200" : "bg-zinc-100 dark:bg-zinc-800")}>{n(t.count)}</span>}
+          </button>
+        ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button icon={<Upload className="size-4" />} loading={busy === "import"} disabled={!!busy} onClick={() => file.current?.click()}>Import leads</Button>
-        {!!next.length && <Button loading={busy === "draft"} disabled={!!busy} onClick={() => act("draft", async () => ((n) => `Writing ${n === 1 ? "1 email" : `${n} emails`}`)((await request<{ drafting: number }>("POST", `${API}/draft`, { ids: next.map((l) => l.id) })).drafting))}>{next.length === 1 ? "Draft 1 email" : `Draft the next ${next.length} emails`}</Button>}
-      </div>
-      {!total ? (
-        <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email or switch on automatic sending.</EmptyState>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-            <Input type="search" className="col-span-2 sm:!w-64" placeholder="Search leads" defaultValue={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} aria-label="Search leads" />
-            {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`] as [string, string]).concat([["sale", `Sale (${v.sales})`]]))}
-            {picker("country", "Any country", v.countries.map((c) => [c, c]))}
-            {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
-            {picker("email", "Any email address", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
+      {view === "overview" && (
+        <div className="space-y-4">
+          {!!total && <Today v={v} show={show} />}
+          {!!v.health.length && <Health list={v.health} open={open} show={show} busy={busy === "retry"} retry={() => act("retry", async () => ((r) => (r.leads ? `Retrying ${r.leads === 1 ? "1 lead" : `${r.leads} leads`} that failed today` : "Retrying now"))(await request<{ leads: number }>("POST", `${API}/retry`)))} />}
+          {!!total && v.days.some((d) => d.found || d.sent || d.held || d.replies || d.sales) && <Days v={v} show={show} />}
+          {!!v.redo && (
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {v.redo} older {v.redo === 1 ? "draft waits" : "drafts wait"} for you. <button className="font-medium underline" disabled={!!busy} onClick={() => act("redo", async () => ((n) => `${n} ${n === 1 ? "draft" : "drafts"} will be written again`)((await request<{ count: number }>("POST", `${API}/redo`)).count))}>Write {v.redo === 1 ? "it" : "them"} again</button>
+            </p>
+          )}
+          {!total && <EmptyState icon={<Users className="size-6" />} title="No leads yet" action={<Button onClick={() => setView("leads")}>Import leads</Button>}>Import a CSV file on the Leads tab. Nothing is sent until you approve each email or switch on automatic sending.</EmptyState>}
+        </div>
+      )}
+      {view === "pipeline" && (
+        <div className="space-y-4">
+          {!!total && <Flow />}
+          {!!total && <Board cols={v.board} open={open} show={show} />}
+          {!total && <p className="text-sm text-zinc-500">The pipeline fills once you have leads.</p>}
+        </div>
+      )}
+      {view === "leads" && (
+        <div className="space-y-4">
+          <div ref={list} className="scroll-mt-4">
+            <span className="sr-only">Leads</span>
           </div>
-          {filter && (
-            <div className="flex">
-              <button className="inline-flex items-center gap-1.5 rounded-full border border-teal-700/40 bg-teal-50 px-3 py-1 text-sm text-teal-900 hover:bg-teal-100 dark:bg-teal-950/50 dark:text-teal-200" onClick={() => show({})} title="Show all leads">
-                {filter} <X className="size-3.5" aria-label="Clear" />
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button icon={<Upload className="size-4" />} loading={busy === "import"} disabled={!!busy} onClick={() => file.current?.click()}>Import leads</Button>
+            {!!next.length && <Button loading={busy === "draft"} disabled={!!busy} onClick={() => act("draft", async () => ((n) => `Writing ${n === 1 ? "1 email" : `${n} emails`}`)((await request<{ drafting: number }>("POST", `${API}/draft`, { ids: next.map((l) => l.id) })).drafting))}>{next.length === 1 ? "Draft 1 email" : `Draft the next ${next.length} emails`}</Button>}
+          </div>
+          {!total ? (
+            <EmptyState icon={<Users className="size-6" />} title="No leads yet">Import a CSV file with at least Name, Country and Email columns. Nothing is sent until you approve each email or switch on automatic sending.</EmptyState>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                <Input type="search" className="col-span-2 sm:!w-64" placeholder="Search leads" defaultValue={params.get("q") ?? ""} onChange={(e) => set("q", e.target.value)} aria-label="Search leads" />
+                {picker("state", "Any status", (Object.keys(STATE) as LeadState[]).filter((s) => s !== "sending").map((s) => [s, `${STATE[s].label} (${(v.counts[s] ?? 0) + (s === "approved" ? v.counts.sending ?? 0 : 0)})`] as [string, string]).concat([["sale", `Sale (${v.sales})`]]))}
+                {picker("country", "Any country", v.countries.map((c) => [c, c]))}
+                {picker("trade", "Any trade", v.trades.map((t) => [t, t[0].toUpperCase() + t.slice(1)]))}
+                {picker("email", "Any email address", [["can", "Can be emailed"], ["yes", "Has an email"], ["no", `No email (${v.noEmail})`]])}
+              </div>
+              {filter && (
+                <div className="flex">
+                  <button className="inline-flex items-center gap-1.5 rounded-full border border-teal-700/40 bg-teal-50 px-3 py-1 text-sm text-teal-900 hover:bg-teal-100 dark:bg-teal-950/50 dark:text-teal-200" onClick={() => show({})} title="Show all leads">
+                    {filter} <X className="size-3.5" aria-label="Clear" />
+                  </button>
+                </div>
+              )}
+              <p className="text-sm text-zinc-500">{n(v.total)} {v.total === 1 ? "lead" : "leads"}</p>
+              {!!v.leads.length && (
+                <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                  {v.leads.map((l) => <Row key={l.id} l={l} open={() => open(l.id)} />)}
+                </Card>
+              )}
+              <Pagination page={page} pageSize={pageSize} total={v.total} noun="leads" onPage={(p) => { set("page", p > 1 ? String(p) : ""); list.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
+            </>
           )}
-          <p className="text-sm text-zinc-500">{n(v.total)} {v.total === 1 ? "lead" : "leads"}</p>
-          {!!v.leads.length && (
-            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {v.leads.map((l) => <Row key={l.id} l={l} open={() => open(l.id)} />)}
-            </Card>
+        </div>
+      )}
+      {view === "inbox" && (
+        <div className="space-y-4">
+          {!!v.replies.length && (
+            <section>
+              <H2>Replies waiting for you</H2>
+              <Card className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
+                {v.replies.map((r) => (
+                  <button key={r.id} className="block w-full px-4 py-3 text-start text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/50" onClick={() => open(r.id)}>
+                    <b dir="auto" className="content-text">{r.name}</b> <span className="text-zinc-500">{relTime(r.at)}</span>
+                    <span dir="auto" className="content-text block break-words">{r.text}</span>
+                  </button>
+                ))}
+              </Card>
+            </section>
           )}
-          <Pagination page={page} pageSize={pageSize} total={v.total} noun="leads" onPage={(p) => { set("page", p > 1 ? String(p) : ""); list.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
+          {!!v.ukManual.length && <UkManualSection list={v.ukManual} changed={refresh} />}
+          {!!v.corrections?.length && <Corrections list={v.corrections} open={open} />}
+          {!inbox && <EmptyState icon={<Users className="size-6" />} title="Nothing waiting for you">Replies, emails to check by hand and corrections show up here.</EmptyState>}
+        </div>
+      )}
+      {view === "insights" && (
+        <div className="space-y-4">
           {v.pitches.some((p) => p.sent) && (
-            <details className="text-sm">
+            <details open className="text-sm">
               <summary className="cursor-pointer font-medium">Replies by offer, topic and kind of business</summary>
               {(["offer", "email", "segment", "angle"] as const).map((by) => {
                 const rows = v.pitches.filter((p) => p.by === by);
@@ -184,9 +240,9 @@ export function Outreach({ onChange }: { onChange: () => void }) {
               <p className="mt-2 text-zinc-500">A reply counts for the last email sent before it. Replies asking not to be emailed are left out. Percentages show once 50 have gone out, because fewer than that is too little to judge.</p>
             </details>
           )}
-        </>
+          <MarketData changed={refresh} />
+        </div>
       )}
-      <MarketData changed={refresh} />
       {params.get("lead") && <LeadDrawer key={params.get("lead")} id={params.get("lead")!} sending={v.settings.auto} onClose={() => set("lead", "")} changed={refresh} />}
       {settings && <Sending s={v.settings} trades={v.trades} onClose={() => setSettings(false)} saved={refresh} />}
     </div>
