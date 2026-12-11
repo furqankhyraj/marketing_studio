@@ -16,10 +16,6 @@ ENV NODE_ENV=production \
     DATA_DIR=/data \
     AUTOPILOT=on
 WORKDIR /app
-COPY server/package.json server/package-lock.json ./server/
-COPY mcp/package.json mcp/package-lock.json ./mcp/
-# tsx runs the TypeScript sources directly, so dev dependencies are needed at runtime
-RUN cd server && npm ci --no-audit --no-fund --include=dev && cd ../mcp && npm ci --no-audit --no-fund --include=dev && npm cache clean --force
 # Claude Code CLI: only used when the owner saves a Claude subscription token in Settings (server/src/llm.ts runs
 # `claude -p` with every tool switched off; the company agents get web search and Studio tools only). Pinned; an API key needs none of this.
 # Web search on the 5.5 models needs a newer version than 2.1.227: the API refuses the way that one asks.
@@ -27,12 +23,18 @@ ARG CLAUDE_CODE_VERSION=2.1.336
 RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force && claude --version
 ENV DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-COPY shared ./shared
-COPY server ./server
-COPY mcp ./mcp
-COPY --from=build /app/web/dist ./web/dist
-RUN mkdir -p /data && chown -R node:node /data /app
+# Everything under /app and /data belongs to the node user. Files get that owner as they are copied in and
+# npm ci runs as node, so no "chown -R" over node_modules is needed: that step took 20 minutes on a busy disk.
+RUN mkdir -p /data && chown node:node /data /app
 USER node
+COPY --chown=node:node server/package.json server/package-lock.json ./server/
+COPY --chown=node:node mcp/package.json mcp/package-lock.json ./mcp/
+# tsx runs the TypeScript sources directly, so dev dependencies are needed at runtime
+RUN cd server && npm ci --no-audit --no-fund --include=dev && cd ../mcp && npm ci --no-audit --no-fund --include=dev && npm cache clean --force
+COPY --chown=node:node shared ./shared
+COPY --chown=node:node server ./server
+COPY --chown=node:node mcp ./mcp
+COPY --chown=node:node --from=build /app/web/dist ./web/dist
 # The commit this image was built from (Coolify passes SOURCE_COMMIT), so Studio can tell which ideas are live. Last, so it doesn't undo the cache.
 ARG SOURCE_COMMIT=
 ENV STUDIO_COMMIT=${SOURCE_COMMIT}
