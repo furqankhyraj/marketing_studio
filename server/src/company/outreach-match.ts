@@ -4,6 +4,7 @@
 // and matched to a catalogue of what the agency really delivers. Chat and booking are offered only when nothing on the site does it.
 import type * as cheerio from "cheerio";
 import type { Industry, Lead, Pitch, Service, Signals } from "../../../shared/company.ts";
+import { angles, offerOf, offerOn } from "./catalog.ts";
 
 // ---------- what the code shows ----------
 const BOOKING: [RegExp, string][] = [
@@ -92,21 +93,6 @@ export function notes(s: Signals, chat?: string): string {
 export const NOTES_HEAD = "What Studio saw in the website's code:";
 
 // ---------- what we deliver ----------
-export const SERVICES: Record<Service, { offer: string; does: string; about: string }> = {
-  social: { offer: "Social media management", does: "plans, makes and posts their Instagram and Facebook content", about: "posting for your business on Instagram and Facebook" },
-  reels: { offer: "Reels and short videos", does: "turns what the business already does into short videos ready to post", about: "short videos made from what you already do" },
-  meta_ads: { offer: "Facebook and Instagram ads", does: "sets up Facebook and Instagram ads, with the pixel so each sale or booking is tracked, and makes the ads", about: "Facebook and Instagram ads" },
-  analytics: { offer: "Google Analytics and ad tracking", does: "sets up Google Analytics and the Meta pixel so it's clear where customers come from", about: "seeing where customers come from" },
-  shopify: { offer: "Shopify store improvements", does: "improves a Shopify store: product pages, reviews, speed and checkout", about: "a few changes to your Shopify store" },
-  website: { offer: "Website refresh", does: "refreshes or rebuilds a website so it's secure, quick and easy to use on a phone", about: "refreshing your website" },
-  local_seo: { offer: "Local search setup", does: "sets up the website and Google profile so the business shows up properly when people nearby search", about: "showing up when people nearby search" },
-  automation: { offer: "AI tools for routine tasks", does: "sets up AI tools that take repeat work off a team, and looks after them so the team doesn't have to", about: "taking repeat work off your team" },
-  lead_magnet: { offer: "Email signup with a free guide", does: "writes and designs a short guide people swap their email address for, and sets up the signup", about: "a free guide people swap their email for" },
-  chat_booking: { offer: "Online booking with WhatsApp replies", does: "sets up online booking and quick WhatsApp replies to new enquiries", about: "online booking and quick WhatsApp replies" },
-  white_label: { offer: "Social media content for your clients", does: "makes social media posts and reels for the agency's clients, under the agency's name, so it can take on more work without hiring", about: "social media content for your clients" },
-  ebook: { offer: "A short e-book for your clients", does: "writes and designs a short e-book in the business's name, so the people they help can download it from their website", about: "a short e-book for your clients" },
-  ai_partner: { offer: "AI tools for your clients", does: "builds and looks after AI automations for the agency's clients, under the agency's name or alongside it", about: "AI tools for your clients" },
-};
 /** Offered as a partner, never as a customer: firms that sell what we sell (owner, 8 Dec 2026). */
 export const PARTNER: Service[] = ["white_label", "ai_partner"];
 
@@ -125,59 +111,6 @@ export const industryOf = (trade: string, s?: Signals): Industry =>
   /fintech|\bbank|finastra|temenos|\bt24\b|lend(?:er|ing)|payments? (?:provider|processing|platform)/i.test(trade) ? "other" : // banks and fintech are never pitched as startups (they wait for the owner anyway)
   INDUSTRY.find(([re]) => re.test(trade))?.[1] ?? (s?.platform === "Shopify" || s?.platform === "WooCommerce" ? "ecommerce" : "other");
 
-/** The ideas behind the email's middle sentence: a problem businesses of this kind have, said in the writer's own words, never as a fact about them. */
-export const ANGLES: { id: string; industry: Industry | "any"; services: Service[]; idea: string }[] = [
-  { id: "salon-look", industry: "salon", services: ["social", "reels"], idea: "A first-time client wants to see recent work before choosing a salon" },
-  { id: "salon-after-hours", industry: "salon", services: ["chat_booking"], idea: "A booking request sent at night has to wait for the morning" },
-  { id: "salon-ads", industry: "salon", services: ["meta_ads", "analytics"], idea: "Without tracking, it's hard to tell which local ad brought in a booking" },
-  { id: "dental-friendly", industry: "dental", services: ["social", "reels"], idea: "Someone looking for a new dentist wants a feel for the practice before ringing" },
-  { id: "dental-nervous", industry: "dental", services: ["lead_magnet"], idea: "Nervous patients may want to read up before they book" },
-  { id: "dental-phone", industry: "dental", services: ["chat_booking"], idea: "Some patients would rather book online late in the evening than ring during the day" },
-  { id: "dental-ads", industry: "dental", services: ["meta_ads", "analytics"], idea: "Ads for treatments like whitening only make sense when each enquiry can be traced" },
-  { id: "dental-search", industry: "dental", services: ["local_seo"], idea: "Most new patients start by searching for a dentist nearby" },
-  { id: "clinic-trust", industry: "clinic", services: ["social", "reels"], idea: "People like to see the faces and the place before booking with a clinic" },
-  { id: "clinic-guide", industry: "clinic", services: ["lead_magnet"], idea: "Plenty of people read up on a problem for a while before choosing who to see" },
-  { id: "clinic-booking", industry: "clinic", services: ["chat_booking"], idea: "An enquiry that comes in after closing can sit unanswered until the next day" },
-  { id: "clinic-search", industry: "clinic", services: ["local_seo"], idea: "A clinic that doesn't show up well in local searches is easy to miss" },
-  { id: "coach-proof", industry: "coach", services: ["social", "reels"], idea: "Clients choose a coach they feel they already know a little" },
-  { id: "coach-list", industry: "coach", services: ["lead_magnet"], idea: "Most people who visit a coach's website aren't ready to book, and leave with no way to stay in touch" },
-  { id: "coach-calls", industry: "coach", services: ["chat_booking"], idea: "Finding a time by email can take several messages" },
-  { id: "trades-proof", industry: "trades", services: ["social", "reels"], idea: "Homeowners want to see finished jobs before asking for a quote" },
-  { id: "trades-quotes", industry: "trades", services: ["chat_booking"], idea: "A quote request left until tomorrow may go to whoever answers first" },
-  { id: "trades-ads", industry: "trades", services: ["meta_ads", "analytics"], idea: "Local ads for a trade are only worth it when it's clear which ones turned into jobs" },
-  { id: "trades-search", industry: "trades", services: ["local_seo"], idea: "When something breaks, people search for someone nearby and call whoever comes up first" },
-  { id: "food-look", industry: "restaurant", services: ["social", "reels"], idea: "Seeing the food can be a big part of choosing where to eat" },
-  { id: "food-ads", industry: "restaurant", services: ["meta_ads"], idea: "Ads for a restaurant work best when they show the food to people close enough to come in" },
-  { id: "food-search", industry: "restaurant", services: ["local_seo"], idea: "Plenty of people choose where to eat from a quick search on their phone" },
-  { id: "shop-pixel", industry: "ecommerce", services: ["meta_ads", "analytics"], idea: "Without the Meta pixel, there's no telling which ads led to a sale" },
-  { id: "shop-reviews", industry: "ecommerce", services: ["shopify"], idea: "Many shoppers look for reviews on a product page before they buy" },
-  { id: "shop-list", industry: "ecommerce", services: ["lead_magnet"], idea: "Most store visitors leave without buying, and with no email signup there's no way to reach them again" },
-  { id: "shop-video", industry: "ecommerce", services: ["reels", "social"], idea: "A short video can show how a product is used, which a photo doesn't" },
-  { id: "agency-time", industry: "agency", services: ["automation"], idea: "Reports and admin eat into the time an agency team has for client work" },
-  { id: "agency-own", industry: "agency", services: ["social", "reels"], idea: "Client work tends to push an agency's own social media to the bottom of the list" },
-  { id: "startup-ai", industry: "startup", services: ["automation"], idea: "AI tools need someone to keep them working after they're set up" },
-  { id: "startup-content", industry: "startup", services: ["social", "reels", "lead_magnet"], idea: "Posting regularly is hard for a small team with a product to build" },
-  { id: "charity-donors", industry: "charity", services: ["social", "reels"], idea: "Supporters like to see what their donation helped do" },
-  { id: "charity-list", industry: "charity", services: ["lead_magnet"], idea: "A supporter who visits once may not come back without a reason to leave their email" },
-  { id: "agency-whitelabel", industry: "agency", services: ["white_label"], idea: "When the team is full, an agency has to turn content work away or squeeze it in" },
-  { id: "webagency-ai", industry: "webagency", services: ["ai_partner"], idea: "Clients ask web teams about AI, and building it and looking after it is a job of its own" },
-  { id: "finance-trust", industry: "finance", services: ["social", "reels"], idea: "People choosing an accountant or adviser want to know who they'll be dealing with" },
-  { id: "finance-search", industry: "finance", services: ["local_seo"], idea: "Plenty of small business owners search for an accountant nearby" },
-  { id: "finance-guide", industry: "finance", services: ["lead_magnet"], idea: "Business owners may want something useful to read before they pick an adviser" },
-  { id: "any-whitelabel", industry: "any", services: ["white_label"], idea: "Extra content work is hard to take on without hiring" },
-  { id: "any-aipartner", industry: "any", services: ["ai_partner"], idea: "Taking on AI work for clients usually means hiring for it" },
-  { id: "any-social", industry: "any", services: ["social", "reels"], idea: "Keeping social media going every week is hard to fit around running the business" },
-  { id: "any-ads", industry: "any", services: ["meta_ads", "analytics"], idea: "Ads are hard to judge when it isn't clear which ones brought customers" },
-  { id: "any-list", industry: "any", services: ["lead_magnet"], idea: "Most visitors leave a website without any way to stay in touch" },
-  { id: "any-site", industry: "any", services: ["website", "shopify"], idea: "A website that's slow or awkward on a phone can make people give up" },
-  { id: "any-search", industry: "any", services: ["local_seo"], idea: "A business that doesn't show up well in local searches is easy to miss" },
-  { id: "any-ai", industry: "any", services: ["automation"], idea: "Repeat admin takes up time that AI tools could handle" },
-  { id: "any-booking", industry: "any", services: ["chat_booking"], idea: "An enquiry that waits for a reply may go somewhere else" },
-  { id: "coach-ebook", industry: "coach", services: ["ebook"], idea: "People who aren't ready to book a coach often look for a guide or an example first" },
-  { id: "coach-ebook-trust", industry: "coach", services: ["ebook"], idea: "A short guide lets someone get a feel for a coach's way of working before they get in touch" },
-  { id: "any-hiring", industry: "any", services: [], idea: "Until someone starts in a new role, that work often falls to whoever has time" }, // only for an opening on their careers page
-  { id: "any-ebook", industry: "any", services: ["ebook"], idea: "A free download gives a first-time visitor a reason to come back" },
-];
 
 /** How often each service and angle was used in emails written today. */
 export function usedToday(list: Lead[], day: string) {
@@ -202,10 +135,10 @@ export function match(l: Pick<Lead, "trade">, s: Signals, chat: string | undefin
   const care = CARE.includes(industry);
   const c: [Service, number, string][] = [];
   // an opening on their careers page beats every other signal: help with that work while they hire (owner, 8 Dec 2026)
-  if (s.hiring?.service) return { ...pick(industry, [[s.hiring.service, 10, `Their careers page lists a ${s.hiring.role} opening, so the offer is to cover that work until they've hired`]], used, "customer"), angle: "any-hiring", role: s.hiring.role };
+  if (s.hiring?.service && offerOn(s.hiring.service)) return { ...pick(industry, [[s.hiring.service, 10, `Their careers page lists a ${s.hiring.role} opening, so the offer is to cover that work until they've hired`]], used, "customer"), angle: "any-hiring", role: s.hiring.role };
   // firms that sell what we sell get a partner offer, not a customer pitch (owner, 8 Dec 2026)
-  if (industry === "agency") return pick(industry, [["white_label", 10, "A marketing or social media agency, so the offer is to do content work for their clients, not to sell to them directly"]], used, "partner");
-  if (industry === "webagency") return pick(industry, [["ai_partner", 10, "A web or IT agency, so the offer is to build and look after AI tools for their clients, alongside them"]], used, "partner");
+  if (industry === "agency") return pickOn(industry, [["white_label", 10, "A marketing or social media agency, so the offer is to do content work for their clients, not to sell to them directly"]], used, "partner");
+  if (industry === "webagency") return pickOn(industry, [["ai_partner", 10, "A web or IT agency, so the offer is to build and look after AI tools for their clients, alongside them"]], used, "partner");
   const local = ["salon", "dental", "clinic", "restaurant", "trades", "finance"].includes(industry);
   const old = s.copyright && s.copyright <= new Date().getUTCFullYear() - 2 ? s.copyright : 0;
   // website health first: whatever else they need, an insecure or phone-unfriendly site comes before it
@@ -225,18 +158,25 @@ export function match(l: Pick<Lead, "trade">, s: Signals, chat: string | undefin
     if (!s.blog && !s.newsletter && ["coach", "clinic", "dental", "charity", "finance"].includes(industry)) c.push(["lead_magnet", 6, care ? "Their website has no patient guides, blog or email signup, so people reading up before they choose have nothing of theirs to read" : "Their website has no blog or email signup, so visitors who aren't ready yet leave with no way to hear from them again"]);
     if (APPOINTMENTS.includes(industry) && !s.booking && !chat) c.push(["chat_booking", 6, "Their website has no online booking or chat, so every booking takes a call or an email"]);
   }
-  return c.length ? pick(industry, c, used, "customer") : undefined;
+  return pickOn(industry, c, used, "customer");
+}
+/** Picks among the offers switched on in Settings → Offers; none left means no pitch, so the lead is held rather than given an offer that's off. */
+function pickOn(industry: Industry, c: [Service, number, string][], used: ReturnType<typeof usedToday>, kind: Pitch["kind"]): Pitch | undefined {
+  const on = c.filter(([s]) => offerOn(s));
+  return on.length ? pick(industry, on, used, kind) : undefined;
 }
 function pick(industry: Industry, c: [Service, number, string][], used: ReturnType<typeof usedToday>, kind: Pitch["kind"]): Pitch {
   const top = Math.max(...c.map((x) => x[1]));
   const [service, , why] = c.filter((x) => x[1] >= top - 1).sort((a, b) => b[1] - a[1] + 2 * ((used.services.get(a[0]) ?? 0) - (used.services.get(b[0]) ?? 0)))[0];
-  const fits = ANGLES.filter((a) => a.services.includes(service) && a.industry === industry);
-  const angle = (fits.length ? fits : ANGLES.filter((a) => a.services.includes(service) && a.industry === "any")).sort((a, b) => (used.angles.get(a.id) ?? 0) - (used.angles.get(b.id) ?? 0))[0];
-  return { service, offer: SERVICES[service].offer, why, industry, angle: angle.id, kind };
+  const all = angles();
+  const fits = all.filter((a) => a.services.includes(service) && a.industry === industry);
+  const angle = (fits.length ? fits : all.filter((a) => a.services.includes(service) && a.industry === "any")).sort((a, b) => (used.angles.get(a.id) ?? 0) - (used.angles.get(b.id) ?? 0))[0];
+  return { service, offer: offerOf(service).offer, why, industry, angle: angle?.id ?? "", kind };
 }
 /** A coach found with an e-book idea gets the e-book, when their website has no free guide or signup of its own: the gap it fills. */
 export function ebookPitch(l: Pick<Lead, "trade">, s: Signals, idea: string, used = usedToday([], "")): Pitch | undefined {
   if (s.newsletter || s.popup) return;
+  if (!offerOn("ebook")) return;
   return { ...pick(industryOf(l.trade, s), [["ebook", 10, "Their website has no free guide or email signup, so visitors who aren't ready to book leave with nothing of theirs to read"]], used, "customer"), idea };
 }
-export const angleIdea = (id: string) => ANGLES.find((a) => a.id === id)?.idea ?? "";
+export const angleIdea = (id: string) => angles().find((a) => a.id === id)?.idea ?? "";
