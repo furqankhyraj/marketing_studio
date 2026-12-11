@@ -140,6 +140,9 @@ export const api = {
     request<Post[]>("POST", `/api/brands/${brandId}/plan`, b),
 
   posts: (f: { brandId?: string; status?: PostStatus; type?: PostType } = {}) => request<Post[]>("GET", `/api/posts${q(f)}`),
+  /** One page of posts with search and sort; `counts` are per status for the filter chips. */
+  postsPage: (f: { brandId: string; status?: string; type?: string; q?: string; sort?: string; page: number; pageSize: number }) =>
+    request<{ items: Post[]; total: number; page: number; pageSize: number; pages: number; counts: Record<string, number> }>("GET", `/api/posts${q({ ...f, page: String(f.page), pageSize: String(f.pageSize) })}`),
   post: (id: string) => request<Post>("GET", `/api/posts/${id}`),
   updatePost: (id: string, b: PostPatch) => request<Post>("PATCH", `/api/posts/${id}`, b),
   deletePost: (id: string) => request<{ ok: true }>("DELETE", `/api/posts/${id}`),

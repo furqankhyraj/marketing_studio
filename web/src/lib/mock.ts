@@ -158,7 +158,19 @@ export async function mockHandle(method: string, path: string, body: any): Promi
       posts.push(...out); return out;
     }
     case "POST /brands/:id/html-reel-from-template": { const x = mkPost(brand!, { title: `From template ${body.templateId}`, status: "rendering", renderProgress: 0, spec: { engine: "hyperframes", width: 1080, height: 1920, durationSec: 10, html: "<html></html>", template: body.templateId } }); posts.push(x); return x; }
-    case "GET /posts": return posts.filter((x) => (!query.get("brandId") || x.brandId === query.get("brandId")) && (!query.get("status") || x.status === query.get("status")));
+    case "GET /posts": {
+      const list = posts.filter((x) => (!query.get("brandId") || x.brandId === query.get("brandId")) && (!query.get("type") || x.type === query.get("type")));
+      if (!query.get("page")) return list.filter((x) => !query.get("status") || x.status === query.get("status"));
+      const words = (query.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      const found = list.filter((x) => words.every((w) => `${x.title} ${x.caption} ${x.hook}`.toLowerCase().includes(w)));
+      const counts: Record<string, number> = {};
+      for (const x of found) counts[x.status] = (counts[x.status] ?? 0) + 1;
+      const shown = found.filter((x) => !query.get("status") || x.status === query.get("status"));
+      const size = Number(query.get("pageSize")) || 24;
+      const pages = Math.max(1, Math.ceil(shown.length / size));
+      const page = Math.min(Number(query.get("page")) || 1, pages);
+      return { items: shown.slice((page - 1) * size, page * size), total: shown.length, page, pageSize: size, pages, counts };
+    }
     case "GET /posts/:id": if (!post) break; return post;
     case "PATCH /posts/:id": if (!post) break; Object.assign(post, body); return touch(post);
     case "DELETE /posts/:id": if (!post) break; posts.splice(posts.indexOf(post), 1); return { ok: true };
