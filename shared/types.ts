@@ -164,6 +164,10 @@ export interface ReelSpec {
   language?: string;            // per-post override of brand.brain.language: "en" | "ur" | "ur-roman"
   opener?: ReelOpener;          // hook opener before scene 1
   sfxOff?: boolean;             // true = no sound effects (whooshes on scene changes, opener ticks/impact, CTA pop)
+  // Retention effects (the brand's reel recipe sets them on planned reels; absent = off)
+  hookPunch?: boolean;          // scene 1: headline lands in the first frames with a zoom punch + flash
+  progressBar?: boolean;        // thin accent bar across the top that fills as the reel plays
+  punchZooms?: boolean;         // quick zoom punch on every cut
 }
 
 // Second render engine: HyperFrames (HTML + GSAP compositions → MP4, Apache-2.0).
@@ -763,6 +767,7 @@ export interface AutopilotSettings {
 
 export interface Brand {
   autopilot?: AutopilotSettings; // undefined = off
+  reelRecipe?: import("./reel-recipe.ts").ReelRecipe; // how planned reels look and move (undefined = defaults)
 }
 
 /** What autopilot made / what is waiting / what is scheduled (GET /api/autopilot/digest). */

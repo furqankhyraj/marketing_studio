@@ -2,6 +2,7 @@ import type {
   Asset, Audit, Automation, Brand, BrandBrain, CaptionStyleMeta, CommentLog, MusicTrack, Post, PostStatus, PostType, Settings, StyleMeta,
   AutopilotDigest, AutopilotSettings, ImageDesign, PostEvent,
 } from "./types";
+import type { ReelRecipe } from "../../../shared/reel-recipe.ts";
 
 /** Thrown for any failed API call. `down` = the API server is unreachable. */
 export class ApiError extends Error {
@@ -122,7 +123,7 @@ export const api = {
   brands: () => request<Brand[]>("GET", "/api/brands"),
   brand: (id: string) => request<Brand>("GET", `/api/brands/${id}`),
   createBrand: (b: BrandInput) => request<Brand>("POST", "/api/brands", b),
-  updateBrand: (id: string, b: Partial<BrandInput & { brain: BrandBrain }>) => request<Brand>("PATCH", `/api/brands/${id}`, b),
+  updateBrand: (id: string, b: Partial<BrandInput & { brain: BrandBrain; reelRecipe: Partial<ReelRecipe> | null }>) => request<Brand>("PATCH", `/api/brands/${id}`, b),
   deleteBrand: (id: string) => request<{ ok: true }>("DELETE", `/api/brands/${id}`),
   analyze: (id: string) => request<Brand>("POST", `/api/brands/${id}/analyze`),
 

@@ -2,6 +2,13 @@ import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { splitWords, isUrdu, urduStyle } from "../lib/text.ts";
 
+/**
+ * Tempo for text entrances. 1 = each style's own timing; below 1 = everything lands sooner (the hook scene
+ * uses ~0.15 so its headline is readable in the first frames; fast pacing uses ~0.7).
+ */
+export const TempoContext = React.createContext(1);
+const useTempo = () => React.useContext(TempoContext);
+
 export type RevealKind = "rise" | "pop" | "fade" | "slide" | "drop" | "blur" | "type" | "stamp";
 
 /**
@@ -20,6 +27,11 @@ export const WordReveal: React.FC<{
 }> = ({ text, kind: kind0 = "rise", delay = 0, stagger = 4, style, wordStyle, align: align0 = "center", gap = "0 0.24em" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const tempo = useTempo();
+  if (tempo !== 1) {
+    delay = Math.round(delay * tempo);
+    stagger = Math.min(stagger, Math.max(1, Math.round(stagger * tempo)));
+  }
   const words = splitWords(text);
   const urdu = isUrdu(text);
   // Urdu: "type" reveals letters and "rise" clips the tall Urdu glyphs, so both become a whole-word fade;
@@ -98,6 +110,6 @@ export const FadeUp: React.FC<{ delay?: number; children: React.ReactNode; style
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const s = spring({ frame: frame - delay, fps, config: { damping: 200 } });
+  const s = spring({ frame: frame - Math.round(delay * useTempo()), fps, config: { damping: 200 } });
   return <div style={{ opacity: s, transform: `translateY(${(1 - s) * distance}px)`, ...style }}>{children}</div>;
 };
