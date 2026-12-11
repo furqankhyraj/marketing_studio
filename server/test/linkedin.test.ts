@@ -292,6 +292,25 @@ test("approval covers exactly the version seen: an edit clears it, and a stale a
   await assert.rejects(L.editDraft("a1", d.id, { text: "x" }), /can't be edited/);
 });
 
+test("an own post can use a picture from the brand library, on the profile or the page, and only that brand's", async () => {
+  brand("lib1");
+  brand("lib2");
+  const file = path.join(DATA, "cover.jpg");
+  fs.writeFileSync(file, await sharp({ create: { width: 1600, height: 900, channels: 3, background: "#204060" } }).jpeg().toBuffer());
+  const at = new Date().toISOString();
+  db.saveAsset({ id: "cover1", brandId: "lib1", kind: "image", url: "https://studio.example.test/files/cover.jpg", path: file, originalName: "cover.jpg", mime: "image/jpeg", size: 1, createdAt: at });
+  const text = "How a letter of credit works.\n\nhttps://company.example.test/blog/lc";
+  for (const id of ["lib1", L.pageOf("lib1")]) {
+    const d = await L.createOwnDraft(id, { text, assetId: "cover1", altText: "A letter of credit in seven steps" }, "agent");
+    assert.equal(d.card, undefined, "no card is drawn");
+    assert.equal(d.altText, "A letter of credit in seven steps");
+    assert.equal(d.status, "pending");
+    assert.ok(d.imageUrl && d.imageSha, "the library picture is stored with the draft");
+  }
+  await assert.rejects(L.createOwnDraft("lib2", { text, assetId: "cover1", altText: "x" }, "agent"), /Image not found/);
+  await assert.rejects(L.createOwnDraft("lib1", { text, assetId: "cover1" }, "agent"), /altText/);
+});
+
 test("a swapped image file, an expired connection or no connection posts nothing", async () => {
   brand("b1");
   const d = await L.createDraft("b1", { origin: "manual" });

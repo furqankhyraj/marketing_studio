@@ -136,6 +136,12 @@ async function storeImage(buf: Buffer): Promise<{ imageUrl: string; imageSha: st
   fs.writeFileSync(file, buf);
   return { imageUrl: fileUrlFor(file), imageSha: crypto.createHash("sha256").update(buf).digest("hex") };
 }
+/** An image from the brand's library, as LinkedIn takes it. */
+async function libraryImage(brandId: string, assetId: unknown) {
+  const a = db.getAsset(String(assetId));
+  if (!a || a.brandId !== brandId || a.kind !== "image") throw httpErr(404, "Image not found in this brand's library");
+  return storeImage(await sharp(a.path).rotate().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).png().toBuffer());
+}
 const drawCard = async (id: string, card: LinkedInCard) => storeImage(await renderCard(card, { signature: settingsOf(id).signature, colors: brandOr404(id).brain?.colors }));
 function imageBytes(d: LinkedInDraft): Buffer {
   const file = localPathForUrl(d.imageUrl);
@@ -342,12 +348,15 @@ export function startDraft(brandId: string, o: { origin: LinkedInDraft["origin"]
 }
 /** A post written elsewhere (an agent, or the owner). It waits for approval like any other; nothing in it is checked here. */
 export async function createOwnDraft(brandId: string, body: any, origin: "manual" | "agent"): Promise<LinkedInDraft> {
-  brandOr404(brandId);
+  const b = brandOr404(brandId);
   const text = cleanText(body?.text);
-  const card = cleanCard(body?.card);
+  // the owner's own picture (a blog's cover, say) from the brand library, or a card the server draws
+  const card = body?.assetId ? undefined : cleanCard(body?.card);
+  const altText = String(body?.altText ?? "").trim().slice(0, 400) || card?.headline || "";
+  if (!card && !altText) throw httpErr(400, "Describe the picture in altText");
   const at = nowIso();
   const d = save({
-    id: nanoid(12), brandId, date: localDate(new Date(), settingsOf(brandId).timezone), text, altText: String(body?.altText ?? "").trim().slice(0, 400) || card.headline, card, ...(await drawCard(brandId, card)), hooks: [], sources: (Array.isArray(body?.sourceUrls) ? body.sourceUrls : []).filter((u: unknown) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10).map((url: string, i: number) => ({ id: `link${i + 1}`, kind: "news" as const, title: url.slice(0, 200), url: url.slice(0, 600) })),
+    id: nanoid(12), brandId, date: localDate(new Date(), settingsOf(brandId).timezone), text, altText, card, ...(card ? await drawCard(brandId, card) : await libraryImage(b.id, body.assetId)), hooks: [], sources: (Array.isArray(body?.sourceUrls) ? body.sourceUrls : []).filter((u: unknown) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10).map((url: string, i: number) => ({ id: `link${i + 1}`, kind: "news" as const, title: url.slice(0, 200), url: url.slice(0, 600) })),
     evidence: [], warnings: ["Written outside Studio: its facts weren't checked"], origin, status: "pending", contentHash: "", createdAt: at, updatedAt: at,
   });
   log(brandId, "linkedin_drafted", { draftId: d.id, origin });
@@ -369,9 +378,7 @@ export async function editDraft(brandId: string, id: string, body: any): Promise
   if (body?.text !== undefined) patch.text = cleanText(body.text);
   if (body?.altText !== undefined) patch.altText = String(body.altText).trim().slice(0, 400);
   if (body?.assetId) {
-    const a = db.getAsset(String(body.assetId));
-    if (!a || a.brandId !== b.id || a.kind !== "image") throw httpErr(404, "Image not found in this brand's library");
-    Object.assign(patch, await storeImage(await sharp(a.path).rotate().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).png().toBuffer()), { card: undefined });
+    Object.assign(patch, await libraryImage(b.id, body.assetId), { card: undefined });
   } else if (body?.card) {
     const card = cleanCard(body.card);
     Object.assign(patch, await drawCard(brandId, card), { card });

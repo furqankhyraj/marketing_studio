@@ -76,8 +76,8 @@ export function registerLinkedInTools(server: McpServer) {
     "linkedin_create_draft",
     {
       title: "Write a LinkedIn draft for approval",
-      description: "Without text: Studio's agents search the web, choose a story, write a short post (40-70 words) with its hashtags and picture, and review it. That takes several minutes: check linkedin_status for the draft. With text + card: your own post is saved as it is (its facts aren't checked; give sourceUrls). Either way the owner is emailed and must approve it in the dashboard. Nothing is posted.",
-      inputSchema: { brandId, on, topicId: z.string().optional(), text: z.string().max(3000).optional(), card: card.optional(), altText: z.string().max(400).optional(), sourceUrls: z.array(z.string().url()).max(10).optional() },
+      description: "Without text: Studio's agents search the web, choose a story, write a short post (40-70 words) with its hashtags and picture, and review it. That takes several minutes: check linkedin_status for the draft. With text + card (or text + assetId, an image already in the brand library, e.g. a blog's cover added with add_asset_from_url, plus altText): your own post is saved as it is (its facts aren't checked; give sourceUrls). Either way the owner is emailed and must approve it in the dashboard. Nothing is posted.",
+      inputSchema: { brandId, on, topicId: z.string().optional(), text: z.string().max(3000).optional(), card: card.optional(), assetId: z.string().optional().describe("Instead of card: an image from the brand library, used as it is."), altText: z.string().max(400).optional(), sourceUrls: z.array(z.string().url()).max(10).optional() },
     },
     safe(async ({ brandId, on, ...b }) => {
       const d = await post<LinkedInDraft & { started?: boolean }>(`${at(brandId, on)}/drafts`, b, 5 * 60_000);
@@ -90,7 +90,7 @@ export function registerLinkedInTools(server: McpServer) {
     {
       title: "Edit a LinkedIn draft",
       description: "Change a waiting draft's text, image or alt text. Any change needs the owner's approval again. Scheduled posts can't be changed here: the owner cancels the schedule in the dashboard first.",
-      inputSchema: { brandId, on, id: z.string(), text: z.string().max(3000).optional(), card: card.optional(), altText: z.string().max(400).optional() },
+      inputSchema: { brandId, on, id: z.string(), text: z.string().max(3000).optional(), card: card.optional(), assetId: z.string().optional().describe("Instead of card: an image from the brand library, used as it is."), altText: z.string().max(400).optional() },
     },
     safe(async ({ brandId, on, id, ...b }) => {
       const d = await patch<LinkedInDraft>(`${at(brandId, on)}/drafts/${enc(id)}`, b);
