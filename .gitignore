@@ -14,3 +14,4 @@ test-output/
 !/THIRD_PARTY_NOTICES.md
 docs/
 .claude/
+!/CONTRIBUTING.md

@@ -1,6 +1,7 @@
 // The one approvals inbox: posts, LinkedIn drafts and pins from your own brands, and (for the owner) plans, emails,
 // e-books and Studio changes. Each approval covers exactly the version on screen.
 import { AudioCheck } from "./AudioCheck";
+import { Paged } from "./Paged";
 import { RejectDialog } from "./RejectDialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -110,7 +111,7 @@ export function ApprovalsInbox({ onChange, only }: { onChange?: () => void; only
         return !!list.length && (
           <section key={g.id} className="space-y-4">
             {groups.length > 1 && <h2 className="pt-2 font-semibold">{g.label} <span className="font-normal text-zinc-500">{g.list.length}</span></h2>}
-            {(one ? list : list.slice(0, A_FEW)).map(card)}
+            {one ? <Paged items={list} noun="items">{(page) => page.map(card)}</Paged> : list.slice(0, A_FEW).map(card)}
             {!one && list.length > A_FEW && <Button onClick={() => { setPicked(g.id); window.scrollTo({ top: 0 }); }}>Show all {g.list.length}</Button>}
           </section>
         );

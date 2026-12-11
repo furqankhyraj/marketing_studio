@@ -1,5 +1,6 @@
 // Company portal: what the agents are doing, what needs the owner, what it costs, and the GitHub clone history.
 import { useEffect, useState, type ReactNode } from "react";
+import { Paged, SearchBox, matches } from "../components/Paged";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { Building2, Check, Inbox, Pause, Play, Plus, RotateCcw, Upload } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, PageHeader, SectionTitle, Select, Skeleton, Spinner, Textarea, Toggle } from "../components/ui";
@@ -96,7 +97,8 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
   const [dept, setDept] = useState("");
   const { brands } = useBrands();
   const open = params.get("task");
-  const tasks = s.tasks.filter((t) => !dept || t.department === dept);
+  const [q, setQ] = useState("");
+  const tasks = s.tasks.filter((t) => (!dept || t.department === dept) && matches(q, t.title));
   const used = [...new Set(s.tasks.map((t) => t.department))];
   const titles = new Map(s.tasks.map((t) => [t.id, t.title]));
   return (
@@ -104,6 +106,7 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>Add a task</Button>
         <Button icon={<Upload className="size-4" />} onClick={() => setImporting(true)}>Import list</Button>
+        {s.tasks.length > 5 && <SearchBox value={q} onChange={setQ} label="Search tasks" />}
         {used.length > 1 && (
           <Select className="!w-auto" value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department">
             <option value="">All departments</option>
@@ -115,12 +118,12 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
         <div className="space-y-6">
           {!tasks.length && <EmptyState icon={<Inbox className="size-6" />} title="No tasks yet">Add one, or give the social team a brand to plan for.</EmptyState>}
           {(["waiting", "failed", "working", "todo", "done"] as TaskStatus[]).map((st) => {
-            const list = tasks.filter((t) => t.status === st).slice(0, st === "done" ? 10 : undefined);
-            if (!list.length) return null;
+            const all = tasks.filter((t) => t.status === st);
+            if (!all.length) return null;
             return (
               <section key={st}>
-                <SectionTitle right={<span className="text-sm text-zinc-500">{list.length}</span>}>{STATUS[st].label}</SectionTitle>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <SectionTitle right={<span className="text-sm text-zinc-500">{all.length}</span>}>{STATUS[st].label}</SectionTitle>
+                <Paged items={all} noun="tasks">{(list) => <div className="grid gap-3 sm:grid-cols-2">
                   {list.map((t) => t.ask && st === "waiting" ? (
                     <Card key={t.id} className="p-4 sm:col-span-2">
                       <div className="mb-1.5"><Badge>{brands.find((b) => b.id === t.brandId)?.name ?? DEPT[t.department]}</Badge></div>
@@ -139,7 +142,7 @@ function Board({ s, reload }: { s: CompanyState; reload: () => void }) {
                       </Card>
                     </button>
                   ))}
-                </div>
+                </div>}</Paged>
               </section>
             );
           })}
@@ -487,6 +490,7 @@ function Email({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
   const { data: v, error, reload } = useApi(() => request<MailView>("GET", "/api/company/mail"), [], { poll: () => 15000 });
   const [busy, setBusy] = useState("");
+  const [q, setQ] = useState("");
   const linked = useSearchParams()[0].get("mail") ?? undefined; // a warning or activity line points at this email
   useEffect(() => void (v && linked && document.getElementById(`mail-${linked}`)?.scrollIntoView({ block: "center" })), [!v, linked]);
   const act = async (key: string, method: "POST" | "PATCH" | "DELETE", path: string, body?: object, ok?: string) => {
@@ -512,12 +516,13 @@ function Email({ onChange }: { onChange: () => void }) {
         <p className="mb-3 text-sm text-zinc-500">{s.checkedAt ? `Last checked ${relTime(s.checkedAt)}` : "Not checked yet"}. Studio looks every 5 minutes.</p>
         <ApprovalsInbox only="mail" onChange={onChange} />
       </div>
+      {v.mail.length > 5 && <SearchBox value={q} onChange={setQ} label="Search email" />}
       {(Object.keys(MAIL_STATE) as MailState[]).map((st) => {
-        const list = v.mail.filter((m) => m.state === st);
+        const list = v.mail.filter((m) => m.state === st && matches(q, m.from, m.name, m.subject));
         return !!list.length && (
           <section key={st}>
             <SectionTitle right={<span className="text-sm text-zinc-500">{list.length}</span>}>{MAIL_STATE[st]}</SectionTitle>
-            <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">{list.map((m) => <MailRow key={m.id} m={m} open={m.id === linked} busy={busy === m.id} again={() => act(m.id, "PATCH", m.id, { retry: true })} />)}</Card>
+            <Paged items={list} noun="emails">{(page) => <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">{page.map((m) => <MailRow key={m.id} m={m} open={m.id === linked} busy={busy === m.id} again={() => act(m.id, "PATCH", m.id, { retry: true })} />)}</Card>}</Paged>
           </section>
         );
       })}

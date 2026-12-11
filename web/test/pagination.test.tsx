@@ -1,6 +1,7 @@
 // Page-by-page lists: which page numbers show, and the "Showing x–y of z" line.
-import { describe, expect, test } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "vitest";
+import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+afterEach(cleanup);
 import { Pagination, pageWindow } from "../src/components/Pagination";
 
 describe("page numbers", () => {
@@ -24,5 +25,21 @@ describe("pagination bar", () => {
   test("nothing for an empty list", () => {
     const { container } = render(<Pagination page={1} pageSize={24} total={0} onPage={() => {}} />);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("pages of a loaded list", async () => {
+  const { Paged, matches } = await import("../src/components/Paged");
+  test("shows one page and moves on", () => {
+    const items = Array.from({ length: 25 }, (_, i) => `item ${i}`);
+    render(<Paged items={items} size={10}>{(page) => <ul>{page.map((x) => <li key={x}>{x}</li>)}</ul>}</Paged>);
+    expect(screen.getAllByRole("listitem").length).toBe(10);
+    fireEvent.click(screen.getByText("3"));
+    expect(screen.getAllByRole("listitem").map((l) => l.textContent)).toEqual(["item 20", "item 21", "item 22", "item 23", "item 24"]);
+  });
+  test("search matches every word in any field", () => {
+    expect(matches("late reply", "Late", "reply to Sara")).toBe(true);
+    expect(matches("late refund", "Late", "reply to Sara")).toBe(false);
+    expect(matches("", "x")).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 // The owner's ideas for Studio itself. A developer job builds them one at a time; nothing goes live from here.
 import { useState } from "react";
+import { Paged, SearchBox, matches } from "../components/Paged";
 import { Link } from "react-router";
 import { ArrowDown, ArrowUp, Lightbulb } from "lucide-react";
 import { Badge, Button, Card, EmptyState, SectionTitle, Skeleton, Textarea } from "../components/ui";
@@ -35,6 +36,7 @@ export function Ideas({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
   const { data: list, setData, error, reload } = useApi(() => request<Idea[]>("GET", API), [], { poll: () => 15000 });
   const [text, setText] = useState("");
+  const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const act = async (method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: object, ok?: string) => {
     setBusy(true);
@@ -64,14 +66,17 @@ export function Ideas({ onChange }: { onChange: () => void }) {
         <Textarea dir="auto" className="content-text min-h-24" placeholder="What should Studio do better?" value={text} onChange={(e) => setText(e.target.value)} aria-label="Your idea" />
         <Button variant="primary" size="lg" className="mt-2 w-full sm:w-auto" disabled={busy || !text.trim()} onClick={async () => { if (await act("POST", "", { text }, "Idea added")) setText(""); }}>Add idea</Button>
       </div>
+      {list.length > 5 && <SearchBox value={q} onChange={setQ} label="Search ideas" />}
       {!list.length && <EmptyState icon={<Lightbulb className="size-6" />} title="No ideas yet">Ideas are built one at a time, from the top. You decide what goes live.</EmptyState>}
       {SECTIONS.map(([status, label]) => {
-        const group = list.filter((i) => i.status === status);
+        const group = list.filter((i) => i.status === status && matches(q, i.text, i.result));
         return !!group.length && (
           <section key={status}>
             <SectionTitle right={<span className="text-sm text-zinc-500">{group.length}</span>}>{label}</SectionTitle>
             <Card className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {group.map((i, n) => <Row key={i.id} i={i} busy={busy} act={act} up={status === "new" && n > 0 ? () => move(i.id, -1) : undefined} down={status === "new" && n < group.length - 1 ? () => move(i.id, 1) : undefined} />)}
+              {/* the "new" list stays whole so it can be reordered */}
+              {status === "new" || q ? group.map((i, n) => <Row key={i.id} i={i} busy={busy} act={act} up={status === "new" && !q && n > 0 ? () => move(i.id, -1) : undefined} down={status === "new" && !q && n < group.length - 1 ? () => move(i.id, 1) : undefined} />)
+                : <Paged items={group} noun="ideas">{(page) => page.map((i) => <Row key={i.id} i={i} busy={busy} act={act} />)}</Paged>}
             </Card>
           </section>
         );
