@@ -7,6 +7,7 @@ import type { Post } from "../lib/types";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand, PostPreview } from "../components/media";
+import { ReelRecipeCard } from "../components/ReelRecipeCard";
 import { Button, Card, Field, Input, PageHeader, StatusBadge, Toggle } from "../components/ui";
 
 function Counter({ icon, label, hint, value, onChange }: { icon: React.ReactNode; label: string; hint: string; value: number; onChange: (n: number) => void }) {
@@ -57,6 +58,7 @@ function PlanInner({ brandId }: { brandId: string }) {
           <Counter icon={<GalleryHorizontalEnd className="size-5" />} label="Carousels" hint="Swipeable slides · best for saves" value={carousels} onChange={setCarousels} />
           <Counter icon={<ImageIcon className="size-5" />} label="Image posts" hint="Designed 4:5 graphics · tips, quotes, polls" value={images} onChange={setImages} />
           <Counter icon={<Smartphone className="size-5" />} label="Stories" hint="24h vertical posts" value={stories} onChange={setStories} />
+          {brand ? <ReelRecipeCard brand={brand} /> : null}
         </div>
         <Card className="space-y-4 p-5">
           <Field label="Start date" hint="Leave empty to start today">

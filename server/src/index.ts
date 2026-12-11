@@ -2,6 +2,7 @@
 import { reviewAudio } from "./audio-review.ts";
 import { wantsPage } from "./core/paging.ts";
 import { pagePosts } from "./posts-page.ts";
+import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
 import { claudeStatus, testClaude } from "./claude-status.ts";
 import { rejectAndDelete, rejectionSummary } from "./rejections.ts";
 import { llmMode } from "./llm.ts";
@@ -213,6 +214,7 @@ app.patch("/api/brands/:id", (req, res) => {
     }
     for (const k of ["website", "driveLink", "description"] as const) if (b[k] !== undefined) x[k] = optStr(b[k]);
     if (b.instagramHandle !== undefined) x.instagramHandle = optStr(b.instagramHandle)?.replace(/^@/, "");
+    if (b.reelRecipe !== undefined) x.reelRecipe = b.reelRecipe === null ? undefined : normalizeReelRecipe({ ...(x.reelRecipe ?? {}), ...b.reelRecipe });
     if (b.brain !== undefined) {
       if (b.brain === null) x.brain = undefined;
       else {

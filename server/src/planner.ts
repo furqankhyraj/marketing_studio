@@ -6,7 +6,7 @@ import { provenHooks } from "./research/outliers.ts";
 import { listAssets, listPosts, getSettings, savePost } from "./db.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
 import { askJson, llmAvailable } from "./llm.ts";
-import { getStyles, loadHyperframes, loadVoice, tryLoad, type HtmlTemplateMeta } from "./engines.ts";
+import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { newPost, type AnySpec } from "./posts.ts";
 import { enqueueRender, configureVoice } from "./render.ts";
@@ -14,6 +14,9 @@ import { brandLanguage, languageGuide } from "./language.ts";
 import { capHashtags, heuristicHashtags, keywordFirstCaption, shortTopic, smartLower } from "./hashtags.ts";
 import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "./imagepost.ts";
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
+import { heuristicScript } from "./reel-formats.ts";
+import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
+import { pickStyle, reelOpener, fitToLength } from "./reel-craft.ts";
 
 export interface Idea {
   type: PostType;
@@ -47,98 +50,11 @@ function hashtagsFor(brain: BrandBrain, topic = ""): string[] {
 }
 
 // ---------- heuristic ideas ----------
-type Tpl = (b: BrandBrain, name: string, i: number) => Omit<Idea, "type" | "hashtags" | "caption"> & { captionLead: string };
-
 const topicOf = (b: BrandBrain, i: number) => smartLower(shortTopic(pick(b.products, i) || b.niche) || b.niche);
 
-const REEL_TEMPLATES: Tpl[] = [
-  (b, n, i) => {
-    const t = topicOf(b, i);
-    return {
-      title: `3 mistakes with ${t}`,
-      hook: `Stop making these 3 mistakes with ${t}`,
-      captionLead: `Most people get ${t} wrong in the same three ways. Here's how to avoid them.`,
-      scenes: [
-        { headline: `Stop making these 3 mistakes with ${t}`, voiceoverText: `Stop making these three mistakes with ${t}.` },
-        { headline: "Mistake #1", subtext: "Going for the cheapest option", voiceoverText: "Mistake one: going for the cheapest option and paying for it later." },
-        { headline: "Mistake #2", subtext: "Not asking what's included", voiceoverText: "Mistake two: not asking exactly what's included." },
-        { headline: "Mistake #3", subtext: "Waiting until the last minute", voiceoverText: "Mistake three: waiting until the last minute." },
-        { headline: `The ${n} way`, bullets: b.differentiators.slice(0, 3), voiceoverText: `Here's how we do it differently at ${n}.` },
-      ],
-    };
-  },
-  (b, n, i) => {
-    const t = topicOf(b, i);
-    return {
-      title: `Behind the scenes: ${t}`,
-      hook: `What goes into one ${t}`,
-      captionLead: `Ever wondered what really goes into ${t}? A peek behind the scenes at ${n}.`,
-      scenes: [
-        { headline: `What goes into one ${t}?`, voiceoverText: `Ever wondered what goes into ${t}?` },
-        { headline: "Step 1", subtext: "It starts with an idea", voiceoverText: "It all starts with an idea and a lot of care." },
-        { headline: "Step 2", subtext: "Every detail by hand", voiceoverText: "Then every detail gets our full attention." },
-        { headline: "Step 3", subtext: "Checked twice", voiceoverText: "Everything is checked twice before it goes out." },
-        { headline: "Made for you", subtext: b.audience, voiceoverText: "And then it's ready for you." },
-      ],
-    };
-  },
-  (b, n) => ({
-    title: `Why ${n} is different`,
-    hook: `Why people choose ${n}`,
-    captionLead: `${b.summary.split(/(?<=\.)\s/)[0]}`,
-    scenes: [
-      { headline: `Why people choose ${n}`, voiceoverText: `Here's why people choose ${n}.` },
-      ...b.differentiators.slice(0, 3).map((d, k) => ({ headline: d, subtext: `Reason ${k + 1}`, voiceoverText: d + "." })),
-      { headline: "See for yourself", subtext: b.products.slice(0, 3).join(" · "), voiceoverText: "See for yourself." },
-    ],
-  }),
-  (b, n, i) => {
-    const t = topicOf(b, i + 1);
-    return {
-      title: `Myth vs fact: ${t}`,
-      hook: `You've been lied to about ${t}`,
-      captionLead: `Let's clear up the biggest myths about ${t}.`,
-      scenes: [
-        { headline: `You've been lied to about ${t}`, voiceoverText: `You've probably heard some myths about ${t}.` },
-        { headline: "Myth", subtext: "It has to be expensive", voiceoverText: "Myth: it has to be expensive." },
-        { headline: "Fact", subtext: "Quality comes from care, not price tags", voiceoverText: "Fact: quality comes from care, not price tags." },
-        { headline: "Myth", subtext: "It takes forever", voiceoverText: "Myth: it takes forever." },
-        { headline: "Fact", subtext: `${n} makes it simple`, voiceoverText: `Fact: ${n} makes it simple.` },
-      ],
-    };
-  },
-  (b, n) => ({
-    title: `Is ${n} for you?`,
-    hook: "This is for you if…",
-    captionLead: `Made for ${b.audience.charAt(0).toLowerCase() + b.audience.slice(1)}.`,
-    scenes: [
-      { headline: "This is for you if…", voiceoverText: "This is for you if…" },
-      { headline: "You want something special", voiceoverText: "you want something that actually feels special," },
-      { headline: "You value quality", voiceoverText: "you care about quality," },
-      { headline: "You hate the hassle", voiceoverText: "and you don't want the hassle." },
-      { headline: `Meet ${n}`, subtext: b.summary.slice(0, 90), voiceoverText: `Meet ${n}.` },
-    ],
-  }),
-  (b, n, i) => {
-    const t = topicOf(b, i + 2);
-    return {
-      title: `Quick tips: ${t}`,
-      hook: `3 quick tips for ${t}`,
-      captionLead: `Save this for later: three quick tips for ${t}.`,
-      scenes: [
-        { headline: `3 quick tips for ${t}`, voiceoverText: `Three quick tips for ${t}. Save this.` },
-        { headline: "Tip 1", subtext: "Start with what matters most", voiceoverText: "Tip one: start with what matters most." },
-        { headline: "Tip 2", subtext: "Keep it simple", voiceoverText: "Tip two: keep it simple." },
-        { headline: "Tip 3", subtext: "Ask an expert", voiceoverText: `Tip three: ask an expert, like the team at ${n}.` },
-        { headline: "Save & share", subtext: "Send this to a friend who needs it", voiceoverText: "Save this and share it with a friend." },
-      ],
-    };
-  },
-];
-
-function heuristicIdea(type: PostType, brain: BrandBrain, brand: Brand, i: number): Idea {
-  const tpl = pick(REEL_TEMPLATES, i)(brain, brand.name, i);
-  const cta = ctaFor(brain);
+function heuristicIdea(type: PostType, brain: BrandBrain, brand: Brand, i: number, recipe: ReelRecipe): Idea {
+  const tpl = heuristicScript(brain, brand.name, i, recipe.formats);
+  const cta = recipe.cta ?? ctaFor(brain);
   let scenes = tpl.scenes!;
   if (scenes.length < 5) scenes = [...scenes, { headline: brain.products[0] ?? brand.name, voiceoverText: brain.products[0] }];
   if (type === "story") scenes = [scenes[0], scenes[scenes.length - 1]];
@@ -156,7 +72,7 @@ function heuristicIdea(type: PostType, brain: BrandBrain, brand: Brand, i: numbe
       cta: cta.text,
     }),
     hashtags: hashtagsFor(brain, `${topicOf(brain, i)} ${tpl.title}`),
-    scenes: scenes.map((s, k) => ({ ...s, durationSec: k === 0 ? 2.5 : 3.5 })),
+    scenes: scenes.map((s, k) => ({ ...s, durationSec: sceneSeconds(recipe.pacing, k) })),
     cta,
   };
   if (type === "carousel") {
@@ -188,7 +104,7 @@ ${COPY_RULES}
 ${OWN_VOICE_RULE}
 ${REJECTED_RULE}`;
 
-async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}): Promise<Idea[]> {
+async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}, recipe: ReelRecipe = normalizeReelRecipe(undefined)): Promise<Idea[]> {
   const proven = provenHooks(brand.id);
   const existing = [...listPosts({ brandId: brand.id }).slice(-30).map((p) => p.title), ...(ctx.avoidTitles ?? []).slice(-40)];
   const input = {
@@ -198,13 +114,14 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     make: { reel: counts.reel, carousel: counts.carousel, story: counts.story },
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),
-    styles: styles.map((s) => ({ id: s.id, description: s.description, supports: s.supports })),
-    captionStyles: captionStyles.map((c) => c.id),
+    styles: styles.filter((s) => !recipe.styles.length || recipe.styles.includes(s.id)).map((s) => ({ id: s.id, description: s.description, supports: s.supports })),
+    captionStyles: recipe.captionStyle !== "auto" ? [recipe.captionStyle] : captionStyles.map((c) => c.id),
     existingTitles: existing,
     ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
   const guide = languageGuide(brandLanguage(brand)); // Urdu brands: Urdu-script narration (+ Roman Urdu on screen if chosen)
-  const out = await askJson<{ posts: Idea[] }>(guide ? `${PLAN_SYSTEM}\n${guide}` : PLAN_SYSTEM, JSON.stringify(input), 12000);
+  const system = [PLAN_SYSTEM, recipePrompt(recipe), guide].filter(Boolean).join("\n");
+  const out = await askJson<{ posts: Idea[] }>(system, JSON.stringify(input), 12000);
   const posts = Array.isArray(out?.posts) ? out.posts : Array.isArray(out) ? (out as any) : [];
   return posts
     .filter((p: any) => p && ["reel", "carousel", "story"].includes(p.type))
@@ -262,7 +179,7 @@ async function ideaToSpec(
   styles: StyleMeta[],
   captionStyles: CaptionStyleMeta[],
   media: MediaPool,
-  htmlTemplates: HtmlTemplateMeta[],
+  recipe: ReelRecipe,
 ): Promise<AnySpec> {
   if (idea.type === "image" && idea.image) {
     // single 4:5 graphic: brand photo (own image assets first, else stock image) for product/offer designs
@@ -276,9 +193,7 @@ async function ideaToSpec(
   }
   const ref = brandStyleRef(brand);
   const kind = idea.type === "carousel" ? "carousel" : idea.type === "story" ? "story" : "reel";
-  const compatible = styles.filter((s) => s.supports.includes(kind as any));
-  const pool = compatible.length ? compatible : styles;
-  const style = pool.find((s) => s.id === idea.style)?.id ?? pick(pool, idx).id;
+  const style = pickStyle(styles, kind, brain, recipe, idx, idea.style);
   if (idea.type === "carousel") {
     const slides = (idea.slides?.length ? idea.slides : (idea.scenes ?? []).map((s) => ({ headline: s.headline, body: s.subtext })))
       .slice(0, 8)
@@ -297,9 +212,11 @@ async function ideaToSpec(
     const s = raw[k];
     const q = s.mediaQuery || topKeywords(`${s.headline} ${s.subtext ?? ""} ${brain.niche}`, 3).join(" ");
     const m = await media.next(q, "video");
+    const pace = sceneSeconds(recipe.pacing, k);
     scenes.push({
       id: `s${k + 1}`,
-      durationSec: Math.max(1.5, Math.min(8, Number(s.durationSec) || (k === 0 ? 2.5 : 3.5))),
+      // the recipe's pacing sets the length; a writer's own number may stretch a scene a little, never drag it
+      durationSec: Math.max(1.2, Math.min(pace * 1.5, Number(s.durationSec) || pace)),
       headline: s.headline,
       ...(s.subtext ? { subtext: s.subtext } : {}),
       ...(s.bullets?.length ? { bullets: s.bullets.slice(0, 4) } : {}),
@@ -308,28 +225,25 @@ async function ideaToSpec(
       ...(m ? { media: m } : {}),
     });
   }
-  const cta = idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain);
-  // ~1 in 3 reels uses a HyperFrames template when that engine is available
-  if (idea.type === "reel" && htmlTemplates.length && idx % 3 === 2) {
-    const h = await tryLoad(loadHyperframes);
-    if (h) {
-      try {
-        const tpl = pick(htmlTemplates, Math.floor(idx / 3));
-        return h.buildFromTemplate(tpl.id, { brand: ref, scenes, cta });
-      } catch (e: any) {
-        console.warn("[plan] hyperframes template failed, using Remotion:", e?.message ?? e);
-      }
-    }
-  }
+  const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain));
+  const opener = idea.type === "reel" ? reelOpener(recipe, idx, idea.hook || scenes[0]?.headline || "", brand.name) : undefined;
+  // the reel (opener + scenes + 3 s end card) stays inside the owner's limit
+  const fitted = fitToLength(scenes, Math.max(6, recipe.maxSeconds - 3 - (opener?.durationSec ?? 0)));
+  const captionPool = recipe.captionStyle !== "auto" ? captionStyles.filter((c) => c.id === recipe.captionStyle) : captionStyles.filter((c) => AUTO_CAPTION_STYLES.includes(c.id));
+  const captionStyle = (captionPool.find((c) => c.id === idea.captionStyle) ?? pick(captionPool.length ? captionPool : captionStyles, idx))?.id;
   const spec: ReelSpec = {
     width: 1080,
     height: 1920,
     fps: 30,
     style,
-    captionStyle: captionStyles.find((c) => c.id === idea.captionStyle)?.id ?? pick(captionStyles, idx)?.id,
+    captionStyle,
     brand: ref,
-    scenes,
+    scenes: fitted,
     cta,
+    ...(opener ? { opener } : {}),
+    ...(recipe.hookPunch ? { hookPunch: true } : {}),
+    ...(recipe.progressBar ? { progressBar: true } : {}),
+    ...(recipe.punchZooms ? { punchZooms: true } : {}),
     ...(brandLanguage(brand) !== "en" ? { language: brandLanguage(brand) } : {}),
   };
   return spec;
@@ -365,7 +279,8 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   };
   const total = counts.reel + counts.carousel + counts.story + counts.image;
   if (!total) return [];
-  const { styles, captionStyles, htmlTemplates } = await getStyles();
+  const { styles, captionStyles } = await getStyles();
+  const recipe = normalizeReelRecipe(brand.reelRecipe);
   const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles };
   // heuristic brain variant that talks about the pillar
   const hBrain: BrandBrain = opts.pillar ? { ...brain, products: [opts.pillar, ...(brain.products ?? [])] } : brain;
@@ -373,7 +288,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   let ideas: Idea[] = [];
   if (llmAvailable() && counts.reel + counts.carousel + counts.story > 0) {
     try {
-      ideas = await llmIdeas(brand, brain, counts, styles, captionStyles, ctx);
+      ideas = await llmIdeas(brand, brain, counts, styles, captionStyles, ctx, recipe);
     } catch (e: any) {
       console.warn("[plan] LLM planning failed, using heuristic:", e?.message ?? e);
     }
@@ -385,7 +300,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   for (const type of ["reel", "carousel", "story"] as PostType[]) {
     const ofType = ideas.filter((x) => x.type === type).slice(0, counts[type]);
     for (let k = ofType.length, tries = 0; ofType.length < counts[type]; k++, tries++) {
-      const idea = heuristicIdea(type, hBrain, brand, offset + final.length + k);
+      const idea = heuristicIdea(type, hBrain, brand, offset + final.length + k, recipe);
       if (tries < 12 && seen.has(normTitle(idea.title))) continue;
       seen.add(normTitle(idea.title));
       ofType.push(idea);
@@ -405,7 +320,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   for (let k = 0; k < final.length; k++) {
     const idea = final[k];
     const idx = idea.type === "reel" ? offset + reelIdx++ : offset + k;
-    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, htmlTemplates);
+    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe);
     let p = newPost({
       brandId: brand.id,
       type: idea.type,

@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid";
+import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
 import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, VideoAsIsSpec, Brand } from "../../shared/types.ts";
 import { isPhotoSpec, normalizePhotoSpec } from "./photopost.ts";
 import { isVideoAsIsSpec, normalizeVideoSpec } from "./videopost.ts";
@@ -70,8 +71,12 @@ export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec 
     } satisfies HtmlReelSpec;
   }
   if (!Array.isArray(spec.scenes) || spec.scenes.length < 1) throw new Error("reel/story spec needs scenes[] (or engine:'hyperframes' + html)");
+  // reels get the brand's retention effects unless the spec says otherwise (false stays false)
+  const recipe = normalizeReelRecipe(brand.reelRecipe);
+  const effects = type === "reel" ? { hookPunch: spec.hookPunch ?? recipe.hookPunch, progressBar: spec.progressBar ?? recipe.progressBar, punchZooms: spec.punchZooms ?? recipe.punchZooms } : {};
   return {
     ...spec,
+    ...effects,
     width: spec.width || 1080,
     height: spec.height || 1920,
     fps: spec.fps || 30,

@@ -55,7 +55,8 @@ export function getServeUrl(): Promise<string> {
 
 function getBrowserReady(): Promise<void> {
   if (!browserReady) {
-    browserReady = ensureBrowser()
+    // with RENDER_BROWSER_PATH there is nothing to download
+    browserReady = (process.env.RENDER_BROWSER_PATH ? Promise.resolve() : ensureBrowser())
       .then(() => undefined)
       .catch((err) => {
         browserReady = null;

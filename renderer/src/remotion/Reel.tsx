@@ -11,6 +11,7 @@ import { LogoBug } from "./components/Brand.tsx";
 import { Captions, buildCaptionWords } from "./components/Captions.tsx";
 import { loadUrduFonts } from "./lib/fonts.ts";
 import { isUrdu } from "./lib/text.ts";
+import { HookPunch, PacingTempo, ProgressBar, PunchZoom } from "./components/Retention.tsx";
 
 export interface ReelProps {
   spec: ReelSpec;
@@ -44,6 +45,8 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
   const words = useMemo(() => (spec.captionStyle ? buildCaptionWords(spec, fps) : []), [spec, fps]);
   const darkChrome = style.darkChrome(pal);
   const brand = spec.brand ?? { name: "Brand", colors: pal };
+  // short scenes (fast pacing): every style's text lands sooner so it is read before the cut
+  const fastCuts = frames.length > 1 && frames.slice(1).reduce((a, b) => a + b, 0) / (frames.length - 1) < 2.6 * fps;
 
   const musicVol = Math.max(0, Math.min(1, spec.music?.volume ?? 0.6)) * (spec.voiceover?.src ? 0.35 : 1);
   const fadeOut = (f: number) =>
@@ -62,7 +65,13 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
       {spec.scenes.map((scene, i) => (
         <Sequence key={scene.id || i} from={starts[i]} durationInFrames={frames[i] + T} name={`Scene ${i + 1}`}>
           <EnterTransition kind={style.transition} frames={T} enabled={i > 0 || open > 0} accent={pal.accent}>
-            <style.Scene scene={scene} index={i} total={spec.scenes.length} brand={brand} pal={pal} dur={frames[i]} mode="reel" />
+            <PacingTempo fast={fastCuts}>
+              <HookPunch enabled={i === 0 && !!spec.hookPunch} accent={pal.accent}>
+                <PunchZoom enabled={i > 0 && !!spec.punchZooms} at={Math.round(T * 0.6)}>
+                  <style.Scene scene={scene} index={i} total={spec.scenes.length} brand={brand} pal={pal} dur={frames[i]} mode="reel" />
+                </PunchZoom>
+              </HookPunch>
+            </PacingTempo>
           </EnterTransition>
         </Sequence>
       ))}
@@ -74,6 +83,7 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
           <CtaCard cta={spec.cta} brand={brand} pal={pal} theme={style.cta(pal)} />
         </EnterTransition>
       </Sequence>
+      {spec.progressBar ? <ProgressBar from={open} to={ctaStart} color={pal.accent} /> : null}
       {spec.captionStyle && words.length ? (
         <Sequence from={open} name="Captions" layout="none">
           <Captions words={words} styleId={spec.captionStyle} pal={pal} maxFrame={durationInFrames - open} />
