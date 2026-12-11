@@ -19,6 +19,7 @@ export interface MoodDef {
   bpm: number;
   root: number;                 // MIDI note of the key centre (e.g. 57 = A3)
   minor: boolean;
+  scale?: number[];             // semitones of a maqam-style scale (overrides minor/major), e.g. Hijaz [0,1,4,5,7,8,10]
   prog: number[];               // chord roots as scale degrees (0-based)
   barsPerChord: number;
   sevenths: boolean;
@@ -37,6 +38,9 @@ export interface MoodDef {
   crackle?: boolean;
 }
 
+// Islamic emotional beds: maqam-flavoured drones and pads, no drums (dhikr, dua, Quran-adjacent reels).
+const HIJAZ = [0, 1, 4, 5, 7, 8, 10];
+const NAHAWAND = [0, 2, 3, 5, 7, 8, 11];
 export const MOODS: MoodDef[] = [
   {
     id: "calm", name: "Calm Ambient", description: "Soft evolving pads and distant bells. Wellness, nature, slow product shots.",
@@ -85,6 +89,24 @@ export const MOODS: MoodDef[] = [
     energy: 3, bpm: 90, root: 57, minor: true, prog: [0, 5, 2, 6], barsPerChord: 1, sevenths: true, bars: 28,
     pad: 0.5, keys: "pluck", keysLevel: 0.3, keysPattern: "arp16", bass: "roots", bassLevel: 0.45,
     drums: "focus", drumsLevel: 0.5, swing: 0, brightness: 4800, reverb: 0.35,
+  },
+  {
+    id: "islamic-suspense", name: "Islamic Suspense", description: "Hijaz drone with a slow pulse and a held breath. Islamic reels that build towards a reveal: a hadith, a reminder, a question.",
+    energy: 2, bpm: 64, root: 50, minor: true, scale: HIJAZ, prog: [0, 1, 0, 6], barsPerChord: 2, sevenths: false, bars: 16,
+    pad: 1, keys: "pluck", keysLevel: 0.22, keysPattern: "sparse", bass: "pulse8", bassLevel: 0.4,
+    drums: "none", drumsLevel: 0, swing: 0, brightness: 2400, reverb: 0.6,
+  },
+  {
+    id: "islamic-hope", name: "Islamic Hope", description: "Warm rising pads and soft bells in Nahawand that open up. Dua, mercy, tawbah and good-news reminders.",
+    energy: 2, bpm: 70, root: 55, minor: true, scale: NAHAWAND, prog: [0, 5, 2, 4], barsPerChord: 2, sevenths: false, bars: 16,
+    pad: 0.95, keys: "bell", keysLevel: 0.3, keysPattern: "sparse", bass: "sustain", bassLevel: 0.4,
+    drums: "none", drumsLevel: 0, swing: 0, brightness: 3600, reverb: 0.65,
+  },
+  {
+    id: "islamic-calm", name: "Islamic Calm", description: "A still Hijaz drone with distant harp notes. Morning and evening azkaar, dhikr counts, tasbih.",
+    energy: 1, bpm: 58, root: 52, minor: true, scale: HIJAZ, prog: [0, 0, 6, 0], barsPerChord: 2, sevenths: false, bars: 16,
+    pad: 0.9, keys: "pluck", keysLevel: 0.18, keysPattern: "sparse", bass: "sustain", bassLevel: 0.35,
+    drums: "none", drumsLevel: 0, swing: 0, brightness: 2800, reverb: 0.7,
   },
 ];
 
@@ -339,7 +361,7 @@ function highpassCycle(bus: Bus, cutoff: number) {
 
 // ---------------------------------------------------------------- composition
 function chordNotes(m: MoodDef, degree: number): number[] {
-  const scale = m.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
+  const scale = m.scale ?? (m.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]);
   const tone = (d: number) => scale[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
   const steps = m.sevenths ? [0, 2, 4, 6] : [0, 2, 4];
   // voice the chord close to the key centre + 7 semitones (smooth voice leading)
@@ -379,7 +401,7 @@ export function renderMood(m: MoodDef): { L: Float32Array; R: Float32Array } {
       });
     }
     // bass
-    const scale = m.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
+    const scale = m.scale ?? (m.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]);
     let bassNote = m.root - 12 + scale[deg % 7];
     if (bassNote > m.root - 5) bassNote -= 12; // keep the bass well below the chords
     const bf = mtof(bassNote);

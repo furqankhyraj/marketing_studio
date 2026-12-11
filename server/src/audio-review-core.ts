@@ -222,6 +222,9 @@ export function parseSilences(stderr: string, durationSec: number): { start: num
 /** CLAP prompts for Studio's moods (musicgen.ts MOODS) and for energy. */
 export const MOOD_PROMPTS: Record<string, string> = {
   calm: "calm ambient music with soft pads",
+  "islamic-suspense": "tense middle eastern drone music, slow and suspenseful",
+  "islamic-hope": "hopeful middle eastern ambient pads, warm and uplifting",
+  "islamic-calm": "peaceful middle eastern drone, very calm and meditative",
   lofi: "lofi hip hop chill beat",
   upbeat: "upbeat energetic pop music",
   inspiring: "inspiring uplifting corporate music with piano",
