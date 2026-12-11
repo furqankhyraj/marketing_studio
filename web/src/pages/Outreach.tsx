@@ -1,5 +1,6 @@
 // Outreach: how leads move from found to sent, what each part is doing, and every lead behind every number (owner, 8 Dec 2026).
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Pagination } from "../components/Pagination";
 import { Link, useSearchParams } from "react-router";
 import { Settings2, Upload, Users, X } from "lucide-react";
 import { Badge, Button, Card, Drawer, EmptyState, Field, Input, Modal, Select, Skeleton, Textarea, Toggle } from "../components/ui";
@@ -44,13 +45,15 @@ const Num = ({ children, onClick, title, className }: { children: ReactNode; onC
 export function Outreach({ onChange }: { onChange: () => void }) {
   const { toast, fail } = useToast();
   const [params, setParams] = useSearchParams();
-  const [limit, setLimit] = useState(100);
+  const pageSize = 50;
+  const page = Math.max(1, Number(params.get("page")) || 1);
   const [busy, setBusy] = useState("");
   const [settings, setSettings] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const query = new URLSearchParams(FILTERS.flatMap((k) => (params.get(k) ? [[k, params.get(k)!]] : [])));
-  query.set("limit", String(limit));
+  query.set("limit", String(pageSize));
+  query.set("offset", String((page - 1) * pageSize));
   const { data, error, reload } = useApi(() => request<OutreachView>("GET", `${API}?${query}`), [String(query)], { poll: () => 10000 });
   const last = useRef<OutreachView>(undefined);
   last.current = data ?? last.current; // the list stays while a new filter loads
@@ -59,12 +62,13 @@ export function Outreach({ onChange }: { onChange: () => void }) {
     setParams((p) => {
       if (value) p.set(k, value);
       else p.delete(k);
+      if (k !== "lead" && k !== "page") p.delete("page"); // a new filter starts at page 1
       return p;
     }, { replace: true });
   /** Shows the leads behind a number: one filter at a time, then scrolls to the list. */
   const show = (f: Record<string, string>) => {
     setParams((p) => {
-      for (const k of ["stage", "day", "what", "agent", "state"]) p.delete(k);
+      for (const k of ["stage", "day", "what", "agent", "state", "page"]) p.delete(k);
       for (const [k, x] of Object.entries(f)) p.set(k, x);
       return p;
     }, { replace: true });
@@ -164,7 +168,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
               {v.leads.map((l) => <Row key={l.id} l={l} open={() => open(l.id)} />)}
             </Card>
           )}
-          {v.total > v.leads.length && <Button onClick={() => setLimit(limit + 200)}>Show more</Button>}
+          <Pagination page={page} pageSize={pageSize} total={v.total} noun="leads" onPage={(p) => { set("page", p > 1 ? String(p) : ""); list.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
           {v.pitches.some((p) => p.sent) && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Replies by offer, topic and kind of business</summary>

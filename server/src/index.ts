@@ -1,5 +1,7 @@
 // Social MCP Studio API server (port 4300).
 import { reviewAudio } from "./audio-review.ts";
+import { wantsPage } from "./core/paging.ts";
+import { pagePosts } from "./posts-page.ts";
 import { claudeStatus, testClaude } from "./claude-status.ts";
 import { rejectAndDelete, rejectionSummary } from "./rejections.ts";
 import { llmMode } from "./llm.ts";
@@ -464,9 +466,12 @@ function postOr404(id: string) {
   return x;
 }
 
-app.get("/api/posts", (req, res) =>
-  res.json(db.listPosts({ brandId: optStr(req.query.brandId), status: optStr(req.query.status), type: optStr(req.query.type) })),
-);
+app.get("/api/posts", (req, res) => {
+  const q = req.query as Record<string, unknown>;
+  const f = { brandId: optStr(q.brandId), status: optStr(q.status), type: optStr(q.type) };
+  if (!wantsPage(q)) return res.json(db.listPosts(f));
+  res.json(pagePosts(db.listPosts({ brandId: f.brandId, type: f.type }), { ...q, status: f.status }));
+});
 app.post("/api/posts", (req, res) => {
   const body = req.body ?? {};
   const b = brandOr404(String(body.brandId ?? ""));
