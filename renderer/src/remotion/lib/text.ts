@@ -2,7 +2,8 @@
 import type React from "react";
 
 // ---- Urdu / RTL ----
-const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+// U+FDF0-FDFF (honorific ligatures such as ﷺ) are left out: one "ﷺ" in an English line must not flip it right-to-left
+const ARABIC_SCRIPT = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDEF\uFE70-\uFEFF]/;
 /** True when the text contains Arabic-script (Urdu) letters. */
 export const isUrdu = (text: string | undefined | null): boolean => ARABIC_SCRIPT.test(text ?? "");
 /**
