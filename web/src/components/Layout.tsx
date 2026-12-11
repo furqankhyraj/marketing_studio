@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
-  Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, Clapperboard, ChevronDown, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
+  Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, Clapperboard, ChevronDown, ChevronRight, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
   MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, SlidersHorizontal, Store, Sun, Target, Users, Wand2, X, Zap,
 } from "lucide-react";
 import { Instagram } from "./icons";
@@ -13,9 +13,10 @@ import { isOwner, useMe } from "../state/me";
 import { ClaudeStatusBadge } from "./ClaudeStatusBadge";
 import { useApprovalCount } from "../state/approvals";
 import { AssistantLauncher } from "./chat/Assistant";
+import { CommandPalette, SearchButton } from "./CommandPalette";
 
-type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean; badge?: boolean };
-type NavGroup = { group?: string; ownerOnly?: boolean; items: NavItem[] };
+export type NavItem = { to: string; label: string; icon: ReactNode; end?: boolean; badge?: boolean };
+export type NavGroup = { group?: string; ownerOnly?: boolean; items: NavItem[] };
 /** The menu. Groups marked ownerOnly (DouzeTech's own sales and company work) are shown to the Studio owner only. */
 export const NAV: NavGroup[] = [
   {
@@ -25,15 +26,25 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    group: "Create",
+    items: [
+      { to: "/plan", label: "Weekly plan", icon: <Wand2 className="size-4" /> },
+      { to: "/autopilot", label: "Autopilot", icon: <Rocket className="size-4" /> },
+      { to: "/clips", label: "Clips", icon: <Scissors className="size-4" /> },
+      { to: "/styles", label: "Styles", icon: <Palette className="size-4" /> },
+    ],
+  },
+  {
+    group: "Content",
+    items: [
+      { to: "/library", label: "Library", icon: <LayoutGrid className="size-4" /> },
+      { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-4" /> },
+    ],
+  },
+  {
     group: "Brand",
     items: [
       { to: "/brain", label: "Brand Brain", icon: <Brain className="size-4" /> },
-      { to: "/plan", label: "Weekly plan", icon: <Wand2 className="size-4" /> },
-      { to: "/autopilot", label: "Autopilot", icon: <Rocket className="size-4" /> },
-      { to: "/styles", label: "Styles", icon: <Palette className="size-4" /> },
-      { to: "/clips", label: "Clips", icon: <Scissors className="size-4" /> },
-      { to: "/calendar", label: "Calendar", icon: <CalendarDays className="size-4" /> },
-      { to: "/library", label: "Library", icon: <LayoutGrid className="size-4" /> },
       { to: "/brand-settings", label: "Brand settings", icon: <SlidersHorizontal className="size-4" /> },
     ],
   },
@@ -49,7 +60,7 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    group: "Growth",
+    group: "Engage",
     items: [
       { to: "/automations", label: "Automations", icon: <MessageSquareReply className="size-4" /> },
       { to: "/audit", label: "Audit", icon: <ClipboardCheck className="size-4" /> },
@@ -77,7 +88,7 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
-    group: "Admin",
+    group: "Settings",
     items: [
       { to: "/settings", label: "Settings", icon: <Settings className="size-4" /> },
       { to: "/claude", label: "Connect to Claude", icon: <Bot className="size-4" /> },
@@ -85,6 +96,35 @@ export const NAV: NavGroup[] = [
   },
 ];
 export const navFor = (owner: boolean) => NAV.filter((g) => owner || !g.ownerOnly);
+/** The menu entry a path belongs to: an exact match first, then the longest link the path starts with. */
+export function findNav(pathname: string, owner = true): { group?: string; item: NavItem } | undefined {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  let best: { group?: string; item: NavItem } | undefined;
+  for (const g of navFor(owner))
+    for (const item of g.items) {
+      if (item.to === path) return { group: g.group, item };
+      const prefix = item.to !== "/" && !item.end && path.startsWith(item.to + "/");
+      if (prefix && (!best || item.to.length > best.item.to.length)) best = { group: g.group, item };
+    }
+  return best;
+}
+const COLLAPSED_KEY = "studio.nav.collapsed";
+function useCollapsed() {
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    } catch {
+      return [];
+    }
+  });
+  const toggle = (g: string) =>
+    setCollapsed((c) => {
+      const next = c.includes(g) ? c.filter((x) => x !== g) : [...c, g];
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      return next;
+    });
+  return { collapsed, toggle };
+}
 const mobileTabs = (owner: boolean): NavItem[] => [
   { to: "/", label: "Home", icon: <Home className="size-5" />, end: true },
   { to: "/approvals", label: "Approvals", icon: <Heart className="size-5" />, badge: true },
@@ -110,12 +150,26 @@ export function Logo({ compact }: { compact?: boolean }) {
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   const owner = isOwner(useMe());
   const waiting = useApprovalCount();
+  const { collapsed, toggle } = useCollapsed();
+  const here = findNav(useLocation().pathname, owner)?.group;
+  /** A group stays open while you're on one of its pages. */
+  const shut = (g: NavGroup) => !!g.group && g.group !== here && collapsed.includes(g.group);
   return (
-    <nav className="flex flex-col gap-5" aria-label="Main">
+    <nav className="flex flex-col gap-4" aria-label="Main">
       {navFor(owner).map((g, gi) => (
         <div key={g.group ?? gi}>
-          {g.group && <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">{g.group}</div>}
-          <div className="flex flex-col gap-0.5">
+          {g.group && (
+            <button
+              type="button"
+              onClick={() => toggle(g.group!)}
+              aria-expanded={!shut(g)}
+              className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+            >
+              {g.group}
+              <ChevronDown className={cx("size-3.5 transition", shut(g) && "-rotate-90")} />
+            </button>
+          )}
+          {!shut(g) && <div className="flex flex-col gap-0.5">
             {g.items.map((it) => (
               <NavLink
                 key={it.to}
@@ -136,7 +190,7 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
                 {it.badge && waiting > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">{waiting}</span>}
               </NavLink>
             ))}
-          </div>
+          </div>}
         </div>
       ))}
     </nav>
@@ -249,7 +303,18 @@ export function Layout() {
   const loc = useLocation();
   const mock = mockEnabled();
   const owner = isOwner(useMe());
+  const [palette, setPalette] = useState(false);
   useEffect(() => setDrawer(false), [loc.pathname]);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((p) => !p);
+      }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
 
   return (
     <div className="min-h-dvh">
@@ -290,6 +355,7 @@ export function Layout() {
             </div>
             <BrandSwitcher />
             <div className="flex-1" />
+            <SearchButton onClick={() => setPalette(true)} />
             <ClaudeStatusBadge />
             {mock && <span className="hidden rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 sm:inline dark:bg-amber-900/60 dark:text-amber-200">Mock data</span>}
             <NavLink to="/new" className="hidden sm:block">
@@ -308,11 +374,13 @@ export function Layout() {
         </header>
         <ServerBanner />
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:pb-12 lg:pt-8">
+          <Breadcrumb />
           <Outlet />
         </main>
       </div>
 
       <AssistantLauncher />
+      {palette && <CommandPalette owner={owner} onClose={() => setPalette(false)} />}
 
       {/* Mobile bottom tabs */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95">
@@ -335,6 +403,20 @@ export function Layout() {
         </div>
       </nav>
     </div>
+  );
+}
+
+/** "Group / Page" above every page, from the same menu entries, so a page always says where it sits. */
+function Breadcrumb() {
+  const owner = isOwner(useMe());
+  const hit = findNav(useLocation().pathname, owner);
+  if (!hit?.group) return null;
+  return (
+    <nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+      <span className="uppercase tracking-wide">{hit.group}</span>
+      <ChevronRight className="size-3.5 text-zinc-400" />
+      <span className="text-zinc-700 dark:text-zinc-300">{hit.item.label}</span>
+    </nav>
   );
 }
 

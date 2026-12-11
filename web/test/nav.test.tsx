@@ -45,3 +45,29 @@ describe("background job status", async () => {
     expect(every(12 * 3600_000)).toBe("12 h");
   });
 });
+
+describe("menu structure", async () => {
+  const { findNav } = await import("../src/components/Layout");
+  const { matchEntries, paletteEntries } = await import("../src/components/CommandPalette");
+  test("pages are grouped by job", () => {
+    const groups = navFor(true).map((g) => g.group);
+    expect(groups).toEqual([undefined, "Create", "Content", "Brand", "Channels", "Engage", "Sales", "Company", "Settings"]);
+  });
+  test("breadcrumb finds the page and its group", () => {
+    expect(findNav("/library")).toMatchObject({ group: "Content", item: { label: "Library" } });
+    expect(findNav("/company")).toMatchObject({ group: "Company", item: { label: "Task board" } });
+    expect(findNav("/company/outreach")).toMatchObject({ group: "Sales", item: { label: "Outreach" } });
+    expect(findNav("/company/outreach/leads")).toMatchObject({ item: { label: "Outreach" } });
+    expect(findNav("/")?.group).toBeUndefined();
+    expect(findNav("/nope")).toBeUndefined();
+    expect(findNav("/company/outreach", false)).toBeUndefined();
+  });
+  test("quick-jump search", () => {
+    const all = paletteEntries(true);
+    expect(matchEntries(all, "lib")[0].label).toBe("Library");
+    expect(matchEntries(all, "tik")[0].label).toBe("YouTube & TikTok");
+    expect(matchEntries(all, "channels").map((e) => e.label)).toContain("Pinterest");
+    expect(matchEntries(paletteEntries(false), "outreach")).toEqual([]);
+    expect(matchEntries(all, "").length).toBe(all.length);
+  });
+});

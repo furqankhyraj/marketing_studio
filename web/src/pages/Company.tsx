@@ -65,7 +65,6 @@ export default function CompanyPage() {
   const board = tab === "";
   return (
     <div>
-      {group?.group && <div className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500">{group.group}</div>}
       <PageHeader
         icon={item?.icon ?? <Building2 className="size-5" />}
         title={item?.label ?? "Company"}
