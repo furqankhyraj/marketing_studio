@@ -14,6 +14,7 @@ export async function buildServer(): Promise<McpServer> {
   );
   registerTools(server);
   registerGrowthTools(server);
+  (await import("./videoChannelTools.ts")).registerVideoChannelTools(server); // video_channels_status, set_video_channels, retry_video_channels
   (await import("./etsyTools.ts")).registerEtsyTools(server); // etsy_import, etsy_list_listings, etsy_add_listing, etsy_create_posts
   (await import("./clipTools.ts")).registerClipTools(server); // clips_start_job, clips_job_status, clips_make_custom
   (await import("./autopostTools.ts")).registerAutopostTools(server); // create_image_post, update_image_post, get_autopilot, set_autopilot, run_autopilot, autopilot_digest

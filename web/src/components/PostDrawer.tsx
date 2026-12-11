@@ -14,6 +14,9 @@ import { MusicPicker } from "./MusicPicker";
 import { ImagePostEditor } from "./ImagePostEditor";
 
 let stylesCache: Promise<StylesResponse> | null = null;
+const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" };
+const CHANNEL_STATUS: Record<string, string> = { posted: "posted", draft: "in the TikTok inbox: finish it in the app", processing: "processing", failed: "failed", skipped: "skipped" };
+
 export function loadStyles() {
   if (!stylesCache) stylesCache = api.styles().catch((e) => { stylesCache = null; throw e; });
   return stylesCache;
@@ -296,6 +299,22 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               })}>Post to Facebook Page</Button>
             )}
             {current.fbError && <div className="rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Facebook Page: {current.fbError}</div>}
+            {current.platforms && current.status !== "posted" && (
+              <div>Goes to: {Object.entries(current.platforms).filter(([, on]) => on).map(([k]) => CHANNEL_NAME[k] ?? k).join(", ") || "nothing"}</div>
+            )}
+            {Object.entries(current.channels ?? {}).map(([k, c]) => c && (
+              <div key={k} className={c.status === "failed" || c.status === "skipped" ? "rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" : ""}>
+                {CHANNEL_NAME[k] ?? k}: {CHANNEL_STATUS[c.status] ?? c.status}
+                {c.url && <> · <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-violet-600 dark:text-violet-300">open <ExternalLink className="size-3" /></a></>}
+                {c.error && <> · {c.error}</>}
+              </div>
+            ))}
+            {current.status === "posted" && Object.values(current.channels ?? {}).some((c) => c && (c.status === "failed" || c.status === "skipped")) && (
+              <Button size="sm" variant="secondary" loading={busy === "channels"} onClick={() => confirm("Send this post again to the YouTube / TikTok channels that failed?") && run("channels", async () => {
+                apply(await request<Post>("POST", `/api/posts/${current.id}/channels/retry`));
+                toast("success", "Sent again");
+              })}>Try YouTube / TikTok again</Button>
+            )}
             {current.error && <div className="rounded-lg bg-rose-50 p-2 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{current.error}</div>}
           </div>
           {(events.data?.length ?? 0) > 0 && (

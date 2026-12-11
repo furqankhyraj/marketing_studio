@@ -30,6 +30,7 @@ import { requestChange } from "./change.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { getStyles, loadHyperframes, loadVoice } from "./engines.ts";
 import * as ig from "./instagram.ts";
+import * as vc from "./video-channels.ts";
 import { decodeBase64Upload, downloadPublic, safeName } from "./fetch-asset.ts";
 import { IG_AUTH_MODES, parseState, type IgAuthMode } from "./igauth.ts";
 import { startWorkers } from "./workers.ts";
@@ -571,13 +572,16 @@ app.post("/api/posts/:id/approve", (req, res) => {
   if (audio) throw new HttpError(409, audio);
   const b = brandOr404(x.brandId);
   const sched = validIso(req.body?.scheduledAt) ?? (x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b));
-  db.logEvent({ postId: x.id, brandId: x.brandId, action: "approved", detail: { scheduledAt: sched, revision: x.revision, title: x.title } });
+  // where it goes is part of the approval: the platforms named here, else the brand's switches right now
+  const platforms = vc.platformsForApproval(x, req.body?.platforms);
+  db.logEvent({ postId: x.id, brandId: x.brandId, action: "approved", detail: { scheduledAt: sched, revision: x.revision, title: x.title, platforms: vc.describeTargets(x, platforms) } });
   res.json(
     db.updatePost(x.id, (y) => {
       // While a (re-)render is running, remember the approval and apply it when the render finishes.
       if (y.status === "rendering" || y.status === "changes_requested") y.approvedPending = true;
       else y.status = "approved";
       y.scheduledAt = sched;
+      y.platforms = platforms;
       y.error = undefined;
     }),
   );
@@ -594,12 +598,30 @@ app.post("/api/posts/:id/publish", async (req, res) => {
   const x = postOr404(p(req, "id"));
   if (x.status === "publishing") throw new HttpError(409, "Already publishing");
   if (x.status === "posted") throw new HttpError(409, "Already posted");
-  db.logEvent({ postId: x.id, brandId: x.brandId, action: "publish_now", detail: { title: x.title } });
+  if (req.body?.platforms !== undefined || !x.platforms) {
+    const platforms = vc.platformsForApproval(x, req.body?.platforms);
+    db.updatePost(x.id, (y) => void (y.platforms = platforms));
+  }
+  db.logEvent({ postId: x.id, brandId: x.brandId, action: "publish_now", detail: { title: x.title, platforms: vc.describeTargets(db.getPost(x.id)!) } });
   try {
     res.json(await ig.publishPost(x.id));
   } catch (e: any) {
     throw new HttpError(400, e.message);
   }
+});
+// send a published post again to the YouTube / TikTok channels it was approved for and that failed (or were skipped)
+app.post("/api/posts/:id/channels/retry", async (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (x.status !== "posted") throw new HttpError(409, "Only published posts; publish it first");
+  const again = vc.PLATFORMS.filter((k) => x.channels?.[k] && ["failed", "skipped"].includes(x.channels[k]!.status));
+  if (!again.length) throw new HttpError(409, "No YouTube or TikTok upload of this post failed");
+  db.updatePost(x.id, (y) => {
+    for (const k of again) delete y.channels![k];
+  });
+  db.logEvent({ postId: x.id, brandId: x.brandId, action: "channels_retry", detail: { platforms: again } });
+  const r = await vc.publishToChannels(x.id);
+  if (!Object.values(r).some((c) => c?.status === "failed")) await (await import("./cleanup.ts")).cleanupAfterPublish(x.id);
+  res.json(db.getPost(x.id));
 });
 app.get("/api/calendar", (req, res) => {
   const from = req.query.from ? Date.parse(String(req.query.from)) : -Infinity;
@@ -750,6 +772,7 @@ registerVoiceProfileRoutes(app); // the owner's voice from their own reels, appr
 (await import("./meta-ads/routes.ts")).registerMetaAdsRoutes(app); // Meta (Facebook/Instagram) Ads per brand: accounts, performance, campaigns/ad sets/ads, creatives
 (await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base
 (await import("./web/routes.ts")).registerWebRoutes(app); // Studio's own news search and page reader
+vc.registerVideoChannelRoutes(app); // YouTube Shorts + TikTok: connect, settings
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones

@@ -9,6 +9,7 @@ import AuditPage from "./pages/Audit";
 import PlanPage from "./pages/Plan";
 import EtsyPage from "./pages/EtsyPage";
 import PinterestPage from "./pages/PinterestPage";
+import VideoChannelsPage from "./pages/VideoChannelsPage";
 import ResearchPage from "./pages/Research";
 import ApprovePage from "./pages/Approve";
 import ApprovalsPage from "./pages/Approvals";
@@ -60,6 +61,7 @@ export function App() {
               <Route path="styles" element={<StylesPage />} />
               <Route path="automations" element={<AutomationsPage />} />
               <Route path="instagram" element={<InstagramPage />} />
+              <Route path="channels" element={<VideoChannelsPage />} />
               <Route path="ads" element={<MetaAdsPage />} />
               <Route path="linkedin" element={<LinkedInPage />} />
               <Route path="settings" element={<SettingsPage />} />

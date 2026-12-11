@@ -123,6 +123,7 @@ export interface ApprovalItem {
   imageUrls: string[];
   when?: string;                // ISO: when it would happen
   warning?: string;
+  goesTo?: string;              // posts: the channels it goes to when approved ("Instagram, YouTube Shorts (public)")
   contentHash: string;
   createdAt: string;
   detailUrl: string;

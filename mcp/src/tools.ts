@@ -85,6 +85,12 @@ const slideSchema = z.object({
   mediaUrl: z.string().optional().describe("Or a direct http(s) image URL."),
 });
 
+const platforms = z
+  .array(z.enum(["instagram", "youtube", "tiktok"]))
+  .min(1)
+  .optional()
+  .describe("Where this post goes (YouTube and TikTok: reels only, and only if connected). Omit to use the brand's channel switches (video_channels_status). Tell the user the channels before they approve.");
+
 const userConfirmed = z
   .boolean()
   .describe(
@@ -906,29 +912,30 @@ export function registerTools(server: McpServer) {
     {
       title: "Approve post (schedule)",
       description:
-        "Approve a rendered post so it auto-publishes to Instagram at scheduledAt (or the next best time slot). ONLY call after the user has explicitly approved this specific post in the conversation.",
-      inputSchema: { postId, scheduledAt: isoDate.optional(), userConfirmed },
+        "Approve a rendered post so it auto-publishes at scheduledAt (or the next best time slot) to Instagram and, for reels, to YouTube Shorts / TikTok when the brand has them connected and switched on (or exactly the `platforms` given). The channels are fixed at approval. ONLY call after the user has explicitly approved this specific post, and the channels, in the conversation.",
+      inputSchema: { postId, scheduledAt: isoDate.optional(), platforms, userConfirmed },
       annotations: { destructiveHint: false, openWorldHint: true },
     },
-    safe(async ({ postId, scheduledAt, userConfirmed }) => {
+    safe(async ({ postId, scheduledAt, platforms, userConfirmed }) => {
       if (userConfirmed !== true) return fail("Not approved: ask the user to explicitly approve this post first, then call again with userConfirmed=true.");
-      const p = await post<Post>(`/posts/${encodeURIComponent(postId)}/approve`, stripUndefined({ scheduledAt }));
-      return ok(`Approved — will publish at ${p.scheduledAt ?? "the next best time"}.\n${postLine(p)}`, slimPost(p));
+      const p = await post<Post>(`/posts/${encodeURIComponent(postId)}/approve`, stripUndefined({ scheduledAt, platforms }));
+      const to = Object.entries(p.platforms ?? {}).filter(([, v]) => v).map(([k]) => k).join(", ");
+      return ok(`Approved — will publish at ${p.scheduledAt ?? "the next best time"}${to ? ` to ${to}` : ""}.\n${postLine(p)}`, slimPost(p));
     }),
   );
 
   server.registerTool(
     "publish_now",
     {
-      title: "Publish now to Instagram",
+      title: "Publish now (Instagram, YouTube Shorts, TikTok)",
       description:
-        "Immediately publish a rendered post to the brand's Instagram account. Public and irreversible — ONLY call after the user explicitly asked to post this specific post now.",
-      inputSchema: { postId, userConfirmed },
+        "Immediately publish a rendered post to the brand's Instagram account and, for reels, to YouTube Shorts / TikTok when connected and switched on (or exactly the `platforms` given; an earlier approval's channels are kept when platforms is omitted). A failure on one channel doesn't stop the others. Public and irreversible — ONLY call after the user explicitly asked to post this specific post now, to these channels.",
+      inputSchema: { postId, platforms, userConfirmed },
       annotations: { destructiveHint: true, openWorldHint: true },
     },
-    safe(async ({ postId, userConfirmed }) => {
+    safe(async ({ postId, platforms, userConfirmed }) => {
       if (userConfirmed !== true) return fail("Not published: ask the user to explicitly confirm posting this now, then call again with userConfirmed=true.");
-      const p = await post<Post>(`/posts/${encodeURIComponent(postId)}/publish`, {}, 600_000);
+      const p = await post<Post>(`/posts/${encodeURIComponent(postId)}/publish`, stripUndefined({ platforms }), 900_000);
       return ok(`Publish result:\n${postLine(p)}`, slimPost(p));
     }),
   );

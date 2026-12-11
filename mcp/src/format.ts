@@ -45,6 +45,14 @@ export function brandLine(b: Brand): string {
   return "- " + bits.join(" | ");
 }
 
+/** YouTube / TikTok results: "youtube: posted https://… | tiktok: draft". */
+export function channelBits(p: Post): string {
+  return Object.entries(p.channels ?? {})
+    .map(([k, c]) => (c ? `${k}: ${c.status}${c.url ? ` ${c.url}` : ""}${c.error ? ` (${c.error})` : ""}` : ""))
+    .filter(Boolean)
+    .join(" | ");
+}
+
 export function postLine(p: Post): string {
   const bits = [
     `[${p.status}${p.status === "rendering" && p.renderProgress != null ? ` ${Math.round(p.renderProgress * 100)}%` : ""}]`,
@@ -54,6 +62,7 @@ export function postLine(p: Post): string {
     p.scheduledAt ? `scheduled: ${p.scheduledAt}` : "",
     p.postedAt ? `posted: ${p.postedAt}` : "",
     p.igPermalink ? p.igPermalink : "",
+    channelBits(p),
     p.error ? `error: ${p.error}` : "",
   ].filter(Boolean);
   return "- " + bits.join(" ");
@@ -71,6 +80,8 @@ export function postDetail(p: Post): string {
     p.mediaUrls?.length ? `media: ${p.mediaUrls.join(", ")}` : "",
     p.thumbnailUrl ? `thumbnail: ${p.thumbnailUrl}` : "",
     p.igPermalink ? `instagram: ${p.igPermalink}` : "",
+    p.platforms ? `goes to: ${Object.entries(p.platforms).filter(([, v]) => v).map(([k]) => k).join(", ") || "nothing"}` : "",
+    channelBits(p),
     p.error ? `error: ${p.error}` : "",
     p.changeRequests?.length ? `change requests: ${p.changeRequests.map((c) => `"${c.text}"`).join("; ")}` : "",
     audioText(p),

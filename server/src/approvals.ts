@@ -11,6 +11,14 @@ import { mailProvider, sendMail } from "./digest-email.ts";
 import { fullCaption } from "./posts.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { postHash, recordApproval, sha } from "./company/guard.ts";
+import { describeTargets, platformsForApproval, targetsOf } from "./video-channels.ts";
+/** What the owner sees on the card: the post, its time and where it goes. */
+const cardHash = (p: Post, when?: string) => sha([postHash(p, when), describeTargets(p, platformsForApproval(p))]);
+/** Nothing connected that this post could go to. */
+function postWarning(p: Post): string | undefined {
+  const t = targetsOf({ ...p, platforms: platformsForApproval(p) });
+  return t.instagram || t.youtube || t.tiktok ? undefined : "Instagram isn't connected for this brand, so it won't go out until you connect it";
+}
 import { approvePlan, planHash, planText, planWaiting, sendBackPlan, sendBackPost } from "./company/social.ts";
 import { httpErr, listTasks, say } from "./company/store.ts";
 
@@ -101,20 +109,22 @@ registerApprovalSource({
       const when = postTime(p);
       return {
         source: "post", id: p.id, brandId: p.brandId, kind: "publish" as const, title: p.title, text: `${fullCaption(p)}${p.altText?.some(Boolean) ? `\n\nImage description: ${p.altText.join(" / ")}` : ""}`,
-        imageUrls: p.mediaUrls, when, warning: db.getBrand(p.brandId)?.igConnected ? undefined : "Instagram isn't connected for this brand, so it won't go out until you connect it",
-        contentHash: postHash(p, when), createdAt: p.createdAt, detailUrl: `/library?post=${p.id}`, canSendBack: !!p.companyTaskId,
+        imageUrls: p.mediaUrls, when, warning: postWarning(p), goesTo: describeTargets(p, platformsForApproval(p)),
+        contentHash: cardHash(p, when), createdAt: p.createdAt, detailUrl: `/library?post=${p.id}`, canSendBack: !!p.companyTaskId,
         ...(p.audioReview && p.audioReview.revision === p.revision ? { audio: p.audioReview } : {}),
       };
     }),
   approve: (id, seen, by) => {
     const p = readyPost(id);
     const when = postTime(p);
-    if (postHash(p, when) !== seen) throw httpErr(409, "This post or its time changed since you opened it. Look at the new version, then approve");
+    if (cardHash(p, when) !== seen) throw httpErr(409, "This post, its time or its channels changed since you opened it. Look at the new version, then approve");
     const audio = audioBlock(p, true);
     if (audio) throw httpErr(409, audio);
+    const platforms = platformsForApproval(p); // the channels shown on the card (the brand's switches) are part of the approval
     db.updatePost(id, (x: Post) => {
       x.scheduledAt = when;
       x.status = "approved";
+      x.platforms = platforms;
       x.error = undefined;
     });
     db.logEvent({ postId: id, brandId: p.brandId, action: "approved", detail: { scheduledAt: when, revision: p.revision, title: p.title, by } });
@@ -156,13 +166,13 @@ const KIND: Record<ApprovalItem["kind"], string> = { publish: "Publish", spend: 
 export function approvalEmail(items: ApprovalItem[]) {
   const subject = items.length === 1 ? `Needs your approval: ${items[0].title}` : `${items.length} things need your approval`;
   const meta = (i: ApprovalItem) => [KIND[i.kind], i.brandName, when(i.when)].filter(Boolean).join(" · ");
-  const text = items.map((i) => `${i.title}\n${meta(i)}\n\n${i.text}${i.warning ? `\n\nNote: ${i.warning}` : ""}${i.imageUrls.map((u) => `\nImage: ${u}`).join("")}\n\nOpen: ${approvalLink(i)}`).join("\n\n----------\n\n");
+  const text = items.map((i) => `${i.title}\n${meta(i)}\n\n${i.text}${i.goesTo ? `\n\nGoes to: ${i.goesTo}` : ""}${i.warning ? `\n\nNote: ${i.warning}` : ""}${i.imageUrls.map((u) => `\nImage: ${u}`).join("")}\n\nOpen: ${approvalLink(i)}`).join("\n\n----------\n\n");
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;color:#18181b">${items
     .map(
       (i) => `<div style="border:1px solid #e4e4e7;border-radius:12px;padding:20px;margin:0 0 16px"><div style="color:#71717a;font-size:14px">${esc(meta(i))}</div><h2 style="font-size:18px;margin:4px 0 12px">${esc(i.title)}</h2>${i.imageUrls
         .filter((u) => /\.(jpe?g|png|webp)(\?|$)/i.test(u))
         .map((u) => `<img src="${esc(u)}" alt="" style="max-width:100%;border-radius:8px;margin:0 0 12px">`)
-        .join("")}<div style="white-space:pre-wrap" dir="auto">${esc(i.text)}</div>${i.warning ? `<p style="color:#b45309">${esc(i.warning)}</p>` : ""}<p style="margin:16px 0 0"><a href="${esc(approvalLink(i))}" style="background:#18181b;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;display:inline-block">Open and decide</a></p></div>`,
+        .join("")}<div style="white-space:pre-wrap" dir="auto">${esc(i.text)}</div>${i.goesTo ? `<p style="color:#52525b">Goes to: ${esc(i.goesTo)}</p>` : ""}${i.warning ? `<p style="color:#b45309">${esc(i.warning)}</p>` : ""}<p style="margin:16px 0 0"><a href="${esc(approvalLink(i))}" style="background:#18181b;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;display:inline-block">Open and decide</a></p></div>`,
     )
     .join("")}</div>`;
   return { subject, html, text };

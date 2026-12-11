@@ -16,6 +16,7 @@ import {
 import { heuristicAltText } from "./alttext.ts";
 import { cleanupAfterPublish } from "./cleanup.ts";
 import { crossPostToPage } from "./fbpage.ts";
+import { publishToChannels, targetsOf } from "./video-channels.ts";
 import { guardAccount, WrongAccountError } from "./core/account-guard.ts";
 import { blockedReason } from "./company/guard.ts";
 import {
@@ -439,6 +440,12 @@ export async function publishPost(postId: string): Promise<Post> {
     if (p0.status === "approved" && !/scheduled time/.test(notApproved)) updatePost(postId, (x) => Object.assign(x, { status: "ready", error: notApproved }));
     throw new IgError(notApproved);
   }
+  const targets = targetsOf(p0);
+  if (targets.igMissing) creds(p0.brandId); // approved for Instagram: throws "Instagram is not connected for this brand", nothing goes out
+  if (!targets.instagram) {
+    if (!targets.youtube && !targets.tiktok) throw new IgError("None of the channels chosen for this post is connected and switched on");
+    return publishVideoOnly(postId);
+  }
   const { ctx, igUserId } = creds(p0.brandId); // the brand comes from the stored post, never from the request
   try {
     guardAccount(p0.brandId, "instagram", igUserId, postId);
@@ -518,13 +525,42 @@ export async function publishPost(postId: string): Promise<Post> {
     // Instagram confirmed it (media id returned): copy it to the linked Facebook Page if that's on (never affects the
     // Instagram post), then free this server's copy of the media (setting cleanupAfterPublish)
     const fbDone = pub.id ? await crossPostToPage(postId) : undefined;
-    const cleaned = pub.id ? await cleanupAfterPublish(postId) : undefined;
-    return cleaned || fbDone ? (getPost(postId) ?? done) : done;
+    const vDone = pub.id ? await publishToChannels(postId) : undefined; // YouTube / TikTok, while the file is still here
+    // a YouTube / TikTok upload that failed keeps the video on the server, so it can be sent again
+    const vFailed = Object.values(vDone ?? {}).some((c) => c?.status === "failed");
+    const cleaned = pub.id && !vFailed ? await cleanupAfterPublish(postId) : undefined;
+    return cleaned || fbDone || vDone ? (getPost(postId) ?? done) : done;
   } catch (e: any) {
     updatePost(postId, (x) => {
       x.status = "failed";
       x.error = String(e?.message ?? e);
     });
+    // an Instagram failure doesn't hold back YouTube / TikTok; publishing again later skips the ones already done
+    await publishToChannels(postId);
+    throw e;
+  }
+}
+
+/** A post going only to YouTube / TikTok (Instagram not chosen or not connected). Posted when at least one channel took it. */
+async function publishVideoOnly(postId: string): Promise<Post> {
+  updatePost(postId, (x) => {
+    x.status = "publishing";
+    x.error = undefined;
+  });
+  try {
+    const r = await publishToChannels(postId);
+    const results = Object.entries(r);
+    const ok = results.some(([, c]) => c && c.status !== "failed" && c.status !== "skipped");
+    const why = results.map(([k, c]) => `${k === "youtube" ? "YouTube" : "TikTok"}: ${c?.error}`).join("; ") || "Nothing was published";
+    const done = updatePost(postId, (x) => {
+      x.status = ok ? "posted" : "failed";
+      if (ok) x.postedAt = nowIso();
+      x.error = ok ? undefined : why;
+    })!;
+    if (!ok) throw new IgError(why);
+    return (await cleanupAfterPublish(postId)) ? (getPost(postId) ?? done) : done;
+  } catch (e: any) {
+    if (getPost(postId)?.status === "publishing") updatePost(postId, (x) => Object.assign(x, { status: "failed", error: String(e?.message ?? e) }));
     throw e;
   }
 }

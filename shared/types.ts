@@ -1747,3 +1747,51 @@ export interface RejectionSummary {
   byReason: { id: RejectReasonId; label: string; count: number }[];
   recent: Rejection[];
 }
+
+// ---------- YouTube Shorts and TikTok (server/src/video-channels.ts) ----------
+export type VideoPlatform = "youtube" | "tiktok";
+export type TikTokPrivacy = "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS" | "FOLLOWER_OF_CREATOR" | "SELF_ONLY";
+
+export interface YouTubeChannelSettings {
+  enabled: boolean;             // reels also go to YouTube as Shorts
+  privacy: "public" | "unlisted" | "private"; // default private until the owner picks
+  madeForKids: boolean;         // status.selfDeclaredMadeForKids (required answer for COPPA)
+  categoryId?: string;          // videoCategories id, e.g. "22" People & Blogs
+  accountId?: string;           // the connected channel id (set by the connect flow)
+  accountName?: string;
+}
+export interface TikTokChannelSettings {
+  enabled: boolean;
+  mode: "draft" | "direct";     // draft = upload to the TikTok inbox, the owner finishes in the app (default)
+  privacyLevel?: TikTokPrivacy; // Direct Post only; chosen by the owner from the account's options, no default
+  allowComments: boolean;       // off by default (TikTok's sharing guidelines)
+  allowDuet: boolean;
+  allowStitch: boolean;
+  yourBrand: boolean;           // commercial content: promoting your own business (brand_organic_toggle)
+  accountId?: string;           // open_id (set by the connect flow)
+  accountName?: string;
+  scopes?: string[];            // scopes granted at connect time
+}
+export interface VideoChannelsSettings {
+  youtube?: YouTubeChannelSettings;
+  tiktok?: TikTokChannelSettings;
+}
+export interface Brand {
+  videoChannels?: VideoChannelsSettings;
+}
+
+/** One platform's result for a post. */
+export interface ChannelResult {
+  status: "posted" | "draft" | "processing" | "failed" | "skipped";
+  id?: string;                  // YouTube video id / TikTok publish_id
+  postId?: string;              // TikTok public post id, once it is public
+  url?: string;
+  privacy?: string;
+  error?: string;
+  at: string;
+}
+export interface Post {
+  /** Which channels this post goes to, chosen when it was approved or published (undefined = the brand's defaults). */
+  platforms?: Partial<Record<"instagram" | VideoPlatform, boolean>>;
+  channels?: Partial<Record<VideoPlatform, ChannelResult>>;
+}

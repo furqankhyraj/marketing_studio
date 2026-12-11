@@ -10,6 +10,7 @@ import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyj
 import { engageActive, engageComment } from "./engage.ts";
 import { offerForComment, offersOf } from "./offers.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { followTikTok, refreshAll as refreshVideoLogins, targetsOf } from "./video-channels.ts";
 
 let schedulerBusy = false;
 export async function schedulerTick() {
@@ -22,9 +23,9 @@ export async function schedulerTick() {
     const due = listPosts({ status: "approved" }).filter((p) => p.scheduledAt && Date.parse(p.scheduledAt) <= now && p.mediaUrls.length);
     const quota = new Map<string, Awaited<ReturnType<typeof publishingQuota>>>();
     for (const p of due) {
-      const b = getBrand(p.brandId);
-      if (!b?.igConnected || !getIgCreds(p.brandId)) {
-        const msg = "Waiting: Instagram is not connected for this brand";
+      const t = targetsOf(p); // Instagram and/or YouTube / TikTok, as chosen when it was approved
+      if (t.igMissing || (!t.instagram && !t.youtube && !t.tiktok)) {
+        const msg = t.igMissing ? "Waiting: Instagram is not connected for this brand" : "Waiting: none of the channels chosen for this post is connected and switched on";
         if (p.error !== msg) updatePost(p.id, (x) => void (x.error = msg));
         continue;
       }
@@ -35,9 +36,9 @@ export async function schedulerTick() {
           continue;
         }
       }
-      if (!quota.has(p.brandId)) quota.set(p.brandId, await publishingQuota(p.brandId));
-      const q = quota.get(p.brandId)!;
-      if (q.used >= q.total) {
+      if (t.instagram && !quota.has(p.brandId)) quota.set(p.brandId, await publishingQuota(p.brandId));
+      const q = quota.get(p.brandId) ?? { used: 0, total: Infinity, source: "studio" as const };
+      if (t.instagram && q.used >= q.total) {
         const msg = `Waiting: Instagram's limit of ${q.total} posts per 24 hours is reached (${q.source === "api" ? "per Instagram" : "counted by Studio"})`;
         if (p.error !== msg) updatePost(p.id, (x) => void (x.error = msg));
         continue;
@@ -45,7 +46,7 @@ export async function schedulerTick() {
       try {
         console.log(`[scheduler] publishing post ${p.id} (${p.type}${p.daily ? `, daily ${p.daily.kind} ${p.daily.date}` : ""})`);
         await publishPost(p.id);
-        q.used++;
+        if (t.instagram) q.used++;
       } catch (e: any) {
         console.warn(`[scheduler] publish failed for ${p.id}: ${e?.message}`);
       }
@@ -161,6 +162,8 @@ async function pollBrand(brandId: string, autos: Automation[]) {
 export function startWorkers() {
   startJob({ name: "scheduler", label: "Instagram: publish approved posts", everyMs: 60_000, firstMs: 5_000, skipsOnRenderPc: true, keepAlive: true }, schedulerTick);
   startJob({ name: "comments", label: "Instagram: read new comments", everyMs: 120_000, firstMs: 15_000, skipsOnRenderPc: true, keepAlive: true }, commentPollTick);
+  startJob({ name: "video-refresh", label: "YouTube / TikTok: refresh login tokens", everyMs: 12 * 3600_000, firstMs: 60_000, skipsOnRenderPc: true, keepAlive: true }, refreshVideoLogins);
+  startJob({ name: "tiktok-follow", label: "TikTok: follow posts still processing", everyMs: 5 * 60_000, firstMs: 90_000, skipsOnRenderPc: true, keepAlive: true }, followTikTok);
   startJob({ name: "ig-refresh", label: "Instagram: refresh login tokens", everyMs: 12 * 3600_000, firstMs: 30_000, keepAlive: true }, refreshTokens);
   void import("./answers.ts").then((m) => m.startAnswerWorkers()); // Facebook Page comments + website re-reads for automatic answers
   void import("./linkedin.ts").then((m) => m.startLinkedIn()); // daily LinkedIn draft + connection expiry notices

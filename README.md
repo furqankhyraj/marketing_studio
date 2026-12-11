@@ -139,6 +139,67 @@ Once the App Secret is saved, Studio signs every graph.facebook.com call with `a
 
 </details>
 
+<details>
+<summary><b>YouTube Shorts and TikTok setup</b></summary>
+
+Studio can send each approved reel to YouTube Shorts and TikTok as well as Instagram. Before the **Connect** buttons on the *YouTube & TikTok* page work, the owner needs a Google Cloud project and a TikTok developer app, and the server needs four environment variables. Until then the page shows which variables are missing and the redirect URL to register.
+
+Both redirect URLs are built from the server's `SERVER_URL`. For studio.douzetech.com:
+
+| Platform | Redirect URL to register |
+|---|---|
+| YouTube (Google) | `https://studio.douzetech.com/api/youtube/callback` |
+| TikTok | `https://studio.douzetech.com/api/tiktok/callback` |
+
+The *YouTube & TikTok* page shows the exact URL this Studio uses, with a copy button. Use that one if it's different.
+
+#### YouTube
+
+1. **Project.** In the [Google Cloud console](https://console.cloud.google.com/), create a project (or reuse one).
+2. **API.** APIs & Services → Library → *YouTube Data API v3* → Enable.
+3. **Consent screen.** Open *Google Auth Platform* ([Google's guide](https://support.google.com/cloud/answer/15544987)). Under *Branding*, fill in the app name, support email and developer email ([Google: app branding](https://support.google.com/cloud/answer/15549049)). Under *Audience*, choose user type *External*. Under *Data Access*, add the scopes `https://www.googleapis.com/auth/youtube.upload` and `https://www.googleapis.com/auth/youtube.readonly` (Studio uploads videos and reads the channel name, nothing else).
+4. **Publish the app.** Under *Audience*, press *Publish app* so the status is *In production*. In *Testing*, Google's refresh tokens expire after 7 days and you would have to reconnect every week ([Google: refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)). Until Google verifies the app, the sign-in shows an "unverified app" screen and the app is limited to 100 new users ([Google: unverified apps](https://support.google.com/cloud/answer/7454865)). Google's page doesn't say how to get past that screen; if it blocks you, ask for verification there.
+5. **Client.** Under *Clients*, create a client of type *Web application*. Under *Authorised redirect URIs* add the YouTube redirect URL above. Save, then copy the client ID and client secret.
+6. **Server.** Add them to the server's environment (Coolify → the Studio app → Environment variables) and redeploy:
+   - `YOUTUBE_CLIENT_ID`
+   - `YOUTUBE_CLIENT_SECRET`
+7. **Connect.** In Studio, pick the brand, open *YouTube & TikTok* → *Connect YouTube*, and sign in with the Google account that owns the channel. Then choose who can watch, answer "Made for kids?", and switch *Send reels to YouTube* on.
+
+**Private or public?** Google used to force every upload from an unverified project to private until the project passed an audit. Google removed that rule on 2 November 2026: uploads now get the privacy Studio sends ([YouTube API revision history](https://developers.google.com/youtube/v3/revision_history)). No audit is needed to post publicly.
+
+**Limits.** A project can make 100 uploads a day by default ([videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert)). For more than that, send Google a [quota extension request](https://support.google.com/youtube/contact/yt_api_form).
+
+**Shorts.** Studio uploads reels that are vertical (or square) and up to 3 minutes long; YouTube treats those as Shorts ([YouTube Help](https://support.google.com/youtube/answer/15424877)). Anything else is skipped and the reason is shown on the post.
+
+#### TikTok
+
+1. **App.** At [TikTok for Developers](https://developers.tiktok.com/), sign in and create an app. Fill in the app name, icon, description, website, Terms of Service and Privacy Policy URLs. TikTok reviews these ([App review guidelines](https://developers.tiktok.com/doc/app-review-guidelines)): the website can't be just a landing or login page, the Terms and Privacy links must be visible without opening a menu, and the site in the demo video must be on the same domain as the website you enter.
+2. **Products.** Add *Login Kit* and *Content Posting API*.
+   - Login Kit → *Redirect URI*: add the TikTok redirect URL above (https, no query string; [Login Kit for Web](https://developers.tiktok.com/doc/login-kit-web)).
+   - Content Posting API: to let Studio post straight to the profile, turn on the *Direct Post* setting. Leave it off if you only want drafts in the TikTok inbox ([Direct Post get started](https://developers.tiktok.com/doc/content-posting-api-get-started)).
+3. **Scopes.** `user.info.basic` and `video.upload` (drafts). Add `video.publish` only if you turned on Direct Post.
+4. **Review.** Submit the app for review. A first review needs a demo video of the whole flow, recorded with the app in the developer portal's sandbox (see the review guidelines). Studio's *YouTube & TikTok* page and a reel being sent are the flow to show.
+5. **Server.** Copy the client key and client secret into the server's environment and redeploy:
+   - `TIKTOK_CLIENT_KEY`
+   - `TIKTOK_CLIENT_SECRET`
+6. **Connect.** In Studio, pick the brand, open *YouTube & TikTok* → *Connect TikTok*, sign in with the brand's TikTok account, and switch *Send reels to TikTok* on.
+
+**Draft or direct.** The default is *draft*: each reel lands in the TikTok app's inbox and you post it from there (you can add a TikTok sound then). *Posted directly* puts it on the profile straight away, with the audience you choose on the page.
+
+**Audit.** Until TikTok audits the app, everything posted through the API is private ("Only me"), and at most 5 users a day can post through it ([Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started), [content sharing guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines)). That's why draft is the default: a draft you finish in the app can be public. After the review, ask TikTok for the Content Posting API audit (linked from the [Direct Post guide](https://developers.tiktok.com/doc/content-posting-api-get-started)) so direct posts can be public too.
+
+**Other TikTok limits.** At most 5 drafts can wait in the inbox in any 24 hours. With Direct Post, an account can post about 15 times a day, counting every app that posts to it. Studio's login lasts 180 days and is refreshed automatically; after that, connect again.
+
+#### What Studio does with the logins
+
+- Tokens are stored encrypted on the server and are never shown, logged or sent to Claude. Nobody pastes a token anywhere: Connect opens Google's or TikTok's own sign-in.
+- Access tokens are refreshed before they expire and twice a day by a background job.
+- Where a reel goes is fixed when you approve it: the approval card says *Goes to: Instagram, YouTube Shorts (public), TikTok (draft in the TikTok inbox)*. Switching a channel on later doesn't change reels you've already approved.
+- If one channel fails, the others still go out. The post shows each channel's result, and *Try YouTube / TikTok again* re-sends the ones that failed.
+- The same YouTube channel or TikTok account can't be connected to two brands (the post is held and you get an email).
+
+</details>
+
 ## Use it from Claude (MCP server)
 
 The Studio comes with an MCP server of more than 120 tools, so an assistant can plan, create, check results and report back. It's told to ask you before anything is approved or posted.
@@ -167,6 +228,8 @@ Rendering video is heavy, so the hosted Studio does none of it. It keeps posts, 
 | `STUDIO_API_TOKEN` | The owner's bearer token for the MCP endpoint and API clients, 24+ characters. |
 | `STUDIO_WORKER_TOKEN` | Bearer token for the render PC, 24+ characters. It only opens the render queue. |
 | `DATA_DIR=/data` | Mount a persistent volume here. |
+| `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | Optional. Google OAuth client for sending reels to YouTube Shorts. See *YouTube Shorts and TikTok setup* above. |
+| `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | Optional. TikTok developer app for sending reels to TikTok. Same guide. |
 
 The server refuses to start without the password and tokens. Everything except `/files` (the media Instagram downloads) needs a login or a token.
 

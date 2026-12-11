@@ -6,9 +6,10 @@
 import type { Brand } from "../../../shared/types.ts";
 import * as db from "../db.ts";
 
-export type Channel = "instagram" | "facebook";
-const LABEL: Record<Channel, string> = { instagram: "Instagram account", facebook: "Facebook Page" };
-const accountOf = (b: Brand | undefined, ch: Channel) => (ch === "instagram" ? b?.igUserId : b?.facebookPage?.pageId);
+export type Channel = "instagram" | "facebook" | "youtube" | "tiktok";
+const LABEL: Record<Channel, string> = { instagram: "Instagram account", facebook: "Facebook Page", youtube: "YouTube channel", tiktok: "TikTok account" };
+const accountOf = (b: Brand | undefined, ch: Channel) =>
+  ch === "instagram" ? b?.igUserId : ch === "facebook" ? b?.facebookPage?.pageId : b?.videoChannels?.[ch]?.accountId;
 
 /** Every brand on this Studio, whoever owns it: a clash with another user's brand counts too. */
 function everyBrand(): Brand[] {

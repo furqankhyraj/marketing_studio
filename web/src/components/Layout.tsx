@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
-  Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, ChevronDown, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
+  Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, Clapperboard, ChevronDown, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
   MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, SlidersHorizontal, Store, Sun, Target, Users, Wand2, X, Zap,
 } from "lucide-react";
 import { Instagram } from "./icons";
@@ -41,6 +41,7 @@ export const NAV: NavGroup[] = [
     group: "Channels",
     items: [
       { to: "/instagram", label: "Instagram", icon: <Instagram className="size-4" /> },
+      { to: "/channels", label: "YouTube & TikTok", icon: <Clapperboard className="size-4" /> },
       { to: "/linkedin", label: "LinkedIn", icon: <Send className="size-4" /> },
       { to: "/pinterest", label: "Pinterest", icon: <Pin className="size-4" /> },
       { to: "/ads", label: "Meta Ads", icon: <Megaphone className="size-4" /> },
