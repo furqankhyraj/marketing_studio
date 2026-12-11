@@ -311,6 +311,27 @@ test("an own post can use a picture from the brand library, on the profile or th
   await assert.rejects(L.createOwnDraft("lib1", { text, assetId: "cover1" }, "agent"), /altText/);
 });
 
+test("a suggested time is kept with the draft, isn't approved by itself, and approving it schedules that time", async () => {
+  brand("sug1");
+  connect("sug1");
+  const soon = new Date(Date.now() + 3 * 86400_000).toISOString();
+  const d = await L.createOwnDraft("sug1", { text: "A post with a time.", card: { layout: "object", object: "clock", headline: "A post with a time" }, suggestedAt: soon }, "agent");
+  assert.equal(d.suggestedAt, soon);
+  assert.equal(d.status, "pending");
+  assert.equal(d.scheduledAt, undefined, "a suggestion schedules nothing");
+  await assert.rejects(L.createOwnDraft("sug1", { text: "x", card: { layout: "object", object: "clock", headline: "Past time here" }, suggestedAt: "2020-01-01T10:00:00Z" }, "agent"), /future/);
+  await assert.rejects(L.createOwnDraft("sug1", { text: "x", card: { layout: "object", object: "clock", headline: "Too far ahead" }, suggestedAt: new Date(Date.now() + 90 * 86400_000).toISOString() }, "agent"), /within/);
+  const later = new Date(Date.now() + 4 * 86400_000).toISOString();
+  const e = await L.editDraft("sug1", d.id, { suggestedAt: later });
+  assert.equal(e.suggestedAt, later);
+  assert.equal(e.contentHash, d.contentHash, "moving the suggestion isn't a change to the post");
+  assert.equal((await L.editDraft("sug1", d.id, { suggestedAt: null })).suggestedAt, undefined);
+  await L.editDraft("sug1", d.id, { suggestedAt: later });
+  const s = await L.approveAndPost("sug1", d.id, e.contentHash, "owner", later);
+  assert.equal(s.status, "scheduled");
+  assert.equal(s.scheduledAt, later);
+});
+
 test("a swapped image file, an expired connection or no connection posts nothing", async () => {
   brand("b1");
   const d = await L.createDraft("b1", { origin: "manual" });

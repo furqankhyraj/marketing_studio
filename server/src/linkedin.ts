@@ -354,16 +354,26 @@ export async function createOwnDraft(brandId: string, body: any, origin: "manual
   const card = body?.assetId ? undefined : cleanCard(body?.card);
   const altText = String(body?.altText ?? "").trim().slice(0, 400) || card?.headline || "";
   if (!card && !altText) throw httpErr(400, "Describe the picture in altText");
+  const suggestedAt = cleanSuggested(body?.suggestedAt);
   const at = nowIso();
   const d = save({
     id: nanoid(12), brandId, date: localDate(new Date(), settingsOf(brandId).timezone), text, altText, card, ...(card ? await drawCard(brandId, card) : await libraryImage(b.id, body.assetId)), hooks: [], sources: (Array.isArray(body?.sourceUrls) ? body.sourceUrls : []).filter((u: unknown) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 10).map((url: string, i: number) => ({ id: `link${i + 1}`, kind: "news" as const, title: url.slice(0, 200), url: url.slice(0, 600) })),
-    evidence: [], warnings: ["Written outside Studio: its facts weren't checked"], origin, status: "pending", contentHash: "", createdAt: at, updatedAt: at,
+    evidence: [], warnings: ["Written outside Studio: its facts weren't checked"], origin, status: "pending", ...(suggestedAt ? { suggestedAt } : {}), contentHash: "", createdAt: at, updatedAt: at,
   });
   log(brandId, "linkedin_drafted", { draftId: d.id, origin });
   return d;
 }
 
 // ---------- review ----------
+/** A time Studio suggests for the post. The owner approves it with one tap or picks another; it isn't part of what they approve
+ *  until they do (approveAndPost checks the time it is given). null or "" clears it. */
+const cleanSuggested = (v: unknown): string | undefined => {
+  if (v === undefined || v === null || v === "") return undefined;
+  const t = typeof v === "string" ? Date.parse(v) : NaN;
+  if (!Number.isFinite(t) || t < Date.now() + 60_000) throw httpErr(400, "The suggested time must be in the future");
+  if (t > Date.now() + MAX_AHEAD_DAYS * DAY) throw httpErr(400, `The suggested time must be within ${MAX_AHEAD_DAYS} days`);
+  return new Date(t).toISOString();
+};
 const cleanText = (v: unknown) => {
   const t = typeof v === "string" ? v.replace(/\r\n/g, "\n").trim() : "";
   if (!t) throw httpErr(400, "The post is empty");
@@ -377,6 +387,7 @@ export async function editDraft(brandId: string, id: string, body: any): Promise
   const patch: Partial<LinkedInDraft> = {};
   if (body?.text !== undefined) patch.text = cleanText(body.text);
   if (body?.altText !== undefined) patch.altText = String(body.altText).trim().slice(0, 400);
+  if (body && "suggestedAt" in body) patch.suggestedAt = cleanSuggested(body.suggestedAt);
   if (body?.assetId) {
     Object.assign(patch, await libraryImage(b.id, body.assetId), { card: undefined });
   } else if (body?.card) {
@@ -584,13 +595,15 @@ async function mailOwner(id: string, subject: string, html: string, text: string
 export async function notifyDraft(d: LinkedInDraft): Promise<LinkedInDraft> {
   const url = pageUrl(d.brandId, d.id);
   const what = isPage(d.brandId) ? "company page" : "LinkedIn";
+  const tz = settingsOf(d.brandId).timezone;
+  const sug = d.suggestedAt ? `Suggested time: ${new Date(d.suggestedAt).toLocaleString("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} (${tz}). Approving schedules it then, unless you pick another time.` : "";
   const about = d.trend ? `<p style="color:#5b6470;font-size:14px">Why this story: ${esc(d.trend.why)}.</p>` : "";
   const src = d.sources.filter((s) => s.url).map((s) => `<li><a href="${esc(s.url!)}">${esc(s.title)}</a></li>`).join("");
   const err = await mailOwner(
     d.brandId,
     `Approve ${isPage(d.brandId) ? "the company page" : "today's LinkedIn"} post: ${d.text.split("\n")[0].slice(0, 90)}`,
-    `<p>Your ${esc(d.topicName ?? "")} ${what} post is ready. It isn't posted until you approve it.</p>${button(url, "Approve, edit or skip")}<img src="${esc(d.imageUrl)}" alt="${esc(d.altText)}" width="560" style="width:100%;height:auto;border-radius:8px"><div style="white-space:pre-wrap;margin-top:20px">${esc(d.text)}</div>${about}${src ? `<p style="margin-top:24px"><b>Sources</b></p><ul>${src}</ul>` : ""}${button(url, "Approve, edit or skip")}`,
-    `Your ${what} post is ready. It isn't posted until you approve it.\n\nApprove, edit or skip: ${url}\n\nImage: ${d.imageUrl}\n\n${d.text}\n\nSources:\n${d.sources.map((s) => `- ${s.title} ${s.url ?? ""}`).join("\n")}`,
+    `<p>Your ${esc(d.topicName ?? "")} ${what} post is ready. It isn't posted until you approve it.</p>${sug ? `<p><b>${esc(sug)}</b></p>` : ""}${button(url, "Approve, edit or skip")}<img src="${esc(d.imageUrl)}" alt="${esc(d.altText)}" width="560" style="width:100%;height:auto;border-radius:8px"><div style="white-space:pre-wrap;margin-top:20px">${esc(d.text)}</div>${about}${src ? `<p style="margin-top:24px"><b>Sources</b></p><ul>${src}</ul>` : ""}${button(url, "Approve, edit or skip")}`,
+    `Your ${what} post is ready. It isn't posted until you approve it.${sug ? `\n\n${sug}` : ""}\n\nApprove, edit or skip: ${url}\n\nImage: ${d.imageUrl}\n\n${d.text}\n\nSources:\n${d.sources.map((s) => `- ${s.title} ${s.url ?? ""}`).join("\n")}`,
   );
   const cur = getDraft(d.brandId, d.id);
   Object.assign(cur, err ? { notifyError: err } : { notifiedAt: nowIso(), notifyError: undefined });

@@ -75,10 +75,12 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
       if (r.status !== "posted") throw new Error(r.error ?? "LinkedIn didn't take the post");
     }, "Posted to LinkedIn");
   };
-  const schedule = () => run("schedule", async () => {
-    await request("POST", `${url}/approve`, { contentHash: d.contentHash, scheduledAt: new Date(time!).toISOString() });
+  const schedule = (at = new Date(time!).toISOString()) => run("schedule", async () => {
+    await request("POST", `${url}/approve`, { contentHash: d.contentHash, scheduledAt: at });
     setTime(null);
   }, v.byHand ? "Approved. You'll get an email at that time" : "Scheduled");
+  // Studio's suggested time, while it's still ahead: approving it is one tap
+  const suggested = d.suggestedAt && Date.parse(d.suggestedAt) > Date.now() + 60_000 ? d.suggestedAt : undefined;
   const saveEdit = () => run("save", async () => {
     const card = edit!.card && JSON.stringify(edit!.card) !== JSON.stringify(d.card) ? edit!.card : undefined;
     await request("PATCH", url, { text: edit!.text, altText: edit!.altText, card });
@@ -96,7 +98,7 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
       <div className="flex flex-wrap items-center gap-2 p-4 pb-3 text-sm">
         <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>
         {d.topicName && <span className="font-medium">{d.topicName}</span>}
-        <span className="text-zinc-500">{(d.status === "scheduled" || d.status === "ready") && d.scheduledAt ? when(d.scheduledAt) : relTime(d.postedAt ?? d.createdAt)}</span>
+        <span className="text-zinc-500">{(d.status === "scheduled" || d.status === "ready") && d.scheduledAt ? when(d.scheduledAt) : open && suggested ? `Suggested for ${when(suggested)}` : relTime(d.postedAt ?? d.createdAt)}</span>
         {d.postUrl && <a className="ml-auto inline-flex items-center gap-1 text-violet-600 underline" href={d.postUrl} target="_blank" rel="noreferrer">View post <ExternalLink className="size-3.5" /></a>}
       </div>
       <div className="grid gap-5 p-4 pt-0 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
@@ -157,14 +159,15 @@ function Draft({ d, v, base, brandId, onChange }: { d: LinkedInDraft; v: View; b
           {time !== null ? (
             <>
               <Input type="datetime-local" aria-label="When to post" className="w-full sm:w-auto" value={time} min={localInput(new Date())} onChange={(e) => setTime(e.target.value)} />
-              <Button variant="primary" icon={<CalendarClock className="size-4" />} loading={busy === "schedule"} disabled={!!busy || !time} onClick={schedule}>Approve for this time</Button>
+              <Button variant="primary" icon={<CalendarClock className="size-4" />} loading={busy === "schedule"} disabled={!!busy || !time} onClick={() => schedule()}>Approve for this time</Button>
               <Button variant="ghost" disabled={!!busy} onClick={() => setTime(null)}>Cancel</Button>
               <p className="w-full text-xs text-zinc-500">{Intl.DateTimeFormat().resolvedOptions().timeZone} time</p>
             </>
           ) : !edit ? (
             <>
-              <Button variant="primary" className="w-full sm:w-auto" icon={<Send className="size-4" />} loading={busy === "approve"} disabled={!!busy || offline} onClick={approve}>{v.byHand ? "Approve" : "Approve and post"}</Button>
-              <Button icon={<CalendarClock className="size-4" />} disabled={!!busy || offline} onClick={() => setTime(tomorrowAt9())}>{v.byHand ? "Approve with a reminder" : "Schedule"}</Button>
+              {suggested && <Button variant="primary" className="w-full sm:w-auto" icon={<CalendarClock className="size-4" />} loading={busy === "schedule"} disabled={!!busy || offline} onClick={() => schedule(suggested)}>Approve for {when(suggested)}</Button>}
+              <Button variant={suggested ? "secondary" : "primary"} className="w-full sm:w-auto" icon={<Send className="size-4" />} loading={busy === "approve"} disabled={!!busy || offline} onClick={approve}>{v.byHand ? (suggested ? "Approve without a time" : "Approve") : suggested ? "Post now" : "Approve and post"}</Button>
+              <Button icon={<CalendarClock className="size-4" />} disabled={!!busy || offline} onClick={() => setTime(suggested ? localInput(new Date(suggested)) : tomorrowAt9())}>{suggested ? "Another time" : v.byHand ? "Approve with a reminder" : "Schedule"}</Button>
               <Button icon={<Pencil className="size-4" />} disabled={!!busy} onClick={() => setEdit({ text: d.text, altText: d.altText, card: d.card })}>Edit</Button>
               <Button variant="ghost" icon={<X className="size-4" />} loading={busy === "skip"} disabled={!!busy} onClick={() => run("skip", () => request("POST", `${url}/skip`), "Skipped")}>Skip</Button>
               {offline && <p className="w-full text-sm text-zinc-500">{v.account ? "Reconnect" : "Connect"} LinkedIn below to post this.</p>}

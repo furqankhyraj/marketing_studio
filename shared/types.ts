@@ -1649,6 +1649,7 @@ export interface LinkedInDraft {
   team?: LinkedInTeamNotes;
   status: "pending" | "ready" | "scheduled" | "publishing" | "posted" | "skipped" | "failed" | "unknown"; // ready: approved, the owner posts it by hand. unknown: LinkedIn may have posted it, check there
   scheduledAt?: string;         // approved to go out at this time
+  suggestedAt?: string;         // the time Studio suggests; the owner approves it with one tap or picks another
   remindedAt?: string;          // ready: the owner was told it's time to post it
   approval?: TextApproval;      // of exactly this text, alt text, image and time
   contentHash: string;

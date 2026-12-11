@@ -76,21 +76,21 @@ export function registerLinkedInTools(server: McpServer) {
     "linkedin_create_draft",
     {
       title: "Write a LinkedIn draft for approval",
-      description: "Without text: Studio's agents search the web, choose a story, write a short post (40-70 words) with its hashtags and picture, and review it. That takes several minutes: check linkedin_status for the draft. With text + card (or text + assetId, an image already in the brand library, e.g. a blog's cover added with add_asset_from_url, plus altText): your own post is saved as it is (its facts aren't checked; give sourceUrls). Either way the owner is emailed and must approve it in the dashboard. Nothing is posted.",
-      inputSchema: { brandId, on, topicId: z.string().optional(), text: z.string().max(3000).optional(), card: card.optional(), assetId: z.string().optional().describe("Instead of card: an image from the brand library, used as it is."), altText: z.string().max(400).optional(), sourceUrls: z.array(z.string().url()).max(10).optional() },
+      description: "Without text: Studio's agents search the web, choose a story, write a short post (40-70 words) with its hashtags and picture, and review it. That takes several minutes: check linkedin_status for the draft. With text + card (or text + assetId, an image already in the brand library, e.g. a blog's cover added with add_asset_from_url, plus altText): your own post is saved as it is (its facts aren't checked; give sourceUrls). Either way the owner is emailed and must approve it in the dashboard; set suggestedAt so approving is one tap. Nothing is posted.",
+      inputSchema: { brandId, on, topicId: z.string().optional(), text: z.string().max(3000).optional(), card: card.optional(), assetId: z.string().optional().describe("Instead of card: an image from the brand library, used as it is."), suggestedAt: z.string().datetime({ offset: true }).optional().describe("When to post (ISO 8601 with offset, e.g. 2026-12-14T10:00:00+05:00). Shown pre-filled in the dashboard so the owner approves it with one tap. Always set one."), altText: z.string().max(400).optional(), sourceUrls: z.array(z.string().url()).max(10).optional() },
     },
     safe(async ({ brandId, on, ...b }) => {
       const d = await post<LinkedInDraft & { started?: boolean }>(`${at(brandId, on)}/drafts`, b, 5 * 60_000);
       if (d.started) return ok("The agents have started. The draft appears in linkedin_status in several minutes, and the owner is emailed.", d);
-      return ok(`Draft ${d.id} is waiting for the owner's approval in the dashboard.${d.notifyError ? ` They weren't emailed: ${d.notifyError}` : ""}\nImage: ${d.imageUrl}\n\n${d.text}`, d);
+      return ok(`Draft ${d.id} is waiting for the owner's approval in the dashboard${d.suggestedAt ? ` (suggested time ${d.suggestedAt})` : ""}.${d.notifyError ? ` They weren't emailed: ${d.notifyError}` : ""}\nImage: ${d.imageUrl}\n\n${d.text}`, d);
     }),
   );
   server.registerTool(
     "linkedin_edit_draft",
     {
       title: "Edit a LinkedIn draft",
-      description: "Change a waiting draft's text, image or alt text. Any change needs the owner's approval again. Scheduled posts can't be changed here: the owner cancels the schedule in the dashboard first.",
-      inputSchema: { brandId, on, id: z.string(), text: z.string().max(3000).optional(), card: card.optional(), assetId: z.string().optional().describe("Instead of card: an image from the brand library, used as it is."), altText: z.string().max(400).optional() },
+      description: "Change a waiting draft's text, image, alt text or suggested time. Any change needs the owner's approval again. Scheduled posts can't be changed here: the owner cancels the schedule in the dashboard first.",
+      inputSchema: { brandId, on, id: z.string(), text: z.string().max(3000).optional(), card: card.optional(), assetId: z.string().optional().describe("Instead of card: an image from the brand library, used as it is."), suggestedAt: z.string().datetime({ offset: true }).nullable().optional().describe("When to post (ISO 8601 with offset, e.g. 2026-12-14T10:00:00+05:00). Shown pre-filled in the dashboard so the owner approves it with one tap. Pass null to clear."), altText: z.string().max(400).optional() },
     },
     safe(async ({ brandId, on, id, ...b }) => {
       const d = await patch<LinkedInDraft>(`${at(brandId, on)}/drafts/${enc(id)}`, b);
