@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as cheerio from "cheerio";
 import type { Lead, Signals } from "../../shared/company.ts";
-import { ANGLES, industryOf, match, noSignals, notes, scan, SERVICES, usedToday } from "../src/company/outreach-match.ts";
+import { industryOf, match, noSignals, notes, scan, usedToday } from "../src/company/outreach-match.ts";
+import { DEFAULT_ANGLES as ANGLES, DEFAULT_SERVICES as SERVICES } from "../src/company/outreach-defaults.ts";
 
 const read = (...pages: string[]) => {
   const s = noSignals();

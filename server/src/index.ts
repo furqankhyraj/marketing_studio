@@ -21,6 +21,7 @@ import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBas
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
 import { registerUserSettingsRoutes, saveOwnerSecret } from "./core/user-settings.ts";
 import { registerLimitRoutes } from "./core/limits.ts";
+import { registerCatalogRoutes } from "./company/catalog.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -782,6 +783,7 @@ vc.registerVideoChannelRoutes(app); // YouTube Shorts + TikTok: connect, setting
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones
 registerLimitRoutes(app, (await import("./engage.ts")).dashboardOnly); // /api/limits: the owner tunes speeds, retries and time limits without a code change
+registerCatalogRoutes(app, (await import("./engage.ts")).dashboardOnly); // /api/catalog: the owner edits offers and email angles without a code change
 (await import("./approvals.ts")).registerApprovalRoutes(app, (await import("./engage.ts")).dashboardOnly);
 {
   const { alertOwner } = await import("./approvals.ts");

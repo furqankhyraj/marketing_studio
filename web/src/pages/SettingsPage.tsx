@@ -3,6 +3,7 @@ import { NavLink, Navigate, useSearchParams } from "react-router";
 import { SecretField, Section } from "../components/settings-ui";
 import { MySettings } from "../components/MySettings";
 import { LimitsSettings } from "../components/LimitsSettings";
+import { OffersSettings } from "../components/OffersSettings";
 import { Settings as CompanySettings, Mailbox } from "./Company";
 import { isOwner, useMe } from "../state/me";
 import { cx } from "../lib/format";
@@ -224,8 +225,8 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
   );
 }
 
-type Tab = "mine" | "studio" | "company" | "limits";
-const LABEL: Record<Tab, string> = { mine: "My settings", studio: "Studio", company: "Company", limits: "Limits" };
+type Tab = "mine" | "studio" | "company" | "offers" | "limits";
+const LABEL: Record<Tab, string> = { mine: "My settings", studio: "Studio", company: "Company", offers: "Offers & angles", limits: "Limits" };
 
 function Tabs({ tabs, current }: { tabs: Tab[]; current: Tab }) {
   if (tabs.length < 2) return null;
@@ -247,7 +248,7 @@ export default function SettingsPage() {
   const [params] = useSearchParams();
   if (!me) return <div className="space-y-4"><Skeleton className="h-10 w-48" /><Skeleton className="h-56" /></div>;
   const account = me.hosted && me.user ? me : undefined;
-  const tabs: Tab[] = [...(account ? (["mine"] as Tab[]) : []), ...(isOwner(me) ? (["studio", "company"] as Tab[]) : []), "limits"];
+  const tabs: Tab[] = [...(account ? (["mine"] as Tab[]) : []), ...(isOwner(me) ? (["studio", "company", "offers"] as Tab[]) : []), "limits"];
   const asked = params.get("tab") as Tab | null;
   if (asked && !tabs.includes(asked)) return <Navigate to="/settings" replace />;
   const tab = asked ?? tabs[0];
@@ -265,6 +266,7 @@ export default function SettingsPage() {
           </div>
         )}
         {tab === "limits" && <LimitsSettings canEdit={isOwner(me)} />}
+        {tab === "offers" && <OffersSettings />}
         {tab === "company" && (
           <div className="space-y-8">
             <CompanySettings onChange={() => undefined} />

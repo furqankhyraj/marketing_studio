@@ -24,7 +24,8 @@ import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLi
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
-import { ANGLES, ebookPitch, match, noSignals, notes, NOTES_HEAD, SERVICES, usedToday } from "./outreach-match.ts";
+import { ebookPitch, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
+import { angles, offerOf } from "./catalog.ts";
 import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes in Settings → Limits
@@ -579,7 +580,7 @@ const ASKED: [Service, RegExp][] = [
 export function askedFor(p: Pitch, note: string): Pitch {
   const hits = ASKED.filter(([, re]) => re.test(note)).map(([s]) => s);
   if (hits.length !== 1 || hits[0] === p.service || p.kind === "partner" || /\b(?:don['’]?t|do not|not|never|no|nahi|nahin|mat)\b/i.test(note)) return p;
-  return { ...p, service: hits[0], offer: SERVICES[hits[0]].offer, why: "You asked for this offer in your note", idea: hits[0] === "ebook" ? p.idea : undefined };
+  return { ...p, service: hits[0], offer: offerOf(hits[0]).offer, why: "You asked for this offer in your note", idea: hits[0] === "ebook" ? p.idea : undefined };
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
@@ -776,7 +777,7 @@ export function touchDue(l: Lead, now: number): boolean {
 /** A new angle for the same service: one not used in this thread, this industry's first, else any. */
 function nextAngle(l: Lead): string {
   const used = new Set([l.pitch!.angle, ...(l.earlier ?? []).map((e) => e.angle)].filter(Boolean));
-  const fits = ANGLES.filter((a) => a.services.includes(l.pitch!.service) && !used.has(a.id));
+  const fits = angles().filter((a) => a.services.includes(l.pitch!.service) && !used.has(a.id));
   return (fits.find((a) => a.industry === l.pitch!.industry) ?? fits.find((a) => a.industry === "any") ?? fits[0])?.id ?? l.pitch!.angle;
 }
 async function touchUp(l: Lead, now: number) {
@@ -798,7 +799,7 @@ async function touchUp(l: Lead, now: number) {
   for (let n = 0, last: Parameters<typeof writeTouch>[5]; ; n++) {
     at(n ? "writing the follow-up again" : "writing the follow-up");
     const t = await writeTouch(l, l.pitch!, angle, touch, thread, last, page);
-    w = touchEmail(t, l.earlier?.[0]?.sentText ?? l.sentText!, l.subject ?? l.pitch!.offer, SERVICES[l.pitch!.service]?.about ?? l.pitch!.offer.toLowerCase(), touch);
+    w = touchEmail(t, l.earlier?.[0]?.sentText ?? l.sentText!, l.subject ?? l.pitch!.offer, offerOf(l.pitch!.service).about, touch);
     if (why) break;
     at("checking the facts");
     const bad = faults(touchClaims(t), await check(lx, touchClaims(t), page), page, l.name, [0, 1, 2]).find(Boolean);

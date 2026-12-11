@@ -1,0 +1,31 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { angles, offerOf, offerOn, offers, resetCatalog, setAngles, setOffers } from "../src/company/catalog.ts";
+import { match, noSignals } from "../src/company/outreach-match.ts";
+import { DEFAULT_ANGLES, DEFAULT_SERVICES } from "../src/company/outreach-defaults.ts";
+
+test("offers: edit wording, switch off, reset", () => {
+  resetCatalog("offers", "test");
+  const list = offers().map((o) => (o.service === "social" ? { ...o, offer: "Instagram growth" } : o.service === "white_label" ? { ...o, on: false } : o));
+  setOffers(list, "test");
+  assert.equal(offerOf("social").offer, "Instagram growth");
+  assert.equal(offerOn("white_label"), false);
+  // an agency is only ever offered white_label: switched off, so no pitch and the lead waits
+  assert.equal(match({ trade: "marketing agency" }, noSignals(), undefined), undefined);
+  assert.throws(() => setOffers(offers().map((o) => ({ ...o, on: false })), "test"), /at least one/);
+  assert.throws(() => setOffers([{ service: "social", offer: "", does: "x", about: "x" }], "test"), /can't be empty/);
+  resetCatalog("offers", "test");
+  assert.equal(offerOf("social").offer, DEFAULT_SERVICES.social.offer);
+});
+
+test("angles: validated, fixed ones kept, used by matching", () => {
+  resetCatalog("angles", "test");
+  assert.equal(angles().length, DEFAULT_ANGLES.length);
+  assert.throws(() => setAngles([{ id: "x y", industry: "any", services: ["social"], idea: "i" }], "test"), /id uses/);
+  assert.throws(() => setAngles([{ id: "a1", industry: "any", services: ["social"], idea: "i" }], "test"), /any-hiring/);
+  const mine = [...DEFAULT_ANGLES.filter((a) => a.id === "any-hiring"), { id: "my-social", industry: "any" as const, services: ["social" as const], idea: "People check social pages before they visit" }];
+  setAngles(mine, "test");
+  const p = match({ trade: "bakery" }, { ...noSignals(), https: true, viewport: true, analytics: true, schema: true }, undefined);
+  if (p?.service === "social") assert.equal(p.angle, "my-social");
+  resetCatalog("angles", "test");
+});

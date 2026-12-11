@@ -6,7 +6,8 @@ import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
 import type { AgentHealth, BoardColumn, CompanyRun, Correction, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
-import { angleIdea, SERVICES } from "./outreach-match.ts";
+import { angleIdea } from "./outreach-match.ts";
+import { offerOf } from "./catalog.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -476,7 +477,7 @@ export function pitchStats(list: Lead[]): PitchStat[] {
     if (!l.pitch || !(l.earlier?.[0]?.sentAt ?? l.sentAt) || l.state === "approved" || l.state === "sending") continue;
     const got = !!l.reply && state(l) !== "out";
     const last = l.state === "drafted" && l.touch ? (l.touch - 1) as 1 | 2 : (l.touch ?? 1); // a follow-up written but not sent yet doesn't count
-    add("offer", l.pitch.service, SERVICES[l.pitch.service]?.offer ?? l.pitch.service, got);
+    add("offer", l.pitch.service, offerOf(l.pitch.service).offer, got);
     add("segment", l.pitch.industry, l.pitch.industry, got);
     const angles = [l.pitch.angle, ...(l.earlier ?? []).slice(1).map((e) => e.angle), ...(l.touch && l.state !== "drafted" ? [l.touchAngle] : [])].filter(Boolean) as string[];
     angles.forEach((a, i) => add("angle", a, angleIdea(a) || a, got && i === angles.length - 1));
