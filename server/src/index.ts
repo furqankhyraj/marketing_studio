@@ -586,6 +586,17 @@ app.get("/api/brands/:id/rejections", (req, res) => res.json(rejectionSummary(br
 app.post("/api/posts/:id/render", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (x.status === "publishing") throw new HttpError(409, "Post is being published");
+  if (x.previewOnly) db.updatePost(x.id, (y) => void delete y.previewOnly);
+  res.json(enqueueRender(x.id));
+});
+// "Preview frames": a few stills of the script as written (no voice, no video) before the full render
+app.post("/api/posts/:id/preview", (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (x.status === "publishing") throw new HttpError(409, "Post is being published");
+  if (x.status === "rendering") throw new HttpError(409, "This post is rendering; preview it when that ends");
+  const spec = x.spec as { scenes?: unknown[]; engine?: string; html?: string } | undefined;
+  if ((x.type !== "reel" && x.type !== "story") || !Array.isArray(spec?.scenes) || spec?.engine || spec?.html) throw new HttpError(400, "Preview frames are for designed reels and stories");
+  db.updatePost(x.id, (y) => void (y.previewOnly = true));
   res.json(enqueueRender(x.id));
 });
 // the audio reviewer's verdict (audio-review.ts): read it, or listen again on a machine that renders (not the hosted Studio)

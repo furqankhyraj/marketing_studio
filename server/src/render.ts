@@ -96,7 +96,7 @@ export function remoteProgress(id: string, worker: string, p: number): boolean {
   progress(id, Math.min(0.99, p));
   return true;
 }
-export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string; audioReview?: AudioReview }): { ok: boolean; requeued?: boolean } {
+export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string; audioReview?: AudioReview; previewUrls?: string[] }): { ok: boolean; requeued?: boolean } {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return { ok: false };
   leases.delete(id);
@@ -107,6 +107,7 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
     enqueueRender(id);
     return { ok: true, requeued: true };
   }
+  if (r.previewUrls?.length) return finishPreview(id, r.previewUrls), { ok: true };
   if (r.spec) updatePost(id, (x) => void (x.spec = r.spec));
   // the worker's audio check for this render (an older worker sends none: the reel then can't be approved until rendered again)
   updatePost(id, (x) => {
@@ -309,6 +310,12 @@ async function renderOne(id: string) {
 
   // Remotion reel / story
   const r = await loadRenderer();
+  if (getPost(id)?.previewOnly && r.renderPreview) {
+    // "Preview frames": a few stills from the written script, so the owner can fix the look before the full render
+    const files = await r.renderPreview(rendererSpec((getPost(id)?.spec ?? spec) as ReelSpec), path.join(outDir, "preview"));
+    finishPreview(id, files.map((f) => `${fileUrlFor(f)}?v=${post.revision ?? 1}`));
+    return;
+  }
   await attachAutoMusic(id);
   let reel = (getPost(id)?.spec ?? spec) as ReelSpec;
   const voiced = await addVoiceover(reel, outDir, post.brandId);
@@ -334,8 +341,21 @@ async function renderOne(id: string) {
   finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
 }
 
+/** Preview stills are done: back to where the post was (a reel it already had stays ready), nothing to approve yet. */
+export function finishPreview(id: string, urls: string[]) {
+  updatePost(id, (x) => {
+    x.previewFrames = { urls, revision: x.revision ?? 1 };
+    delete x.previewOnly;
+    x.renderProgress = undefined;
+    x.error = undefined;
+    if (x.status === "rendering") x.status = x.mediaUrls?.length ? "ready" : "draft";
+    delete x.approvedPending;
+  });
+}
+
 function finish(id: string, mediaUrls: string[], thumb?: string) {
   updatePost(id, (x) => {
+    delete x.previewOnly;
     x.mediaUrls = mediaUrls;
     x.thumbnailUrl = thumb;
     x.renderProgress = 1;

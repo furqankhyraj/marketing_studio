@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AudioCheck } from "./AudioCheck";
-import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, Images, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, request, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
 import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
@@ -208,6 +208,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
   const spec = draft.spec;
   const html = isHtmlSpec(spec);
+  const canPreview = (draft.type === "reel" || draft.type === "story") && !html && Array.isArray((spec as ReelSpec | undefined)?.scenes) && !(spec as { engine?: string }).engine;
   const photo = (spec as { kind?: string }).kind === "photo" ? (spec as PhotoSpec) : undefined;
   const ownVideo = (spec as { kind?: string }).kind === "video" ? (spec as VideoAsIsSpec) : undefined;
   const setSpec = (s: Post["spec"]) => setDraft({ ...draft, spec: s });
@@ -238,6 +239,17 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
           >
             {dirty ? "Save & re-render" : "Re-render"}
           </Button>
+          {canPreview && (
+            <Button
+              icon={<Images className="size-4" />}
+              loading={busy === "preview"}
+              disabled={current.status === "rendering"}
+              title="A few stills of the script as written, before the full render (no voice, takes seconds)"
+              onClick={() => run("preview", async () => { if (dirty) await save(); apply(await api.previewFrames(current.id)); toast("info", "Making preview frames…"); })}
+            >
+              Preview frames
+            </Button>
+          )}
           <Button
             variant="success"
             icon={<Check className="size-4" />}
@@ -273,6 +285,20 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
           <div className="mx-auto w-full max-w-[15rem]">
             <PostPreview post={current} controls />
           </div>
+          {current.previewFrames?.urls.length ? (
+            <Card className="p-3">
+              <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                <span className="flex items-center gap-1.5"><Images className="size-3.5" />Preview frames</span>
+                {current.previewFrames.revision !== current.revision && <span className="font-normal text-amber-600">older than your edits</span>}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {current.previewFrames.urls.map((u) => (
+                  <a key={u} href={mediaUrl(u)} target="_blank" rel="noreferrer"><img src={mediaUrl(u)} alt="" className="w-full rounded-md border border-zinc-200 dark:border-zinc-700" /></a>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-zinc-500">Happy with the look? Press Re-render for the full reel with voice and music.</p>
+            </Card>
+          ) : null}
           {voiceover && (
             <Card className="p-3">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-300"><Volume2 className="size-3.5" />Voiceover</div>

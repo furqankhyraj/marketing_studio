@@ -22,6 +22,7 @@ export interface RendererModule {
   renderReel(spec: ReelSpec, outDir: string, onProgress?: (p: number) => void): Promise<{ videoPath: string; thumbnailPath: string }>;
   renderCarousel(spec: CarouselSpec, outDir: string): Promise<{ imagePaths: string[] }>;
   renderStill?(spec: ReelSpec, frame: number, outFile: string): Promise<string>;
+  renderPreview?(spec: ReelSpec, outDir: string, count?: number): Promise<string[]>;
 }
 export interface HtmlTemplateMeta {
   id: string;

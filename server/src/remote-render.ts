@@ -151,9 +151,11 @@ export function registerWorkerRoutes(app: Express) {
 
   app.post("/api/worker/jobs/:id/complete", (req, res) => {
     const b = req.body ?? {};
-    const mediaUrls = Array.isArray(b.mediaUrls) ? b.mediaUrls.filter((u: unknown): u is string => typeof u === "string" && u.startsWith(SERVER_URL + "/files/")) : [];
-    if (!mediaUrls.length) throw httpErr(400, "mediaUrls is required");
-    for (const u of mediaUrls) {
+    const ours = (a: unknown) => (Array.isArray(a) ? a.filter((u: unknown): u is string => typeof u === "string" && u.startsWith(SERVER_URL + "/files/")) : []);
+    const mediaUrls = ours(b.mediaUrls);
+    const previewUrls = ours(b.previewUrls);
+    if (!mediaUrls.length && !previewUrls.length) throw httpErr(400, "mediaUrls is required");
+    for (const u of [...mediaUrls, ...previewUrls]) {
       const rel = decodeURIComponent(u.slice((SERVER_URL + "/files/").length).split(/[?#]/)[0]); // ignore cache-busting ?v=…, as the upload does
       if (!fs.existsSync(safeJoin(DATA_DIR, rel))) throw httpErr(400, `Missing uploaded file: ${rel}`);
     }
@@ -161,6 +163,7 @@ export function registerWorkerRoutes(app: Express) {
       revision: Number(b.revision) || 0,
       spec: b.spec && typeof b.spec === "object" ? b.spec : undefined,
       mediaUrls,
+      ...(previewUrls.length ? { previewUrls } : {}),
       thumbnailUrl: typeof b.thumbnailUrl === "string" && b.thumbnailUrl.startsWith(SERVER_URL + "/files/") ? b.thumbnailUrl : undefined,
       coverUrl: coverUrlOf(String(req.params.id), b.coverUrl),
       audioReview: audioReviewOf(b.audioReview),
@@ -325,6 +328,15 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
       }
     }
     const done = db.getPost(id)!;
+    if (job.post.previewOnly && done.status !== "failed" && done.previewFrames?.urls.length) {
+      // preview stills only: upload them and hand them back (no video, no cover)
+      const result = JSON.stringify({ previewUrls: done.previewFrames.urls });
+      for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
+      const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
+      await call(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
+      console.log(`[render-worker] job ${id} preview frames delivered`);
+      return;
+    }
     if (done.status === "failed" || !done.mediaUrls?.length) throw new Error(done.error || "render produced no media");
 
     // 3. the branded reel cover: the hosted Studio has no renderer, so it is made here with the render. A cover that

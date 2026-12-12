@@ -1809,6 +1809,10 @@ export interface ChannelResult {
   at: string;
 }
 export interface Post {
+  /** "Preview frames" was pressed: the next render makes a few stills (no voice, no video) instead of the reel. */
+  previewOnly?: boolean;
+  /** The latest preview stills (scene by scene) and the revision they show; a newer revision means they're out of date. */
+  previewFrames?: { urls: string[]; revision: number };
   /** Which channels this post goes to, chosen when it was approved or published (undefined = the brand's defaults). */
   platforms?: Partial<Record<"instagram" | VideoPlatform, boolean>>;
   channels?: Partial<Record<VideoPlatform, ChannelResult>>;

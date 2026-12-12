@@ -282,6 +282,43 @@ export async function renderCarousel(spec: CarouselSpec, outDir: string): Promis
   return { imagePaths };
 }
 
+/**
+ * Preview frames before a full render: one still from the middle of each of up to `count` scenes (spread over the reel),
+ * in one browser session, no voice-over or music. Returns the JPEG paths in scene order.
+ */
+export async function renderPreview(spec: ReelSpec, outDir: string, count = 4): Promise<string[]> {
+  const dir = path.resolve(outDir);
+  await fs.mkdir(dir, { recursive: true });
+  const prepared = await prepareReel(spec);
+  const fps = prepared.fps || 30;
+  const opener = Math.round(openerSeconds(prepared.opener) * fps);
+  const starts: number[] = [];
+  let at = opener;
+  for (const s of prepared.scenes) {
+    const len = Math.max(1, Math.round(s.durationSec * fps));
+    starts.push(at + Math.round(len * 0.6)); // past the entrance animation
+    at += len;
+  }
+  const n = Math.min(count, starts.length);
+  const pick = n <= 1 ? [0] : Array.from({ length: n }, (_, i) => Math.round((i * (starts.length - 1)) / (n - 1)));
+  const serveUrl = await getServeUrl();
+  const inputProps = { spec: prepared };
+  const out: string[] = [];
+  await withBrowser(async (browser) => {
+    const composition = await selectComposition({ serveUrl, id: "Reel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT });
+    for (const [k, i] of [...new Set(pick)].entries()) {
+      const file = path.join(dir, `preview-${k + 1}.jpg`);
+      await remotionRenderStill({
+        composition, serveUrl, inputProps, output: file, imageFormat: "jpeg", jpegQuality: 85, overwrite: true,
+        frame: Math.max(0, Math.min(composition.durationInFrames - 1, starts[i])),
+        scale: 0.5, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT,
+      });
+      out.push(file);
+    }
+  });
+  return out;
+}
+
 export async function renderStill(spec: ReelSpec, frame: number, outFile: string): Promise<string> {
   const file = path.resolve(outFile);
   await fs.mkdir(path.dirname(file), { recursive: true });

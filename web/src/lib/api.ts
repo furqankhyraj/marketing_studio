@@ -157,6 +157,8 @@ export const api = {
   rejections: (brandId: string) => request<import("./types").RejectionSummary>("GET", `/api/brands/${brandId}/rejections`),
   postEvents: (id: string) => request<PostEvent[]>("GET", `/api/posts/${id}/events`),
   render: (id: string) => request<Post>("POST", `/api/posts/${id}/render`),
+  /** A few stills of the script as written (no voice) before the full render; they arrive on post.previewFrames. */
+  previewFrames: (id: string) => request<Post>("POST", `/api/posts/${id}/preview`),
   approve: (id: string, scheduledAt?: string) => request<Post>("POST", `/api/posts/${id}/approve`, scheduledAt ? { scheduledAt } : {}),
   requestChange: (id: string, text: string) => request<Post>("POST", `/api/posts/${id}/change`, { text }),
   publish: (id: string) => request<Post>("POST", `/api/posts/${id}/publish`),
