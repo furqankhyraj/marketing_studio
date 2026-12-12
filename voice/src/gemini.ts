@@ -3,7 +3,18 @@
 // Returns mono Float32 samples at 24 kHz, the same rate as the offline voices, so the rest of the pipeline is unchanged.
 import { geminiKey } from "./config.ts";
 
-export const GEMINI_TTS_MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
+// Each TTS model has its own free daily limit, so when one model's day is used up the next one is tried before
+// handing over to Edge. GEMINI_TTS_MODEL (comma-separated) overrides the order.
+export const GEMINI_TTS_MODELS = (process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview,gemini-3.8-flash-lite-tts,gemini-2.5-flash-preview-tts")
+  .split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+export const GEMINI_TTS_MODEL = GEMINI_TTS_MODELS[0];
+/** model -> time it may be tried again after its daily quota ran out (or the key can't use it) */
+const resting = new Map<string, number>();
+const liveModel = () => GEMINI_TTS_MODELS.find((m) => (resting.get(m) ?? 0) <= Date.now());
+/** Same line and voice: one request. Repeated dhikr lines ("1 / 5" ... "5 / 5") cost a single call. */
+const cache = new Map<string, Float32Array>();
 
 /** Prebuilt Gemini voices offered in Studio (id "gemini:<Name>"). */
 export const GEMINI_VOICES = [
@@ -23,7 +34,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const isGeminiVoice = (v?: string) => !!v && v.startsWith("gemini:");
 // after a quota/billing failure, skip Gemini for an hour so the rest of the reel goes straight to the free Edge voice
 let pausedUntil = 0;
-export const geminiAvailable = () => !!geminiKey() && Date.now() > pausedUntil;
+export const geminiAvailable = () => !!geminiKey() && Date.now() > pausedUntil && !!liveModel();
 
 const DELIVERY: Record<string, string> = {
   ur: "Read this in natural Pakistani Urdu, warm, slow and heartfelt, like a gentle reminder to a friend, with small pauses between lines:",
@@ -41,21 +52,38 @@ export async function geminiSamples(text: string, opts: { voice?: string; lang: 
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } },
     },
   };
+  const cacheKey = `${name}|${opts.lang}|${text}`;
+  const hit = cache.get(cacheKey);
+  if (hit) return hit.slice();
   // The free tier allows only a few requests a minute: on 429 wait as long as Google asks (retryDelay), up to
   // 4 tries, and keep calls spaced so a 10-scene reel doesn't trip the limit in the first place.
   let res: Response | undefined;
   for (let attempt = 0; attempt < 4; attempt++) {
+    const model = liveModel();
+    if (!model) throw new Error("Gemini TTS: every model's free daily limit is used up");
     const gap = MIN_GAP_MS - (Date.now() - lastCallAt);
     if (gap > 0) await sleep(gap);
     lastCallAt = Date.now();
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`, {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(90_000),
     });
+    if (res.status === 404) {
+      resting.set(model, Date.now() + 24 * 3600_000); // this key can't use the model
+      attempt--;
+      continue;
+    }
     if (res.status !== 429) break;
     const txt = await res.text();
+    if (/per ?day|PerDay|daily/i.test(txt) && GEMINI_TTS_MODELS.some((m) => m !== model && (resting.get(m) ?? 0) <= Date.now())) {
+      // this model's day is used up: rest it for an hour and try the next model at once
+      resting.set(model, Date.now() + 3600_000);
+      console.warn(`[voice] Gemini ${model}: free daily limit reached, trying the next model`);
+      attempt--;
+      continue;
+    }
     // a daily quota that is used up won't come back in a minute: give up and let the free Edge voice take over
     if (/per ?day|PerDay|daily/i.test(txt) || attempt === 3) pausedUntil = Date.now() + 3600_000;
     if (/per ?day|PerDay|daily/i.test(txt) || attempt === 3) throw new Error(`Gemini TTS 429: ${txt.slice(0, 200)}`);
@@ -74,5 +102,7 @@ export async function geminiSamples(text: string, opts: { voice?: string; lang: 
   }
   const out = new Float32Array(Math.floor(buf.length / 2));
   for (let i = 0; i < out.length; i++) out[i] = buf.readInt16LE(i * 2) / 32768;
-  return out;
+  if (cache.size >= 200) cache.delete(cache.keys().next().value as string);
+  cache.set(cacheKey, out);
+  return out.slice();
 }
