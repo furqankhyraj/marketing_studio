@@ -8,7 +8,7 @@ import { countdownValue, openerTimeline } from "../../../../shared/opener.ts";
 import type { Palette } from "../lib/color.ts";
 import { contrast, darken, lighten, readable } from "../lib/color.ts";
 import { FONTS } from "../lib/fonts.ts";
-import { Beads, FakeOut, Ink, Light, Loading, Message } from "./OpenerScenes.tsx";
+import { BeforeAfter, Beads, CommentHook, FakeOut, Ink, Light, Loading, Message, PromptHook, RealOrAi } from "./OpenerScenes.tsx";
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 const ease = (t: number) => 1 - Math.pow(1 - clamp01(t), 3);
@@ -451,6 +451,14 @@ export const Opener: React.FC<{ opener: ReelOpener; brand: BrandStyleRef; pal: P
     <Ink opener={opener} brand={brand} pal={pal} headline={headline} />
   ) : opener.kind === "message" ? (
     <Message opener={opener} brand={brand} pal={pal} headline={headline} />
+  ) : opener.kind === "prompt" ? (
+    <PromptHook opener={opener} brand={brand} pal={pal} headline={headline} />
+  ) : opener.kind === "beforeafter" ? (
+    <BeforeAfter opener={opener} brand={brand} pal={pal} headline={headline} />
+  ) : opener.kind === "realai" ? (
+    <RealOrAi opener={opener} brand={brand} pal={pal} headline={headline} />
+  ) : opener.kind === "comment" ? (
+    <CommentHook opener={opener} brand={brand} pal={pal} headline={headline} />
   ) : opener.kind === "spill" ? (
     <Spill opener={opener} brand={brand} pal={pal} headline={headline} />
   ) : (

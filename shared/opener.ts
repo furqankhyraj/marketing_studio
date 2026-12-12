@@ -52,6 +52,22 @@ export function openerTimeline(o: ReelOpener | undefined): OpenerTimeline | unde
       const dur = clamp(d || 3.2, 2.5, 5);
       return { dur, textAt: r2(0.35), impactAt: r2(dur - 0.6) };
     }
+    case "prompt": {
+      const dur = clamp(d || 3.2, 2.5, 5);
+      return { dur, textAt: r2(dur * 0.45), impactAt: r2(dur * 0.55) };
+    }
+    case "beforeafter": {
+      const dur = clamp(d || 3, 2.5, 5);
+      return { dur, textAt: r2(dur * 0.3), impactAt: r2(dur * 0.72) };
+    }
+    case "realai": {
+      const dur = clamp(d || 3.4, 2.5, 5);
+      return { dur, textAt: r2(0.3), impactAt: r2(dur * 0.68) };
+    }
+    case "comment": {
+      const dur = clamp(d || 3, 2.5, 5);
+      return { dur, textAt: r2(0.3), impactAt: r2(dur * 0.62) };
+    }
     default:
       return undefined;
   }

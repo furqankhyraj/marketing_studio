@@ -10,6 +10,7 @@ import type { Palette } from "../lib/color.ts";
 import { contrast, darken, ensureContrast, lighten, readable, rgba } from "../lib/color.ts";
 import { FONTS } from "../lib/fonts.ts";
 import { urduStyle } from "../lib/text.ts";
+import { MediaFill } from "./Media.tsx";
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 const easeOut = (t: number) => 1 - Math.pow(1 - clamp01(t), 3);
@@ -622,6 +623,174 @@ export const Message: React.FC<Props> = ({ opener, brand, pal, headline }) => {
       <div style={{ position: "absolute", left: 0, right: 0, top: 260, textAlign: "center", fontFamily: FONTS.sans, fontSize: 40, color: "rgba(255,255,255,0.75)" }}>Friday</div>
       {nudge && second > 0 && tap === 0 ? card(1110, from, nudge, second, "b") : null}
       {t >= tl.textAt ? card(760, from, msg, drop, "a") : null}
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ creator / tech hooks
+const accentOf = (brand: BrandStyleRef, fallback = "#7C5CFF") => {
+  const a = brand.colors?.accent || brand.colors?.primary;
+  return a && contrast(a, "#0B0B10") > 2.5 ? a : fallback;
+};
+const Headline: React.FC<{ text: string; top: number; accent: string; opacity: number; y?: number; size?: number }> = ({ text, top, accent, opacity, y = 0, size }) => (
+  <div style={{ position: "absolute", left: 70, right: 70, top, textAlign: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: size ?? fit(text, [[16, 104], [28, 88], [44, 72]], 60), lineHeight: 1.08, letterSpacing: -1, color: "#fff", textShadow: `0 6px 30px rgba(0,0,0,0.85), 0 0 60px ${rgba(accent, 0.45)}`, opacity, transform: `translateY(${y}px)`, ...urduStyle(text, 1.6) }}>
+    {text}
+  </div>
+);
+
+// prompt → result: a prompt types itself into an AI chat box, Enter, and the result bursts out
+export const PromptHook: React.FC<Props> = ({ opener, brand, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const accent = accentOf(brand);
+  const prompt = opener.text?.trim() || headline || brand.name;
+  const payoff = opener.payoff?.trim();
+  const typed = Math.round(prompt.length * clamp01((t - 0.15) / Math.max(0.3, tl.textAt - 0.25)));
+  const sent = clamp01((t - tl.textAt) / 0.15);
+  const burst = easeOut((t - tl.impactAt) / 0.45);
+  const flash = t >= tl.impactAt ? Math.exp(-(t - tl.impactAt) * 7) : 0;
+  const caret = Math.floor(t * 3) % 2 === 0 && t < tl.textAt;
+  const boxY = lerp(880, 1480, burst);
+  return (
+    <Stage bg="#0B0B10">
+      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(70% 45% at 50% 45%, ${rgba(accent, 0.18 + 0.25 * burst)}, rgba(0,0,0,0) 70%)` }} />
+      <div style={{ position: "absolute", inset: 0, opacity: 0.25, backgroundImage: "radial-gradient(rgba(255,255,255,0.18) 1.5px, transparent 1.5px)", backgroundSize: "44px 44px" }} />
+      {/* the result */}
+      <div style={{ position: "absolute", left: lerp(240, 90, burst), right: lerp(240, 90, burst), top: lerp(700, 330, burst), height: lerp(0, 1050, burst), borderRadius: 48, overflow: "hidden", opacity: burst > 0 ? 1 : 0, boxShadow: `0 0 120px ${rgba(accent, 0.6)}`, border: `3px solid ${rgba(accent, 0.8)}`, background: `linear-gradient(135deg, ${accent}, ${darken(accent, 0.5)})` }}>
+        {opener.media ? <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="in" strength={0.08} /> : null}
+        <div style={{ position: "absolute", left: 0, right: 0, top: `${lerp(0, 110, burst)}%`, height: 160, background: `linear-gradient(180deg, transparent, ${rgba("#ffffff", 0.35)}, transparent)` }} />
+      </div>
+      {payoff ? <Headline text={payoff} top={lerp(330, 150, burst)} accent={accent} opacity={burst} size={fit(payoff, [[16, 92], [28, 78], [44, 64]], 56)} /> : null}
+      {/* the chat box */}
+      <div style={{ position: "absolute", left: 70, right: 70, top: boxY, minHeight: 170, borderRadius: 44, padding: "36px 150px 36px 44px", background: "rgba(28,28,36,0.96)", border: `2px solid ${rgba(accent, 0.35 + 0.5 * sent)}`, boxShadow: `0 20px 60px rgba(0,0,0,0.5), 0 0 ${40 * sent}px ${rgba(accent, 0.6)}`, boxSizing: "border-box", transform: `scale(${1 - 0.04 * Math.sin(Math.PI * clamp01((t - tl.textAt) / 0.25))})` }}>
+        <div style={{ fontFamily: FONTS.sans, fontSize: fit(prompt, [[40, 50], [80, 42], [140, 36]], 32), lineHeight: 1.35, color: "#F2F2F7", ...urduStyle(prompt, 1.8) }}>
+          {prompt.slice(0, typed)}
+          <span style={{ display: "inline-block", width: 4, height: 48, marginLeft: 4, verticalAlign: "middle", background: accent, opacity: caret ? 1 : 0 }} />
+        </div>
+        <div style={{ position: "absolute", right: 30, bottom: 30, width: 96, height: 96, borderRadius: 48, background: sent > 0 ? accent : "rgba(255,255,255,0.12)", display: "flex", alignItems: "center", justifyContent: "center", transform: `scale(${1 + 0.25 * Math.sin(Math.PI * sent)})` }}>
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+        </div>
+      </div>
+      {t < tl.impactAt && t > tl.textAt ? (
+        <div style={{ position: "absolute", left: 0, right: 0, top: 1120, display: "flex", justifyContent: "center", gap: 22 }}>
+          {[0, 1, 2].map((i) => <div key={i} style={{ width: 26, height: 26, borderRadius: 13, background: accent, opacity: 0.35 + 0.65 * Math.abs(Math.sin(t * 9 - i * 0.8)) }} />)}
+        </div>
+      ) : null}
+      <div style={{ position: "absolute", inset: 0, background: "#fff", opacity: flash * 0.7 }} />
+    </Stage>
+  );
+};
+
+// before / after: a slider wipes from the dull "before" to the "after"
+export const BeforeAfter: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const accent = accentOf(brand, "#FFD43B");
+  const hook = opener.text?.trim() || headline || brand.name;
+  const wipe = easeInOut((t - tl.textAt) / Math.max(0.3, tl.impactAt - tl.textAt));
+  const x = lerp(1080, 0, wipe);
+  const pop = backOut((t - tl.impactAt) / 0.35, 1.6);
+  const chip = (label: string, side: "l" | "r", on: number) => (
+    <div style={{ position: "absolute", top: 1560, [side === "l" ? "left" : "right"]: 60, padding: "16px 34px", borderRadius: 40, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 44, letterSpacing: 2, background: side === "l" ? "rgba(0,0,0,0.6)" : accent, color: side === "l" ? "#fff" : readable(accent, ["#111111", "#ffffff"]), opacity: on, transform: `scale(${0.6 + 0.4 * on})` } as React.CSSProperties}>
+      {label}
+    </div>
+  );
+  const fallback = <div style={{ position: "absolute", inset: 0, background: `linear-gradient(160deg, ${pal.deep}, ${accent})` }} />;
+  return (
+    <Stage bg="#111">
+      <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="none" filter="grayscale(1) contrast(0.75) brightness(0.7) blur(3px)" fallback={fallback} />
+      <div style={{ position: "absolute", inset: 0, clipPath: `inset(0 0 0 ${x}px)` }}>
+        <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="in" strength={0.06} filter="saturate(1.35) contrast(1.08)" fallback={fallback} />
+      </div>
+      {wipe > 0 && wipe < 1 ? (
+        <div style={{ position: "absolute", top: 0, bottom: 0, left: x - 4, width: 8, background: "#fff", boxShadow: `0 0 40px ${accent}` }}>
+          <div style={{ position: "absolute", top: 920, left: -40, width: 88, height: 88, borderRadius: 44, background: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 40, color: "#111", fontFamily: FONTS.heavy }}>⟷</div>
+        </div>
+      ) : null}
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 620, background: "linear-gradient(180deg, rgba(0,0,0,0.8), rgba(0,0,0,0))" }} />
+      <Headline text={hook} top={170} accent={accent} opacity={clamp01(t / 0.2)} />
+      {chip("BEFORE", "l", clamp01(1 - wipe * 1.4))}
+      {chip("AFTER", "r", clamp01(pop))}
+    </Stage>
+  );
+};
+
+// real or AI: a scan runs over the picture, the percentage climbs, and the verdict stamp lands
+export const RealOrAi: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const accent = accentOf(brand, "#00E5A0");
+  const hook = opener.text?.trim() || headline || "Real or AI?";
+  const verdict = opener.reveal?.trim() || "AI";
+  const scan = clamp01((t - tl.textAt) / Math.max(0.3, tl.impactAt - tl.textAt));
+  const pct = Math.min(99, Math.round(99 * easeOut(scan)));
+  const stamp = backOut((t - tl.impactAt) / 0.3, 2);
+  const shake = t >= tl.impactAt ? Math.exp(-(t - tl.impactAt) * 9) * Math.sin(t * 90) * 14 : 0;
+  const red = "#FF3B4E";
+  const fallback = <div style={{ position: "absolute", inset: 0, background: `radial-gradient(circle at 50% 40%, ${lighten(pal.deep, 0.2)}, ${pal.deep})` }} />;
+  const bx = 190, by = 560, bw = 700, bh = 820;
+  return (
+    <Stage bg="#000">
+      <div style={{ position: "absolute", inset: 0, transform: `translateX(${shake}px)` }}>
+        <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="in" strength={0.1} fallback={fallback} />
+      </div>
+      <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${0.25 + 0.2 * scan})` }} />
+      {/* grid inside the box + scan line */}
+      <div style={{ position: "absolute", left: bx, top: by, width: bw, height: bh, opacity: scan > 0 && t < tl.impactAt + 0.2 ? 1 : 0.0, backgroundImage: `linear-gradient(${rgba(accent, 0.25)} 1px, transparent 1px), linear-gradient(90deg, ${rgba(accent, 0.25)} 1px, transparent 1px)`, backgroundSize: "50px 50px" }}>
+        <div style={{ position: "absolute", left: 0, right: 0, top: `${(scan * 3 % 1) * 100}%`, height: 6, background: accent, boxShadow: `0 0 30px 8px ${rgba(accent, 0.7)}` }} />
+      </div>
+      {[[0, 0], [1, 0], [0, 1], [1, 1]].map(([cx, cy], i) => (
+        <div key={i} style={{ position: "absolute", left: bx + cx * bw - 10, top: by + cy * bh - 10, width: 90, height: 90, borderColor: accent, borderStyle: "solid", borderWidth: 0, [cy ? "borderBottomWidth" : "borderTopWidth"]: 10, [cx ? "borderRightWidth" : "borderLeftWidth"]: 10, transform: `translate(${cx ? -70 : 0}px, ${cy ? -70 : 0}px)`, opacity: clamp01(t / 0.25) } as React.CSSProperties} />
+      ))}
+      <div style={{ position: "absolute", left: bx, top: by + bh + 30, fontFamily: FONTS.mono, fontSize: 40, fontWeight: 700, color: accent, letterSpacing: 2, opacity: scan > 0 ? 1 : 0 }}>
+        {t < tl.impactAt ? `SCANNING… ${pct}%` : "RESULT"}
+      </div>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 520, background: "linear-gradient(180deg, rgba(0,0,0,0.8), rgba(0,0,0,0))" }} />
+      <Headline text={hook} top={170} accent={accent} opacity={clamp01(t / 0.2)} />
+      {t >= tl.impactAt ? (
+        <div style={{ position: "absolute", left: 0, right: 0, top: 830, display: "flex", justifyContent: "center" }}>
+          <div style={{ padding: "18px 60px", border: `14px solid ${red}`, borderRadius: 30, color: red, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(verdict, [[4, 210], [10, 130]], 96), letterSpacing: 6, background: "rgba(255,255,255,0.08)", transform: `rotate(-9deg) scale(${lerp(2.4, 1, clamp01(stamp))})`, opacity: clamp01(stamp * 2), textShadow: "0 0 30px rgba(255,59,78,0.6)", ...urduStyle(verdict, 1.4) }}>
+            {verdict}
+          </div>
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// comment reply: a viewer's question pops up as a reply sticker, then the reel answers it
+export const CommentHook: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const accent = accentOf(brand, "#FF4D8D");
+  const who = (opener.label?.trim() || "ali.creates").replace(/^@/, "");
+  const comment = opener.text?.trim() || "How did you make this? 😳";
+  const payoff = opener.payoff?.trim() || headline;
+  const popIn = backOut((t - tl.textAt) / 0.4, 1.5);
+  const up = easeInOut((t - tl.impactAt) / 0.45);
+  const fallback = <div style={{ position: "absolute", inset: 0, background: `linear-gradient(170deg, ${lighten(pal.deep, 0.1)}, ${darken(pal.deep, 0.3)})` }} />;
+  return (
+    <Stage bg={pal.deep}>
+      <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="in" strength={0.06} filter={`blur(${lerp(0, 18, up)}px) brightness(${lerp(0.85, 0.5, up)})`} fallback={fallback} />
+      <div style={{ position: "absolute", left: 90, right: 90, top: lerp(760, 300, up), transform: `scale(${clamp01(popIn) * lerp(1, 0.86, up)}) rotate(${lerp(-3, 0, up)}deg)`, transformOrigin: "50% 0", opacity: clamp01(popIn * 2) }}>
+        <div style={{ background: "#fff", borderRadius: 36, padding: "30px 38px 38px", boxShadow: "0 30px 80px rgba(0,0,0,0.45)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+            <div style={{ width: 70, height: 70, borderRadius: 35, background: `linear-gradient(135deg, ${accent}, ${darken(accent, 0.4)})`, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 34 }}>{who.slice(0, 1).toUpperCase()}</div>
+            <div style={{ fontFamily: FONTS.sans, fontSize: 38, color: "#6b6b70" }}>Reply to <b style={{ color: "#111" }}>{who}</b>'s comment</div>
+          </div>
+          <div style={{ marginTop: 22, fontFamily: FONTS.heavy, fontWeight: 800, fontSize: fit(comment, [[30, 64], [60, 54], [100, 44]], 38), lineHeight: 1.2, color: "#111", ...urduStyle(comment, 1.7) }}>{comment}</div>
+        </div>
+        <div style={{ position: "absolute", left: 70, bottom: -26, width: 0, height: 0, borderLeft: "26px solid transparent", borderRight: "26px solid transparent", borderTop: "30px solid #fff" }} />
+      </div>
+      {payoff ? <Headline text={payoff} top={1020} accent={accent} opacity={up} y={lerp(40, 0, up)} /> : null}
     </Stage>
   );
 };

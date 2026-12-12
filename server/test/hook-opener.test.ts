@@ -27,3 +27,25 @@ test("other brands keep the every-other-reel fakeout / loading rhythm", () => {
   assert.equal(reelOpener(recipe, 0, "Stop doing this", "Acme")?.kind, "fakeout");
   assert.equal(reelOpener(recipe, 1, "Stop doing this", "Acme"), undefined);
 });
+
+const img: any = { src: "http://x/a.jpg", kind: "image" };
+test("creator brands: a real-or-fake reel gets the scan, a transformation gets the wipe", () => {
+  assert.equal(reelOpener(recipe, 1, "Is this photo real?", "Sacca", { creator: true, media: img, lines: ["Spot the fake"] })?.kind, "realai");
+  const ba = reelOpener(recipe, 1, "I turned a selfie into a movie poster", "Sacca", { creator: true, media: img });
+  assert.equal(ba?.kind, "beforeafter");
+  assert.equal(ba?.media?.src, img.src);
+});
+
+test("creator brands: a question becomes a comment reply, a tutorial types its prompt", () => {
+  const c = reelOpener(recipe, 2, "How did I make this in 4 minutes", "Sacca", { creator: true });
+  assert.equal(c?.kind, "comment");
+  assert.equal(c?.payoff, "How did I make this in 4 minutes");
+  const p = reelOpener(recipe, 3, "3 prompts that replace a designer", "Sacca", { creator: true, lines: ['Prompt: "a cinematic poster of a chai stall at night"'] });
+  assert.equal(p?.kind, "prompt");
+  assert.match(p!.text!, /chai stall/);
+  assert.equal(p?.payoff, "3 prompts that replace a designer");
+});
+
+test("before/after without a picture falls back to the prompt hook", () => {
+  assert.equal(reelOpener(recipe, 0, "Before and after AI editing", "Sacca", { creator: true })?.kind, "prompt");
+});

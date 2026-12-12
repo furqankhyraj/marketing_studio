@@ -174,6 +174,25 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
     if (spec.opener.reveal) ev.push({ atMs: (tl.textAt + 1.0) * 1000, kind: "pop", gain: 0.8 });
     ev.push({ atMs: tl.impactAt * 1000, kind: "click", gain: 0.8 });
     ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.6 });
+  } else if (tl && spec.opener?.kind === "prompt") {
+    // keys while the prompt types, the Enter click, then the result lands
+    for (let t = 0.2; t < tl.textAt - 0.05; t += 0.075) ev.push({ atMs: t * 1000, kind: "tick", gain: 0.5 + ((t * 37) % 1) * 0.3, pan: ((t * 53) % 1) * 0.4 - 0.2 });
+    ev.push({ atMs: tl.textAt * 1000, kind: "click", gain: 1.1 });
+    ev.push({ atMs: tl.impactAt * 1000, kind: "riser", lenMs: Math.max(150, (tl.impactAt - tl.textAt) * 1000), gain: 0.5 });
+    ev.push({ atMs: tl.impactAt * 1000, kind: "impact", gain: 0.6 });
+    ev.push({ atMs: open * 1000, kind: "whoosh" });
+  } else if (tl && spec.opener?.kind === "beforeafter") {
+    ev.push({ atMs: tl.textAt * 1000, kind: "whoosh", gain: 1.1 });
+    ev.push({ atMs: tl.impactAt * 1000, kind: "pop", gain: 1.1 });
+    ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.6 });
+  } else if (tl && spec.opener?.kind === "realai") {
+    for (let t = tl.textAt; t < tl.impactAt - 0.1; t += 0.16) ev.push({ atMs: t * 1000, kind: "blip", gain: 0.9 });
+    ev.push({ atMs: tl.impactAt * 1000, kind: "impact", gain: 0.8 }); // the stamp
+    ev.push({ atMs: open * 1000, kind: "whoosh" });
+  } else if (tl && spec.opener?.kind === "comment") {
+    ev.push({ atMs: (tl.textAt + 0.08) * 1000, kind: "pop", gain: 1.1 });
+    ev.push({ atMs: tl.impactAt * 1000, kind: "whoosh", gain: 0.9 });
+    ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.5 });
   } else if (tl && spec.opener?.kind === "loading") {
     for (let t = 0.1; t < tl.textAt; t += 0.11 + 0.1 * (t / tl.textAt)) ev.push({ atMs: t * 1000, kind: "blip" });
     // then nothing: the silence is the stall. Two knocks, the piece drops in, done.

@@ -1,6 +1,6 @@
 // Craft decisions for planned reels, driven by the brand's reel recipe: which visual style fits the brand,
 // which hook opener to play, and trimming scenes so the reel stays inside the owner's length limit.
-import type { BrandBrain, ReelOpener, StyleMeta } from "../../shared/types.ts";
+import type { BrandBrain, MediaRef, ReelOpener, StyleMeta } from "../../shared/types.ts";
 import type { ReelRecipe } from "../../shared/reel-recipe.ts";
 
 /** Styles made for devotional / cultural content: only for brands whose brain is about that. */
@@ -10,6 +10,12 @@ const DEVOTIONAL = /\b(islam\w*|muslim|quran|qur'an|dhikr|zikr|azkaar|adhkar|azk
 const HIGH_ENERGY = ["bold", "velocity", "pulse", "product-drop", "neon", "zine", "cinematic", "clarity"];
 
 const brainText = (b: BrandBrain) => [b.niche, b.summary, b.voice, ...(b.products ?? []), ...(b.keywords ?? [])].join(" ").toLowerCase();
+
+/** AI / tech / creator brands (e.g. an AI content-creator academy): they get the creator hooks on every reel. */
+const CREATOR = /\b(ai|a\.i\.|chatgpt|gpt|gemini|midjourney|prompts?|prompting|creators?|content creat\w*|automation|tech|saas|software|startup|coding|developer|freelanc\w*|digital marketing|youtube growth)\b/i;
+export function isCreatorTech(brand: { name?: string }, brain: BrandBrain): boolean {
+  return CREATOR.test(`${brand.name ?? ""} ${brainText(brain)}`);
+}
 
 /** True for Islamic / devotional brands (from the brand name and its brain). */
 export function isDevotional(brand: { name?: string }, brain: BrandBrain): boolean {
@@ -71,12 +77,32 @@ export interface OpenerContext {
   /** the scenes' lines, to find an Arabic dhikr for the ink opener */
   lines?: string[];
   urdu?: boolean;
+  /** an AI / tech / creator brand */
+  creator?: boolean;
+  /** the reel's first picture (before/after and real-or-AI need one) */
+  media?: MediaRef;
 }
+
+/** The creator hook that fits the reel's words (owner, Dec 2026: "top-creator level" hooks for Sacca Academy). */
+function creatorHook(hook: string, text: string, hasImage: boolean): "prompt" | "beforeafter" | "realai" | "comment" {
+  if (hasImage && /\b(real|fake|deepfake|can you tell|spot the|ai[- ]generated|is this ai)\b|اصلی|نقلی/i.test(text)) return "realai";
+  if (hasImage && /\b(before|after|transform\w*|turn(ed|s)? (a |an |your |this )?\w+ into|glow[- ]?up|enhanc\w*|upscal\w*|restor\w*|edit(ed|ing)?|makeover)\b|پہلے|بعد میں/i.test(text)) return "beforeafter";
+  if (/\b(how (did|do|to|can) (you|i)|you asked|asked me|comments?|kaise|kese|kaisay)\b|کیسے/i.test(text) || /\?\s*$/.test(hook.trim())) return "comment";
+  return "prompt";
+}
+const quotedPrompt = (lines: string[]) => {
+  for (const l of lines) {
+    const m = l.match(/prompt\s*[:：]\s*(.{8,140})/i) ?? l.match(/[“"]([^”"]{12,140})[”"]/);
+    if (m) return m[1].trim();
+  }
+  return undefined;
+};
 
 /**
  * The hook opener for reel number idx, or undefined. "auto" = for devotional brands an opener that fits the content
  * on every reel (light for stories, ink when there is an Arabic dhikr, otherwise a message); for others an opener on
  * every other reel, alternating a short fakeout and a loading bar that stalls at 99% until the brand drops in.
+ * AI / creator brands get a creator hook on every reel: real-or-AI scan, before/after wipe, a comment reply, or prompt → result.
  */
 export function reelOpener(recipe: ReelRecipe, idx: number, hook: string, brandName: string, ctx: OpenerContext = {}): ReelOpener | undefined {
   if (recipe.opener === "off") return undefined;
@@ -87,6 +113,7 @@ export function reelOpener(recipe: ReelRecipe, idx: number, hook: string, brandN
   let kind: ReelOpener["kind"];
   if (recipe.opener === "auto") {
     if (ctx.devotional) kind = ctx.story ? "light" : dhikr ? "ink" : "message";
+    else if (ctx.creator) kind = creatorHook(hook, [hook, ...(ctx.lines ?? [])].join(" \n "), ctx.media?.kind === "image");
     else {
       if (idx % 2 === 1) return undefined;
       kind = idx % 4 === 0 ? "fakeout" : "loading";
@@ -95,6 +122,16 @@ export function reelOpener(recipe: ReelRecipe, idx: number, hook: string, brandN
   if (kind === "light") return { kind, durationSec: fast ? 2.5 : 3, text };
   if (kind === "ink") return dhikr ? { kind, durationSec: fast ? 3 : 3.6, text: dhikr, payoff: text } : { kind: "light", durationSec: fast ? 2.5 : 3, text };
   if (kind === "message") return { kind, durationSec: fast ? 2.6 : 3.2, label: ctx.urdu ? "امی ❤️" : "Mom ❤️", text };
+  if (kind === "prompt") {
+    const p = quotedPrompt([hook, ...(ctx.lines ?? [])]);
+    return { kind, durationSec: fast ? 2.8 : 3.2, text: p ?? text, ...(p ? { payoff: text } : {}), ...(ctx.media ? { media: ctx.media } : {}) };
+  }
+  if (kind === "beforeafter") return ctx.media ? { kind, durationSec: fast ? 2.6 : 3, text, media: ctx.media } : { kind: "prompt", durationSec: 3.2, text };
+  if (kind === "realai") return ctx.media ? { kind, durationSec: fast ? 3 : 3.4, text, reveal: "AI", media: ctx.media } : { kind: "prompt", durationSec: 3.2, text };
+  if (kind === "comment") {
+    const q = /\?\s*$/.test(text) ? text : ctx.urdu ? "Bhai yeh kaise banaya? 😳" : "How did you make this? 😳";
+    return { kind, durationSec: fast ? 2.6 : 3, label: "ali.creates", text: q, ...(q !== text ? { payoff: text } : {}), ...(ctx.media ? { media: ctx.media } : {}) };
+  }
   if (kind === "fakeout") return { kind, durationSec: fast ? 3 : 4.2, text };
   return { kind: "loading", durationSec: fast ? 4.5 : 6, label: "Loading the fix", reveal: "Stuck at 99%.", text: brandName.slice(0, 24), payoff: text };
 }

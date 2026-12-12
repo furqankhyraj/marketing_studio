@@ -4,7 +4,7 @@
 // punch zooms). Pure data + helpers: no server or React imports.
 
 export type ReelPacing = "fast" | "standard" | "calm";
-export type ReelOpenerMode = "auto" | "off" | "fakeout" | "loading" | "light" | "ink" | "message";
+export type ReelOpenerMode = "auto" | "off" | "fakeout" | "loading" | "light" | "ink" | "message" | "prompt" | "beforeafter" | "realai" | "comment";
 export type ReelFormat =
   | "problem-fix"     // name the pain, show the fix
   | "result-first"    // show the result, then how
@@ -62,7 +62,7 @@ export function sceneSeconds(pacing: ReelPacing, k: number): number {
 }
 
 const PACINGS: ReelPacing[] = ["fast", "standard", "calm"];
-const OPENERS: ReelOpenerMode[] = ["auto", "off", "fakeout", "loading", "light", "ink", "message"];
+const OPENERS: ReelOpenerMode[] = ["auto", "off", "fakeout", "loading", "light", "ink", "message", "prompt", "beforeafter", "realai", "comment"];
 const FORMATS = new Set<string>(REEL_FORMATS.map((f) => f.id));
 
 /** Fill in defaults and drop anything invalid (used for the stored value and for request bodies). */

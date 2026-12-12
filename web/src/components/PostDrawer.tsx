@@ -560,6 +560,10 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                         <option value="light">Crack of light (stories, 3s)</option>
                         <option value="ink">Calligraphy in ink (Arabic dhikr, 3.6s)</option>
                         <option value="message">Phone message (everyday dua, 3.2s)</option>
+                        <option value="prompt">Prompt → result (AI tutorials, 3.2s)</option>
+                        <option value="beforeafter">Before / after wipe (needs a picture, 3s)</option>
+                        <option value="realai">Real or AI? scan (needs a picture, 3.4s)</option>
+                        <option value="comment">Comment reply (a viewer's question, 3s)</option>
                         <option value="countdown">Study: countdown (7s)</option>
                         <option value="spill">Study: spill (4.5s)</option>
                       </Select>
@@ -570,9 +574,9 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                         <option value="off">Off</option>
                       </Select>
                     </Field>
-                    {["fakeout", "beads", "loading", "light", "ink", "message"].includes((spec as ReelSpec).opener?.kind ?? "") && (
+                    {["fakeout", "beads", "loading", "light", "ink", "message", "prompt", "beforeafter", "realai", "comment"].includes((spec as ReelSpec).opener?.kind ?? "") && (
                       <>
-                        <Field label={(spec as ReelSpec).opener?.kind === "beads" ? "Dhikr that lands on the last bead" : (spec as ReelSpec).opener?.kind === "loading" ? "The missing piece (1–2 words)" : (spec as ReelSpec).opener?.kind === "ink" ? "Arabic words written in ink" : (spec as ReelSpec).opener?.kind === "message" ? "The message" : "Hook on the reel"}>
+                        <Field label={(spec as ReelSpec).opener?.kind === "beads" ? "Dhikr that lands on the last bead" : (spec as ReelSpec).opener?.kind === "loading" ? "The missing piece (1–2 words)" : (spec as ReelSpec).opener?.kind === "ink" ? "Arabic words written in ink" : (spec as ReelSpec).opener?.kind === "message" ? "The message" : (spec as ReelSpec).opener?.kind === "prompt" ? "The prompt that types itself" : (spec as ReelSpec).opener?.kind === "comment" ? "The viewer's comment" : "Hook on the reel"}>
                           <Input
                             value={(spec as ReelSpec).opener?.text ?? ""}
                             placeholder={(spec as ReelSpec).opener?.kind === "beads" ? "SubhanAllah" : (spec as ReelSpec).opener?.kind === "loading" ? "+1%" : ((spec as ReelSpec).scenes[0]?.headline ?? "")}
@@ -586,8 +590,8 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                             onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, payoff: e.target.value || undefined } })}
                           />
                         </Field>
-                        {(spec as ReelSpec).opener?.kind === "message" && (
-                          <Field label="Who sends it">
+                        {["message", "comment"].includes((spec as ReelSpec).opener?.kind ?? "") && (
+                          <Field label={(spec as ReelSpec).opener?.kind === "comment" ? "Who commented" : "Who sends it"}>
                             <Input
                               value={(spec as ReelSpec).opener?.label ?? ""}
                               placeholder="Ammi ❤️"

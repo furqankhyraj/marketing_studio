@@ -16,7 +16,7 @@ import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
-import { pickStyle, reelOpener, fitToLength, contentStyle, isDevotional } from "./reel-craft.ts";
+import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 
 export interface Idea {
@@ -295,6 +295,8 @@ async function ideaToSpec(
         story: style === "vox" || /\b(story|history|birth|born|waqia)\b|واقعہ|ولادت|تاریخ|قصہ/i.test(`${pillar ?? ""} ${idea.title}`),
         lines: scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""]),
         urdu: /^ur/i.test(lang),
+        creator: isCreatorTech(brand, brain),
+        media: scenes.find((s) => s.media?.kind === "image")?.media ?? scenes[0]?.media,
       })
     : undefined;
   // the reel (opener + scenes + 3 s end card) stays inside the owner's limit
