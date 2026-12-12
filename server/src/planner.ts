@@ -17,6 +17,7 @@ import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
 import { pickStyle, reelOpener, fitToLength } from "./reel-craft.ts";
+import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 
 export interface Idea {
   type: PostType;
@@ -98,6 +99,7 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)} } ] }
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
+${DHIKR_VISUAL_RULE}
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
 ${REEL_STRUCTURE}
 ${COPY_RULES}
@@ -210,7 +212,8 @@ async function ideaToSpec(
   const scenes: Scene[] = [];
   for (let k = 0; k < raw.length; k++) {
     const s = raw[k];
-    const q = s.mediaQuery || topKeywords(`${s.headline} ${s.subtext ?? ""} ${brain.niche}`, 3).join(" ");
+    // a dhikr line gets footage of its meaning; other scenes use the writer's query or the headline's keywords
+    const q = dhikrVisual(`${s.headline} ${s.subtext ?? ""} ${s.voiceoverText ?? ""}`, k) || s.mediaQuery || topKeywords(`${s.headline} ${s.subtext ?? ""} ${brain.niche}`, 3).join(" ");
     const m = await media.next(q, "video");
     const pace = sceneSeconds(recipe.pacing, k);
     scenes.push({
