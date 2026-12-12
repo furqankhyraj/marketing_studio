@@ -216,3 +216,12 @@ test("a reel with no sound fails the check and can't be approved", { skip: !ffmp
   assert.equal(p.audioReview?.revision, 1);
   assert.match(C.audioBlock(p, true)!, /no sound at all/);
 });
+
+test("Urdu with English words in English letters: words heard back in Urdu letters are not errors", () => {
+  const script = "نہ camera، نہ designer... بس ایک prompt! Step one: scene لکھو۔ لاہور کا چائے ڈھابہ، رات، اور بارش۔";
+  const heard = "نا کیمرہ نہ ڈیزائنر بس ایک پرامپٹ سٹیپ ون سین لکھو لاہور کا چائے ڈھابہ رات اور بارش";
+  const v = C.judgeVoice(script, heard, "ur");
+  assert.notEqual(v.status, "fail");
+  const missing = C.judgeVoice(script, "نا کیمرہ نہ ڈیزائنر بس ایک", "ur");
+  assert.equal(missing.status, "fail");
+});
