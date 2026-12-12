@@ -137,7 +137,58 @@ const silence = (ms: number) => new Float32Array(Math.round((SAMPLE_RATE * ms) /
  * Raw synthesis to samples (24 kHz mono float). Urdu-script text goes to Piper (Urdu voice); Latin text always
  * goes to Kokoro, so Latin is never fed to the Urdu voice (espeak "ur" can't read Roman Urdu / English).
  */
+// Arabic dhikr and verses inside an Urdu line ("حَسْبُنَا اللّٰہُ وَنِعْمَ الْوَکِیْلُ۔ ہمیں اللہ کافی ہے") must be read as
+// Arabic, not with Urdu sounds. Urdu prose almost never carries harakat, so a sentence where at least a fifth of the
+// letters carry a harakah is treated as Arabic and read by an Arabic delivery (Gemini) or the Arabic Edge voice.
+const HARAKAT = /[\u064B-\u0652\u0670]/g;
+const AR_LETTER = /[\u0621-\u064A\u0671-\u06D3]/g;
+export function isArabicRecitation(s: string): boolean {
+  const letters = (s.match(AR_LETTER) ?? []).length;
+  return letters >= 3 && (s.match(HARAKAT) ?? []).length / letters >= 0.2;
+}
+/** Urdu spellings of Arabic letters (ہ ک ی ۃ) → Arabic ones, so an Arabic voice reads them as Arabic. */
+export const toArabicLetters = (s: string) => s.replace(/[\u06C1\u06BE]/g, "\u0647").replace(/\u06A9/g, "\u0643").replace(/\u06CC/g, "\u064A").replace(/\u06C3/g, "\u0629").replace(/\u06D4/g, ".");
+/** Split a line into Urdu and Arabic-recitation sentences, merging neighbours of the same kind. */
+export function splitRecitation(text: string): { text: string; ar: boolean }[] {
+  const parts = text.split(/(?<=[\u06D4.!?\u061F])\s+/).filter((p) => p.trim());
+  const out: { text: string; ar: boolean }[] = [];
+  for (const p of parts) {
+    const ar = isArabicRecitation(p);
+    const last = out[out.length - 1];
+    if (last && last.ar === ar) last.text += " " + p; else out.push({ text: p, ar });
+  }
+  return out;
+}
+
 async function synthSamples(text: string, voice?: string, speed?: number, lang: VoiceLang = "auto"): Promise<Float32Array> {
+  if (detectLang(text) === "ur") {
+    const segs = splitRecitation(text);
+    if (segs.some((g) => g.ar)) {
+      const out: Float32Array[] = [];
+      for (const g of segs) {
+        if (out.length) out.push(silence(180));
+        out.push(g.ar ? await arabicSamples(toArabicLetters(g.text), voice, speed) : await synthOne(g.text, voice, speed, lang));
+      }
+      return concat(out);
+    }
+  }
+  return synthOne(text, voice, speed, lang);
+}
+
+/** Arabic recitation: Gemini with an Arabic delivery (same speaker as the Urdu lines), else the free Arabic Edge voice. */
+async function arabicSamples(text: string, voice?: string, speed?: number): Promise<Float32Array> {
+  if (geminiAvailable() && !isEdgeVoice(voice)) {
+    try { return trimSilence(await geminiSamples(text, { voice: isGeminiVoice(voice) ? voice : undefined, lang: "ar" })); }
+    catch (e: any) { console.warn("[voice] Gemini Arabic failed, using Edge:", e?.message ?? e); }
+  }
+  if (edgeUsable()) {
+    try { return trimSilence(await edgeSamples(text, { lang: "ar", speed })); }
+    catch (e: any) { console.warn("[voice] Edge Arabic failed, using the Urdu voice:", e?.message ?? e); }
+  }
+  return synthOne(text, voice, speed, "auto");
+}
+
+async function synthOne(text: string, voice?: string, speed?: number, lang: VoiceLang = "auto"): Promise<Float32Array> {
   // `lang` only steers voice defaults: Urdu-script text always needs Piper (Kokoro can't read it even if "en"
   // was requested), and Latin text always needs Kokoro (even if "ur" was requested).
   void lang;

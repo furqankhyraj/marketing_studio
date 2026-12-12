@@ -41,10 +41,11 @@ export const geminiAvailable = () => !!geminiKey() && Date.now() > pausedUntil &
 
 const DELIVERY: Record<string, string> = {
   ur: "Read this in natural Pakistani Urdu, warm and heartfelt, like a reminder to a friend, at a natural brisk pace for a short reel, with only brief pauses between lines:",
+  ar: "Recite this Arabic dhikr in classical Arabic (fusha), not in an Urdu or Persian accent: pronounce every letter and every harakah exactly as written, with correct Arabic sounds (ع ح ق ض ظ), calm, clear and reverent:",
   en: "Read this warmly and heartfelt at a natural brisk pace for a short reel, with only brief pauses between lines:",
 };
 
-export async function geminiSamples(text: string, opts: { voice?: string; lang: "ur" | "en" }): Promise<Float32Array> {
+export async function geminiSamples(text: string, opts: { voice?: string; lang: "ur" | "en" | "ar" }): Promise<Float32Array> {
   const key = geminiKey();
   if (!key) throw new Error("No Gemini API key");
   const name = (opts.voice && isGeminiVoice(opts.voice) ? opts.voice.slice(7) : "") || DEFAULT_GEMINI_VOICE;

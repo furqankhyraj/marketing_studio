@@ -36,8 +36,8 @@ async function mp3ToPcm(mp3: Buffer): Promise<Float32Array> {
 }
 
 /** Narration through an Edge neural voice. `rate` like "-8%" slows it a little for a calmer read. */
-export async function edgeSamples(text: string, opts: { voice?: string; lang: "ur" | "en"; speed?: number }): Promise<Float32Array> {
-  const name = isEdgeVoice(opts.voice) ? opts.voice!.slice(5) : opts.lang === "ur" ? DEFAULT_EDGE_URDU : DEFAULT_EDGE_EN;
+export async function edgeSamples(text: string, opts: { voice?: string; lang: "ur" | "en" | "ar"; speed?: number }): Promise<Float32Array> {
+  const name = opts.lang === "ar" ? "ar-SA-HamedNeural" : isEdgeVoice(opts.voice) ? opts.voice!.slice(5) : opts.lang === "ur" ? DEFAULT_EDGE_URDU : DEFAULT_EDGE_EN;
   const pct = Math.round(((opts.speed ?? 0.92) - 1) * 100); // default a touch slower than normal: calmer, clearer
   const tts = new MsEdgeTTS();
   try {
