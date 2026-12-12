@@ -216,10 +216,12 @@ export async function masterAudio(inp: MasterInput): Promise<{ lufs?: number; tr
       const target = `I=${TARGET_LUFS}:TP=${TARGET_TP}:LRA=11`;
       const p1 = await run(FFMPEG, ["-hide_banner", "-nostats", ...built.inputs, "-filter_complex", `${built.graph};[mix]loudnorm=${target}:print_format=json[aout]`, "-map", "[aout]", "-f", "null", "-"]);
       const m = parseLoudnorm(p1.stderr);
-      // pass 2: linear normalization with the measured values (silent mixes are just encoded)
+      // pass 2: linear normalization with the measured values (silent mixes are just encoded), then a peak limiter at
+      // about -2 dBFS: linear loudnorm can't hold the true-peak target by itself and AAC adds overshoot, which left
+      // reels sitting right on the -1 dBTP limit of the sound check
       const norm =
         m && m.I > -60
-          ? `[mix]loudnorm=${target}:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true,aresample=48000[aout]`
+          ? `[mix]loudnorm=${target}:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true,aresample=48000,alimiter=limit=0.79:attack=3:release=60:level=disabled[aout]`
           : `[mix]anull[aout]`;
       await run(FFMPEG, ["-hide_banner", "-loglevel", "error", ...built.inputs, "-filter_complex", `${built.graph};${norm}`, ...outArgs]);
     }
