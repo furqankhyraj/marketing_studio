@@ -20,7 +20,9 @@ const LANGUAGES = [
   { value: "ar", label: "Arabic (العربية — Arabic voice, Naskh captions)" },
 ];
 const URDU_VOICES = [
-  { value: "", label: "Default — Fasih (male)" },
+  { value: "", label: "Default" },
+  { value: "uplift:v_8eelc901", label: "Uplift: Info / Education" },
+  { value: "uplift:v_30s70t3a", label: "Uplift: News" },
   { value: "ur_fasih", label: "Fasih (male)" },
   { value: "ur_aegis_female", label: "Aegis (female)" },
 ];
@@ -354,8 +356,8 @@ function BrainEditor({ brandId }: { brandId: string }) {
               <p className="mt-2 text-xs text-zinc-500">Arabic voice: Kareem (male), a free local Piper voice that downloads once (~64 MB) on first use.</p>
             )}
             {langValue(brain.language).startsWith("ur") && (
-              <Field label="Urdu voice" className="mt-4" hint="Free local Piper voice; downloads once (~64 MB) on first use">
-                <Select value={brain.voiceId?.startsWith("ur_") ? brain.voiceId : ""} onChange={(e) => setB("voiceId", e.target.value)}>
+              <Field label="Urdu voice" className="mt-4" hint="Uplift voices need an Uplift AI key; without it a free voice is used. Fasih and Aegis are free local voices.">
+                <Select value={/^(ur_|uplift:)/.test(brain.voiceId ?? "") ? brain.voiceId : ""} onChange={(e) => setB("voiceId", e.target.value)}>
                   {URDU_VOICES.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
                 </Select>
               </Field>

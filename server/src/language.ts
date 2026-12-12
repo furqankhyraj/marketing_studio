@@ -38,7 +38,9 @@ export function specLanguage(spec: { language?: string } | undefined, brand: Bra
   return spec?.language ? normalizeLanguage(spec.language) : brandLanguage(brand);
 }
 
-export const isUrduVoice = (id?: string) => !!id && (URDU_VOICES as readonly string[]).includes(id);
+export const isUrduVoice = (id?: string) => !!id && (id.startsWith("uplift:") || (URDU_VOICES as readonly string[]).includes(id));
+/** Uplift AI is the default Urdu voice once its key is set on this machine. */
+const uplift = () => !!process.env.UPLIFT_API_KEY;
 
 /** Voice + language for a reel's narration. `settingsVoice` is the global Kokoro voice. */
 export function narrationFor(spec: ReelSpec, brand: Brand | undefined, settingsVoice?: string): { lang: "en" | "ur"; voice?: string } {
@@ -54,9 +56,10 @@ export function narrationFor(spec: ReelSpec, brand: Brand | undefined, settingsV
   if (urdu) {
     // an online voice chosen for the post or brand (free Edge "edge:…", Gemini "gemini:…") wins; otherwise the free
     // Pakistani Edge voice (the voice package falls back to the offline Piper voice when Edge can't be reached)
-    const online = [postVoice, brandVoice].find((x) => !!x && /^(edge|gemini):/.test(x));
+    const online = [postVoice, brandVoice].find((x) => !!x && /^(edge|gemini|uplift):/.test(x));
     const v = online ?? [postVoice, brandVoice].find(isUrduVoice);
-    return { lang: "ur", voice: v ?? (process.env.EDGE_TTS === "off" ? DEFAULT_URDU_VOICE : "edge:ur-PK-AsadNeural") };
+    const fallback = process.env.EDGE_TTS === "off" ? DEFAULT_URDU_VOICE : "edge:ur-PK-AsadNeural";
+    return { lang: "ur", voice: v ?? (uplift() ? "uplift:v_8eelc901" : fallback) };
   }
   const v = [postVoice, brandVoice].find((x) => x && !isUrduVoice(x) && !isArabicVoice(x));
   return { lang: "en", voice: v ?? settingsVoice };
@@ -64,6 +67,15 @@ export function narrationFor(spec: ReelSpec, brand: Brand | undefined, settingsV
 
 /** Prompt guidance appended to LLM prompts (planner / change requests) for Urdu brands. */
 export function languageGuide(lang: BrandLanguage): string {
+  // Uplift reads English words written in English letters; the other Urdu voices need them spelled in Urdu script.
+  if (uplift() && (lang === "ur" || lang === "ur-roman"))
+    return languageGuideBase(lang)
+      .replace('never Roman Urdu or English letters — write English terms phonetically in Urdu script (AI → "اے آئی", video → "ویڈیو", Instagram → "انسٹاگرام")', 'never Roman Urdu — but keep English words in English letters inside the Urdu sentence (AI, video, Instagram)')
+      .replace('English terms phonetically: AI → "اے آئی") — it is read by an Urdu text-to-speech voice that cannot read Latin letters', 'but keep English words in English letters inside the Urdu sentence, e.g. AI, video) — it is read by an Urdu text-to-speech voice');
+  return languageGuideBase(lang);
+}
+
+function languageGuideBase(lang: BrandLanguage): string {
   if (lang === "ur")
     return `LANGUAGE: Urdu. Write every "voiceoverText" in Urdu script (Arabic letters, e.g. "آج ہم سیکھیں گے"), never Roman Urdu or English letters — write English terms phonetically in Urdu script (AI → "اے آئی", video → "ویڈیو", Instagram → "انسٹاگرام"). Write on-screen "headline", "subtext", "bullets" and carousel slide text in Urdu script too (short). Captions and hashtags may mix Urdu and English. Use natural spoken Pakistani Urdu, end sentences with "۔". The CTA keyword stays one UPPERCASE Latin word (e.g. LEARN).`;
   if (lang === "ur-roman")

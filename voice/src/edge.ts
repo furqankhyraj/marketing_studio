@@ -20,7 +20,7 @@ export const isEdgeVoice = (v?: string) => !!v && v.startsWith("edge:");
 let edgeDown = false;
 export const edgeUsable = () => process.env.EDGE_TTS !== "off" && !edgeDown;
 
-async function mp3ToPcm(mp3: Buffer): Promise<Float32Array> {
+export async function mp3ToPcm(mp3: Buffer): Promise<Float32Array> {
   const out: Buffer[] = [];
   await new Promise<void>((resolve, reject) => {
     const p = spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ac", "1", "-ar", "24000", "pipe:1"]);
