@@ -18,7 +18,7 @@ import { Transform } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import type { Express, Request } from "express";
 import { nanoid } from "nanoid";
-import type { Asset, Brand, ClipJob, ClipJobOptions, ClipJobStage, ClipMoment, ClipReelSpec, ClipTranscript, Post } from "../../shared/types.ts";
+import type { Asset, Brand, ClipJob, ClipJobOptions, ClipJobStage, ClipMoment, ClipReelSpec, ClipTranscript, HideBox, Post } from "../../shared/types.ts";
 import { DATA_DIR, UPLOADS_DIR, fileUrlFor, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
@@ -706,7 +706,25 @@ async function renderMoments(id: string) {
 // ---------------------------------------------------------------- clip render (called by render.ts)
 export const isClipSpec = (s: unknown): s is ClipReelSpec => !!s && (s as { engine?: string }).engine === "clip";
 
-function reframeGraph(layout: ClipReelSpec["layout"], W: number, H: number): string {
+/** ffmpeg delogo for each box to paint out (shares of the frame → pixels), only in its time window when it has one. */
+export function hideChain(hide: HideBox[] | undefined, srcW: number, srcH: number): string {
+  const parts: string[] = [];
+  for (const b of hide ?? []) {
+    const x = Math.max(1, Math.round(b.x * srcW));
+    const y = Math.max(1, Math.round(b.y * srcH));
+    const w = Math.min(srcW - x - 1, Math.round(b.w * srcW));
+    const h = Math.min(srcH - y - 1, Math.round(b.h * srcH));
+    if (w < 4 || h < 4) continue;
+    const from = (b.fromMs ?? 0) / 1000;
+    const en = b.toMs !== undefined ? `:enable='between(t,${from.toFixed(2)},${(b.toMs / 1000).toFixed(2)})'` : b.fromMs ? `:enable='gte(t,${from.toFixed(2)})'` : "";
+    parts.push(`delogo=x=${x}:y=${y}:w=${w}:h=${h}${en}`);
+  }
+  return parts.join(",");
+}
+
+function reframeGraph(layout: ClipReelSpec["layout"], W: number, H: number, hide = ""): string {
+  if (hide) return `[0:v]${hide}[hv];` + reframeGraph(layout, W, H).split("[0:v]").join("[hv]");
+  if (layout === "original") return `[0:v]scale=${W}:${H},setsar=1,format=yuv420p[v]`;
   if (layout === "center-crop") return `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=yuv420p[v]`;
   if (layout === "split") {
     const h2 = H / 2;
@@ -738,7 +756,7 @@ export async function cutAndReframe(src: string, spec: ClipReelSpec, outDir: str
   const info = await probeVideo(src);
   const args = ["-hide_banner", "-nostats", "-loglevel", "error", "-y", "-ss", (spec.startMs / 1000).toFixed(3), "-i", src, "-t", dur.toFixed(3)];
   if (info.hasVideo) {
-    args.push("-filter_complex", reframeGraph(spec.layout, W, H), "-map", "[v]", "-r", String(spec.fps || 30), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-g", String(spec.fps || 30), "-an", video);
+    args.push("-filter_complex", reframeGraph(spec.layout, W, H, info.width && info.height ? hideChain(spec.hide, info.width, info.height) : ""), "-map", "[v]", "-r", String(spec.fps || 30), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-g", String(spec.fps || 30), "-an", video);
   }
   if (info.hasAudio) args.push("-map", "0:a:0", "-vn", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", audio);
   args.push("-progress", "pipe:1");

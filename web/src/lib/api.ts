@@ -160,6 +160,9 @@ export const api = {
   rejections: (brandId: string) => request<import("./types").RejectionSummary>("GET", `/api/brands/${brandId}/rejections`),
   postEvents: (id: string) => request<PostEvent[]>("GET", `/api/posts/${id}/events`),
   render: (id: string) => request<Post>("POST", `/api/posts/${id}/render`),
+  /** Translate & rebrand: a draft post over a library video (its lines, paint-out boxes and end card are edited in the post). */
+  rebrand: (brandId: string, b: { assetId: string; look?: "card" | "glow"; srt?: string }) => request<Post>("POST", `/api/brands/${brandId}/rebrand`, b),
+  translateLines: (postId: string, to?: string) => request<Post>("POST", `/api/posts/${postId}/translate-lines`, { to }),
   /** A few stills of the script as written (no voice) before the full render; they arrive on post.previewFrames. */
   previewFrames: (id: string) => request<Post>("POST", `/api/posts/${id}/preview`),
   approve: (id: string, scheduledAt?: string) => request<Post>("POST", `/api/posts/${id}/approve`, scheduledAt ? { scheduledAt } : {}),

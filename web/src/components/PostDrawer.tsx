@@ -3,10 +3,11 @@ import { AudioCheck } from "./AudioCheck";
 import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, Images, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, request, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
-import type { Asset, CarouselSlide, CarouselSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
+import type { Asset, CarouselSlide, CarouselSpec, ClipReelSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { AssetThumb, isHtmlSpec, PostPreview } from "./media";
+import { RebrandEditor } from "./RebrandEditor";
 import { GrowthPanel } from "./GrowthPanel";
 import { Badge, Button, Card, ChipInput, Drawer, Field, Input, Segmented, Select, StatusBadge, Textarea } from "./ui";
 import { PostChat } from "./chat/PostChat";
@@ -211,6 +212,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   const canPreview = (draft.type === "reel" || draft.type === "story") && !html && Array.isArray((spec as ReelSpec | undefined)?.scenes) && !(spec as { engine?: string }).engine;
   const photo = (spec as { kind?: string }).kind === "photo" ? (spec as PhotoSpec) : undefined;
   const ownVideo = (spec as { kind?: string }).kind === "video" ? (spec as VideoAsIsSpec) : undefined;
+  const rebrand = (spec as { engine?: string }).engine === "clip" && Array.isArray((spec as unknown as ClipReelSpec).lines) ? (spec as unknown as ClipReelSpec) : undefined;
   const setSpec = (s: Post["spec"]) => setDraft({ ...draft, spec: s });
   const allStyles = styles.data?.styles ?? [];
   const styleOptions = draft.type === "image" ? allStyles : allStyles.filter((s) => !s.supports?.length || s.supports.includes(draft.type as "reel" | "carousel" | "story"));
@@ -429,6 +431,14 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                   Apply JSON
                 </Button>
               </div>
+            ) : rebrand ? (
+              <RebrandEditor
+                spec={rebrand}
+                assets={assets.data ?? []}
+                onChange={(x) => setSpec(x as unknown as Post["spec"])}
+                translating={busy === "translate"}
+                onTranslate={() => run("translate", async () => { if (dirty) await save(); apply(await api.translateLines(current.id)); toast("success", "Lines translated", "Check each line, then Re-render."); })}
+              />
             ) : ownVideo ? (
               <div className="space-y-2 text-sm text-zinc-600 dark:text-zinc-400">
                 <p>Posted exactly as uploaded: no render, no re-encode, no music or text added. Edit the caption and hashtags above.</p>

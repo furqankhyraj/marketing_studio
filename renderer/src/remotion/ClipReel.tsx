@@ -3,13 +3,13 @@
 // masters the clip audio afterwards) and adds animated word captions, a hook title bar, the brand logo bug and a
 // progress bar. Urdu text uses the shared Lateef / RTL handling.
 import React, { useMemo, useState } from "react";
-import { AbsoluteFill, Composition, OffthreadVideo, interpolate, spring, useCurrentFrame, useVideoConfig, type CalculateMetadataFunction } from "remotion";
-import type { ClipReelSpec } from "../../../shared/types.ts";
+import { AbsoluteFill, Composition, Img, OffthreadVideo, interpolate, spring, useCurrentFrame, useVideoConfig, type CalculateMetadataFunction } from "remotion";
+import type { ClipLine, ClipReelSpec } from "../../../shared/types.ts";
 import { makePalette, ensureContrast } from "./lib/color.ts";
 import { Captions, type CaptionWord } from "./components/Captions.tsx";
 import { LogoBug } from "./components/Brand.tsx";
 import { FONTS, loadUrduFonts } from "./lib/fonts.ts";
-import { isUrdu, urduStyle } from "./lib/text.ts";
+import { isRecitation, isUrdu, urduStyle } from "./lib/text.ts";
 
 export type ClipReelInput = ClipReelSpec & { videoSrc: string };
 export interface ClipReelProps {
@@ -62,12 +62,79 @@ const ProgressBar: React.FC<{ color: string }> = ({ color }) => {
   );
 };
 
+// ---- Translate & rebrand (spec.lines): the new lines, the dark band behind them, the brand end card ----
+const GOLD = "#E8CF8E";
+
+/** The lines showing now, stacked in one block (a line fades in and out over 0.3 s), in the brand's Urdu/Arabic font. */
+const RebrandLines: React.FC<{ lines: ClipLine[]; look: "card" | "glow" }> = ({ lines, look }) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const fade = Math.max(1, Math.round(fps * 0.3));
+  const shown = lines
+    .map((line) => {
+      const a = Math.round((line.startMs / 1000) * fps);
+      const b = Math.round((line.endMs / 1000) * fps);
+      return { line, o: interpolate(frame, [a, a + fade, b - fade, b], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) };
+    })
+    .filter((x) => x.o > 0);
+  if (!shown.length) return null;
+  const base = Math.min(width, height);
+  return (
+    <AbsoluteFill style={{ justifyContent: look === "glow" ? "flex-start" : "center", alignItems: "center", flexDirection: "column", paddingTop: look === "glow" ? height * 0.6 : 0, paddingLeft: width * 0.08, paddingRight: width * 0.08, zIndex: 40 }}>
+      {shown.map(({ line, o }, i) => {
+        const ur = isUrdu(line.text);
+        const font = ur ? (isRecitation(line.text) ? FONTS.arabic : FONTS.urdu) : FONTS.serif;
+        const size = base * (look === "glow" ? 0.085 : line.text.length > 60 ? 0.07 : 0.085);
+        const color = look === "glow" ? "#8EC5FF" : line.gold ? GOLD : "#F4EEDF";
+        const shadow = look === "glow" ? "0 0 10px rgba(64,150,255,.9), 0 0 26px rgba(64,150,255,.8), 0 3px 10px #000" : `0 3px 14px rgba(0,0,0,.95)${line.gold ? ", 0 0 18px rgba(232,207,142,.45)" : ""}`;
+        return (
+          <div key={i} dir={ur ? "rtl" : undefined} style={{ opacity: o, fontFamily: font, fontWeight: 700, fontSize: size, lineHeight: ur ? 1.6 : 1.25, color, textShadow: shadow, textAlign: "center", textWrap: "balance", ...(ur ? urduStyle(line.text, 1.6) : {}) }}>
+            {line.text}
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
+/** A feathered dark, blurred band behind the lines while any line shows (hides burnt-in text under it). */
+const LineBand: React.FC<{ lines: ClipLine[]; look: "card" | "glow" }> = ({ lines, look }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = (frame / fps) * 1000;
+  const on = Math.max(0, ...lines.map((l) => Math.min(1, (t - l.startMs + 300) / 300, (l.endMs + 300 - t) / 300)));
+  if (on <= 0) return null;
+  const [y0, y1] = look === "glow" ? [0.55, 0.82] : [0.12, 0.9];
+  const mask = `linear-gradient(180deg, transparent ${y0 * 100}%, #000 ${(y0 + 0.06) * 100}%, #000 ${(y1 - 0.06) * 100}%, transparent ${y1 * 100}%)`;
+  return <AbsoluteFill style={{ backdropFilter: "blur(18px) brightness(0.45)", WebkitMaskImage: mask, maskImage: mask, opacity: on, zIndex: 30 }} />;
+};
+
+/** The brand's closing card: logo, the line (e.g. the dhikr), the name and the website, on the brand colour. */
+const RebrandEnd: React.FC<{ brand: ClipReelSpec["brand"]; line?: string; atMs: number }> = ({ brand, line, atMs }) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const a = Math.round((atMs / 1000) * fps);
+  if (frame < a) return null;
+  const o = interpolate(frame, [a, a + 10], [0, 1], { extrapolateRight: "clamp" });
+  const u = Math.min(width, height) / 1080;
+  const c = brand.colors?.primary || "#7C2418";
+  const lineUr = !!line && isUrdu(line);
+  return (
+    <AbsoluteFill style={{ opacity: o, zIndex: 80, background: `radial-gradient(ellipse at 50% 40%, ${c} 0%, ${c} 45%, #1a0805 100%)`, justifyContent: "center", alignItems: "center", color: "#FAF1E6", textAlign: "center" }}>
+      {brand.logoUrl ? <Img src={brand.logoUrl} style={{ width: 230 * u, height: 230 * u, borderRadius: "50%", objectFit: "cover", boxShadow: "0 8px 30px rgba(0,0,0,.4)", marginBottom: 30 * u, background: "#fff" }} /> : null}
+      {line ? <div dir={lineUr ? "rtl" : undefined} style={{ fontFamily: lineUr ? (isRecitation(line) ? FONTS.arabic : FONTS.urdu) : FONTS.serif, fontSize: 64 * u, color: GOLD, lineHeight: 1.5, padding: `0 ${60 * u}px`, marginBottom: 16 * u }}>{line}</div> : null}
+      <div style={{ fontFamily: FONTS.serif, fontSize: 70 * u, letterSpacing: "0.04em" }}>{brand.name}</div>
+      {brand.website ? <div style={{ marginTop: 34 * u, fontFamily: FONTS.sans, fontWeight: 700, fontSize: 32 * u, letterSpacing: "0.08em", background: "#FAF1E6", color: c, padding: `${10 * u}px ${34 * u}px`, borderRadius: 999 }}>{brand.website}</div> : null}
+    </AbsoluteFill>
+  );
+};
+
 export const ClipReel: React.FC<ClipReelProps> = ({ spec }) => {
   const { fps, height, durationInFrames } = useVideoConfig();
   const pal = useMemo(() => makePalette(spec.brand?.colors), [spec.brand?.colors]);
   const [urdu] = useState(() => {
-    const u = isUrdu(JSON.stringify([spec.hookTitle, spec.captions?.slice(0, 40)]));
-    if (u) loadUrduFonts(spec.language, JSON.stringify([spec.hookTitle, spec.captions?.slice(0, 40)]));
+    const u = isUrdu(JSON.stringify([spec.hookTitle, spec.captions?.slice(0, 40), spec.lines, spec.endCard]));
+    if (u) loadUrduFonts(spec.language, JSON.stringify([spec.hookTitle, spec.captions?.slice(0, 40), spec.lines?.slice(0, 20)]), spec.brand?.scriptFonts);
     return u;
   });
   const [videoFailed, setVideoFailed] = useState(false);
@@ -93,6 +160,12 @@ export const ClipReel: React.FC<ClipReelProps> = ({ spec }) => {
       ) : (
         <AbsoluteFill style={{ background: `linear-gradient(160deg, ${pal.primary}, ${pal.deep})` }} />
       )}
+      {spec.lines?.length ? (
+        <>
+          <LineBand lines={spec.lines} look={spec.lineLook ?? "card"} />
+          <RebrandLines lines={spec.lines} look={spec.lineLook ?? "card"} />
+        </>
+      ) : null}
       {spec.showProgress !== false ? <ProgressBar color={accent} /> : null}
       <LogoBug brand={brand} pal={pal} onDark position="top-left" />
       {spec.hookTitle ? <HookTitle text={spec.hookTitle} accent={accent} top={titleTop} /> : null}
@@ -101,6 +174,7 @@ export const ClipReel: React.FC<ClipReelProps> = ({ spec }) => {
           <Captions words={words} styleId={spec.captionStyle} pal={pal} maxFrame={durationInFrames} />
         </AbsoluteFill>
       ) : null}
+      {spec.endCard ? <RebrandEnd brand={brand} line={spec.endCard.line} atMs={spec.endCard.atMs} /> : null}
     </AbsoluteFill>
   );
 };

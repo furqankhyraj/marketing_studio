@@ -25,6 +25,7 @@ import { registerLimitRoutes } from "./core/limits.ts";
 import { registerCatalogRoutes } from "./company/catalog.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
+import { createRebrandPost, translateLines } from "./rebrand.ts";
 import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
 import { runAudit } from "./audit.ts";
@@ -461,6 +462,15 @@ app.post("/api/brands/:id/plan", async (req, res) => {
   const posts = await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(pillar ? { pillar } : {}) });
   const ref = item ? referenceLine(item) : undefined;
   res.json(ref ? posts.map((x) => (x.caption.includes(ref) ? x : db.updatePost(x.id, (y) => void (y.caption = `${y.caption.trim()}\n\n${ref}`)) ?? x)) : posts);
+});
+// Translate & rebrand an uploaded video (rebrand.ts): a draft clip post over the whole video
+app.post("/api/brands/:id/rebrand", async (req, res) => {
+  const b = brandOr404(p(req, "id"));
+  res.status(201).json(await createRebrandPost(b.id, req.body ?? {}));
+});
+app.post("/api/posts/:id/translate-lines", async (req, res) => {
+  const x = postOr404(p(req, "id"));
+  res.json(await translateLines(x.id, typeof req.body?.to === "string" ? req.body.to : undefined));
 });
 // the brand's content library (read-only), searchable: ?q=words&tag=rizq&fresh=1
 app.get("/api/brands/:id/library", async (req, res) => {

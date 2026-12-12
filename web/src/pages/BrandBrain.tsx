@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { AlertTriangle, Brain, Check, ImagePlus, Loader2, RefreshCw, Save, Send, Trash2 } from "lucide-react";
+import { AlertTriangle, Brain, Check, ImagePlus, Languages, Loader2, RefreshCw, Save, Send, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { cx, fmtBytes } from "../lib/format";
 import type { Asset, Brand, BrandBrain, BrandColors } from "../lib/types";
@@ -194,6 +194,13 @@ function BrainEditor({ brandId }: { brandId: string }) {
       if (p.status === "failed") toast("error", a.kind === "video" ? "Instagram won't take this video" : "Couldn't prepare the image", p.error);
       else toast("success", "Added to Approve", "Posted as-is once you approve it. Add the caption there.");
     } catch (e) { fail(e, "Couldn't create the post"); } finally { setPosting(null); }
+  };
+  const rebrand = async (a: Asset) => {
+    setPosting(a.id);
+    try {
+      await api.rebrand(brandId, { assetId: a.id });
+      toast("success", "Rebrand draft added to Approve", "Open it to translate the lines, paint out handles and set the end card, then Re-render.");
+    } catch (e) { fail(e, "Couldn't start the rebrand"); } finally { setPosting(null); }
   };
   const removeAsset = async (a: Asset) => {
     if (!confirm(`Delete ${a.originalName}?`)) return;
@@ -395,6 +402,16 @@ function BrainEditor({ brandId }: { brandId: string }) {
                     title={a.kind === "video" ? "Post this video as a reel, exactly as made. It waits in Approve for your yes." : "Post this image unchanged (no template). It waits in Approve for your yes."}
                   >
                     {posting === a.id ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />} Post as-is
+                  </button>
+                )}
+                {a.kind === "video" && (
+                  <button
+                    onClick={() => rebrand(a)}
+                    disabled={posting === a.id}
+                    className="absolute left-1 top-8 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white opacity-100 transition hover:bg-violet-600 disabled:opacity-60 sm:opacity-0 sm:group-hover:opacity-100"
+                    title="Translate & rebrand: keep the picture and sound, put your own lines, badge and end card on it, paint out other creators' handles"
+                  >
+                    <Languages className="size-3" /> Rebrand
                   </button>
                 )}
                 <button

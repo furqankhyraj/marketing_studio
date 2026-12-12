@@ -143,7 +143,7 @@ async function inlineFont(url: string | undefined): Promise<string | undefined> 
   fontCache.set(url, out);
   return out;
 }
-async function prepareScriptFonts(f: ReelSpec["brand"]["scriptFonts"]): Promise<ReelSpec["brand"]["scriptFonts"]> {
+export async function prepareScriptFonts(f: ReelSpec["brand"]["scriptFonts"]): Promise<ReelSpec["brand"]["scriptFonts"]> {
   if (!f?.urdu && !f?.arabic) return undefined;
   const [urdu, arabic] = await Promise.all([inlineFont(f.urdu), inlineFont(f.arabic)]);
   const out = { ...(urdu ? { urdu, urduScale: f.urduScale } : {}), ...(arabic ? { arabic, arabicScale: f.arabicScale } : {}) };

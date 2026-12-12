@@ -146,6 +146,7 @@ export interface BrandStyleRef {
   logoUrl?: string;
   fonts?: { heading?: string; body?: string };
   scriptFonts?: ScriptFonts;
+  website?: string;             // shown on end cards, e.g. "azkaar.org"
 }
 
 /** Font files (http URLs of .ttf/.otf/.woff/.woff2) a brand uses for Arabic-script text in its reels and posts. */
@@ -831,7 +832,7 @@ export interface Post {
 }
 
 // ---------- Long video → short clips (clips agent; server/src/clips.ts) ----------
-export type ClipLayout = "auto" | "fill-blur" | "center-crop" | "split";
+export type ClipLayout = "auto" | "fill-blur" | "center-crop" | "split" | "original"; // original: the video's own frame, untouched (rebrand)
 export interface ClipWord { text: string; startMs: number; endMs: number }
 export interface TranscriptSegment {
   startMs: number;
@@ -921,7 +922,15 @@ export interface ClipReelSpec {
   music?: MusicRef;
   musicOff?: boolean;
   voiceover?: { src: string };  // the clip's own audio (set by the server; mastered like a voice)
+  // Translate & rebrand (a whole uploaded video re-captioned as the brand's own; set by POST /api/brands/:id/rebrand):
+  lines?: ClipLine[];           // the new on-screen lines, times relative to the clip start
+  lineLook?: "card" | "glow";   // card: centred white/gold lines on a dark blurred band; glow: short blue glowing lines low down
+  hide?: HideBox[];             // areas painted out (another creator's handle, watermark, burnt-in text)
+  endCard?: { atMs: number; line?: string }; // the brand's end card from atMs to the end (logo, line, name, website)
 }
+export interface ClipLine { text: string; startMs: number; endMs: number; original?: string; gold?: boolean }
+/** A box to paint out, as shares of the frame (0-1), optionally only between fromMs and toMs. */
+export interface HideBox { x: number; y: number; w: number; h: number; fromMs?: number; toMs?: number }
 export interface Post {
   clipSource?: { jobId?: string; assetId?: string; path?: string; startMs: number; endMs: number; score?: number; why?: string };
 }

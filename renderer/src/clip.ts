@@ -6,7 +6,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { renderMedia, renderStill as remotionRenderStill, selectComposition } from "@remotion/renderer";
 import type { ClipReelSpec } from "../../shared/types.ts";
-import { getServeUrl, withBrowser, probe } from "./index.ts";
+import { getServeUrl, withBrowser, probe, prepareScriptFonts } from "./index.ts";
 
 const TIMEOUT = 120_000;
 const CONCURRENCY = Math.max(1, Math.min(8, Math.floor(os.cpus().length / 2)));
@@ -21,7 +21,7 @@ export async function renderClipReel(
   const logoOk = spec.brand?.logoUrl ? await probe(spec.brand.logoUrl, "image") : false;
   const prepared = {
     ...spec,
-    brand: { ...spec.brand, name: spec.brand?.name || "Brand", logoUrl: logoOk ? spec.brand.logoUrl : undefined },
+    brand: { ...spec.brand, name: spec.brand?.name || "Brand", logoUrl: logoOk ? spec.brand.logoUrl : undefined, scriptFonts: await prepareScriptFonts(spec.brand?.scriptFonts) },
     captions: Array.isArray(spec.captions) ? spec.captions : undefined,
   };
   const serveUrl = await getServeUrl();

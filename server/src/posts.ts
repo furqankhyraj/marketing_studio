@@ -1,3 +1,4 @@
+import { cleanBoxes, cleanLines } from "./rebrand.ts";
 import { nanoid } from "nanoid";
 import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
 import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, VideoAsIsSpec, Brand } from "../../shared/types.ts";
@@ -57,7 +58,18 @@ export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec 
       slides: spec.slides.map((s: any) => ({ headline: String(s.headline ?? ""), body: s.body, media: s.media })),
     } satisfies CarouselSpec;
   }
-  if (spec.engine === "clip") return spec as AnySpec; // clip from a long video (server/src/clips.ts); edited via /clip-adjust
+  if (spec.engine === "clip") {
+    // clip from a long video (server/src/clips.ts); edited via /clip-adjust. A rebrand (rebrand.ts) edits its lines,
+    // hide boxes and end card here: cleaned, the rest kept as it is.
+    if (Array.isArray(spec.lines)) {
+      const max = Math.max(0, Number(spec.endMs) - Number(spec.startMs || 0)) || 600_000;
+      spec.lines = cleanLines(spec.lines, max);
+      spec.hide = cleanBoxes(spec.hide);
+      spec.lineLook = spec.lineLook === "glow" ? "glow" : "card";
+      if (spec.endCard) spec.endCard = { atMs: Math.max(0, Math.min(max, Math.round(Number(spec.endCard.atMs) || 0))), ...(spec.endCard.line ? { line: String(spec.endCard.line).slice(0, 120) } : {}) };
+    }
+    return spec as AnySpec;
+  }
   if (isHtmlSpec(spec)) {
     if (typeof spec.html !== "string" || !spec.html.trim()) throw new Error("hyperframes spec needs html");
     return {

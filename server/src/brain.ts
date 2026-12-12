@@ -354,7 +354,7 @@ export function ensureBrain(brand: Brand): BrandBrain {
 export function brandStyleRef(brand: Brand): BrandStyleRef {
   const brain = brand.brain ?? heuristicBrain(brand);
   const handle = brand.instagramHandle ? "@" + brand.instagramHandle.replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//, "").replace(/\/$/, "") : undefined;
-  return { name: brand.name, handle, colors: brain.colors, logoUrl: brain.logoUrl, fonts: brain.fonts, ...(brain.scriptFonts ? { scriptFonts: brain.scriptFonts } : {}) };
+  return { name: brand.name, handle, colors: brain.colors, logoUrl: brain.logoUrl, fonts: brain.fonts, ...(brain.scriptFonts ? { scriptFonts: brain.scriptFonts } : {}), ...(brand.website ? { website: brand.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") } : {}) };
 }
 
 export { getBrand };
