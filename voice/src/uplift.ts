@@ -10,6 +10,8 @@ export const UPLIFT_MAX_CHARS = 2500;
 export const UPLIFT_VOICES = [
   { id: "uplift:v_8eelc901", name: "Info / Education (Uplift)", gender: "unspecified", accent: "Urdu (Pakistan)" },
   { id: "uplift:v_30s70t3a", name: "News (Uplift)", gender: "unspecified", accent: "Urdu (Pakistan)" },
+  { id: "uplift:v_yypgzenx", name: "Dada Jee: older, warm (Uplift)", gender: "male", accent: "Urdu (Pakistan)" },
+  { id: "uplift:v_kwmp7zxt", name: "Gen Z (Uplift)", gender: "unspecified", accent: "Urdu (Pakistan)" },
 ];
 export const DEFAULT_UPLIFT_VOICE = "v_8eelc901";
 export const isUpliftVoice = (v?: string) => !!v && v.startsWith("uplift:");
