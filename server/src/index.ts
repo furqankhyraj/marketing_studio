@@ -654,7 +654,12 @@ app.post("/api/posts/:id/approve", (req, res) => {
   if (["posted", "publishing"].includes(x.status)) throw new HttpError(409, `Post is already ${x.status}`);
   if (x.companyTaskId) throw new HttpError(403, "This post was made by the agent team. Approve it in Company → Approvals"); // there the approval covers the exact version
   // the audio check must pass first (while it renders, the approval waits and finish() applies the same check)
-  const audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
+  let audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
+  // "Approve anyway": the owner listened to a reel the sound check failed (not one it couldn't check) and approves this version
+  if (audio && req.body?.ignoreSoundCheck === true && x.audioReview?.status === "fail" && x.audioReview.revision === x.revision) {
+    db.updatePost(x.id, (y) => void (y.soundCheckOverride = y.revision));
+    audio = undefined;
+  }
   if (audio) throw new HttpError(409, audio);
   const b = brandOr404(x.brandId);
   const sched = validIso(req.body?.scheduledAt) ?? (x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b));

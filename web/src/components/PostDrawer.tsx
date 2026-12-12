@@ -261,6 +261,16 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
           >
             Approve
           </Button>
+          {current.audioReview?.status === "fail" && current.audioReview.revision === current.revision && current.soundCheckOverride !== current.revision && current.status !== "approved" && current.status !== "posted" && (
+            <Button
+              variant="secondary"
+              loading={busy === "approve-anyway"}
+              title="You listened and it sounds right: approve this version even though the sound check failed"
+              onClick={() => run("approve-anyway", async () => { if (dirty) await save(); apply(await api.approve(current.id, draft.scheduledAt, true)); toast("success", "Approved", "The sound check was overridden for this version."); })}
+            >
+              Approve anyway
+            </Button>
+          )}
           <Button
             icon={<Send className="size-4" />}
             loading={busy === "publish"}

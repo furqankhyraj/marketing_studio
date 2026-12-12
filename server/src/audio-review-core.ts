@@ -125,7 +125,7 @@ export function judgeVoice(script: string, heard: string, lang: "en" | "ur" | "a
   const tailHeard = h.slice(-Math.max(12, lastWord.length * 3));
   const cutEnd = lastWord.length >= 2 && !fuzzyContains(tailHeard, lastWord);
   const missingWords = arabicWords(script).filter((w) => w.length >= 3 && !fuzzyContains(h, w));
-  const status = rate > LIMITS.charErrorFail || cutEnd ? "fail" : rate > LIMITS.charErrorWarn ? "warn" : "pass";
+  const status = rate > LIMITS.charErrorFail ? "fail" : cutEnd || rate > LIMITS.charErrorWarn ? "warn" : "pass";
   return { ...base, status, charErrorRate: round(rate), missing: missingWords.slice(0, 12), changed: [], cutEnd };
 }
 /** `word` appears in `text` with at most one letter wrong (two for long words). */
@@ -162,7 +162,9 @@ export function judgeLevels(x: LevelInput): AudioReview["levels"] {
     if (x.lufs === undefined) warns.push("Loudness couldn't be measured");
     else if (Math.abs(x.lufs - LIMITS.lufsTarget) > LIMITS.lufsTolerance)
       fails.push(`Loudness is ${x.lufs.toFixed(1)} LUFS; reels should be about ${LIMITS.lufsTarget} (±${LIMITS.lufsTolerance})`);
-    if (x.truePeak !== undefined && x.truePeak > LIMITS.truePeakMax) fails.push(`The sound clips: peaks reach ${x.truePeak.toFixed(1)} dBTP (limit ${LIMITS.truePeakMax})`);
+    // above 0 dBTP it really clips; between the limit and 0 it's only short of the headroom target
+    if (x.truePeak !== undefined && x.truePeak > 0) fails.push(`The sound clips: peaks reach ${x.truePeak.toFixed(1)} dBTP (limit ${LIMITS.truePeakMax})`);
+    else if (x.truePeak !== undefined && x.truePeak > LIMITS.truePeakMax) warns.push(`Peaks reach ${x.truePeak.toFixed(1)} dBTP, a little above the ${LIMITS.truePeakMax} target`);
     if (longest >= LIMITS.silenceFailSec) fails.push(`${longest.toFixed(1)} s of dead silence at ${fmtTime(silences.find((s) => s.end - s.start === longest)!.start)}`);
     else if (longest >= LIMITS.silenceWarnSec) warns.push(`${longest.toFixed(1)} s of silence at ${fmtTime(silences.find((s) => s.end - s.start === longest)!.start)}`);
     if (x.voiceOverMusicDb !== undefined) {
@@ -281,7 +283,8 @@ export function verdict(parts: { voice?: AudioReviewVoice; levels: AudioReview["
     const what = v.missing.length ? ` Missing or unclear: ${v.missing.slice(0, 6).join(", ")}.` : "";
     const rate = v.wordErrorRate ?? v.charErrorRate ?? 0;
     const unit = v.wordErrorRate !== undefined ? "words" : "letters";
-    if (v.cutEnd) reasons.push(`The voiceover is cut off: the last words of the script aren't heard.${what}`);
+    // Urdu/Arabic (letters): whisper often mangles the last word, so a "cut" ending there is a warning to listen, not a block
+    if (v.cutEnd) (v.charErrorRate !== undefined && v.status !== "fail" ? warnings : reasons).push(`The voiceover ${v.charErrorRate !== undefined && v.status !== "fail" ? "may be" : "is"} cut off: the last words of the script aren't heard.${what}`);
     if (v.status === "fail" && !v.cutEnd) reasons.push(`The voiceover doesn't match the script: ${Math.round(rate * 100)}% of the ${unit} are missing, wrong or garbled.${what}`);
     if (v.status === "warn") warnings.push(`Some of the voiceover is unclear (${Math.round(rate * 100)}% of the ${unit} differ from the script).${what}`);
   }
@@ -297,13 +300,13 @@ export function verdict(parts: { voice?: AudioReviewVoice; levels: AudioReview["
 }
 
 /** Why a reel can't be approved or published because of its audio check, or undefined when it may. */
-export function audioBlock(p: { type: string; revision: number; audioReview?: AudioReview; mediaUrls?: string[] }, forApproval: boolean): string | undefined {
+export function audioBlock(p: { type: string; revision: number; audioReview?: AudioReview; mediaUrls?: string[]; soundCheckOverride?: number }, forApproval: boolean): string | undefined {
   if (p.type !== "reel" && p.type !== "story") return undefined;
   if (!p.mediaUrls?.length) return undefined; // nothing rendered yet: approval waits for the render (approvedPending)
   const r = p.audioReview;
   if (!r || r.revision !== p.revision) return forApproval ? "The sound check hasn't run on this version of the reel. Render it again" : undefined;
   if (r.status === "error") return `The sound check couldn't run: ${r.error ?? "unknown error"}. Render it again`;
-  if (r.status === "fail") return `The sound check failed: ${r.reasons.join(" ")}`;
+  if (r.status === "fail" && p.soundCheckOverride !== p.revision) return `The sound check failed: ${r.reasons.join(" ")}`;
   return undefined;
 }
 

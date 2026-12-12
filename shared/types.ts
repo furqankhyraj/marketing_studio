@@ -1851,6 +1851,8 @@ export interface PostResearch {
   at: string;
 }
 export interface Post {
+  /** The owner listened and approved despite a failed sound check: the revision it covers (a new render asks again). */
+  soundCheckOverride?: number;
   /** The research the post was written from, shown in the post drawer so the owner can check the sources. */
   research?: PostResearch;
   /** "Preview frames" was pressed: the next render makes a few stills (no voice, no video) instead of the reel. */

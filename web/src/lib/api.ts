@@ -165,7 +165,7 @@ export const api = {
   translateLines: (postId: string, to?: string) => request<Post>("POST", `/api/posts/${postId}/translate-lines`, { to }),
   /** A few stills of the script as written (no voice) before the full render; they arrive on post.previewFrames. */
   previewFrames: (id: string) => request<Post>("POST", `/api/posts/${id}/preview`),
-  approve: (id: string, scheduledAt?: string) => request<Post>("POST", `/api/posts/${id}/approve`, scheduledAt ? { scheduledAt } : {}),
+  approve: (id: string, scheduledAt?: string, ignoreSoundCheck?: boolean) => request<Post>("POST", `/api/posts/${id}/approve`, { ...(scheduledAt ? { scheduledAt } : {}), ...(ignoreSoundCheck ? { ignoreSoundCheck: true } : {}) }),
   requestChange: (id: string, text: string) => request<Post>("POST", `/api/posts/${id}/change`, { text }),
   publish: (id: string) => request<Post>("POST", `/api/posts/${id}/publish`),
   calendar: (f: { brandId?: string; from: string; to: string }) => request<Post[]>("GET", `/api/calendar${q(f)}`),
