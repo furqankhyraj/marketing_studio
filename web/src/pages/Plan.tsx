@@ -3,12 +3,13 @@ import { Link } from "react-router";
 import { ArrowRight, CalendarDays, Clock, Film, GalleryHorizontalEnd, Image as ImageIcon, Minus, Plus, Smartphone, Wand2 } from "lucide-react";
 import { api } from "../lib/api";
 import { fmtDateTime, fromLocalInput } from "../lib/format";
-import type { Post } from "../lib/types";
+import type { LibraryItem, Post } from "../lib/types";
+import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand, PostPreview } from "../components/media";
 import { ReelRecipeCard } from "../components/ReelRecipeCard";
-import { Button, Card, Field, Input, PageHeader, Textarea, StatusBadge, Toggle } from "../components/ui";
+import { Button, Card, Field, Input, PageHeader, Select, Textarea, StatusBadge, Toggle } from "../components/ui";
 
 function Counter({ icon, label, hint, value, onChange }: { icon: React.ReactNode; label: string; hint: string; value: number; onChange: (n: number) => void }) {
   return (
@@ -36,6 +37,12 @@ function PlanInner({ brandId }: { brandId: string }) {
   const [images, setImages] = useState(0);
   const [start, setStart] = useState("");
   const [topic, setTopic] = useState("");
+  const [itemId, setItemId] = useState("");
+  const [libQ, setLibQ] = useState("");
+  const libQ_ = useApi(() => (brand?.libraryUrl ? api.library(brandId) : Promise.resolve([] as LibraryItem[])), [brandId, brand?.libraryUrl]);
+  const lib = libQ_.data ?? [];
+  const shown = lib.filter((it) => !libQ.trim() || [it.title, it.titleUr, it.translation, ...it.tags].join(" ").toLowerCase().includes(libQ.trim().toLowerCase()));
+  const picked = lib.find((it) => it.id === itemId);
   const [render, setRender] = useState(true);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Post[] | null>(null);
@@ -44,7 +51,7 @@ function PlanInner({ brandId }: { brandId: string }) {
   const go = async () => {
     setLoading(true);
     try {
-      const posts = await api.plan(brandId, { reels, carousels, stories, images, startDate: start ? fromLocalInput(`${start}T00:00`) : undefined, render, topic: topic.trim() || undefined });
+      const posts = await api.plan(brandId, { reels, carousels, stories, images, startDate: start ? fromLocalInput(`${start}T00:00`) : undefined, render, topic: topic.trim() || undefined, libraryItemId: itemId || undefined });
       setResult(posts);
       toast("success", `Planned ${posts.length} post${posts.length === 1 ? "" : "s"}`, render ? "Rendering has started." : undefined);
     } catch (e) { fail(e, "Couldn't plan your week"); } finally { setLoading(false); }
@@ -62,6 +69,23 @@ function PlanInner({ brandId }: { brandId: string }) {
           {brand ? <ReelRecipeCard brand={brand} /> : null}
         </div>
         <Card className="space-y-4 p-5">
+          {brand?.libraryUrl ? (
+            <Field label="From your library" hint={libQ_.error ? "Couldn't read your content library" : "Optional: the post uses this item's exact text and reference"}>
+              <Input value={libQ} onChange={(e) => setLibQ(e.target.value)} placeholder="Search, e.g. rizq, protection, Kawthar" className="mb-1.5" />
+              <Select value={itemId} onChange={(e) => setItemId(e.target.value)}>
+                <option value="">None</option>
+                {(picked && !shown.includes(picked) ? [picked, ...shown] : shown).slice(0, 80).map((it) => (
+                  <option key={it.id} value={it.id}>{it.title}{it.tags.length ? ` · ${it.tags.slice(0, 2).join(", ")}` : ""}</option>
+                ))}
+              </Select>
+              {picked && (
+                <div className="mt-1.5 rounded-lg bg-zinc-50 p-2 text-xs dark:bg-zinc-800/60">
+                  <div dir="rtl" className="content-text text-base leading-relaxed">{picked.text.slice(0, 140)}{picked.text.length > 140 ? "…" : ""}</div>
+                  <div className="mt-1 text-zinc-500">{picked.reference ? `Reference: ${picked.reference}` : "No reference in the library"}</div>
+                </div>
+              )}
+            </Field>
+          ) : null}
           <Field label="Topic" hint="Optional: every post is about this, e.g. a dhikr and what it's for. The reel type is picked from it.">
             <Textarea rows={2} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Hasbunallahu wa ni'mal wakeel for worried hearts" />
           </Field>

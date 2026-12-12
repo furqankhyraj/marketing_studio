@@ -1,4 +1,5 @@
 import type {
+  LibraryItem,
   Asset, Audit, Automation, Brand, BrandBrain, CaptionStyleMeta, CommentLog, MusicTrack, Post, PostStatus, PostType, Settings, StyleMeta,
   AutopilotDigest, AutopilotSettings, ImageDesign, PostEvent,
 } from "./types";
@@ -77,7 +78,7 @@ const q = (o: Record<string, string | undefined>) => {
 };
 
 export type IgAuthMode = "instagram_login" | "facebook_login";
-export type BrandInput = { name: string; website?: string; instagramHandle?: string; driveLink?: string; description?: string };
+export type BrandInput = { name: string; website?: string; instagramHandle?: string; driveLink?: string; description?: string; libraryUrl?: string };
 export type SettingsPatch = {
   claudeOauthToken?: string; llmProvider?: "auto" | "api" | "subscription"; apifyToken?: string;
   anthropicApiKey?: string; anthropicModel?: string; igAppId?: string; igAppSecret?: string; fbAppId?: string; fbAppSecret?: string; fbConfigId?: string;
@@ -133,6 +134,8 @@ export const api = {
     for (const f of files) fd.append("files", f, f.name);
     return request<Asset[]>("POST", `/api/brands/${brandId}/assets`, fd);
   },
+  /** The brand's content library (read-only), searched by words and/or a tag such as "rizq". */
+  library: (brandId: string, f: { q?: string; tag?: string } = {}) => request<LibraryItem[]>("GET", `/api/brands/${brandId}/library${q(f)}`),
   /** Upload a font file for Brand brain → Urdu & Arabic fonts; returns its URL (saved in brain.scriptFonts). */
   uploadFont: (brandId: string, file: File) => {
     const fd = new FormData();
@@ -143,7 +146,7 @@ export const api = {
 
   runAudit: (brandId: string) => request<Audit>("POST", `/api/brands/${brandId}/audit`),
   audits: (brandId: string) => request<Audit[]>("GET", `/api/brands/${brandId}/audits`),
-  plan: (brandId: string, b: { reels?: number; carousels?: number; stories?: number; images?: number; startDate?: string; render?: boolean; topic?: string }) =>
+  plan: (brandId: string, b: { reels?: number; carousels?: number; stories?: number; images?: number; startDate?: string; render?: boolean; topic?: string; libraryItemId?: string }) =>
     request<Post[]>("POST", `/api/brands/${brandId}/plan`, b),
 
   posts: (f: { brandId?: string; status?: PostStatus; type?: PostType } = {}) => request<Post[]>("GET", `/api/posts${q(f)}`),

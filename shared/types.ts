@@ -66,11 +66,25 @@ export interface Brand {
   voiceProfileDraft?: VoiceProfile; // a voice profile waiting for the owner to edit and approve; no prompt reads it
   analysisStatus: "idle" | "running" | "done" | "failed";
   analysisError?: string;
+  libraryUrl?: string;          // JSON API of the brand's own verified content (e.g. https://azkaar.org/api/azkaar), read-only
   igConnected: boolean;         // token present (token itself is never returned by the API)
   igUserId?: string;
   igAuthMode?: "instagram_login" | "facebook_login"; // how the token was made: graph.instagram.com (default) or graph.facebook.com (Unified / Facebook Login)
   createdAt: string;            // ISO
   updatedAt: string;
+}
+
+/** One item of the brand's content library (server/src/library.ts): text and reference are used exactly as given. */
+export interface LibraryItem {
+  id: string;
+  title: string;
+  titleUr?: string;
+  text: string;                 // e.g. the Arabic dhikr, with harakat
+  translation?: string;         // Urdu when the library has it, else English
+  translationEn?: string;
+  reference?: string;           // as the library states it
+  virtue?: string;
+  tags: string[];               // purposes / kinds / times, e.g. "rizq", "protection", "zikr"
 }
 
 export interface Asset {

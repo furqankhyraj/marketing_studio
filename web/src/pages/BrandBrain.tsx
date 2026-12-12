@@ -111,7 +111,7 @@ function BrainEditor({ brandId }: { brandId: string }) {
   const brandQ = useApi(() => api.brand(brandId), [brandId], { poll: (b) => (b?.analysisStatus === "running" ? 3000 : false) });
   const assetsQ = useApi(() => api.assets(brandId), [brandId]);
   const brand = brandQ.data;
-  const [info, setInfo] = useState({ name: "", website: "", instagramHandle: "", driveLink: "", description: "" });
+  const [info, setInfo] = useState({ name: "", website: "", instagramHandle: "", driveLink: "", description: "", libraryUrl: "" });
   const [brain, setBrain] = useState<BrandBrain>(EMPTY_BRAIN);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -131,7 +131,7 @@ function BrainEditor({ brandId }: { brandId: string }) {
   const key = brand ? `${brand.id}:${brand.analysisStatus}:${brand.brain ? "1" : "0"}` : "";
   useEffect(() => {
     if (!brand) return;
-    const i = { name: brand.name ?? "", website: brand.website ?? "", instagramHandle: brand.instagramHandle ?? "", driveLink: brand.driveLink ?? "", description: brand.description ?? "" };
+    const i = { name: brand.name ?? "", website: brand.website ?? "", instagramHandle: brand.instagramHandle ?? "", driveLink: brand.driveLink ?? "", description: brand.description ?? "", libraryUrl: brand.libraryUrl ?? "" };
     const b = { ...EMPTY_BRAIN, ...(brand.brain ?? {}), colors: { ...EMPTY_BRAIN.colors, ...(brand.brain?.colors ?? {}) } };
     setInfo(i);
     setBrain(b);
@@ -260,6 +260,9 @@ function BrainEditor({ brandId }: { brandId: string }) {
               <Field label="Website"><Input value={info.website} onChange={(e) => setInfo({ ...info, website: e.target.value })} /></Field>
               <Field label="Instagram handle"><Input value={info.instagramHandle} onChange={(e) => setInfo({ ...info, instagramHandle: e.target.value })} placeholder="@handle" /></Field>
               <Field label="Google Drive link" className="sm:col-span-2"><Input value={info.driveLink} onChange={(e) => setInfo({ ...info, driveLink: e.target.value })} /></Field>
+              <Field label="Content library URL" className="sm:col-span-2" hint="Your own verified content as a JSON list (e.g. https://azkaar.org/api/azkaar). Weekly plan can then make a post about one item, with its exact text and reference.">
+                <Input value={info.libraryUrl} onChange={(e) => setInfo({ ...info, libraryUrl: e.target.value })} placeholder="https://…/api/items" />
+              </Field>
               <Field label="What your business does" className="sm:col-span-2"><Textarea value={info.description} onChange={(e) => setInfo({ ...info, description: e.target.value })} /></Field>
             </div>
           </Card>

@@ -25,6 +25,7 @@ import { registerLimitRoutes } from "./core/limits.ts";
 import { registerCatalogRoutes } from "./company/catalog.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
+import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
 import { runAudit } from "./audit.ts";
 import { planPosts } from "./planner.ts";
@@ -213,6 +214,11 @@ app.patch("/api/brands/:id", (req, res) => {
       x.name = n;
     }
     for (const k of ["website", "driveLink", "description"] as const) if (b[k] !== undefined) x[k] = optStr(b[k]);
+    if (b.libraryUrl !== undefined) {
+      const u = optStr(b.libraryUrl);
+      if (u && !/^https?:\/\//.test(u)) throw bad("Content library URL must start with https://");
+      x.libraryUrl = u;
+    }
     if (b.instagramHandle !== undefined) x.instagramHandle = optStr(b.instagramHandle)?.replace(/^@/, "");
     if (b.reelRecipe !== undefined) x.reelRecipe = b.reelRecipe === null ? undefined : normalizeReelRecipe({ ...(x.reelRecipe ?? {}), ...b.reelRecipe });
     if (b.brain !== undefined) {
@@ -447,7 +453,20 @@ app.get("/api/brands/:id/audits", (req, res) => res.json(db.listAudits(brandOr40
 app.post("/api/brands/:id/plan", async (req, res) => {
   const b = brandOr404(p(req, "id"));
   const body = req.body ?? {};
-  res.json(await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(typeof body.topic === "string" && body.topic.trim() ? { pillar: body.topic.trim().slice(0, 300) } : {}) }));
+  // a library item (Brand brain → Content library): the posts are about it, with its exact text and reference
+  const item = body.libraryItemId ? (await libraryItems(b)).find((x) => x.id === String(body.libraryItemId)) : undefined;
+  if (body.libraryItemId && !item) throw bad("That library item wasn't found (was it unpublished?)");
+  const topic = typeof body.topic === "string" ? body.topic.trim().slice(0, 300) : "";
+  const pillar = [item ? libraryBrief(item) : "", topic].filter(Boolean).join("\n");
+  const posts = await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(pillar ? { pillar } : {}) });
+  const ref = item ? referenceLine(item) : undefined;
+  res.json(ref ? posts.map((x) => (x.caption.includes(ref) ? x : db.updatePost(x.id, (y) => void (y.caption = `${y.caption.trim()}\n\n${ref}`)) ?? x)) : posts);
+});
+// the brand's content library (read-only), searchable: ?q=words&tag=rizq&fresh=1
+app.get("/api/brands/:id/library", async (req, res) => {
+  const b = brandOr404(p(req, "id"));
+  const items = await libraryItems(b, req.query.fresh === "1");
+  res.json(searchLibrary(items, typeof req.query.q === "string" ? req.query.q : undefined, typeof req.query.tag === "string" ? req.query.tag : undefined));
 });
 app.post("/api/brands/:id/html-reel-from-template", async (req, res) => {
   const b = brandOr404(p(req, "id"));
