@@ -9,6 +9,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Express, Request } from "express";
@@ -117,6 +119,10 @@ export function registerWorkerRoutes(app: Express) {
       const json = JSON.stringify({ styles: caps.styles, captionStyles: caps.captionStyles, htmlTemplates: caps.htmlTemplates, voices: caps.voices });
       if (json.length < 400_000 && json !== db.getSetting("workerCaps")) db.setSetting("workerCaps", json);
     }
+    // a worker that can update itself and runs other code than this server gets no job: it updates first, then claims
+    const live = serverCommit();
+    const theirs = String(req.body?.commit ?? "").trim().toLowerCase();
+    if (live && theirs && req.body?.autoUpdate === true && theirs !== live) return void res.json({ job: null, update: live });
     // a machine without the Urdu/Arabic voice is never handed a job that needs it (it would come back silent)
     const piper = caps?.piper === true;
     const post = claimRemote(worker(req), (p) => piper || !needsPiper(p));
@@ -383,11 +389,13 @@ async function tick() {
   if (q.running || q.queued.length) return; // this machine's own renders first
   busy = true;
   try {
-    const r = await call<{ job: { post: Post; brand?: Brand; base: string; upliftApiKey?: string } | null }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities() });
+    const mine = localCommit();
+    const r = await call<{ job: { post: Post; brand?: Brand; base: string; upliftApiKey?: string } | null; update?: string }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities(), ...(mine ? { commit: mine, autoUpdate: autoUpdateOn() && !updateFailedFor } : {}) });
     lastOkAt = Date.now();
     if (lastError) console.log("[render-worker] connected to the hosted Studio again");
     lastError = "";
-    if (r.job) await runJob(cfg, r.job);
+    if (r.update) await selfUpdate(r.update);
+    else if (r.job) await runJob(cfg, r.job);
   } catch (e: any) {
     const msg = String(e?.message ?? e);
     if (msg !== lastError) console.warn(`[render-worker] ${msg}`);
@@ -403,4 +411,38 @@ export function startRenderWorker() {
   if (HOSTED) return;
   if (cloudConfig()) console.log(`[render-worker] rendering for ${cloudConfig()!.url}: scheduling and publishing are left to that server`);
   startJob({ name: "render-pull", label: "Rendering: render PC picks up jobs", everyMs: 5_000, logTag: "render-worker" }, tick);
+}
+
+// ---------- self-update (render PC) ----------
+// The hosted Studio says which commit it runs; a worker started from a git checkout (npm start) follows it: it pulls
+// that commit (fast-forward only, never over local changes), runs setup, and exits with code 75 so scripts/start.mjs
+// starts the server again on the new code. AUTO_UPDATE=0 turns it off.
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const serverCommit = () => (process.env.STUDIO_COMMIT || process.env.SOURCE_COMMIT || "").trim().toLowerCase();
+const autoUpdateOn = () => !/^(0|false|off|no)$/i.test(process.env.AUTO_UPDATE ?? "") && process.env.STUDIO_SUPERVISED === "1";
+let commitCache: string | undefined;
+function localCommit(): string {
+  if (commitCache !== undefined) return commitCache;
+  try {
+    commitCache = fs.existsSync(path.join(REPO, ".git")) ? execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim().toLowerCase() : "";
+  } catch {
+    commitCache = "";
+  }
+  return commitCache;
+}
+let updateFailedFor = "";
+async function selfUpdate(target: string) {
+  if (!/^[0-9a-f]{7,40}$/.test(target) || updateFailedFor === target) return;
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 }).trim();
+  try {
+    console.log(`[render-worker] the hosted Studio runs ${target.slice(0, 7)}, this PC ${localCommit().slice(0, 7)}: updating`);
+    git("fetch", "origin", "main");
+    git("merge", "--ff-only", target);
+    execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "setup"], { cwd: REPO, stdio: "inherit", timeout: 20 * 60_000 });
+    console.log("[render-worker] updated: restarting on the new code");
+    process.exit(75);
+  } catch (e: any) {
+    updateFailedFor = target; // e.g. local changes or a diverged branch: keep rendering on this code, say why once
+    console.warn(`[render-worker] could not update to ${target.slice(0, 7)} (${String(e?.stderr || e?.message || e).split("\n")[0]}); rendering on the current code`);
+  }
 }
