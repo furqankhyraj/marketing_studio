@@ -16,7 +16,7 @@ import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
-import { pickStyle, reelOpener, fitToLength, contentStyle } from "./reel-craft.ts";
+import { pickStyle, reelOpener, fitToLength, contentStyle, isDevotional } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 
 export interface Idea {
@@ -287,7 +287,16 @@ async function ideaToSpec(
     if (style === "vox" && !scenes[scenes.length - 1].stickers?.length) delete scenes[scenes.length - 1].stickers;
   }
   const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain));
-  const opener = idea.type === "reel" ? reelOpener(recipe, idx, idea.hook || scenes[0]?.headline || "", brand.name) : undefined;
+  // the opener fits the content: a story gets the crack of light, an Arabic dhikr is written in ink, an everyday dua arrives as a message
+  const lang = brain.language ?? "";
+  const opener = idea.type === "reel"
+    ? reelOpener(recipe, idx, idea.hook || scenes[0]?.headline || "", brand.name, {
+        devotional: isDevotional(brand, brain),
+        story: style === "vox" || /\b(story|history|birth|born|waqia)\b|واقعہ|ولادت|تاریخ|قصہ/i.test(`${pillar ?? ""} ${idea.title}`),
+        lines: scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""]),
+        urdu: /^ur/i.test(lang),
+      })
+    : undefined;
   // the reel (opener + scenes + 3 s end card) stays inside the owner's limit
   const fitted = fitToLength(scenes, Math.max(6, recipe.maxSeconds - 3 - (opener?.durationSec ?? 0)));
   const captionPool = recipe.captionStyle !== "auto" ? captionStyles.filter((c) => c.id === recipe.captionStyle) : captionStyles.filter((c) => AUTO_CAPTION_STYLES.includes(c.id));

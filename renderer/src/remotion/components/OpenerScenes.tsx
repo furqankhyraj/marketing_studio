@@ -487,3 +487,141 @@ export const Loading: React.FC<Props> = ({ opener, brand, pal, headline }) => {
     </Stage>
   );
 };
+
+// ------------------------------------------------------------------ light (noor crack)
+// Story hook: a dark wall, a thin crack of light runs down it, opens, and the hook line comes out of the light.
+const CRACK = [0, 0.07, -0.05, 0.09, -0.03, 0.06, -0.08, 0.04, 0.0]; // x offsets (share of width) down the crack
+export const Light: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const glow = brand.colors?.accent && contrast(brand.colors.accent, "#0b0a08") > 3 ? brand.colors.accent : "#F5C76B";
+  const draw = easeInOut(t / Math.max(0.3, tl.textAt * 0.75)); // the crack runs down
+  const open = easeOut((t - tl.textAt) / Math.max(0.2, tl.impactAt - tl.textAt)); // and opens
+  const flash = t >= tl.impactAt ? Math.exp(-(t - tl.impactAt) * 5) : 0;
+  const line = opener.text?.trim() || headline || brand.name;
+  const payoff = opener.payoff?.trim();
+  const pts = CRACK.map((dx, i) => [540 + dx * 1080, 260 + (i / (CRACK.length - 1)) * 1400] as const);
+  const len = pts.reduce((a, p, i) => (i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ");
+  const wide = 4 + 22 * open; // the core stays a crack; the glow around it does the opening
+  const textIn = clamp01((t - tl.textAt - 0.1) / 0.5);
+  return (
+    <Stage bg="#0b0a08">
+      {/* stone: soft blocks */}
+      <div style={{ position: "absolute", inset: 0, opacity: 0.55, backgroundImage: "linear-gradient(rgba(255,255,255,0.05) 2px, transparent 2px), linear-gradient(90deg, rgba(255,255,255,0.04) 2px, transparent 2px)", backgroundSize: "270px 150px, 270px 300px", backgroundPosition: "0 0, 135px 0" }} />
+      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(60% 45% at 50% 50%, ${rgba(glow, 0.06 + 0.3 * open)}, rgba(0,0,0,0.85) 75%)` }} />
+      <svg width="1080" height="1920" style={{ position: "absolute", inset: 0 }}>
+        <defs>
+          <filter id="lightBlur" x="-100%" y="-20%" width="300%" height="140%"><feGaussianBlur stdDeviation={10 + 30 * open} /></filter>
+        </defs>
+        <path d={d} fill="none" stroke={glow} strokeWidth={wide * 3 + 140 * open} strokeLinejoin="round" strokeLinecap="round" opacity={0.55 * Math.max(draw, 0.2)} filter="url(#lightBlur)" strokeDasharray={len} strokeDashoffset={len * (1 - draw)} />
+        <path d={d} fill="none" stroke="#FFF8E7" opacity={1 - 0.55 * textIn} strokeWidth={wide} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={len} strokeDashoffset={len * (1 - draw)} />
+      </svg>
+      {/* dust in the light */}
+      {[...Array(18)].map((_, i) => {
+        const x = 540 + Math.sin(i * 12.9) * (60 + 160 * open);
+        const y = 1700 - (((t * (40 + (i % 5) * 18)) + i * 97) % 1500);
+        return <div key={i} style={{ position: "absolute", left: x, top: y, width: 6, height: 6, borderRadius: 3, background: "#FFF3D6", opacity: 0.5 * open * (0.4 + 0.6 * ((i * 7) % 3) / 2) }} />;
+      })}
+      <div style={{ position: "absolute", left: 80, right: 80, top: 820, textAlign: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(line, [[18, 96], [32, 78], [50, 64]], 54), lineHeight: 1.15, color: "#FFFDF6", textShadow: `0 3px 14px rgba(0,0,0,0.95), 0 0 40px rgba(0,0,0,0.7), 0 0 90px ${rgba(glow, 0.6)}`, opacity: textIn, filter: `blur(${(1 - textIn) * 14}px)`, transform: `scale(${lerp(0.86, 1, easeOut(textIn))})`, ...urduStyle(line, 1.7) }}>
+        {line}
+      </div>
+      {payoff ? (
+        <div style={{ position: "absolute", left: 100, right: 100, top: 1240, textAlign: "center", fontFamily: FONTS.sans, fontWeight: 600, fontSize: 48, color: rgba("#FFF8E7", 0.9), opacity: clamp01((t - tl.impactAt) / 0.3), ...urduStyle(payoff, 1.8) }}>{payoff}</div>
+      ) : null}
+      <div style={{ position: "absolute", inset: 0, background: "#FFF8E7", opacity: flash * 0.85 }} />
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ ink (calligraphy writes itself)
+// Dhikr hook: the Arabic words are traced in gold ink stroke by stroke, fill, shine, then the line under them.
+// Sacred text is only ever drawn and lit, never glitched or torn.
+export const Ink: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const bg = "#0d0b09";
+  const gold = "#E7C47A";
+  const word = opener.text?.trim() || headline || brand.name;
+  const payoff = opener.payoff?.trim() || headline;
+  const trace = easeInOut(t / Math.max(0.4, tl.textAt)); // outline is drawn
+  const fill = easeOut((t - tl.textAt * 0.8) / Math.max(0.2, tl.impactAt - tl.textAt * 0.8));
+  const shine = clamp01((t - tl.impactAt) / 0.7);
+  const size = fit(word, [[8, 230], [14, 180], [24, 130], [40, 96]], 80);
+  const DASH = 2600;
+  const nib = 1 - trace; // the moving glint follows the trace
+  return (
+    <Stage bg={bg}>
+      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(55% 35% at 50% 44%, ${rgba(gold, 0.08 + 0.14 * fill)}, rgba(0,0,0,0) 70%)` }} />
+      {/* paper grain */}
+      <div style={{ position: "absolute", inset: 0, opacity: 0.08, backgroundImage: "repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 4px)" }} />
+      <svg width="1080" height="1920" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+        <defs>
+          <linearGradient id="inkShine" x1="0" x2="1" y1="0" y2="0">
+            <stop offset={Math.max(0, shine - 0.15)} stopColor={gold} />
+            <stop offset={shine} stopColor="#FFF6DA" />
+            <stop offset={Math.min(1, shine + 0.15)} stopColor={gold} />
+          </linearGradient>
+        </defs>
+        <text x="540" y="850" textAnchor="middle" direction="rtl" fontFamily={FONTS.arabic} fontSize={size} fill={fill > 0 ? "url(#inkShine)" : "none"} fillOpacity={fill} stroke={gold} strokeWidth={3} strokeDasharray={DASH} strokeDashoffset={DASH * nib} style={{ filter: `drop-shadow(0 0 ${12 + 20 * fill}px ${rgba(gold, 0.45)})` }}>
+          {word}
+        </text>
+      </svg>
+      {/* a thin rule draws under the word */}
+      <div style={{ position: "absolute", left: 540 - 260 * fill, width: 520 * fill, top: 960, height: 3, background: `linear-gradient(90deg, transparent, ${gold}, transparent)` }} />
+      {payoff ? (
+        <div style={{ position: "absolute", left: 90, right: 90, top: 1020, textAlign: "center", fontFamily: FONTS.sans, fontWeight: 700, fontSize: fit(payoff, [[24, 62], [44, 52]], 44), lineHeight: 1.3, color: "#F7EEDB", opacity: clamp01((t - tl.impactAt) / 0.35), transform: `translateY(${lerp(18, 0, easeOut((t - tl.impactAt) / 0.4))}px)`, ...urduStyle(payoff, 1.8) }}>
+          {payoff}
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ message (notification drop)
+// Everyday-dua hook: a phone lock screen, a chat notification drops in ("Ammi: beta ye dua parh lo"),
+// a second one nudges, then the message opens into the reel. A generic chat icon, no app's logo.
+export const Message: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const from = opener.label?.trim() || "Ammi ❤️";
+  const msg = opener.text?.trim() || headline || brand.name;
+  const nudge = opener.reveal?.trim();
+  const payoff = opener.payoff?.trim();
+  const drop = backOut((t - tl.textAt) / 0.45, 1.3);
+  const second = nudge ? backOut((t - tl.textAt - 0.9) / 0.4, 1.2) : 0;
+  const tap = easeInOut((t - tl.impactAt) / Math.max(0.2, tl.dur - tl.impactAt));
+  const bg = pal.deep;
+  const green = "#25A35A";
+  const card = (y: number, title: string, body: string, k: number, key: string) => (
+    <div key={key} style={{ position: "absolute", left: lerp(48, 0, tap), right: lerp(48, 0, tap), top: lerp(y, 0, tap), minHeight: lerp(0, 1920, tap), borderRadius: lerp(44, 0, tap), padding: "34px 38px", background: `rgba(245,245,247,${lerp(0.9, 1, tap)})`, boxShadow: "0 24px 60px rgba(0,0,0,0.35)", transform: `translateY(${lerp(-260, 0, k)}px)`, opacity: clamp01(k * 2), display: "flex", gap: 28, alignItems: "flex-start", boxSizing: "border-box" }}>
+      <div style={{ width: 92, height: 92, borderRadius: 24, background: green, flex: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="#fff"><path d="M12 3C6.5 3 2 6.9 2 11.6c0 2.4 1.2 4.6 3.1 6.1L4.3 21l3.9-1.9c1.2.4 2.5.6 3.8.6 5.5 0 10-3.9 10-8.6S17.5 3 12 3z" /></svg>
+      </div>
+      <div style={{ flex: 1, minWidth: 0, color: "#111" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontFamily: FONTS.sans, fontSize: 34, color: "#6b6b70" }}>
+          <span>Messages</span>
+          <span>now</span>
+        </div>
+        <div style={{ fontFamily: FONTS.sans, fontWeight: 700, fontSize: 44, marginTop: 6, ...urduStyle(title, 1.6) }}>{title}</div>
+        <div style={{ fontFamily: FONTS.sans, fontSize: fit(body, [[40, 46], [80, 40]], 36), lineHeight: 1.3, marginTop: 6, ...urduStyle(body, 1.9) }}>{body}</div>
+        {tap > 0.6 ? <div style={{ marginTop: 220, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(payoff || body, [[30, 80], [60, 64]], 56), lineHeight: 1.25, opacity: clamp01((tap - 0.6) / 0.3), ...urduStyle(payoff || body, 1.7) }}>{payoff || body}</div> : null}
+      </div>
+    </div>
+  );
+  return (
+    <Stage bg={bg}>
+      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(180deg, ${lighten(bg, 0.12)}, ${darken(bg, 0.25)})` }} />
+      <div style={{ position: "absolute", left: 0, right: 0, top: 300, textAlign: "center", fontFamily: FONTS.sans, fontWeight: 300, fontSize: 210, color: "rgba(255,255,255,0.92)", letterSpacing: -4 }}>11:47</div>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 260, textAlign: "center", fontFamily: FONTS.sans, fontSize: 40, color: "rgba(255,255,255,0.75)" }}>Friday</div>
+      {nudge && second > 0 && tap === 0 ? card(1110, from, nudge, second, "b") : null}
+      {t >= tl.textAt ? card(760, from, msg, drop, "a") : null}
+    </Stage>
+  );
+};

@@ -162,6 +162,18 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
     plan.moves.forEach((m, i) => ev.push({ atMs: m.end * 1000, kind: "click", gain: i === plan.moves.length - 1 ? 1.2 : 0.8, pan: -0.15 }));
     ev.push({ atMs: tl.impactAt * 1000 + 40, kind: "chime" });
     ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.5 });
+  } else if (tl && spec.opener?.kind === "light") {
+    ev.push({ atMs: tl.impactAt * 1000, kind: "riser", lenMs: Math.min(1400, tl.impactAt * 1000 - 200), gain: 0.5 }); // a riser ends on its time
+    ev.push({ atMs: tl.impactAt * 1000, kind: "chime", gain: 1.1 });
+    ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.5 });
+  } else if (tl && spec.opener?.kind === "ink") {
+    ev.push({ atMs: tl.impactAt * 1000, kind: "chime" }); // quiet: the writing is the show
+    ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.4 });
+  } else if (tl && spec.opener?.kind === "message") {
+    ev.push({ atMs: (tl.textAt + 0.1) * 1000, kind: "pop", gain: 1.1 });
+    if (spec.opener.reveal) ev.push({ atMs: (tl.textAt + 1.0) * 1000, kind: "pop", gain: 0.8 });
+    ev.push({ atMs: tl.impactAt * 1000, kind: "click", gain: 0.8 });
+    ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.6 });
   } else if (tl && spec.opener?.kind === "loading") {
     for (let t = 0.1; t < tl.textAt; t += 0.11 + 0.1 * (t / tl.textAt)) ev.push({ atMs: t * 1000, kind: "blip" });
     // then nothing: the silence is the stall. Two knocks, the piece drops in, done.

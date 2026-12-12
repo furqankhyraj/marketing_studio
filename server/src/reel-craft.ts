@@ -56,23 +56,47 @@ export function contentStyle(text: string, brain: BrandBrain): { style: string; 
   return undefined;
 }
 
+/** Arabic with harakat (a verse or dhikr as recited), not plain Urdu. */
+const recited = (text: string) => {
+  const letters = (text.match(/[\u0621-\u064A\u0671-\u06D3]/g) ?? []).length;
+  const marks = (text.match(/[\u064B-\u0652\u0670]/g) ?? []).length;
+  return letters >= 4 && marks / letters >= 0.2;
+};
+
+/** What the reel is, so a devotional brand's opener fits it (owner, Dec 2026: crack of light for stories, ink for dhikr, a message for everyday duas). */
+export interface OpenerContext {
+  devotional?: boolean;
+  /** a story / history reel (the explainer) */
+  story?: boolean;
+  /** the scenes' lines, to find an Arabic dhikr for the ink opener */
+  lines?: string[];
+  urdu?: boolean;
+}
+
 /**
- * The hook opener for reel number idx, or undefined. "auto" = an opener on every other reel, alternating a short
- * fakeout (the reel scrolls itself away, then snaps back on the hook) and a loading bar that stalls at 99% until
- * the brand drops in as the missing piece.
+ * The hook opener for reel number idx, or undefined. "auto" = for devotional brands an opener that fits the content
+ * on every reel (light for stories, ink when there is an Arabic dhikr, otherwise a message); for others an opener on
+ * every other reel, alternating a short fakeout and a loading bar that stalls at 99% until the brand drops in.
  */
-export function reelOpener(recipe: ReelRecipe, idx: number, hook: string, brandName: string): ReelOpener | undefined {
+export function reelOpener(recipe: ReelRecipe, idx: number, hook: string, brandName: string, ctx: OpenerContext = {}): ReelOpener | undefined {
   if (recipe.opener === "off") return undefined;
-  let kind: "fakeout" | "loading";
-  if (recipe.opener === "auto") {
-    if (idx % 2 === 1) return undefined;
-    kind = idx % 4 === 0 ? "fakeout" : "loading";
-  } else kind = recipe.opener;
   const text = hook.trim().slice(0, 70);
   if (!text) return undefined;
   const fast = recipe.pacing === "fast";
+  const dhikr = (ctx.lines ?? []).map((l) => l.trim()).find((l) => recited(l) && l.length <= 60);
+  let kind: ReelOpener["kind"];
+  if (recipe.opener === "auto") {
+    if (ctx.devotional) kind = ctx.story ? "light" : dhikr ? "ink" : "message";
+    else {
+      if (idx % 2 === 1) return undefined;
+      kind = idx % 4 === 0 ? "fakeout" : "loading";
+    }
+  } else kind = recipe.opener;
+  if (kind === "light") return { kind, durationSec: fast ? 2.5 : 3, text };
+  if (kind === "ink") return dhikr ? { kind, durationSec: fast ? 3 : 3.6, text: dhikr, payoff: text } : { kind: "light", durationSec: fast ? 2.5 : 3, text };
+  if (kind === "message") return { kind, durationSec: fast ? 2.6 : 3.2, label: ctx.urdu ? "امی ❤️" : "Mom ❤️", text };
   if (kind === "fakeout") return { kind, durationSec: fast ? 3 : 4.2, text };
-  return { kind, durationSec: fast ? 4.5 : 6, label: "Loading the fix", reveal: "Stuck at 99%.", text: brandName.slice(0, 24), payoff: text };
+  return { kind: "loading", durationSec: fast ? 4.5 : 6, label: "Loading the fix", reveal: "Stuck at 99%.", text: brandName.slice(0, 24), payoff: text };
 }
 
 /**

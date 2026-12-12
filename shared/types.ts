@@ -163,20 +163,23 @@ export interface ScriptFonts {
 //  - "beads":   the last beads of a tasbih slide across one at a time, each slower, the last one hesitates; the viewer
 //               waits for the final count (33) and the dhikr lands with it (anticipation)
 //  - "loading": a progress bar runs to 99% and stalls; a missing piece drops in and completes it (anticipation + payoff)
+//  - "light":   a crack of light runs down a dark wall, opens, and the hook comes out of the light (stories / waqia)
+//  - "ink":     the Arabic dhikr is traced in gold ink stroke by stroke, fills and shines; the line lands under it
+//  - "message": a phone notification drops in ("Ammi: beta ye dua parh lo"), then opens into the reel (everyday duas)
 // Studies of other creators' reels (kept as references, not for a brand's own feed):
 //  - "countdown": a projectile creeps towards a target while a "frames to impact" counter runs down
 //  - "spill": paint leaves a mock post, runs over the app chrome and lands on the hook headline
 export interface ReelOpener {
-  kind: "fakeout" | "beads" | "loading" | "countdown" | "spill";
+  kind: "fakeout" | "beads" | "loading" | "light" | "ink" | "message" | "countdown" | "spill";
   durationSec?: number;         // fakeout 3–7 (4.2) · beads 4.5–10 (6.5) · loading 4.5–10 (6) · countdown 4.5–12 (7) · spill 3–8 (4.5)
   projectile?: "bullet" | "dart";               // countdown
   target?: "can" | "balloon" | "image";         // countdown ("image" shows media, e.g. the product or logo)
   media?: MediaRef;             // countdown target image, or the picture inside the spill's post
   count?: number;               // beads: the count the viewer waits for (default 33)
-  label?: string;               // loading: what is loading ("LOADING YOUR AI CAREER") · beads: line under the count · countdown: counter label
-  reveal?: string;              // fakeout: the stamp ("Not yet.") · loading: the line shown while it is stuck · countdown: line 1
+  label?: string;               // loading: what is loading ("LOADING YOUR AI CAREER") · beads: line under the count · countdown: counter label · message: sender
+  reveal?: string;              // fakeout: the stamp ("Not yet.") · loading: the line shown while it is stuck · countdown: line 1 · message: a second nudge
   payoff?: string;              // the line the opener ends on (fakeout / beads / loading / countdown)
-  text?: string;                // fakeout: the hook on the reel · beads: the dhikr / word that lands · loading: the missing piece · spill: headline
+  text?: string;                // fakeout: the hook on the reel · beads: the dhikr / word that lands · loading: the missing piece · spill: headline · light: the hook · ink: the Arabic words · message: the message
 }
 
 export interface ReelSpec {

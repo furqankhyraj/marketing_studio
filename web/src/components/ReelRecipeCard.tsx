@@ -79,9 +79,12 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
         </Field>
         <Field label="Hook opener" hint="A pattern break before scene 1">
           <Select value={r.opener} onChange={(e) => set("opener", e.target.value as ReelRecipe["opener"])}>
-            <option value="auto">Auto (every other reel)</option>
+            <option value="auto">Auto: picked from the content (devotional brands: light, ink or message on every reel)</option>
             <option value="fakeout">Fake scroll-away, every reel</option>
             <option value="loading">Loading bar stuck at 99%, every reel</option>
+            <option value="light">Crack of light, every reel</option>
+            <option value="ink">Calligraphy in ink, every reel</option>
+            <option value="message">Phone message, every reel</option>
             <option value="off">Off</option>
           </Select>
         </Field>

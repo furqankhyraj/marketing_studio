@@ -40,6 +40,18 @@ export function openerTimeline(o: ReelOpener | undefined): OpenerTimeline | unde
       const dur = clamp(d || 6, 4.5, 10);
       return { dur, textAt: r2(dur * 0.3), impactAt: r2(dur - 1.9) };
     }
+    case "light": {
+      const dur = clamp(d || 3, 2.5, 5);
+      return { dur, textAt: r2(dur * 0.42), impactAt: r2(dur * 0.72) };
+    }
+    case "ink": {
+      const dur = clamp(d || 3.6, 3, 6);
+      return { dur, textAt: r2(dur * 0.5), impactAt: r2(dur * 0.72) };
+    }
+    case "message": {
+      const dur = clamp(d || 3.2, 2.5, 5);
+      return { dur, textAt: r2(0.35), impactAt: r2(dur - 0.6) };
+    }
     default:
       return undefined;
   }
