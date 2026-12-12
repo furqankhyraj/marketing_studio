@@ -86,7 +86,7 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
       {spec.progressBar ? <ProgressBar from={open} to={ctaStart} color={pal.accent} /> : null}
       {spec.captionStyle && words.length ? (
         <Sequence from={open} name="Captions" layout="none">
-          <Captions words={words} styleId={spec.captionStyle} pal={pal} maxFrame={durationInFrames - open} />
+          <Captions words={words} styleId={spec.captionStyle} pal={pal} maxFrame={durationInFrames - open} topFrac={spec.style === "vox" ? 0.885 : undefined} />
         </Sequence>
       ) : null}
       {spec.music?.src ? <SafeAudio src={spec.music.src} volume={fadeOut} /> : null}

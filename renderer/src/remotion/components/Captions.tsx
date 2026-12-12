@@ -92,11 +92,12 @@ const URDU_CAPTION_CSS = `.smcp-urdu-caption > span {
   padding-bottom: 0 !important;
 }`;
 
-export const Captions: React.FC<{ words: CaptionWord[]; styleId: string; pal: Palette; maxFrame: number }> = ({
+export const Captions: React.FC<{ words: CaptionWord[]; styleId: string; pal: Palette; maxFrame: number; topFrac?: number }> = ({
   words,
   styleId,
   pal,
   maxFrame,
+  topFrac,
 }) => {
   const frame = useCurrentFrame();
   const { fps, height, width } = useVideoConfig();
@@ -109,7 +110,7 @@ export const Captions: React.FC<{ words: CaptionWord[]; styleId: string; pal: Pa
   const activeIdx = phrase.words.findIndex((w) => frame >= w.start && frame < w.end);
   const lastSpoken = phrase.words.reduce((acc, w, i) => (frame >= w.start ? i : acc), -1);
   const isActive = (i: number) => i === (activeIdx >= 0 ? activeIdx : lastSpoken);
-  const top = height > 1500 ? height * 0.69 : height * 0.7;
+  const top = topFrac ? height * topFrac : height > 1500 ? height * 0.69 : height * 0.7;
 
   const container: React.CSSProperties = {
     position: "absolute",

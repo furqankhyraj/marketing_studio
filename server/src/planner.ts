@@ -152,13 +152,23 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
 // ---------- media ----------
 interface MediaPool {
   next(query: string, kind?: "image" | "video"): Promise<MediaRef | undefined>;
+  /** Stock search only (for stickers), when the pool otherwise hands out the brand's own uploads. */
+  stock?: () => Promise<MediaPool>;
 }
 async function mediaPool(brand: Brand, brain: BrandBrain): Promise<MediaPool> {
   const own = listAssets(brand.id)
     .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName))
     .map((a) => ({ src: a.url, kind: a.kind as "image" | "video" }));
   let i = Math.floor(Math.random() * Math.max(1, own.length));
-  if (own.length) return { next: async () => own[i++ % own.length] };
+  if (own.length) {
+    let stock: Promise<MediaPool> | undefined;
+    return { next: async () => own[i++ % own.length], stock: () => (stock ??= stockPool(brain)) };
+  }
+  return stockPool(brain);
+}
+
+/** Stock search by query (Pexels / Pixabay). Stickers always use this: the brand's own uploads don't match an object. */
+async function stockPool(brain: BrandBrain): Promise<MediaPool> {
   const s = getSettings();
   if (!(s.pexelsApiKeySet || s.pixabayApiKeySet)) return { next: async () => undefined };
   const v = await tryLoad(loadVoice);
@@ -244,7 +254,7 @@ async function ideaToSpec(
       ...(s.captionText ? { captionText: s.captionText } : {}),
       ...(m && !(style === fit?.style && fit?.backdrop) ? { media: m } : {}),
       ...(style === fit?.style && fit?.backdrop ? { backdrop: fit.backdrop } : {}),
-      ...(style === "vox" ? { stickers: await stickersFor(s.stickers, media) } : {}),
+      ...(style === "vox" ? { stickers: await stickersFor(s.stickers, media.stock ? await media.stock() : media) } : {}),
     });
     if (style === "vox" && !scenes[scenes.length - 1].stickers?.length) delete scenes[scenes.length - 1].stickers;
   }
