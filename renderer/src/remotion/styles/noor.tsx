@@ -9,7 +9,7 @@ import { STYLE_META } from "./meta.ts";
 import { MediaFill } from "../components/Media.tsx";
 import { FadeUp, WordReveal } from "../components/Kinetic.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, isUrdu, urduStyle } from "../lib/text.ts";
+import { fitText, isUrdu, scriptLang, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import { rgba, type Palette } from "../lib/color.ts";
 
@@ -109,6 +109,9 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
   const mood = noorMood(`${brand.name}`);
   const main = scene.headline ?? "";
   const ar = isUrdu(main);
+  // Studio's font rule: Arabic (a dhikr, a verse) in Noto Naskh Arabic, Urdu in Lateef, whatever the post's language
+  const arabic = ar && scriptLang(main) === "ar";
+  const textFont = arabic ? "'Noto Naskh Arabic', serif" : ar ? FONTS.urdu : FONTS.display;
   const size = fitText(main, { maxW: L.innerW, maxH: ar ? 640 : 520, max: ar ? 150 : 104, min: 46, charW: ar ? 0.42 : 0.5, lineH: ar ? 1.6 : 1.2 });
   const breathe = 1 + Math.sin(frame / 45) * 0.01;
   const glow = interpolate(frame, [0, 20], [0, 1], { extrapolateRight: "clamp" });
@@ -130,12 +133,12 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
           delay={4}
           stagger={4}
           style={{
-            fontFamily: ar ? FONTS.urdu : FONTS.display,
+            fontFamily: textFont,
             fontSize: size,
             lineHeight: ar ? 1.6 : 1.2,
             color: ar ? GOLD : IVORY,
             textShadow: `0 0 ${30 * glow}px rgba(232,207,142,${ar ? 0.55 : 0.25}), 0 4px 24px rgba(0,0,0,0.8)`,
-            ...(ar ? urduStyle(main, 1.6) : {}),
+            ...(arabic ? { direction: "rtl", unicodeBidi: "plaintext", letterSpacing: 0 } : ar ? urduStyle(main, 1.6) : {}),
           }}
         />
         {scene.subtext ? (
