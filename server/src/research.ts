@@ -17,18 +17,27 @@ export async function researchTopic(topic: string, brand: Brand, brain: BrandBra
       : "",
     'Return {"summary": string (2 sentences), "facts": [{"text": string (one short fact, in English), "sources": string[] (book + volume/page, or site name), "urls": string[], "in"?: "shia"|"sunni"|"both"}], "caution"?: string (what a scholar should double-check)}. 4 to 10 facts.',
   ].filter(Boolean).join("\n");
-  const r = await researchJson<{ summary?: string; facts?: { text?: string; sources?: string[]; urls?: string[]; in?: string }[]; caution?: string }>(system, `Topic: ${topic}`);
-  const facts = (r.data.facts ?? [])
-    .map((f) => ({
-      text: String(f.text ?? "").trim().slice(0, 400),
-      sources: (f.sources ?? []).map(String).filter(Boolean).slice(0, 4),
-      urls: (f.urls ?? []).map(String).filter((u) => /^https?:\/\//.test(u)).slice(0, 4),
-      ...(f.in === "shia" || f.in === "sunni" || f.in === "both" ? { in: f.in as "shia" | "sunni" | "both" } : {}),
-    }))
+  const r = await researchJson<any>(system, `Topic: ${topic}`);
+  const raw: any[] = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.facts) ? r.data.facts : [];
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v : v ? [v] : []).map((x: any) => (typeof x === "string" ? x : x?.title ?? x?.name ?? x?.url ?? "")).map((x) => String(x).trim()).filter(Boolean);
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+  const facts = raw
+    .map((f) => {
+      const o = typeof f === "string" ? { text: f } : f ?? {};
+      const urls = [...list(o.urls), ...list(o.url)].filter((u) => /^https?:\/\//.test(u)).slice(0, 4);
+      const sources = [...list(o.sources), ...list(o.source), ...list(o.reference)].filter((x) => !/^https?:/.test(x));
+      return {
+        text: String(o.text ?? o.fact ?? "").trim().slice(0, 400),
+        sources: (sources.length ? sources : urls.map(host).filter(Boolean)).slice(0, 4),
+        urls,
+        ...(o.in === "shia" || o.in === "sunni" || o.in === "both" ? { in: o.in as "shia" | "sunni" | "both" } : {}),
+      };
+    })
     .filter((f) => f.text && f.sources.length)
     .slice(0, 12);
+  if (!facts.length) console.warn(`[research] no sourced facts for "${topic}" (searched=${r.searched}, ${r.urls.length} pages, ${raw.length} raw facts)`);
   if (!facts.length) throw Object.assign(new Error("The research found no sourced facts for this topic; try wording it differently"), { status: 422 });
-  return { topic, summary: String(r.data.summary ?? "").slice(0, 600), facts, ...(r.data.caution ? { caution: String(r.data.caution).slice(0, 400) } : {}), searched: r.searched, at: new Date().toISOString() };
+  return { topic, summary: String(r.data?.summary ?? "").slice(0, 600), facts, ...(r.data?.caution ? { caution: String(r.data.caution).slice(0, 400) } : {}), searched: r.searched, at: new Date().toISOString() };
 }
 
 /** The writer's brief: only these facts, in this order of trust. */

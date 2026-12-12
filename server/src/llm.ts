@@ -182,9 +182,24 @@ export async function researchJson<T = any>(system: string, user: string, maxSea
     for (const b of res.content) {
       if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (r.type === "web_search_result") urls.set(r.url, r.title);
     }
-    text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+    // only the text written after the last search: earlier text is "Let me search…" prose, which can hold brackets
+    const lastTool = res.content.map((b) => b.type).lastIndexOf("web_search_tool_result");
+    text = res.content.slice(lastTool + 1).map((b) => (b.type === "text" ? b.text : "")).join("").trim() || res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
     if (res.stop_reason !== "pause_turn") break;
     messages.push({ role: "assistant", content: res.content }); // a long search turn: let it continue where it paused
   }
-  return { data: extractJson(text) as T, urls: [...urls].map(([url, title]) => ({ url, title })), searched: true };
+  return { data: extractObject(text) as T, urls: [...urls].map(([url, title]) => ({ url, title })), searched: true };
+}
+
+/** The first JSON object in text that parses, trying each "{" in turn (prose before it may contain stray brackets). */
+export function extractObject(text: string): any {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenced) try { return extractJson(fenced[1]); } catch { /* fall through */ }
+  for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i + 1)) {
+    try {
+      const v = extractJson(text.slice(i));
+      if (v && typeof v === "object") return v;
+    } catch { /* try the next one */ }
+  }
+  throw new Error("No JSON in model response");
 }
