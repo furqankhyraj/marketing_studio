@@ -5,7 +5,7 @@ import type { ReelRecipe } from "../../shared/reel-recipe.ts";
 
 /** Styles made for devotional / cultural content: only for brands whose brain is about that. */
 const DEVOTIONAL_STYLES = new Set(["persian", "noor", "pukaar"]);
-const DEVOTIONAL = /\b(islam\w*|muslim|quran|qur'an|dhikr|tasbih|hadith|imam|shia|sunni|persian|iran\w*|mosque|ramadan|muharram|dua|naat|devotional|faith)\b/i;
+const DEVOTIONAL = /\b(islam\w*|muslim|quran|qur'an|dhikr|zikr|azkaar|adhkar|azkar|tasbih|hadith|imam|shia|sunni|persian|iran\w*|mosque|ramadan|muharram|dua|naat|devotional|faith)\b/i;
 /** Styles with the most motion, preferred when nothing in the brand points elsewhere. */
 const HIGH_ENERGY = ["bold", "velocity", "pulse", "product-drop", "neon", "zine", "cinematic", "clarity"];
 
@@ -32,6 +32,23 @@ export function pickStyle(styles: StyleMeta[], kind: "reel" | "story" | "carouse
     (devotional && DEVOTIONAL_STYLES.has(s.id) ? 3 : 0);
   const ranked = [...pool].sort((a, b) => score(b) - score(a)).slice(0, Math.min(5, pool.length));
   return ranked[idx % ranked.length].id;
+}
+
+/**
+ * The reel type the content itself asks for, so Studio picks the look without the owner choosing:
+ *  - trust / worry ("Hasbunallah", tawakkul): noor with the storm-to-calm backdrop
+ *  - meaning, word-by-word, virtue or source of something: the explainer (vox)
+ *  - a call or plea (dua, "Ya Rabb", calling the Imam of the time): pukaar
+ * Devotional looks only for devotional brands; undefined = let pickStyle rotate.
+ */
+export function contentStyle(text: string, brain: BrandBrain): { style: string; backdrop?: "storm-calm" } | undefined {
+  const t = text.toLowerCase();
+  const devotional = DEVOTIONAL.test(brainText(brain)) || DEVOTIONAL.test(t);
+  if (/(meaning|means|matlab|مطلب|معنی|explained|word by word|لفظ بہ لفظ|fazilat|fazeelat|فضیلت|reference|حوالہ|where (does|did) .* come from|کہاں سے)/i.test(t)) return { style: "vox" };
+  if (!devotional) return undefined;
+  if (/(hasbun|حسبنا|حَسْبُنَا|tawakkul|توکل|وکیل|wakeel|worr|پریشان|anxiety|storm)/i.test(t)) return { style: "noor", backdrop: "storm-calm" };
+  if (/(یا رب|یا اللہ|ya rabb|ya allah|پکار|pukaar|calling|cry|imam (e )?zaman|صاحب الزمان|mahdi|مہدی|آقا جان)/i.test(t)) return { style: "pukaar" };
+  return undefined;
 }
 
 /**

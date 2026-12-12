@@ -16,7 +16,7 @@ import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
-import { pickStyle, reelOpener, fitToLength } from "./reel-craft.ts";
+import { pickStyle, reelOpener, fitToLength, contentStyle } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 
 export interface Idea {
@@ -195,7 +195,9 @@ async function ideaToSpec(
   }
   const ref = brandStyleRef(brand);
   const kind = idea.type === "carousel" ? "carousel" : idea.type === "story" ? "story" : "reel";
-  const style = pickStyle(styles, kind, brain, recipe, idx, idea.style);
+  // the content picks the reel type (storm-to-calm for trust, explainer for meanings, pukaar for a plea) unless the writer chose
+  const fit = kind === "carousel" ? undefined : contentStyle([idea.title, idea.hook, ...(idea.scenes ?? []).map((s) => `${s.headline} ${s.subtext ?? ""}`)].join(" "), brain);
+  const style = pickStyle(styles, kind, brain, recipe, idx, idea.style ?? fit?.style);
   if (idea.type === "carousel") {
     const slides = (idea.slides?.length ? idea.slides : (idea.scenes ?? []).map((s) => ({ headline: s.headline, body: s.subtext })))
       .slice(0, 8)
@@ -225,7 +227,8 @@ async function ideaToSpec(
       ...(s.bullets?.length ? { bullets: s.bullets.slice(0, 4) } : {}),
       ...(s.voiceoverText ? { voiceoverText: s.voiceoverText } : {}),
       ...(s.captionText ? { captionText: s.captionText } : {}),
-      ...(m ? { media: m } : {}),
+      ...(m && !(style === fit?.style && fit?.backdrop) ? { media: m } : {}),
+      ...(style === fit?.style && fit?.backdrop ? { backdrop: fit.backdrop } : {}),
     });
   }
   const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain));
