@@ -4,6 +4,7 @@ import { modelsDir } from "./config.ts";
 import { writeWav } from "./wav.ts";
 import { PIPER_VOICES, DEFAULT_URDU_VOICE, isPiperVoice, detectLang, piperSamples } from "./piper.ts";
 import { GEMINI_VOICES, geminiAvailable, geminiSamples, isGeminiVoice } from "./gemini.ts";
+import { EDGE_VOICES, edgeSamples, edgeUsable, isEdgeVoice } from "./edge.ts";
 
 /** Narration language. "auto" (default) picks per chunk: Arabic-script text → Urdu (Piper), else English (Kokoro). */
 export type VoiceLang = "en" | "ur" | "auto";
@@ -42,6 +43,7 @@ export function listVoices(): VoiceMeta[] {
   return [
     ...VOICES.map((v) => ({ ...v })),
     ...PIPER_VOICES.map((v) => ({ id: v.id, name: v.name, gender: v.gender, accent: v.accent })),
+    ...EDGE_VOICES.map((v) => ({ ...v })),
     ...(geminiAvailable() ? GEMINI_VOICES.map((v) => ({ id: `gemini:${v.name}`, name: `${v.name} (Gemini, ${v.note})`, gender: v.gender, accent: "Urdu + English" })) : []),
   ];
 }
@@ -149,7 +151,15 @@ async function synthSamples(text: string, voice?: string, speed?: number, lang: 
       console.warn("[voice] Gemini TTS failed, using the offline voice:", e?.message ?? e);
     }
   }
-  if (isGeminiVoice(voice)) voice = undefined;
+  // Free Edge neural voices (no key): chosen explicitly, or the default for Urdu (Pakistani Asad) when Gemini isn't set.
+  if (edgeUsable() && (isEdgeVoice(voice) || (textLang === "ur" && !isPiperVoice(voice)))) {
+    try {
+      return trimSilence(await edgeSamples(text, { voice: isEdgeVoice(voice) ? voice : undefined, lang: textLang, speed }));
+    } catch (e: any) {
+      console.warn("[voice] Edge TTS failed, using the offline voice:", e?.message ?? e);
+    }
+  }
+  if (isGeminiVoice(voice) || isEdgeVoice(voice)) voice = undefined;
   if (detectLang(text) === "ur") {
     const uv = isPiperVoice(voice) ? voice : DEFAULT_URDU_VOICE;
     return trimSilence(await piperSamples(text, { voice: uv, speed, sampleRate: SAMPLE_RATE }));

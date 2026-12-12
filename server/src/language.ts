@@ -52,8 +52,11 @@ export function narrationFor(spec: ReelSpec, brand: Brand | undefined, settingsV
     return { lang: "ur", voice: v ?? DEFAULT_ARABIC_VOICE };
   }
   if (urdu) {
-    const v = [postVoice, brandVoice].find(isUrduVoice);
-    return { lang: "ur", voice: v ?? DEFAULT_URDU_VOICE };
+    // an online voice chosen for the post or brand (free Edge "edge:…", Gemini "gemini:…") wins; otherwise the free
+    // Pakistani Edge voice (the voice package falls back to the offline Piper voice when Edge can't be reached)
+    const online = [postVoice, brandVoice].find((x) => !!x && /^(edge|gemini):/.test(x));
+    const v = online ?? [postVoice, brandVoice].find(isUrduVoice);
+    return { lang: "ur", voice: v ?? (process.env.EDGE_TTS === "off" ? DEFAULT_URDU_VOICE : "edge:ur-PK-AsadNeural") };
   }
   const v = [postVoice, brandVoice].find((x) => x && !isUrduVoice(x) && !isArabicVoice(x));
   return { lang: "en", voice: v ?? settingsVoice };

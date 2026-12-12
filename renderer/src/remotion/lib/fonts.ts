@@ -77,6 +77,11 @@ const addFaces = (faces: FontFace[]) =>
   Promise.allSettled(faces.map(async (f) => (document.fonts as unknown as { add: (f: FontFace) => void }).add(await f.load())));
 
 /** Lateef as "Lateef Urdu": 500 covers weights up to 649, 700 the bolder ones, both 1.3x larger. */
+// Lateef ships with the renderer (SIL OFL 1.1), so Urdu/Arabic never fall back to another font when Google Fonts
+// can't be reached from the render machine; Google's copy is only a last resort.
+import lateefMediumUrl from "../fonts/Lateef-Medium.ttf";
+import lateefBoldUrl from "../fonts/Lateef-Bold.ttf";
+
 export function lateefFaces(google: Face[]): { family: string; src: string; weight: string; sizeAdjust: string; unicodeRange: string }[] {
   const local = (w: number) => (w >= 700 ? "local('Lateef Bold'), local('Lateef-Bold')" : "local('Lateef Medium'), local('Lateef-Medium')");
   return [500, 700].map((w) => {
@@ -84,7 +89,7 @@ export function lateefFaces(google: Face[]): { family: string; src: string; weig
     const g = google.find((f) => Number(f.weight) === w && (f.range ?? "").includes("0600"));
     return {
       family: URDU_FAMILY,
-      src: [local(w), g?.src].filter(Boolean).join(", "),
+      src: [local(w), `url(${w >= 700 ? lateefBoldUrl : lateefMediumUrl}) format("truetype")`, g?.src].filter(Boolean).join(", "),
       weight: w >= 700 ? "650 1000" : "1 649",
       sizeAdjust: `${Math.round(LATEEF_SCALE * 100)}%`,
       unicodeRange: g?.range ?? ARABIC_RANGE,

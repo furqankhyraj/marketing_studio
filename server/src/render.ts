@@ -8,7 +8,7 @@ import { getPost, updatePost, listPosts, getSettings, secrets, getBrand, outside
 import { narrationFor, brandLanguage } from "./language.ts";
 import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } from "./engines.ts";
 import { isCarouselSpec, isHtmlSpec } from "./posts.ts";
-import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender } from "./audio.ts";
+import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender, FFMPEG } from "./audio.ts";
 import { reviewAudio } from "./audio-review.ts";
 import { audioBlock } from "./audio-review-core.ts";
 import { renderImageOutputs } from "./imagepost.ts";
@@ -174,7 +174,7 @@ function progress(id: string, p: number) {
 
 export async function configureVoice(v: VoiceModule) {
   try {
-    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini(), dataDir: DATA_DIR });
+    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini(), ffmpegPath: FFMPEG, dataDir: DATA_DIR });
   } catch {
     /* optional */
   }
