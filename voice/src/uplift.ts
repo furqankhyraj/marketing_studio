@@ -2,7 +2,6 @@
 // Text goes in Urdu script with English words in English letters. Returns mono Float32 samples at 24 kHz, like the
 // other voices. API: https://docs.upliftai.org/api-reference/endpoint/text-to-speech (no speed setting; a narration
 // that overruns the reel is sped up by the server).
-import { mp3ToPcm } from "./edge.ts";
 
 const URL = "https://api.upliftai.org/v1/synthesis/text-to-speech";
 export const UPLIFT_MAX_CHARS = 2500;
@@ -62,6 +61,8 @@ export async function upliftSamples(text: string, opts: { voice?: string } = {})
   for (const chunk of upliftChunks(text)) {
     const mp3 = await request(chunk, voiceId);
     if (mp3.length < 500) throw new Error("Uplift TTS returned no audio");
+    // loaded here: edge.ts needs msedge-tts, which only the render worker (voice/) installs
+    const { mp3ToPcm } = await import("./edge.ts");
     parts.push(await mp3ToPcm(mp3));
   }
   const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
