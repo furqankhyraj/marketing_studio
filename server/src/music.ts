@@ -253,6 +253,8 @@ const MOOD_RULES: [string, RegExp, number][] = [
   ["calm", /\b(calm|wellness|yoga|spa|meditat|sleep|nature|tea|mindful|peace|peaceful|soft|gentle|organic|natural|slow|herbal|self-care|selfcare)\w*/g, 1.2],
 ];
 
+const ISLAMIC = /\b(islam\w*|muslim|allah|quran|qur'an|dhikr|zikr|azkaar|adhkar|azkar|tasbih|tasbeeh|dua|hadith|sunnah|nabi|prophet|imam|masjid|mosque|ramadan|muharram|subhanallah|alhamdulillah|hasbunallah|astaghfirullah|naat|nasheed)\b|[\u0600-\u06FF]/i;
+
 export function hashStr(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
@@ -269,6 +271,13 @@ export function pickMood(brand: Brand | undefined, post: Pick<Post, "title" | "h
     .join(" ")
     .toLowerCase();
   const postText = [post?.title, post?.hook, post?.caption].filter(Boolean).join(" ").toLowerCase();
+  // Islamic / devotional brands and posts get the Islamic beds (no drums): suspense for warnings and the hereafter,
+  // hope for mercy and dua, calm for dhikr and everything else.
+  if (ISLAMIC.test(`${brandText} ${postText}`)) {
+    if (/\b(death|mout|maut|qabr|grave|akhirah|aakhirat|judg(e)?ment|qiyamah|qayamat|hell|jahannam|warning|before it'?s too late)\b/i.test(postText)) return "islamic-suspense";
+    if (/\b(mercy|rahma\w*|rehmat|hope|umeed|forgiv\w*|maghfirat|tawbah|tauba|dua|jannah|jannat|reward|sabr|patience)\b/i.test(postText)) return "islamic-hope";
+    return "islamic-calm";
+  }
   const score = new Map<string, number>();
   for (const [mood, re, w] of MOOD_RULES) {
     const n1 = (brandText.match(re) ?? []).length;
