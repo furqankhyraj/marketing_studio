@@ -297,7 +297,8 @@ async function ideaToSpec(
     height: 1920,
     fps: 30,
     style,
-    captionStyle,
+    // the explainer already shows its text as headlines: word captions on top would only repeat it (owner, Dec 2026)
+    ...(style === "vox" ? {} : { captionStyle }),
     brand: ref,
     scenes: fitted,
     cta,
