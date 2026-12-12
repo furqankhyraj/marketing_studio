@@ -7,6 +7,8 @@ import { RENDERS_DIR, DATA_DIR, HOSTED, fileUrlFor } from "./config.ts";
 import { getPost, updatePost, listPosts, getSettings, secrets, getBrand, outsideUser } from "./db.ts";
 import { narrationFor, brandLanguage } from "./language.ts";
 import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } from "./engines.ts";
+import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
+import { spawnSync } from "node:child_process";
 import { isCarouselSpec, isHtmlSpec } from "./posts.ts";
 import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender, FFMPEG } from "./audio.ts";
 import { reviewAudio } from "./audio-review.ts";
@@ -202,6 +204,19 @@ async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string): P
       const dest = path.join(voDir, "narration" + (path.extname(audioPath) || ".wav"));
       fs.copyFileSync(audioPath, dest);
       audioPath = dest;
+    }
+    // Keep the reel near the brand's length: a narration that overruns it is sped up, up to 1.25x
+    // (pitch kept by atempo), and its scene timings are scaled to match.
+    const budgetMs = (normalizeReelRecipe(brandId ? getBrand(brandId)?.reelRecipe : undefined).maxSeconds - 3) * 1000;
+    const narrMs = Math.max(0, ...res.scenes.map((t) => t.endMs));
+    const tempo = Math.min(1.25, narrMs / budgetMs);
+    if (tempo > 1.03 && FFMPEG) {
+      const fast = path.join(voDir, "narration-fit.wav");
+      const r = spawnSync(FFMPEG, ["-y", "-v", "error", "-i", audioPath, "-filter:a", `atempo=${tempo.toFixed(3)}`, fast]);
+      if (r.status === 0 && fs.existsSync(fast)) {
+        audioPath = fast;
+        res.scenes = res.scenes.map((t) => ({ ...t, startMs: t.startMs / tempo, endMs: t.endMs / tempo }));
+      }
     }
     // Stretch scenes. The narration is concatenated in scene order; scenes without narration keep their
     // duration and are inserted as gaps, so we rebuild the timeline: each narrated scene lasts its span + padding.

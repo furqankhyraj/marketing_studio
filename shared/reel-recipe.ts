@@ -95,7 +95,7 @@ export function recipePrompt(r: ReelRecipe): string {
 - Pacing ${r.pacing}: scene 1 (the hook) ${sceneSeconds(r.pacing, 0)} s; other scenes about ${sec} s; the whole reel under ${r.maxSeconds} s including a 3 s end card. A new visual every cut.
 - Hook (scene 1): readable in the first second with the sound off, <= 7 words, names a specific pain, result or audience. A pattern break or a bold claim the next scene proves. Never a greeting, the brand name, or "in this video".
 - Every later scene: one beat, 2-6 words on screen, a concrete detail (a number, a product, a result), never filler like "Step 1" or "It starts with an idea".
-- Narration (voiceoverText) is punchy: <= 10 words a scene, spoken like a person, and scene 1's line hits the hook in the first 3 words.
+- Narration (voiceoverText) is punchy: <= 10 words a scene and about ${Math.round((r.maxSeconds - 3) * 2.2)} words in total so the voice fits the length, spoken like a person, and scene 1's line hits the hook in the first 3 words.
 - Last scene before the end card sets up the CTA (why act now).
 - Rotate these formats across the plan: ${formats.join("; ")}.${r.cta ? `\n- End-card CTA: "${r.cta.text}"${r.cta.keyword ? ` (keyword ${r.cta.keyword})` : ""}.` : ""}`;
 }

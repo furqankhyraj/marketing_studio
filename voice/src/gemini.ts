@@ -1,5 +1,5 @@
 // Gemini voice-over (Google AI Studio key): natural, directable narration in Urdu and English. The text is sent
-// with a short delivery note ("warm, slow, heartfelt") so the read fits devotional and emotional reels.
+// with a short delivery note ("warm, heartfelt, brisk reel pace") so the read fits devotional and emotional reels.
 // Returns mono Float32 samples at 24 kHz, the same rate as the offline voices, so the rest of the pipeline is unchanged.
 import { geminiKey } from "./config.ts";
 
@@ -37,8 +37,8 @@ let pausedUntil = 0;
 export const geminiAvailable = () => !!geminiKey() && Date.now() > pausedUntil && !!liveModel();
 
 const DELIVERY: Record<string, string> = {
-  ur: "Read this in natural Pakistani Urdu, warm, slow and heartfelt, like a gentle reminder to a friend, with small pauses between lines:",
-  en: "Read this warmly and slowly, heartfelt and calm, with small pauses between lines:",
+  ur: "Read this in natural Pakistani Urdu, warm and heartfelt, like a reminder to a friend, at a natural brisk pace for a short reel, with only brief pauses between lines:",
+  en: "Read this warmly and heartfelt at a natural brisk pace for a short reel, with only brief pauses between lines:",
 };
 
 export async function geminiSamples(text: string, opts: { voice?: string; lang: "ur" | "en" }): Promise<Float32Array> {
