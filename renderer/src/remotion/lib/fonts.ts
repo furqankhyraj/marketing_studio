@@ -110,9 +110,8 @@ export function loadUrduFonts(lang?: string, scriptText?: string) {
   const naskh = googleFaces(NASKH_CSS)
     .then((faces) => addFaces(faces.map((f) => new FontFace("Noto Naskh Arabic", f.src, { weight: f.weight, display: "block", ...(f.range ? { unicodeRange: f.range } : {}) }))))
     .catch(() => undefined);
-  const lateef = arabic
-    ? Promise.resolve()
-    : googleFaces(LATEEF_CSS)
+  // Lateef for Arabic posts too (owner's rule, Dec 2026: every Arabic-script line in Lateef); Naskh stays as the fallback
+  const lateef = googleFaces(LATEEF_CSS)
         .catch(() => [] as Face[])
         .then((g) => addFaces(lateefFaces(g).map((f) => new FontFace(f.family, f.src, { weight: f.weight, display: "block", unicodeRange: f.unicodeRange, sizeAdjust: f.sizeAdjust } as FontFaceDescriptors))));
   Promise.allSettled([naskh, lateef]).finally(() => {

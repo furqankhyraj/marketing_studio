@@ -59,7 +59,7 @@
 | **Publish** | Instagram, Facebook Pages and LinkedIn profiles on schedule. LinkedIn company pages by hand until LinkedIn approves your app. Pinterest through a publishing agent. |
 | **Reply** | Instagram comment-to-DM automation, thank-you replies, and answers from approved facts. |
 | **Sell** | Product data from Shopify and Etsy, approved offers with tracked links, and Meta ads that start paused. |
-| **Languages** | English, Urdu, Roman Urdu and Arabic. Urdu is set in Lateef, Arabic in Noto Naskh Arabic. |
+| **Languages** | English, Urdu, Roman Urdu and Arabic. Urdu and Arabic are both set in Lateef (Noto Naskh Arabic only as a fallback). |
 
 ## You stay in charge
 
@@ -256,7 +256,7 @@ Not hosted yet, still PC-only: HTML template reels, stock search, a cover re-ren
 
 **Market research & strategy engine.** Pipeline `intake → keywords → discover → profile → social → ads → analyze → strategy`. Discovery via LLM reasoning plus the Etsy API (weighted by real sales) and Play Store. Ads from the Meta Ad Library, Google Ads Transparency Center and TikTok Ad Library, either through Apify actors or through `research_add_findings`, where the agent browses the libraries itself and feeds back what it saw. Analysis: ad counts per platform, active vs inactive, longest-running creatives, hooks / offers / CTAs, posting cadence. Output: positioning, messaging, 30-day plan, ad concepts, SEO keywords, quick wins, KPIs; JSON or Markdown; one-call apply to the Brand Brain; optional weekly refresh.
 
-**Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. The script of each text block is detected automatically. Urdu text uses Lateef (500/700), drawn 1.3× larger than Latin text with line height about 1.45, since Lateef runs small; Arabic stays in Noto Naskh Arabic.
+**Rendering.** Remotion at 1080×1920, 15 visual styles × 9 caption styles, kinetic typography, transitions, brand chrome, CTA cards; image posts 4:5, pins 2:3, carousels, stories. A Persian/Islamic design system with six illustrated card variants (mihrab, toranj, tazhib, kashi, shab, kaghaz). HyperFrames HTML+GSAP reels from six templates or fully custom HTML written by the agent. Kokoro (English) and Piper (Urdu, Arabic) voices run locally; whisper.cpp gives word timings for karaoke captions; eight royalty-free generated tracks (or yours) are ducked under the voice and mastered to -14 LUFS. The script of each text block is detected automatically. Urdu text uses Lateef (500/700), drawn 1.3× larger than Latin text with line height about 1.45, since Lateef runs small; Arabic is set in Lateef too.
 
 **Sound check.** Each rendered reel and story is listened to before it reaches Approvals, and the result shows on the post:
 - **Voice:** whisper.cpp transcribes the finished video and compares it with the script, in English, Urdu or Arabic. Missing, cut-off or garbled words past a set share fail the check.

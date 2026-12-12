@@ -109,9 +109,9 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
   const mood = noorMood(`${brand.name}`);
   const main = scene.headline ?? "";
   const ar = isUrdu(main);
-  // Studio's font rule: Arabic (a dhikr, a verse) in Noto Naskh Arabic, Urdu in Lateef, whatever the post's language
+  // Studio's font rule (owner, Dec 2026): every Arabic-script line, Urdu and Arabic alike, is set in Lateef
   const arabic = ar && scriptLang(main) === "ar";
-  const textFont = arabic ? "'Noto Naskh Arabic', serif" : ar ? FONTS.urdu : FONTS.display;
+  const textFont = ar ? FONTS.urdu : FONTS.display;
   const size = fitText(main, { maxW: L.innerW, maxH: ar ? 640 : 520, max: ar ? 150 : 104, min: 46, charW: ar ? 0.42 : 0.5, lineH: ar ? 1.6 : 1.2 });
   const breathe = 1 + Math.sin(frame / 45) * 0.01;
   const glow = interpolate(frame, [0, 20], [0, 1], { extrapolateRight: "clamp" });
@@ -138,7 +138,7 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
             lineHeight: ar ? 1.6 : 1.2,
             color: ar ? GOLD : IVORY,
             textShadow: `0 0 ${30 * glow}px rgba(232,207,142,${ar ? 0.55 : 0.25}), 0 4px 24px rgba(0,0,0,0.8)`,
-            ...(arabic ? { direction: "rtl", unicodeBidi: "plaintext", letterSpacing: 0 } : ar ? urduStyle(main, 1.6) : {}),
+            ...(ar ? { ...urduStyle(main, 1.6), ...(arabic ? { lineHeight: 1.9 } : {}) } : {}),
           }}
         />
         {scene.subtext ? (
