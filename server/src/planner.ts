@@ -167,12 +167,40 @@ async function mediaPool(brand: Brand, brain: BrandBrain): Promise<MediaPool> {
   return stockPool(brain);
 }
 
-/** Stock search by query (Pexels / Pixabay). Stickers always use this: the brand's own uploads don't match an object. */
+/**
+ * No stock key: photos from Openverse (openly licensed images allowed for commercial use, Wikimedia Commons, Flickr and others), which needs no key.
+ * Images only (stickers, photo designs); videos stay undefined.
+ */
+function openversePool(): MediaPool {
+  const used = new Set<string>();
+  const cache = new Map<string, MediaRef[]>();
+  return {
+    async next(query: string, kind: "image" | "video" = "video") {
+      const q = query.trim().slice(0, 60);
+      if (kind !== "image" || !q) return undefined;
+      try {
+        if (!cache.has(q)) {
+          const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=8&mature=false&license_type=commercial`, { headers: { "User-Agent": "SocialMCPStudio/0.1" }, signal: AbortSignal.timeout(15_000) });
+          const j: any = r.ok ? await r.json() : {};
+          cache.set(q, (j.results ?? []).filter((x: any) => typeof x.url === "string" && /^https:/.test(x.url) && !/\.(svg|gif|tiff?)$/i.test(x.url)).map((x: any) => ({ src: x.url, kind: "image" as const })));
+        }
+        const list = cache.get(q)!;
+        const m = list.find((x) => !used.has(x.src)) ?? list[0];
+        if (m) used.add(m.src);
+        return m;
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+/** Stock search by query (Pexels / Pixabay; Openverse when there is no key). Stickers always use this: the brand's own uploads don't match an object. */
 async function stockPool(brain: BrandBrain): Promise<MediaPool> {
   const s = getSettings();
-  if (!(s.pexelsApiKeySet || s.pixabayApiKeySet)) return { next: async () => undefined };
+  if (!(s.pexelsApiKeySet || s.pixabayApiKeySet)) return openversePool();
   const v = await tryLoad(loadVoice);
-  if (!v) return { next: async () => undefined };
+  if (!v) return openversePool();
   await configureVoice(v);
   const used = new Set<string>();
   const cache = new Map<string, MediaRef[]>();
