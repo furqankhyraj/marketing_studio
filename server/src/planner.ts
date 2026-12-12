@@ -1,5 +1,5 @@
 // Planner: post ideas → full ReelSpec / CarouselSpec / HtmlReelSpec, scheduled into best-time slots.
-import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, MediaRef, StyleMeta, CaptionStyleMeta } from "../../shared/types.ts";
+import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, MediaRef, Sticker, StyleMeta, CaptionStyleMeta } from "../../shared/types.ts";
 import { COPY_RULES, REEL_STRUCTURE } from "./copy.ts";
 import { brainForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { provenHooks } from "./research/outliers.ts";
@@ -27,7 +27,7 @@ export interface Idea {
   hashtags: string[];
   style?: string;
   captionStyle?: string;
-  scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string }[];
+  scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string; stickers?: { query?: string; label?: string }[] }[];
   slides?: { headline: string; body?: string }[];
   cta?: { text: string; keyword?: string };
   image?: ImageIdea["image"]; // type "image" (imagepost.ts)
@@ -89,13 +89,26 @@ function heuristicIdea(type: PostType, brain: BrandBrain, brand: Brand, i: numbe
 }
 
 // ---------- LLM ideas ----------
+/** Explainer stickers: up to 3 objects per scene, each with a stock photo (one without a photo is dropped). */
+async function stickersFor(raw: { query?: string; label?: string }[] | undefined, media: { next(q: string, kind?: "image" | "video"): Promise<MediaRef | undefined> }): Promise<Sticker[]> {
+  const out: Sticker[] = [];
+  for (const r of (Array.isArray(raw) ? raw : []).slice(0, 3)) {
+    const query = String(r?.query ?? "").trim().slice(0, 60);
+    if (!query) continue;
+    const m = await media.next(query, "image");
+    if (m) out.push({ query, ...(r.label ? { label: String(r.label).trim().slice(0, 30) } : {}), media: m });
+  }
+  return out;
+}
+
 const PLAN_SYSTEM = `You are the creative director of an Instagram autopilot. You write scroll-stopping short-form content.
 Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "hook": string (<= 10 words),
  "caption": string (search-first: line 1 = the hook and contains the main keyword people would type into Instagram search; then 1-3 short value lines with natural keywords; last line = one clear CTA; no hashtags),
  "hashtags": string[] (3-5, no #, MAX 5 = Instagram's limit; specific niche keywords, no generic tags like love/instagood/reels),
  "style": one of the given style ids, "captionStyle": one of the given caption style ids,
  "scenes": [ {"headline": string (<= 7 words, big on-screen text), "subtext"?: string, "bullets"?: string[],
-              "voiceoverText": string (a short spoken line, <= 12 words; "" on a scene the pictures and music carry), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll of the thing being shown)} ],
+              "voiceoverText": string (a short spoken line, <= 12 words; "" on a scene the pictures and music carry), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll of the thing being shown),
+              "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (style "vox" only: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)} } ] }
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
@@ -229,7 +242,9 @@ async function ideaToSpec(
       ...(s.captionText ? { captionText: s.captionText } : {}),
       ...(m && !(style === fit?.style && fit?.backdrop) ? { media: m } : {}),
       ...(style === fit?.style && fit?.backdrop ? { backdrop: fit.backdrop } : {}),
+      ...(style === "vox" ? { stickers: await stickersFor(s.stickers, media) } : {}),
     });
+    if (style === "vox" && !scenes[scenes.length - 1].stickers?.length) delete scenes[scenes.length - 1].stickers;
   }
   const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain));
   const opener = idea.type === "reel" ? reelOpener(recipe, idx, idea.hook || scenes[0]?.headline || "", brand.name) : undefined;

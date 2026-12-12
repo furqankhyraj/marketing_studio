@@ -118,6 +118,13 @@ export interface MediaRef {
   frame?: "phone";              // show the whole image inside a phone frame (app screenshots) instead of cropping it to fill
 }
 
+/** A paper cut-out object on an Explainer scene (a photo of the thing, white border, tape). */
+export interface Sticker {
+  query: string;                // what it shows, e.g. "kaaba", "old map of makkah" (stock search)
+  label?: string;               // a short handwritten tag beside it, e.g. "13 Rajab"
+  media?: MediaRef;             // the image found for it (an uploaded image can be set by hand)
+}
+
 export interface Scene {
   id: string;
   durationSec: number;          // 1.5 – 8 typical
@@ -127,6 +134,7 @@ export interface Scene {
   media?: MediaRef;
   voiceoverText?: string;       // narration line for this scene (also used for captions)
   captionText?: string;         // optional on-screen caption text when it differs from voiceoverText (e.g. Roman Urdu transliteration of Urdu-script narration)
+  stickers?: Sticker[];         // Explainer (vox) style: 1-3 objects shown as paper cut-out stickers that pop in
   counter?: string;             // repetition counter shown under the text, e.g. "6 / 10" (dhikr "say it with me" reels)
   backdrop?: "storm-calm";      // animated backdrop that tells the meaning (noor): a boat on a stormy sea that calms scene by scene
 }

@@ -164,6 +164,8 @@ async function prepareReel(spec: ReelSpec): Promise<ReelSpec> {
     spec.voiceover?.src ? probe(spec.voiceover.src, "audio") : Promise.resolve(false),
     Promise.all(scenes.map((s) => checkMedia(s.media))),
   ]);
+  // Explainer stickers: keep the ones whose picture loads
+  const stickers = await Promise.all(scenes.map(async (s) => (s.stickers?.length ? (await Promise.all(s.stickers.slice(0, 3).map(async (k) => ({ ...k, media: await checkMedia(k.media) })))).filter((k) => k.media) : undefined)));
   const openerMedia = spec.opener?.media ? await checkMedia(spec.opener.media) : undefined;
   const scriptFonts = await prepareScriptFonts(brand.scriptFonts);
   return {
@@ -173,7 +175,7 @@ async function prepareReel(spec: ReelSpec): Promise<ReelSpec> {
     height: Math.round(clampNum(spec.height, 1920, 240, 3840)),
     fps: Math.round(clampNum(spec.fps, 30, 1, 60)),
     brand: { ...brand, logoUrl: logoOk ? brand.logoUrl : undefined, scriptFonts },
-    scenes: scenes.map((s, i) => ({ ...s, media: medias[i] })),
+    scenes: scenes.map((s, i) => ({ ...s, media: medias[i], stickers: stickers[i]?.length ? stickers[i] : undefined })),
     music: musicOk && spec.music ? spec.music : undefined,
     voiceover: voiceOk && spec.voiceover ? spec.voiceover : undefined,
     captions: Array.isArray(spec.captions) ? spec.captions : undefined,
