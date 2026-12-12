@@ -8,7 +8,7 @@ import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { NeedBrand, PostPreview } from "../components/media";
 import { ReelRecipeCard } from "../components/ReelRecipeCard";
-import { Button, Card, Field, Input, PageHeader, StatusBadge, Toggle } from "../components/ui";
+import { Button, Card, Field, Input, PageHeader, Textarea, StatusBadge, Toggle } from "../components/ui";
 
 function Counter({ icon, label, hint, value, onChange }: { icon: React.ReactNode; label: string; hint: string; value: number; onChange: (n: number) => void }) {
   return (
@@ -35,6 +35,7 @@ function PlanInner({ brandId }: { brandId: string }) {
   const [stories, setStories] = useState(0);
   const [images, setImages] = useState(0);
   const [start, setStart] = useState("");
+  const [topic, setTopic] = useState("");
   const [render, setRender] = useState(true);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Post[] | null>(null);
@@ -43,7 +44,7 @@ function PlanInner({ brandId }: { brandId: string }) {
   const go = async () => {
     setLoading(true);
     try {
-      const posts = await api.plan(brandId, { reels, carousels, stories, images, startDate: start ? fromLocalInput(`${start}T00:00`) : undefined, render });
+      const posts = await api.plan(brandId, { reels, carousels, stories, images, startDate: start ? fromLocalInput(`${start}T00:00`) : undefined, render, topic: topic.trim() || undefined });
       setResult(posts);
       toast("success", `Planned ${posts.length} post${posts.length === 1 ? "" : "s"}`, render ? "Rendering has started." : undefined);
     } catch (e) { fail(e, "Couldn't plan your week"); } finally { setLoading(false); }
@@ -61,6 +62,9 @@ function PlanInner({ brandId }: { brandId: string }) {
           {brand ? <ReelRecipeCard brand={brand} /> : null}
         </div>
         <Card className="space-y-4 p-5">
+          <Field label="Topic" hint="Optional: every post is about this, e.g. a dhikr and what it's for. The reel type is picked from it.">
+            <Textarea rows={2} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Hasbunallahu wa ni'mal wakeel for worried hearts" />
+          </Field>
           <Field label="Start date" hint="Leave empty to start today">
             <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
           </Field>

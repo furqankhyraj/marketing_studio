@@ -447,7 +447,7 @@ app.get("/api/brands/:id/audits", (req, res) => res.json(db.listAudits(brandOr40
 app.post("/api/brands/:id/plan", async (req, res) => {
   const b = brandOr404(p(req, "id"));
   const body = req.body ?? {};
-  res.json(await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render }));
+  res.json(await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(typeof body.topic === "string" && body.topic.trim() ? { pillar: body.topic.trim().slice(0, 300) } : {}) }));
 });
 app.post("/api/brands/:id/html-reel-from-template", async (req, res) => {
   const b = brandOr404(p(req, "id"));
