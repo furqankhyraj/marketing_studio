@@ -102,6 +102,28 @@ export const NoorBackground: React.FC<{ mood: Mood; W: number; H: number; seed: 
 /** Which atmosphere a scene gets: all scenes of a reel share one (rotating per reel by brand name + first headline). */
 export const noorMood = (seed: string): Mood => MOODS[Math.floor(random(seed) * MOODS.length)];
 
+/** A thin golden mihrab arch around the hook card (the "title card" of Persian/Urdu ayat reels). */
+const ArchFrame: React.FC<{ W: number; H: number }> = ({ W, H }) => {
+  const frame = useCurrentFrame();
+  const draw = interpolate(frame, [0, 28], [0, 1], { extrapolateRight: "clamp" });
+  const x0 = W * 0.1, x1 = W * 0.9, top = H * 0.2, bottom = H * 0.8, mid = W / 2, shoulder = top + (x1 - x0) * 0.42;
+  const d = `M ${x0} ${bottom} L ${x0} ${shoulder} Q ${x0} ${top + 40} ${mid} ${top} Q ${x1} ${top + 40} ${x1} ${shoulder} L ${x1} ${bottom}`;
+  const len = 2 * (bottom - shoulder) + 2 * Math.hypot(mid - x0, shoulder - top) * 1.1;
+  return (
+    <AbsoluteFill style={{ pointerEvents: "none" }}>
+      <svg width={W} height={H}>
+        <defs>
+          <linearGradient id="arch" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={GOLD} stopOpacity="0.95" />
+            <stop offset="1" stopColor={GOLD} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={d} fill="none" stroke="url(#arch)" strokeWidth={3} strokeDasharray={len} strokeDashoffset={len * (1 - draw)} style={{ filter: "drop-shadow(0 0 10px rgba(232,207,142,0.6))" }} />
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
 const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) => {
   const frame = useCurrentFrame();
   const { width: W, height: H } = useVideoConfig();
@@ -112,7 +134,7 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
   // Studio's font rule (owner, Dec 2026): every Arabic-script line, Urdu and Arabic alike, is set in Lateef
   const arabic = ar && scriptLang(main) === "ar";
   const textFont = ar ? FONTS.urdu : FONTS.display;
-  const size = fitText(main, { maxW: L.innerW, maxH: ar ? 640 : 520, max: ar ? 150 : 104, min: 46, charW: ar ? 0.42 : 0.5, lineH: ar ? 1.6 : 1.2 });
+  const size = fitText(main, { maxW: L.innerW, maxH: ar ? 640 : 520, max: arabic ? 150 : ar ? 116 : 104, min: 46, charW: ar ? 0.42 : 0.5, lineH: ar ? 1.6 : 1.2 });
   const breathe = 1 + Math.sin(frame / 45) * 0.01;
   const glow = interpolate(frame, [0, 20], [0, 1], { extrapolateRight: "clamp" });
   return (
@@ -126,6 +148,7 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
       ) : (
         <NoorBackground mood={mood} W={W} H={H} seed={`${brand.name}${index}`} />
       )}
+      {index === 0 && total > 1 ? <ArchFrame W={W} H={H} /> : null}
       <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: `${L.safeTop}px ${L.side}px ${L.isReel ? L.safeBottom - 200 : 120}px`, transform: `scale(${breathe})` }}>
         <WordReveal
           text={main}
@@ -144,9 +167,14 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
         />
         {scene.subtext ? (
           <FadeUp delay={14}>
-            <div style={{ marginTop: 34, fontFamily: isUrdu(scene.subtext) ? FONTS.urdu : FONTS.sans, fontSize: isUrdu(scene.subtext) ? 52 : 38, lineHeight: 1.45, color: rgba(IVORY, 0.85), textAlign: "center", textShadow: "0 2px 16px rgba(0,0,0,0.9)", textWrap: "balance", ...urduStyle(scene.subtext, 1.7) }}>
-              {/* keep a citation ("— آلِ عمران ۳:۱۷۳") on one line */}
-              {scene.subtext.replace(/(—|-)\s*([^—-]{1,24})$/u, (_m, d, c) => `${d}\u00a0${c.trim().replace(/\s+/g, "\u00a0")}`)}
+            <div style={{ marginTop: index === 0 ? 28 : 34, fontFamily: isUrdu(scene.subtext) ? FONTS.urdu : FONTS.sans, fontSize: isUrdu(scene.subtext) ? (index === 0 ? 44 : 52) : 38, lineHeight: 1.45, color: rgba(IVORY, 0.85), textAlign: "center", textShadow: "0 2px 16px rgba(0,0,0,0.9)", textWrap: "balance", ...urduStyle(scene.subtext, 1.7) }}>
+              {index === 0 ? <div style={{ width: 220, height: 2, margin: "0 auto 22px", background: `linear-gradient(90deg, transparent, ${GOLD}, transparent)` }} /> : null}
+              {/* a line break splits the subtext; the last line is the key line, in gold. A citation ("— آلِ عمران ۳:۱۷۳") stays on one line */}
+              {scene.subtext.split("\n").map((ln, k, all) => (
+                <div key={k} style={k > 0 && k === all.length - 1 ? { color: GOLD, marginTop: 10 } : undefined}>
+                  {ln.replace(/(—|-)\s*([^—-]{1,24})$/u, (_m, d, c) => `${d}\u00a0${c.trim().replace(/\s+/g, "\u00a0")}`)}
+                </div>
+              ))}
             </div>
           </FadeUp>
         ) : null}

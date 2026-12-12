@@ -4,7 +4,7 @@ import type { BrandBrain, ReelOpener, StyleMeta } from "../../shared/types.ts";
 import type { ReelRecipe } from "../../shared/reel-recipe.ts";
 
 /** Styles made for devotional / cultural content: only for brands whose brain is about that. */
-const DEVOTIONAL_STYLES = new Set(["persian", "noor"]);
+const DEVOTIONAL_STYLES = new Set(["persian", "noor", "pukaar"]);
 const DEVOTIONAL = /\b(islam\w*|muslim|quran|qur'an|dhikr|tasbih|hadith|imam|shia|sunni|persian|iran\w*|mosque|ramadan|muharram|dua|naat|devotional|faith)\b/i;
 /** Styles with the most motion, preferred when nothing in the brand points elsewhere. */
 const HIGH_ENERGY = ["bold", "velocity", "pulse", "product-drop", "neon", "zine", "cinematic", "clarity"];

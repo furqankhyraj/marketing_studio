@@ -22,6 +22,13 @@ export const STYLE_LIST: StyleMeta[] = [
     supports: ["reel", "story"],
   },
   {
+    id: "pukaar",
+    name: "Pukaar",
+    description: "An emotional call: black-and-white night footage of one person, a raw voice, and only a few words at a time in glowing blue captions in the lower third. Fast cuts and repetition carry the feeling.",
+    tags: ["islamic", "devotional", "emotional", "urdu", "night", "dramatic", "black-and-white"],
+    supports: ["reel", "story"],
+  },
+  {
     id: "persian",
     name: "Persian Tile",
     description: "Persian / Iranian art: girih star tiles, a mihrab arch window, gold carpet borders with turquoise corner medallions and a turning shamseh. Rich, cultural, devotional.",
