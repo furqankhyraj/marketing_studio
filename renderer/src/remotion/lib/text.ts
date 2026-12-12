@@ -76,7 +76,7 @@ export function fitText(
 }
 
 export function splitWords(text: string | undefined): string[] {
-  return (text ?? "").split(/\s+/).filter(Boolean);
+  return (text ?? "").split(/[^\S\u00a0]+/).filter(Boolean);
 }
 
 /** Turn subtext into list items when a scene has no bullets. */

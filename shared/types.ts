@@ -113,6 +113,7 @@ export interface Scene {
   voiceoverText?: string;       // narration line for this scene (also used for captions)
   captionText?: string;         // optional on-screen caption text when it differs from voiceoverText (e.g. Roman Urdu transliteration of Urdu-script narration)
   counter?: string;             // repetition counter shown under the text, e.g. "6 / 10" (dhikr "say it with me" reels)
+  backdrop?: "storm-calm";      // animated backdrop that tells the meaning (noor): a boat on a stormy sea that calms scene by scene
 }
 
 export interface BrandStyleRef {

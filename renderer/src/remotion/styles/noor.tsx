@@ -64,6 +64,65 @@ const Motes: React.FC<{ W: number; H: number; seed: string }> = ({ W, H, seed })
   );
 };
 
+/** Storm to calm (Hasbunallah): a small boat on a rough night sea. `calm` runs 0 → 1 across the reel: the waves settle,
+ * the rain stops, the clouds part and the moon comes out. Drawn, no faces. */
+export const StormToCalm: React.FC<{ W: number; H: number; calm: number; seed: string }> = ({ W, H, calm, seed }) => {
+  const frame = useCurrentFrame();
+  const c = Math.max(0, Math.min(1, calm));
+  const horizon = H * 0.64;
+  const amp = 70 * (1 - c) ** 1.3 + 5;
+  const wave = (x: number, layer: number) =>
+    horizon + layer * 70 + Math.sin(x / (170 + layer * 40) + frame / (9 + layer * 3) + layer) * amp * (1 - layer * 0.18) + Math.sin(x / 63 + frame / 6) * amp * 0.25;
+  const path = (layer: number) => {
+    let d = `M 0 ${H} L 0 ${wave(0, layer)}`;
+    for (let x = 0; x <= W; x += 24) d += ` L ${x} ${wave(x, layer)}`;
+    return d + ` L ${W} ${H} Z`;
+  };
+  const bx = W * 0.4;
+  const by = wave(bx, 0);
+  const tiltDeg = (Math.atan2(wave(bx + 30, 0) - wave(bx - 30, 0), 60) * 180) / Math.PI;
+  const flash = c < 0.35 ? Math.max(0, Math.sin(frame / 23) - 0.97) * 18 * (1 - c / 0.35) : 0;
+  const sky = `linear-gradient(${mix("#2A2F3A", "#050B1E", c)} 0%, ${mix("#3A4150", "#0C1C3D", c)} 60%, ${mix("#1C2230", "#12274D", c)} 100%)`;
+  return (
+    <AbsoluteFill style={{ background: sky, overflow: "hidden" }}>
+      {c > 0.5 ? <div style={{ opacity: (c - 0.5) * 2 }}><Stars W={W} H={H} seed={seed} maxY={0.5} /></div> : null}
+      <div style={{ position: "absolute", left: W * 0.62, top: H * 0.15, width: 130, height: 130, borderRadius: 130, background: "#F6EFD8", opacity: 0.15 + c * 0.85, boxShadow: `0 0 ${60 + c * 60}px ${20 + c * 20}px rgba(246,239,216,${0.1 + c * 0.3})` }} />
+      {Array.from({ length: 7 }, (_, i) => {
+        const spread = (i % 2 ? 1 : -1) * c * W * (0.5 + random(`${seed}c${i}`) * 0.4);
+        const cw = W * (0.6 + random(`${seed}w${i}`) * 0.5);
+        return <div key={i} style={{ position: "absolute", left: W * (random(`${seed}cx${i}`) * 0.8 - 0.3) + spread + Math.sin(frame / 80 + i) * 20, top: H * (0.04 + random(`${seed}cy${i}`) * 0.22), width: cw, height: cw * 0.35, borderRadius: "50%", background: mix("#1B1F28", "#0A1226", c), opacity: 0.9 * (1 - c), filter: "blur(30px)" }} />;
+      })}
+      {c < 0.85 ? <div style={{ opacity: 1 - c / 0.85 }}><Rain W={W} H={H} seed={seed} n={Math.round(110 * (1 - c))} /></div> : null}
+      <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+        <path d={path(2)} fill={mix("#20262F", "#0E1D3A", c)} />
+        <path d={path(1)} fill={mix("#181D25", "#0B1730", c)} />
+        <g transform={`translate(${bx} ${by - 18}) rotate(${tiltDeg})`}>
+          <path d="M -70 0 L 70 0 L 48 26 L -50 26 Z" fill="#06080C" />
+          <line x1={0} y1={0} x2={0} y2={-120} stroke="#06080C" strokeWidth={5} />
+          <path d={`M 4 -112 Q ${40 + (1 - c) * 18} -60 4 -8 Z`} fill="#0A0D12" />
+          <circle cx={-6} cy={-6} r={6} fill="#FFC870" opacity={0.6 + c * 0.4} />
+        </g>
+        <path d={path(0)} fill={mix("#11151C", "#07101F", c)} />
+        {c > 0.6
+          ? Array.from({ length: 12 }, (_, i) => {
+              const y = horizon + 30 + i * 34;
+              const half = 30 + i * 9 + Math.sin(frame / 12 + i) * 8;
+              return <rect key={i} x={W * 0.62 + 65 - half + Math.sin(frame / 20 + i * 2) * 10} y={y} width={half * 2} height={3} rx={2} fill="#F6EFD8" opacity={(c - 0.6) * 2.5 * (0.5 - i * 0.035)} />;
+            })
+          : null}
+      </svg>
+      <AbsoluteFill style={{ background: "#DDE6FF", opacity: flash }} />
+    </AbsoluteFill>
+  );
+};
+
+/** Blend two hex colours. */
+const mix = (a: string, b: string, t: number) => {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(",")})`;
+};
+
 export const NoorBackground: React.FC<{ mood: Mood; W: number; H: number; seed: string }> = ({ mood, W, H, seed }) => {
   const frame = useCurrentFrame();
   if (mood === "lamp") {
@@ -129,7 +188,7 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
   const { width: W, height: H } = useVideoConfig();
   const L = useLayout();
   const mood = noorMood(`${brand.name}`);
-  const main = scene.headline ?? "";
+  const main = (scene.headline ?? "").replace(/\s+(\S+)\s*$/u, (m, w) => (/\s/.test((scene.headline ?? "").trim().replace(/\s+\S+$/u, "")) ? `\u00a0${w}` : m));
   const ar = isUrdu(main);
   // Studio's font rule (owner, Dec 2026): every Arabic-script line, Urdu and Arabic alike, is set in Lateef
   const arabic = ar && scriptLang(main) === "ar";
@@ -145,6 +204,8 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
           <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 50%, rgba(5,7,15,0.35) 0%, rgba(5,7,15,0.8) 80%)" }} />
           {mood === "rain" ? <Rain W={W} H={H} seed={`m${index}`} n={60} /> : null}
         </>
+      ) : scene.backdrop === "storm-calm" ? (
+        <StormToCalm W={W} H={H} seed={brand.name} calm={(index + interpolate(frame, [0, dur], [0, 1], { extrapolateRight: "clamp" })) / Math.max(1, total - 1)} />
       ) : (
         <NoorBackground mood={mood} W={W} H={H} seed={`${brand.name}${index}`} />
       )}
