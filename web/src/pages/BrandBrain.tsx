@@ -120,6 +120,7 @@ function BrainEditor({ brandId }: { brandId: string }) {
   const [stock, setStock] = useState(false);
   const [snapshot, setSnapshot] = useState("");
   const [posting, setPosting] = useState<string | null>(null); // "Post as-is": every hook must stay above the early returns below
+  const [busyFile, setBusyFile] = useState<string>(); // logo / font upload in progress
 
   useEffect(() => {
     if (params.get("ig") === "connected") {
@@ -148,7 +149,6 @@ function BrainEditor({ brandId }: { brandId: string }) {
 
   const running = brand.analysisStatus === "running";
   const setB = <K extends keyof BrandBrain>(k: K, v: BrandBrain[K]) => setBrain({ ...brain, [k]: v });
-  const [busyFile, setBusyFile] = useState<string>();
   const uploadLogo = async (file: File) => {
     setBusyFile("logo");
     try {
