@@ -11,6 +11,11 @@ const HIGH_ENERGY = ["bold", "velocity", "pulse", "product-drop", "neon", "zine"
 
 const brainText = (b: BrandBrain) => [b.niche, b.summary, b.voice, ...(b.products ?? []), ...(b.keywords ?? [])].join(" ").toLowerCase();
 
+/** True for Islamic / devotional brands (from the brand name and its brain). */
+export function isDevotional(brand: { name?: string }, brain: BrandBrain): boolean {
+  return DEVOTIONAL.test(`${brand.name ?? ""} ${brainText(brain)}`);
+}
+
 /**
  * The style for reel number idx: the owner's allowed styles if set, otherwise styles whose tags match the brand
  * (devotional styles only for devotional brands), rotating so a week of reels doesn't look the same.
@@ -44,7 +49,7 @@ export function pickStyle(styles: StyleMeta[], kind: "reel" | "story" | "carouse
 export function contentStyle(text: string, brain: BrandBrain): { style: string; backdrop?: "storm-calm" } | undefined {
   const t = text.toLowerCase();
   const devotional = DEVOTIONAL.test(brainText(brain)) || DEVOTIONAL.test(t);
-  if (/(meaning|means|matlab|مطلب|معنی|explained|word by word|لفظ بہ لفظ|fazilat|fazeelat|فضیلت|reference|حوالہ|where (does|did) .* come from|کہاں سے)/i.test(t)) return { style: "vox" };
+  if (/(meaning|means|matlab|مطلب|معنی|explained|word by word|لفظ بہ لفظ|fazilat|fazeelat|فضیلت|reference|حوالہ|story|history|birth|waqia|waqeya|ولادت|واقعہ|تاریخ|قصہ|where (does|did) .* come from|کہاں سے)/i.test(t)) return { style: "vox" };
   if (!devotional) return undefined;
   if (/(hasbun|حسبنا|حَسْبُنَا|tawakkul|توکل|وکیل|wakeel|worr|پریشان|anxiety|storm)/i.test(t)) return { style: "noor", backdrop: "storm-calm" };
   if (/(یا رب|یا اللہ|ya rabb|ya allah|پکار|pukaar|calling|cry|imam (e )?zaman|صاحب الزمان|mahdi|مہدی|آقا جان)/i.test(t)) return { style: "pukaar" };

@@ -14,3 +14,8 @@ test("content picks the reel type", () => {
   assert.equal(contentStyle("Ya Allah help", bakery), undefined);
   assert.equal(contentStyle("What sourdough starter actually means", bakery)?.style, "vox");
 });
+
+test("stories and history topics get the explainer", () => {
+  assert.equal(contentStyle("Write about: the birth of Imam Ali (AS) in the Kaaba", { niche: "Shia dhikr app" } as any)?.style, "vox");
+  assert.equal(contentStyle("امام علیؑ کی ولادت کا واقعہ", {} as any)?.style, "vox");
+});

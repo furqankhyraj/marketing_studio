@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AudioCheck } from "./AudioCheck";
-import { ArrowDown, ArrowUp, Braces, Check, ExternalLink, Images, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Braces, Check, ExternalLink, Images, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, request, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
 import type { Asset, CarouselSlide, CarouselSpec, ClipReelSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
@@ -299,6 +299,24 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 ))}
               </div>
               <p className="mt-2 text-xs text-zinc-500">Happy with the look? Press Re-render for the full reel with voice and music.</p>
+            </Card>
+          ) : null}
+          {current.research ? (
+            <Card className="p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-300"><BookOpen className="size-3.5" />Research</div>
+              {!current.research.searched && <p className="mb-2 text-xs text-amber-600">No web search was available: check every fact before approving.</p>}
+              <ol className="list-decimal space-y-1.5 pl-4 text-xs">
+                {current.research.facts.map((f, i) => (
+                  <li key={i}>
+                    {f.text}
+                    <div className="text-zinc-500">
+                      {f.sources.join("; ")}{f.in ? ` · ${f.in === "both" ? "Shia and Sunni" : f.in === "shia" ? "Shia" : "Sunni"}` : ""}
+                      {f.urls.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer" className="ml-1 inline-flex align-middle text-violet-600"><ExternalLink className="size-3" /></a>)}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              {current.research.caution && <p className="mt-2 text-xs text-amber-600">Check: {current.research.caution}</p>}
             </Card>
           ) : null}
           {voiceover && (

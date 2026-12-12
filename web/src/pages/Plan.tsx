@@ -44,6 +44,7 @@ function PlanInner({ brandId }: { brandId: string }) {
   const shown = lib.filter((it) => !libQ.trim() || [it.title, it.titleUr, it.translation, ...it.tags].join(" ").toLowerCase().includes(libQ.trim().toLowerCase()));
   const picked = lib.find((it) => it.id === itemId);
   const [render, setRender] = useState(true);
+  const [research, setResearch] = useState(true);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Post[] | null>(null);
   const total = reels + carousels + stories + images;
@@ -51,7 +52,7 @@ function PlanInner({ brandId }: { brandId: string }) {
   const go = async () => {
     setLoading(true);
     try {
-      const posts = await api.plan(brandId, { reels, carousels, stories, images, startDate: start ? fromLocalInput(`${start}T00:00`) : undefined, render, topic: topic.trim() || undefined, libraryItemId: itemId || undefined });
+      const posts = await api.plan(brandId, { reels, carousels, stories, images, startDate: start ? fromLocalInput(`${start}T00:00`) : undefined, render, topic: topic.trim() || undefined, libraryItemId: itemId || undefined, research });
       setResult(posts);
       toast("success", `Planned ${posts.length} post${posts.length === 1 ? "" : "s"}`, render ? "Rendering has started." : undefined);
     } catch (e) { fail(e, "Couldn't plan your week"); } finally { setLoading(false); }
@@ -89,6 +90,15 @@ function PlanInner({ brandId }: { brandId: string }) {
           <Field label="Topic" hint="Optional: every post is about this, e.g. a dhikr and what it's for. The reel type is picked from it.">
             <Textarea rows={2} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Hasbunallahu wa ni'mal wakeel for worried hearts" />
           </Field>
+          {topic.trim() && !itemId ? (
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium">Research the topic first</div>
+                <div className="text-xs text-zinc-500">Searches the web and writes only from facts with a source. The sources go on the caption.</div>
+              </div>
+              <Toggle checked={research} onChange={setResearch} label="Research the topic first" />
+            </div>
+          ) : null}
           <Field label="Start date" hint="Leave empty to start today">
             <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
           </Field>

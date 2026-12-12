@@ -146,7 +146,7 @@ export const api = {
 
   runAudit: (brandId: string) => request<Audit>("POST", `/api/brands/${brandId}/audit`),
   audits: (brandId: string) => request<Audit[]>("GET", `/api/brands/${brandId}/audits`),
-  plan: (brandId: string, b: { reels?: number; carousels?: number; stories?: number; images?: number; startDate?: string; render?: boolean; topic?: string; libraryItemId?: string }) =>
+  plan: (brandId: string, b: { reels?: number; carousels?: number; stories?: number; images?: number; startDate?: string; render?: boolean; topic?: string; libraryItemId?: string; research?: boolean }) =>
     request<Post[]>("POST", `/api/brands/${brandId}/plan`, b),
 
   posts: (f: { brandId?: string; status?: PostStatus; type?: PostType } = {}) => request<Post[]>("GET", `/api/posts${q(f)}`),

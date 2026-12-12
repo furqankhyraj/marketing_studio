@@ -150,3 +150,41 @@ export async function askJson<T = any>(system: string, user: string, maxTokens =
     .trim();
   return extractJson(text) as T;
 }
+
+/**
+ * Like askJson, but Claude may search the web first (server-side web search tool) and the answer is built from what
+ * it found. Used for research before writing (research.ts). Returns the JSON and the URLs the search returned.
+ * Without an API key (subscription mode) there is no web search: it answers from the model alone (searched: false).
+ */
+export async function researchJson<T = any>(system: string, user: string, maxSearches = 6): Promise<{ data: T; urls: { title: string; url: string }[]; searched: boolean }> {
+  if (llmMode() !== "api") return { data: await askJson<T>(system, user), urls: [], searched: false };
+  const c = getClient();
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: user }];
+  const urls = new Map<string, string>();
+  let text = "";
+  for (let turn = 0; turn < 4; turn++) {
+    let res: Anthropic.Message;
+    try {
+      res = await c.messages.create({
+        model: getSettings().anthropicModel,
+        max_tokens: 16000,
+        system: system + "\n\nWhen you have finished searching, reply with a single valid JSON value only. No prose, no markdown fences.",
+        tools: [{ type: "web_search_20260318", name: "web_search", max_uses: maxSearches }],
+        messages,
+      });
+    } catch (e: any) {
+      const said = String(e?.message ?? e);
+      if (e?.status === 429 || isLimitMessage(said)) noteClaudeLimited(said, "call", "api", e?.headers ? resetFromHeaders(e.headers) : undefined);
+      throw e;
+    }
+    noteClaudeOk("call", "api");
+    if (res.stop_reason === "refusal") throw new Error("The AI writer declined to research this topic");
+    for (const b of res.content) {
+      if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (r.type === "web_search_result") urls.set(r.url, r.title);
+    }
+    text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+    if (res.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: res.content }); // a long search turn: let it continue where it paused
+  }
+  return { data: extractJson(text) as T, urls: [...urls].map(([url, title]) => ({ url, title })), searched: true };
+}

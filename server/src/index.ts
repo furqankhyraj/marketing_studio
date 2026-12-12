@@ -27,6 +27,7 @@ import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps 
 import * as db from "./db.ts";
 import { createRebrandPost, translateLines } from "./rebrand.ts";
 import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
+import { referenceLines, researchBrief, researchTopic } from "./research.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
 import { runAudit } from "./audit.ts";
 import { planPosts } from "./planner.ts";
@@ -458,10 +459,16 @@ app.post("/api/brands/:id/plan", async (req, res) => {
   const item = body.libraryItemId ? (await libraryItems(b)).find((x) => x.id === String(body.libraryItemId)) : undefined;
   if (body.libraryItemId && !item) throw bad("That library item wasn't found (was it unpublished?)");
   const topic = typeof body.topic === "string" ? body.topic.trim().slice(0, 300) : "";
-  const pillar = [item ? libraryBrief(item) : "", topic].filter(Boolean).join("\n");
+  // a storyline with no library item: research it on the web first (on unless research:false) and write from the sourced facts
+  const research = topic && !item && body.research !== false ? await researchTopic(topic, b, b.brain ?? heuristicBrain(b)) : undefined;
+  const pillar = [item ? libraryBrief(item) : "", research ? researchBrief(research) : topic].filter(Boolean).join("\n");
   const posts = await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(pillar ? { pillar } : {}) });
-  const ref = item ? referenceLine(item) : undefined;
-  res.json(ref ? posts.map((x) => (x.caption.includes(ref) ? x : db.updatePost(x.id, (y) => void (y.caption = `${y.caption.trim()}\n\n${ref}`)) ?? x)) : posts);
+  const ref = item ? referenceLine(item) : research ? referenceLines(research) : undefined;
+  if (!ref && !research) return res.json(posts);
+  res.json(posts.map((x) => db.updatePost(x.id, (y) => {
+    if (ref && !y.caption.includes(ref)) y.caption = `${y.caption.trim()}\n\n${ref}`;
+    if (research) y.research = research;
+  }) ?? x));
 });
 // Translate & rebrand an uploaded video (rebrand.ts): a draft clip post over the whole video
 app.post("/api/brands/:id/rebrand", async (req, res) => {
