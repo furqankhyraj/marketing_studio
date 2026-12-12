@@ -138,13 +138,15 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
             lineHeight: ar ? 1.6 : 1.2,
             color: ar ? GOLD : IVORY,
             textShadow: `0 0 ${30 * glow}px rgba(232,207,142,${ar ? 0.55 : 0.25}), 0 4px 24px rgba(0,0,0,0.8)`,
-            ...(ar ? { ...urduStyle(main, 1.6), ...(arabic ? { lineHeight: 1.9 } : {}) } : {}),
+            ...(ar ? { ...urduStyle(main, 1.6), ...(arabic ? { lineHeight: 1.7 } : {}) } : {}),
+            textWrap: "balance",
           }}
         />
         {scene.subtext ? (
           <FadeUp delay={14}>
-            <div style={{ marginTop: 34, fontFamily: isUrdu(scene.subtext) ? FONTS.urdu : FONTS.sans, fontSize: isUrdu(scene.subtext) ? 52 : 38, lineHeight: 1.45, color: rgba(IVORY, 0.85), textAlign: "center", textShadow: "0 2px 16px rgba(0,0,0,0.9)", ...urduStyle(scene.subtext, 1.7) }}>
-              {scene.subtext}
+            <div style={{ marginTop: 34, fontFamily: isUrdu(scene.subtext) ? FONTS.urdu : FONTS.sans, fontSize: isUrdu(scene.subtext) ? 52 : 38, lineHeight: 1.45, color: rgba(IVORY, 0.85), textAlign: "center", textShadow: "0 2px 16px rgba(0,0,0,0.9)", textWrap: "balance", ...urduStyle(scene.subtext, 1.7) }}>
+              {/* keep a citation ("— آلِ عمران ۳:۱۷۳") on one line */}
+              {scene.subtext.replace(/(—|-)\s*([^—-]{1,24})$/u, (_m, d, c) => `${d}\u00a0${c.trim().replace(/\s+/g, "\u00a0")}`)}
             </div>
           </FadeUp>
         ) : null}
