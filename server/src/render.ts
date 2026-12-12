@@ -353,11 +353,14 @@ export function finishPreview(id: string, urls: string[]) {
   });
 }
 
+/** A new render writes the same file name: a fresh ?v= so browsers (files are cached for an hour) show the new video. */
+const fresh = (u: string | undefined, v: number) => (u && /^https?:\/\//.test(u) ? `${u.split("?")[0]}?v=${v}` : u);
 function finish(id: string, mediaUrls: string[], thumb?: string) {
+  const v = Date.now();
   updatePost(id, (x) => {
     delete x.previewOnly;
-    x.mediaUrls = mediaUrls;
-    x.thumbnailUrl = thumb;
+    x.mediaUrls = mediaUrls.map((u) => fresh(u, v)!);
+    x.thumbnailUrl = fresh(thumb, v);
     x.renderProgress = 1;
     x.error = undefined;
     // a reel that fails the audio check goes back with the reason, even if it was approved while rendering
