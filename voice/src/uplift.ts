@@ -12,6 +12,11 @@ export const UPLIFT_VOICES = [
   { id: "uplift:v_30s70t3a", name: "News (Uplift)", gender: "unspecified", accent: "Urdu (Pakistan)" },
   { id: "uplift:v_yypgzenx", name: "Dada Jee: older, warm (Uplift)", gender: "male", accent: "Urdu (Pakistan)" },
   { id: "uplift:v_kwmp7zxt", name: "Gen Z (Uplift)", gender: "unspecified", accent: "Urdu (Pakistan)" },
+  // from the owner's Uplift dashboard (Dec 2026)
+  { id: "uplift:seerah-educator", name: "Seerah Educator (Uplift)", gender: "male", accent: "Urdu (Pakistan)" },
+  { id: "uplift:male-narrator", name: "Male Narrator (Uplift)", gender: "male", accent: "Urdu (Pakistan)" },
+  { id: "uplift:horror-narrator", name: "Horror Narrator: deep, suspense (Uplift)", gender: "male", accent: "Urdu (Pakistan)" },
+  { id: "uplift:crisp-storyteller", name: "Crisp Storyteller (Uplift)", gender: "unspecified", accent: "Urdu (Pakistan)" },
 ];
 export const DEFAULT_UPLIFT_VOICE = "v_8eelc901";
 export const isUpliftVoice = (v?: string) => !!v && v.startsWith("uplift:");
