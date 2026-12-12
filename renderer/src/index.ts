@@ -123,6 +123,33 @@ function clampNum(v: unknown, d: number, min: number, max: number): number {
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : d;
 }
 
+const fontCache = new Map<string, string | undefined>();
+/** A brand font file as a data: URL (the render page can't load a cross-origin font without CORS); undefined if unreachable. */
+async function inlineFont(url: string | undefined): Promise<string | undefined> {
+  if (!url || !/^https?:\/\//i.test(url)) return url?.startsWith("data:") ? url : undefined;
+  if (fontCache.has(url)) return fontCache.get(url);
+  let out: string | undefined;
+  try {
+    const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(20_000) });
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (res.ok && buf.length > 1000 && buf.length < 15 * 1024 * 1024) {
+      const ext = (url.split("?")[0].match(/\.(ttf|otf|woff2?)$/i)?.[1] ?? "ttf").toLowerCase();
+      out = `data:font/${ext};base64,${buf.toString("base64")}`;
+    }
+  } catch {
+    out = undefined;
+  }
+  if (!out) console.warn(`[renderer] brand font not reachable, using Lateef: ${url}`);
+  fontCache.set(url, out);
+  return out;
+}
+async function prepareScriptFonts(f: ReelSpec["brand"]["scriptFonts"]): Promise<ReelSpec["brand"]["scriptFonts"]> {
+  if (!f?.urdu && !f?.arabic) return undefined;
+  const [urdu, arabic] = await Promise.all([inlineFont(f.urdu), inlineFont(f.arabic)]);
+  const out = { ...(urdu ? { urdu, urduScale: f.urduScale } : {}), ...(arabic ? { arabic, arabicScale: f.arabicScale } : {}) };
+  return urdu || arabic ? out : undefined;
+}
+
 async function prepareReel(spec: ReelSpec): Promise<ReelSpec> {
   const brand = { ...spec.brand, name: spec.brand?.name || "Brand", colors: { ...(spec.brand?.colors ?? ({} as ReelSpec["brand"]["colors"])) } };
   const scenes = (spec.scenes?.length ? spec.scenes : [{ id: "s1", durationSec: 3, headline: brand.name }]).map((s, i) => ({
@@ -138,13 +165,14 @@ async function prepareReel(spec: ReelSpec): Promise<ReelSpec> {
     Promise.all(scenes.map((s) => checkMedia(s.media))),
   ]);
   const openerMedia = spec.opener?.media ? await checkMedia(spec.opener.media) : undefined;
+  const scriptFonts = await prepareScriptFonts(brand.scriptFonts);
   return {
     ...spec,
     opener: spec.opener ? { ...spec.opener, media: openerMedia } : undefined,
     width: Math.round(clampNum(spec.width, 1080, 240, 3840)),
     height: Math.round(clampNum(spec.height, 1920, 240, 3840)),
     fps: Math.round(clampNum(spec.fps, 30, 1, 60)),
-    brand: { ...brand, logoUrl: logoOk ? brand.logoUrl : undefined },
+    brand: { ...brand, logoUrl: logoOk ? brand.logoUrl : undefined, scriptFonts },
     scenes: scenes.map((s, i) => ({ ...s, media: medias[i] })),
     music: musicOk && spec.music ? spec.music : undefined,
     voiceover: voiceOk && spec.voiceover ? spec.voiceover : undefined,

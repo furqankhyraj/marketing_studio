@@ -8,7 +8,7 @@ import type { StyleDef, SceneProps } from "./types.ts";
 import { STYLE_META } from "./meta.ts";
 import { MediaFill } from "../components/Media.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, isUrdu, urduStyle } from "../lib/text.ts";
+import { fitText, isRecitation, isUrdu, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import type { Palette } from "../lib/color.ts";
 
@@ -68,7 +68,7 @@ const VoxScene: React.FC<SceneProps> = ({ scene, index, dur }) => {
   const plain = main.replace(/\*/g, "");
   const ur = isUrdu(plain);
   const wordCard = ur && plain.trim().split(/\s+/).length <= 2 && !!scene.subtext;
-  const font = ur ? FONTS.urdu : FONTS.serif;
+  const font = ur ? (isRecitation(main) ? FONTS.arabic : FONTS.urdu) : FONTS.serif;
   const size = wordCard ? 190 : fitText(plain, { maxW: L.innerW, maxH: 520, max: ur ? 112 : 92, min: 48, charW: ur ? 0.42 : 0.5, lineH: ur ? 1.55 : 1.12 });
   const pop = spring({ frame, fps, config: { damping: 14, stiffness: 160 } });
   const tilt = (random(`t${index}`) - 0.5) * 5;

@@ -30,7 +30,7 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
   // Urdu text anywhere (headlines, narration captions, CTA): load Lateef/Naskh and wait for them.
   const [urdu] = useState(() => {
     const u = isUrdu(JSON.stringify([spec.scenes, spec.captions, spec.cta, spec.opener]));
-    if (u) loadUrduFonts(spec.language, JSON.stringify([spec.scenes, spec.captions, spec.opener]));
+    if (u) loadUrduFonts(spec.language, JSON.stringify([spec.scenes, spec.captions, spec.opener]), spec.brand?.scriptFonts);
     return u;
   });
   const pal = useMemo(() => makePalette(spec.brand?.colors), [spec.brand?.colors]);

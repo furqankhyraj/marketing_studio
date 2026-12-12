@@ -87,6 +87,22 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
+const SCRIPT_FONTS = [
+  { k: "urdu", scale: "urduScale", label: "Urdu font", hint: "Every Urdu line on reels and posts" },
+  { k: "arabic", scale: "arabicScale", label: "Arabic font", hint: "Dhikr and verses (lines with harakat); empty = the Urdu font" },
+] as const;
+
+/** A small "Upload" button that opens the file picker. */
+function FilePick({ accept, label, busy, onPick }: { accept: string; label: string; busy?: boolean; onPick: (f: File) => void }) {
+  return (
+    <label className={cx("inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-sm font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800", busy && "pointer-events-none opacity-60")}>
+      {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+      {label}
+      <input type="file" accept={accept} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onPick(f); }} />
+    </label>
+  );
+}
+
 function BrainEditor({ brandId }: { brandId: string }) {
   const { upsert, refresh } = useBrands();
   const { toast, fail } = useToast();
@@ -130,6 +146,24 @@ function BrainEditor({ brandId }: { brandId: string }) {
 
   const running = brand.analysisStatus === "running";
   const setB = <K extends keyof BrandBrain>(k: K, v: BrandBrain[K]) => setBrain({ ...brain, [k]: v });
+  const [busyFile, setBusyFile] = useState<string>();
+  const uploadLogo = async (file: File) => {
+    setBusyFile("logo");
+    try {
+      const [a] = await api.uploadAssets(brandId, [file]);
+      assetsQ.setData([...(assetsQ.data ?? []), a]);
+      setB("logoUrl", a.url);
+      toast("success", "Logo uploaded", "Press Save to keep it.");
+    } catch (e) { fail(e, "Couldn't upload the logo"); } finally { setBusyFile(undefined); }
+  };
+  const uploadFont = async (k: "urdu" | "arabic", file: File) => {
+    setBusyFile(k);
+    try {
+      const { url } = await api.uploadFont(brandId, file);
+      setB("scriptFonts", { ...brain.scriptFonts, [k]: url });
+      toast("success", "Font uploaded", "Press Save to use it in new renders.");
+    } catch (e) { fail(e, "Couldn't upload the font"); } finally { setBusyFile(undefined); }
+  };
   const setColor = (k: keyof BrandColors, v: string) => setBrain({ ...brain, colors: { ...brain.colors, [k]: v } });
 
   const save = async () => {
@@ -268,12 +302,33 @@ function BrainEditor({ brandId }: { brandId: string }) {
               <Field label="Heading font"><Input value={brain.fonts?.heading ?? ""} onChange={(e) => setB("fonts", { ...brain.fonts, heading: e.target.value || undefined })} placeholder="Poppins" /></Field>
               <Field label="Body font"><Input value={brain.fonts?.body ?? ""} onChange={(e) => setB("fonts", { ...brain.fonts, body: e.target.value || undefined })} placeholder="Inter" /></Field>
             </div>
-            <Field label="Logo URL" className="mt-4">
+            <Field label="Logo" className="mt-4" hint="Shown on every reel's badge and end card. Upload a file or paste a link.">
               <div className="flex items-center gap-2">
                 {brain.logoUrl && <img src={brain.logoUrl} alt="" className="size-10 rounded-lg border border-zinc-200 bg-white object-contain dark:border-zinc-700" />}
                 <Input value={brain.logoUrl ?? ""} onChange={(e) => setB("logoUrl", e.target.value || undefined)} placeholder="https://…/logo.png" />
+                <FilePick accept="image/png,image/jpeg,image/webp" label="Upload" busy={busyFile === "logo"} onPick={(f) => uploadLogo(f)} />
               </div>
             </Field>
+            <div className="mt-6"><SectionTitle>Urdu &amp; Arabic fonts</SectionTitle></div>
+            <p className="-mt-2 mb-3 text-xs text-zinc-500">Font files your reels use for Arabic-script text. Leave empty for Lateef. Saved with the brain.</p>
+            {SCRIPT_FONTS.map((f) => (
+              <Field key={f.k} label={f.label} hint={f.hint} className="mt-3">
+                <div className="flex items-center gap-2">
+                  <Input readOnly value={brain.scriptFonts?.[f.k] ? decodeURIComponent(brain.scriptFonts[f.k]!.split("/").pop() ?? "") : "Lateef (default)"} />
+                  <Input
+                    type="number"
+                    className="w-20"
+                    title="Size %: raise it for fonts that look small (Lateef ≈ 130)"
+                    value={brain.scriptFonts?.[f.scale] ?? 100}
+                    onChange={(e) => setB("scriptFonts", { ...brain.scriptFonts, [f.scale]: Number(e.target.value) || 100 })}
+                  />
+                  <FilePick accept=".ttf,.otf,.woff,.woff2" label="Upload" busy={busyFile === f.k} onPick={(file) => uploadFont(f.k, file)} />
+                  {brain.scriptFonts?.[f.k] && (
+                    <Button size="sm" variant="ghost" aria-label="Use Lateef" onClick={() => setB("scriptFonts", { ...brain.scriptFonts, [f.k]: undefined })}><Trash2 className="size-4" /></Button>
+                  )}
+                </div>
+              </Field>
+            ))}
           </Card>
           <Card className="p-5">
             <SectionTitle>Posting</SectionTitle>

@@ -1,6 +1,7 @@
 // Google fonts loaded from the Google Fonts CSS API by the headless browser at render time.
 // Rendering waits (delayRender) until the faces are loaded; if offline, it falls back to system stacks after a timeout.
 import { continueRender, delayRender } from "remotion";
+import type { ScriptFonts } from "../../../../shared/types.ts";
 import { setArabicMode, scriptLang } from "./text.ts";
 
 const FAMILIES: { css: string; name: string; faces: string[] }[] = [
@@ -56,6 +57,8 @@ loadAll();
 // Loaded only for specs with Arabic-script text (Reel / CarouselSlide / ImagePost / PinImage / ClipReel), and the render
 // waits until the faces are ready. The render worker has Lateef installed (Dockerfile.worker), so it works offline too.
 export const URDU_FAMILY = "Lateef Urdu";
+/** The brand's own Arabic font (Brand brain → Urdu & Arabic fonts), used for dhikr and verses; falls back to the Urdu stack. */
+export const ARABIC_FAMILY = "Brand Arabic";
 export const LATEEF_SCALE = 1.3;
 const LATEEF_CSS = "https://fonts.googleapis.com/css2?family=Lateef:wght@500;700&display=block";
 const NASKH_CSS = "https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;700&display=block";
@@ -99,7 +102,7 @@ export function lateefFaces(google: Face[]): { family: string; src: string; weig
 
 let urduLoaded = false;
 /** Arabic-script fonts. lang "ar" loads only Naskh (standard Arabic lettering); otherwise Lateef (Urdu) + Naskh fallback. */
-export function loadUrduFonts(lang?: string, scriptText?: string) {
+export function loadUrduFonts(lang?: string, scriptText?: string, brandFonts?: ScriptFonts) {
   const arabic = /^ar/i.test(lang ?? "") || (!lang && scriptText !== undefined && scriptLang(scriptText) === "ar");
   setArabicMode(arabic);
   if (urduLoaded || typeof document === "undefined") return;
@@ -115,11 +118,17 @@ export function loadUrduFonts(lang?: string, scriptText?: string) {
   const naskh = googleFaces(NASKH_CSS)
     .then((faces) => addFaces(faces.map((f) => new FontFace("Noto Naskh Arabic", f.src, { weight: f.weight, display: "block", ...(f.range ? { unicodeRange: f.range } : {}) }))))
     .catch(() => undefined);
+  // the brand's own font files (Brand brain) replace Lateef under the same family name, so every style picks them up
+  const custom = (url: string, family: string, scale?: number) =>
+    addFaces([new FontFace(family, `url(${JSON.stringify(url)})`, { weight: "1 1000", display: "block", unicodeRange: ARABIC_RANGE, sizeAdjust: `${scale ?? 100}%` } as FontFaceDescriptors)]);
+  const brandArabic = brandFonts?.arabic ? custom(brandFonts.arabic, ARABIC_FAMILY, brandFonts.arabicScale) : Promise.resolve();
   // Lateef for Arabic posts too (owner's rule, Dec 2026: every Arabic-script line in Lateef); Naskh stays as the fallback
-  const lateef = googleFaces(LATEEF_CSS)
+  const lateef = brandFonts?.urdu
+    ? custom(brandFonts.urdu, URDU_FAMILY, brandFonts.urduScale)
+    : googleFaces(LATEEF_CSS)
         .catch(() => [] as Face[])
         .then((g) => addFaces(lateefFaces(g).map((f) => new FontFace(f.family, f.src, { weight: f.weight, display: "block", unicodeRange: f.unicodeRange, sizeAdjust: f.sizeAdjust } as FontFaceDescriptors))));
-  Promise.allSettled([naskh, lateef]).finally(() => {
+  Promise.allSettled([naskh, lateef, brandArabic]).finally(() => {
     clearTimeout(timer);
     finish();
   });
@@ -163,6 +172,8 @@ export const FONTS = {
   display: `${q(dmSerif)}, ${URDU}, ${SERIF}`,
   /** Urdu captions / explicit Urdu text: Lateef first, Naskh fallback. */
   urdu: `${URDU}, serif`,
+  /** Arabic dhikr / verses: the brand's Arabic font when set, else the Urdu stack. */
+  arabic: `'${ARABIC_FAMILY}', ${URDU}, serif`,
 } as const;
 
 const known: Record<string, string> = {

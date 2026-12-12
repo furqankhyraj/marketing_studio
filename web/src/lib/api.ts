@@ -133,6 +133,12 @@ export const api = {
     for (const f of files) fd.append("files", f, f.name);
     return request<Asset[]>("POST", `/api/brands/${brandId}/assets`, fd);
   },
+  /** Upload a font file for Brand brain → Urdu & Arabic fonts; returns its URL (saved in brain.scriptFonts). */
+  uploadFont: (brandId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    return request<{ url: string; name: string }>("POST", `/api/brands/${brandId}/font`, fd);
+  },
   deleteAsset: (id: string) => request<{ ok: true }>("DELETE", `/api/assets/${id}`),
 
   runAudit: (brandId: string) => request<Audit>("POST", `/api/brands/${brandId}/audit`),

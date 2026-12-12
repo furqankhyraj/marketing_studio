@@ -21,6 +21,13 @@ export function setArabicMode(v: boolean) {
 }
 export const isArabicMode = () => arabicMode;
 /** Arabic vs Urdu from the letters themselves (for specs without a language): Urdu-only letters (ٹ ڈ ڑ ں ے ھ گ چ پ ژ ک ی ہ) → "ur"; Arabic-only (ة ي ك ى) → "ar". */
+/** Arabic dhikr or a verse (also when typed with Urdu letters ہ/ک/ی): at least a fifth of the letters carry harakat. */
+export function isRecitation(text: string): boolean {
+  const letters = (text.match(/[\u0621-\u064A\u0671-\u06D3]/g) ?? []).length;
+  const marks = (text.match(/[\u064B-\u0652\u0670]/g) ?? []).length;
+  return letters >= 4 && marks / letters >= 0.2;
+}
+
 export function scriptLang(text: string): "ar" | "ur" | undefined {
   if (/[ٹڈڑںےھگچپژکیہ]/.test(text)) return "ur";
   if (/[ةيكى]/.test(text)) return "ar";

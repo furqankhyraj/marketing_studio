@@ -1,5 +1,5 @@
 // Brand brain: website analysis → BrandBrain (LLM when a key is set, deterministic heuristic otherwise).
-import type { Brand, BrandBrain, BrandColors, BrandStyleRef } from "../../shared/types.ts";
+import type { Brand, BrandBrain, BrandColors, BrandStyleRef, ScriptFonts } from "../../shared/types.ts";
 import { DEFAULT_BEST_TIMES, nowIso } from "./config.ts";
 import { getBrand, saveBrand, listAssets, updateBrand } from "./db.ts";
 import { askJson, llmAvailable } from "./llm.ts";
@@ -193,6 +193,21 @@ const strArr = (v: unknown, fb: string[]): string[] =>
 const str = (v: unknown, fb: string): string => (typeof v === "string" && v.trim() ? v.trim() : fb);
 
 /** Validate/repair a (possibly LLM-produced) brain, filling gaps from a fallback brain. */
+/** Keep only http(s) font URLs and sane scales; "" clears a font. Undefined when nothing is set. */
+function scriptFonts(raw: any, fb?: ScriptFonts): ScriptFonts | undefined {
+  if (!raw || typeof raw !== "object") return fb;
+  const url = (v: unknown, old?: string) => (typeof v === "string" ? (/^https?:\/\//.test(v.trim()) ? v.trim() : undefined) : old);
+  const scale = (v: unknown, old?: number) => (v === undefined ? old : Number.isFinite(Number(v)) && Number(v) > 0 ? Math.max(50, Math.min(250, Math.round(Number(v)))) : undefined);
+  const out: ScriptFonts = {
+    urdu: url(raw.urdu, fb?.urdu),
+    urduScale: scale(raw.urduScale, fb?.urduScale),
+    arabic: url(raw.arabic, fb?.arabic),
+    arabicScale: scale(raw.arabicScale, fb?.arabicScale),
+  };
+  for (const k of Object.keys(out) as (keyof ScriptFonts)[]) if (out[k] === undefined) delete out[k];
+  return out.urdu || out.arabic ? out : undefined;
+}
+
 export function normalizeBrain(raw: any, fb: BrandBrain): BrandBrain {
   const r = raw && typeof raw === "object" ? raw : {};
   const c = r.colors && typeof r.colors === "object" ? r.colors : {};
@@ -213,6 +228,7 @@ export function normalizeBrain(raw: any, fb: BrandBrain): BrandBrain {
     colors,
     fonts: r.fonts && typeof r.fonts === "object" ? { heading: r.fonts.heading || fb.fonts?.heading, body: r.fonts.body || fb.fonts?.body } : fb.fonts,
     logoUrl: typeof r.logoUrl === "string" && /^https?:/.test(r.logoUrl) ? r.logoUrl : fb.logoUrl,
+    ...(scriptFonts(r.scriptFonts, fb.scriptFonts) ? { scriptFonts: scriptFonts(r.scriptFonts, fb.scriptFonts) } : {}),
     claimsToAvoid: strArr(r.claimsToAvoid, fb.claimsToAvoid),
     differentiators: strArr(r.differentiators, fb.differentiators),
     ctas: strArr(r.ctas, fb.ctas),
@@ -338,7 +354,7 @@ export function ensureBrain(brand: Brand): BrandBrain {
 export function brandStyleRef(brand: Brand): BrandStyleRef {
   const brain = brand.brain ?? heuristicBrain(brand);
   const handle = brand.instagramHandle ? "@" + brand.instagramHandle.replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//, "").replace(/\/$/, "") : undefined;
-  return { name: brand.name, handle, colors: brain.colors, logoUrl: brain.logoUrl, fonts: brain.fonts };
+  return { name: brand.name, handle, colors: brain.colors, logoUrl: brain.logoUrl, fonts: brain.fonts, ...(brain.scriptFonts ? { scriptFonts: brain.scriptFonts } : {}) };
 }
 
 export { getBrand };

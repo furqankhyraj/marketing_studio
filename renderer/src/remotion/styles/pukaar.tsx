@@ -7,7 +7,7 @@ import type { StyleDef, SceneProps } from "./types.ts";
 import { STYLE_META } from "./meta.ts";
 import { MediaFill } from "../components/Media.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, isUrdu, urduStyle } from "../lib/text.ts";
+import { fitText, isRecitation, isUrdu, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import type { Palette } from "../lib/color.ts";
 
@@ -51,7 +51,7 @@ const PukaarScene: React.FC<SceneProps> = ({ scene, index, brand, dur }) => {
       <AbsoluteFill style={{ justifyContent: "flex-start", alignItems: "center", paddingTop: H * 0.6, paddingLeft: L.side, paddingRight: L.side }}>
         <div
           style={{
-            fontFamily: ur ? FONTS.urdu : FONTS.display,
+            fontFamily: ur ? (isRecitation(main) ? FONTS.arabic : FONTS.urdu) : FONTS.display,
             fontSize: size,
             lineHeight: ur ? 1.5 : 1.2,
             color: BLUE,

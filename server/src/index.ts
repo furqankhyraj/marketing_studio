@@ -308,6 +308,37 @@ app.post(
     });
   },
 );
+// Brand brain → Urdu & Arabic fonts: a font file the brand's reels use for Arabic-script text. Not a library asset
+// (it never shows in Library and can't be put in a post); the returned URL is saved in brain.scriptFonts.
+const FONT_EXT = [".ttf", ".otf", ".woff", ".woff2"];
+const fontUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _f, cb) => {
+      const dir = path.join(UPLOADS_DIR, String(req.params.id), "fonts");
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (_req, f, cb) => cb(null, `${nanoid(10)}${path.extname(f.originalname).toLowerCase()}`),
+  }),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, f, cb) => {
+    if (FONT_EXT.includes(path.extname(f.originalname).toLowerCase())) cb(null, true);
+    else cb(new HttpError(400, `Not a font file: ${f.originalname} (use .ttf, .otf, .woff or .woff2)`));
+  },
+});
+app.post(
+  "/api/brands/:id/font",
+  (req, _res, next) => {
+    brandOr404(p(req, "id"));
+    next();
+  },
+  fontUpload.single("file"),
+  (req, res) => {
+    const f = req.file as Express.Multer.File | undefined;
+    if (!f) throw bad("No font uploaded (multipart field 'file')");
+    res.status(201).json({ url: fileUrlFor(f.path), name: f.originalname });
+  },
+);
 const MIME_EXT: Record<string, string> = Object.fromEntries(Object.entries(EXT_MIME).map(([ext, m]) => [m, ext]).reverse());
 /** Check an image really decodes (not an HTML error page saved as .jpg). */
 async function assertImage(abs: string, name: string) {

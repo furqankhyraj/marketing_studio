@@ -9,7 +9,7 @@ import { STYLE_META } from "./meta.ts";
 import { MediaFill } from "../components/Media.tsx";
 import { FadeUp, WordReveal } from "../components/Kinetic.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, isUrdu, scriptLang, urduStyle } from "../lib/text.ts";
+import { fitText, isRecitation, isUrdu, scriptLang, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import { rgba, type Palette } from "../lib/color.ts";
 
@@ -192,7 +192,7 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
   const ar = isUrdu(main);
   // Studio's font rule (owner, Dec 2026): every Arabic-script line, Urdu and Arabic alike, is set in Lateef
   const arabic = ar && scriptLang(main) === "ar";
-  const textFont = ar ? FONTS.urdu : FONTS.display;
+  const textFont = ar ? (isRecitation(main) ? FONTS.arabic : FONTS.urdu) : FONTS.display;
   const size = fitText(main, { maxW: L.innerW, maxH: ar ? 640 : 520, max: arabic ? 150 : ar ? 116 : 104, min: 46, charW: ar ? 0.42 : 0.5, lineH: ar ? 1.6 : 1.2 });
   const breathe = 1 + Math.sin(frame / 45) * 0.01;
   const glow = interpolate(frame, [0, 20], [0, 1], { extrapolateRight: "clamp" });
@@ -228,7 +228,7 @@ const NoorScene: React.FC<SceneProps> = ({ scene, index, total, brand, dur }) =>
         />
         {scene.subtext ? (
           <FadeUp delay={14}>
-            <div style={{ marginTop: index === 0 ? 28 : 34, fontFamily: isUrdu(scene.subtext) ? FONTS.urdu : FONTS.sans, fontSize: isUrdu(scene.subtext) ? (index === 0 ? 44 : 52) : 38, lineHeight: 1.45, color: rgba(IVORY, 0.85), textAlign: "center", textShadow: "0 2px 16px rgba(0,0,0,0.9)", textWrap: "balance", ...urduStyle(scene.subtext, 1.7) }}>
+            <div style={{ marginTop: index === 0 ? 28 : 34, fontFamily: isUrdu(scene.subtext) ? (isRecitation(scene.subtext ?? "") ? FONTS.arabic : FONTS.urdu) : FONTS.sans, fontSize: isUrdu(scene.subtext) ? (index === 0 ? 44 : 52) : 38, lineHeight: 1.45, color: rgba(IVORY, 0.85), textAlign: "center", textShadow: "0 2px 16px rgba(0,0,0,0.9)", textWrap: "balance", ...urduStyle(scene.subtext, 1.7) }}>
               {index === 0 ? <div style={{ width: 220, height: 2, margin: "0 auto 22px", background: `linear-gradient(90deg, transparent, ${GOLD}, transparent)` }} /> : null}
               {/* a line break splits the subtext; the last line is the key line, in gold. A citation ("— آلِ عمران ۳:۱۷۳") stays on one line */}
               {scene.subtext.split("\n").map((ln, k, all) => (

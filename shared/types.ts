@@ -22,6 +22,7 @@ export interface BrandBrain {
   colors: BrandColors;
   fonts?: { heading?: string; body?: string };
   logoUrl?: string;             // http URL (local server /files/... or remote)
+  scriptFonts?: ScriptFonts;    // the brand's own Urdu / Arabic font files (uploaded in Brand brain); default Lateef
   claimsToAvoid: string[];      // things the brand must never claim
   differentiators: string[];    // what makes them different
   ctas: string[];               // e.g. "Shop on Etsy — link in bio"
@@ -122,6 +123,15 @@ export interface BrandStyleRef {
   colors: BrandColors;
   logoUrl?: string;
   fonts?: { heading?: string; body?: string };
+  scriptFonts?: ScriptFonts;
+}
+
+/** Font files (http URLs of .ttf/.otf/.woff/.woff2) a brand uses for Arabic-script text in its reels and posts. */
+export interface ScriptFonts {
+  urdu?: string;                // every Urdu line (and Arabic too, when no arabic font is set)
+  urduScale?: number;           // size-adjust in %, for fonts that run small (Lateef ≈ 130); default 100
+  arabic?: string;              // Arabic dhikr / verses (lines written mostly with harakat, or posts in Arabic)
+  arabicScale?: number;
 }
 
 // A hook opener played before scene 1 (the narration and captions start after it).
