@@ -10,7 +10,7 @@ import { SecretField, Section } from "./settings-ui";
 import { isOwner, useMe } from "../state/me";
 
 type Secret = { set: boolean; last4?: string };
-const SECRETS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "etsyApiKey"] as const;
+const SECRETS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "geminiApiKey", "etsyApiKey"] as const;
 const PLAIN = ["llmProvider", "anthropicModel", "voice", "autoVoiceover", "autoMusic", "musicVolume", "defaultMusicMood"] as const;
 type SecretKey = (typeof SECRETS)[number];
 type PlainKey = (typeof PLAIN)[number];
@@ -144,6 +144,10 @@ export function MySettings() {
         <Section icon={<Video className="size-5" />} title="Stock video and photos" desc="Your own keys for free b-roll.">
           {secret("pexelsApiKey", "Pexels API key")}
           {secret("pixabayApiKey", "Pixabay API key")}
+        </Section>
+
+        <Section icon={<Video className="size-5" />} title="Voice-over" desc="Natural Urdu and English narration from Google AI Studio.">
+          {secret("geminiApiKey", "Google AI Studio (Gemini) API key", "AIza…")}
         </Section>
 
         <Section icon={<Store className="size-5" />} title="Etsy" desc="Reads your shop's listings for product reels.">

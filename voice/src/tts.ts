@@ -3,6 +3,7 @@ import path from "node:path";
 import { modelsDir } from "./config.ts";
 import { writeWav } from "./wav.ts";
 import { PIPER_VOICES, DEFAULT_URDU_VOICE, isPiperVoice, detectLang, piperSamples } from "./piper.ts";
+import { GEMINI_VOICES, geminiAvailable, geminiSamples, isGeminiVoice } from "./gemini.ts";
 
 /** Narration language. "auto" (default) picks per chunk: Arabic-script text → Urdu (Piper), else English (Kokoro). */
 export type VoiceLang = "en" | "ur" | "auto";
@@ -41,6 +42,7 @@ export function listVoices(): VoiceMeta[] {
   return [
     ...VOICES.map((v) => ({ ...v })),
     ...PIPER_VOICES.map((v) => ({ id: v.id, name: v.name, gender: v.gender, accent: v.accent })),
+    ...(geminiAvailable() ? GEMINI_VOICES.map((v) => ({ id: `gemini:${v.name}`, name: `${v.name} (Gemini, ${v.note})`, gender: v.gender, accent: "Urdu + English" })) : []),
   ];
 }
 
@@ -137,6 +139,17 @@ async function synthSamples(text: string, voice?: string, speed?: number, lang: 
   // `lang` only steers voice defaults: Urdu-script text always needs Piper (Kokoro can't read it even if "en"
   // was requested), and Latin text always needs Kokoro (even if "ur" was requested).
   void lang;
+  // Gemini (Google AI Studio key): chosen explicitly, or the default for Urdu once a key is set (far more natural
+  // than the offline Urdu voice). Any failure falls back to the offline voices so a render never breaks.
+  const textLang = detectLang(text) === "ur" ? "ur" : "en";
+  if (geminiAvailable() && (isGeminiVoice(voice) || textLang === "ur")) {
+    try {
+      return trimSilence(await geminiSamples(text, { voice, lang: textLang }));
+    } catch (e: any) {
+      console.warn("[voice] Gemini TTS failed, using the offline voice:", e?.message ?? e);
+    }
+  }
+  if (isGeminiVoice(voice)) voice = undefined;
   if (detectLang(text) === "ur") {
     const uv = isPiperVoice(voice) ? voice : DEFAULT_URDU_VOICE;
     return trimSilence(await piperSamples(text, { voice: uv, speed, sampleRate: SAMPLE_RATE }));

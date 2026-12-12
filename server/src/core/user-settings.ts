@@ -17,7 +17,7 @@ import { jobNote } from "./jobs.ts";
 
 db.db.exec(`CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT, PRIMARY KEY (user_id, key))`);
 
-export const SECRET_KEYS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "etsyApiKey"] as const;
+export const SECRET_KEYS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "geminiApiKey", "etsyApiKey"] as const;
 export const PLAIN_KEYS = ["llmProvider", "anthropicModel", "voice", "autoVoiceover", "autoMusic", "musicVolume", "defaultMusicMood"] as const;
 type SecretKey = (typeof SECRET_KEYS)[number];
 type PlainKey = (typeof PLAIN_KEYS)[number];

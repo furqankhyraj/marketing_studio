@@ -15,6 +15,13 @@ export const CAPTION_STYLES: CaptionStyleMeta[] = [
 
 export const STYLE_LIST: StyleMeta[] = [
   {
+    id: "noor",
+    name: "Noor",
+    description: "Night atmosphere for dhikr, dua and reminders: rain on a dark sky, stars over a calm sea or a warm lamp glow, big Arabic or Urdu lines one at a time and an optional repetition counter. Calm, emotional, voice-led.",
+    tags: ["islamic", "dhikr", "dua", "devotional", "emotional", "calm", "urdu", "arabic", "night"],
+    supports: ["reel", "story"],
+  },
+  {
     id: "persian",
     name: "Persian Tile",
     description: "Persian / Iranian art: girih star tiles, a mihrab arch window, gold carpet borders with turquoise corner medallions and a turning shamseh. Rich, cultural, devotional.",

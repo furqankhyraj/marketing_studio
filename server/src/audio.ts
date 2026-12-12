@@ -261,7 +261,7 @@ export function rendererSpec<T extends ReelSpec>(spec: T): T {
 
 async function configureVoiceModule(v: { configure?: (o: any) => void }) {
   try {
-    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), dataDir: DATA_DIR });
+    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini(), dataDir: DATA_DIR });
   } catch {
     /* optional */
   }

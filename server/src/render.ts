@@ -174,7 +174,7 @@ function progress(id: string, p: number) {
 
 export async function configureVoice(v: VoiceModule) {
   try {
-    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), dataDir: DATA_DIR });
+    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini(), dataDir: DATA_DIR });
   } catch {
     /* optional */
   }

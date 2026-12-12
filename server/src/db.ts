@@ -69,6 +69,7 @@ export interface ServerSettings extends Settings {
   autoVoiceover: boolean;
   pexelsApiKeySet: boolean;
   pixabayApiKeySet: boolean;
+  geminiApiKeySet?: boolean;
 }
 
 let readSetting: ReturnType<typeof db.prepare> | undefined; // prepared once: settings are read very often
@@ -148,6 +149,7 @@ export const secrets = {
   fbAppSecret: () => getSetting("fbAppSecret") || process.env.FB_APP_SECRET || undefined,
   pexels: () => mineOr("pexelsApiKey") || process.env.PEXELS_API_KEY || undefined,
   pixabay: () => mineOr("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
+  gemini: () => mineOr("geminiApiKey") || process.env.GEMINI_API_KEY || undefined, // Google AI Studio key: Gemini voice-over
   etsy: () => mineOr("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
   apify: () => mineOr("apifyToken") || process.env.APIFY_TOKEN || undefined,
   claudeOauth: () => sharedOr("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
@@ -181,6 +183,7 @@ export function getSettings(): ServerSettings {
     defaultMusicMood: mineOr("defaultMusicMood") || undefined,
     pexelsApiKeySet: !!secrets.pexels(),
     pixabayApiKeySet: !!secrets.pixabay(),
+    geminiApiKeySet: !!secrets.gemini(),
     etsyApiKeySet: !!secrets.etsy(),
     cloudUrl: process.env.CLOUD_URL || getSetting("cloudUrl") || undefined,
     cloudWorkerTokenSet: !!(process.env.CLOUD_WORKER_TOKEN || getSetting("cloudWorkerToken")),
