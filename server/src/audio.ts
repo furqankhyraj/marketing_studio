@@ -221,7 +221,7 @@ export async function masterAudio(inp: MasterInput): Promise<{ lufs?: number; tr
       // reels sitting right on the -1 dBTP limit of the sound check
       const norm =
         m && m.I > -60
-          ? `[mix]loudnorm=${target}:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true,aresample=48000,alimiter=limit=0.79:attack=3:release=60:level=disabled[aout]`
+          ? `[mix]loudnorm=${target}:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,alimiter=limit=0.79:attack=3:release=60:level=disabled[aout]`
           : `[mix]anull[aout]`;
       await run(FFMPEG, ["-hide_banner", "-loglevel", "error", ...built.inputs, "-filter_complex", `${built.graph};${norm}`, ...outArgs]);
     }

@@ -4,8 +4,11 @@
 import { geminiKey } from "./config.ts";
 
 // Each TTS model has its own free daily limit, so when one model's day is used up the next one is tried before
-// handing over to Edge. GEMINI_TTS_MODEL (comma-separated) overrides the order.
-export const GEMINI_TTS_MODELS = (process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview,gemini-3.8-flash-lite-tts,gemini-2.5-flash-preview-tts")
+// handing over to Edge. GEMINI_TTS_MODEL (comma-separated) overrides the order. Only models that read Urdu cleanly are
+// listed: gemini-3.8-flash-lite-tts padded short Urdu lines and garbled them (a 1.5 s line came back as 5.5 s and the
+// sound check heard 81% wrong letters), and gemini-2.5-flash-preview-tts returned no audio, so after these two the free
+// Edge voice is the better fallback.
+export const GEMINI_TTS_MODELS = (process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview")
   .split(",")
   .map((m) => m.trim())
   .filter(Boolean);
