@@ -551,7 +551,7 @@ export const Ink: React.FC<Props> = ({ opener, brand, pal, headline }) => {
   const trace = easeInOut(t / Math.max(0.4, tl.textAt)); // outline is drawn
   const fill = easeOut((t - tl.textAt * 0.8) / Math.max(0.2, tl.impactAt - tl.textAt * 0.8));
   const shine = clamp01((t - tl.impactAt) / 0.7);
-  const size = fit(word, [[8, 230], [14, 180], [24, 130], [40, 96]], 80);
+  const size = fit(word, [[8, 230], [14, 190], [24, 160], [40, 130]], 100);
   const DASH = 2600;
   const nib = 1 - trace; // the moving glint follows the trace
   return (
