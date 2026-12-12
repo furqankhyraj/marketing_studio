@@ -40,7 +40,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function runClaudeCli(system: string, user: string, model: string, timeoutMs = 240_000): Promise<string> {
+function runClaudeCli(system: string, user: string, model: string, timeoutMs = 240_000, tools = ""): Promise<string> {
   return slot(
     () =>
       new Promise<string>((resolve, reject) => {
@@ -49,7 +49,7 @@ function runClaudeCli(system: string, user: string, model: string, timeoutMs = 2
         delete env.ANTHROPIC_AUTH_TOKEN;
         // the CLI has no business knowing this server's own logins and tokens
         for (const k of Object.keys(env)) if (/^(STUDIO_|CLOUD_WORKER_TOKEN$|SOCIAL_MCP_TOKEN$)/.test(k)) delete env[k];
-        const args = ["-p", "--output-format", "json", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model];
+        const args = ["-p", "--output-format", "json", "--system-prompt", system, "--tools", tools, ...(tools ? ["--allowedTools", tools] : []), "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model];
         const child = spawn(cliPath(), args, { cwd: os.tmpdir(), env, windowsHide: true });
         let out = "";
         let err = "";
@@ -157,7 +157,11 @@ export async function askJson<T = any>(system: string, user: string, maxTokens =
  * Without an API key (subscription mode) there is no web search: it answers from the model alone (searched: false).
  */
 export async function researchJson<T = any>(system: string, user: string, maxSearches = 6): Promise<{ data: T; urls: { title: string; url: string }[]; searched: boolean }> {
-  if (llmMode() !== "api") return { data: await askJson<T>(system, user), urls: [], searched: false };
+  if (llmMode() !== "api") {
+    // subscription: the Claude Code CLI with only its web search / fetch tools turned on
+    const text = await runClaudeCli(system + "\n\nSearch the web first. When you have finished, reply with a single valid JSON value only. No prose, no markdown fences.", user, getSettings().anthropicModel, 420_000, "WebSearch,WebFetch");
+    return { data: extractObject(text) as T, urls: [], searched: true };
+  }
   const c = getClient();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: user }];
   const urls = new Map<string, string>();
