@@ -108,7 +108,7 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "style": one of the given style ids, "captionStyle": one of the given caption style ids,
  "scenes": [ {"headline": string (<= 7 words, big on-screen text), "subtext"?: string, "bullets"?: string[],
               "voiceoverText": string (a short spoken line, <= 12 words; "" on a scene the pictures and music carry), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll of the thing being shown),
-              "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (style "vox" only: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
+              "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (for a story, history or explanation, whatever the style: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)} } ] }
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
@@ -195,6 +195,7 @@ async function ideaToSpec(
   captionStyles: CaptionStyleMeta[],
   media: MediaPool,
   recipe: ReelRecipe,
+  pillar?: string,
 ): Promise<AnySpec> {
   if (idea.type === "image" && idea.image) {
     // single 4:5 graphic: brand photo (own image assets first, else stock image) for product/offer designs
@@ -209,8 +210,9 @@ async function ideaToSpec(
   const ref = brandStyleRef(brand);
   const kind = idea.type === "carousel" ? "carousel" : idea.type === "story" ? "story" : "reel";
   // the content picks the reel type (storm-to-calm for trust, explainer for meanings, pukaar for a plea) unless the writer chose
-  const fit = kind === "carousel" ? undefined : contentStyle([idea.title, idea.hook, ...(idea.scenes ?? []).map((s) => `${s.headline} ${s.subtext ?? ""}`)].join(" "), brain);
-  const style = pickStyle(styles, kind, brain, recipe, idx, idea.style ?? fit?.style);
+  // the owner's topic counts too (its first line), and a content rule beats the writer's own pick
+  const fit = kind === "carousel" ? undefined : contentStyle([pillar?.split("\n")[0], idea.title, idea.hook, ...(idea.scenes ?? []).map((s) => `${s.headline} ${s.subtext ?? ""}`)].join(" "), brain);
+  const style = pickStyle(styles, kind, brain, recipe, idx, fit?.style ?? idea.style);
   if (idea.type === "carousel") {
     const slides = (idea.slides?.length ? idea.slides : (idea.scenes ?? []).map((s) => ({ headline: s.headline, body: s.subtext })))
       .slice(0, 8)
@@ -341,7 +343,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   for (let k = 0; k < final.length; k++) {
     const idea = final[k];
     const idx = idea.type === "reel" ? offset + reelIdx++ : offset + k;
-    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe);
+    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe, opts.pillar);
     let p = newPost({
       brandId: brand.id,
       type: idea.type,
