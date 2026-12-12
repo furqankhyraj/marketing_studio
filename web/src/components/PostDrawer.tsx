@@ -363,6 +363,10 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 {CHANNEL_NAME[k] ?? k}: {CHANNEL_STATUS[c.status] ?? c.status}
                 {c.url && <> · <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-violet-600 dark:text-violet-300">open <ExternalLink className="size-3" /></a></>}
                 {c.error && <> · {c.error}</>}
+                {/* TikTok's inbox (draft) upload takes no caption: the creator pastes it when posting from the app */}
+                {k === "tiktok" && c.status === "draft" && (
+                  <> · <button type="button" className="font-medium text-violet-600 dark:text-violet-300" onClick={() => navigator.clipboard?.writeText([current.caption.trim(), current.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ")].filter(Boolean).join("\n\n")).then(() => toast("success", "TikTok caption copied", "Paste it when you post the draft in the TikTok app."))}>copy caption + hashtags</button></>
+                )}
               </div>
             ))}
             {current.status === "posted" && Object.values(current.channels ?? {}).some((c) => c && (c.status === "failed" || c.status === "skipped")) && (
