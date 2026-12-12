@@ -31,3 +31,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Lateef
+
+- Source: https://github.com/google/fonts/tree/main/ofl/lateef (SIL International)
+- Used in: `renderer/src/remotion/fonts/Lateef-Medium.ttf`, `Lateef-Bold.ttf` (Urdu and Arabic text in renders)
+- License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+## msedge-tts
+
+- Source: https://github.com/Migushthe2nd/MsEdgeTTS
+- Used in: `voice/src/edge.ts` (npm dependency) for the free online Edge neural voices
+- License: MIT
