@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { modelsDir } from "./config.ts";
+import { modelsDir, upliftKey } from "./config.ts";
 import { writeWav } from "./wav.ts";
 import { PIPER_VOICES, DEFAULT_URDU_VOICE, isPiperVoice, detectLang, piperSamples } from "./piper.ts";
 import { GEMINI_VOICES, geminiAvailable, geminiSamples, isGeminiVoice } from "./gemini.ts";
@@ -45,7 +45,7 @@ export function listVoices(): VoiceMeta[] {
     ...VOICES.map((v) => ({ ...v })),
     ...PIPER_VOICES.map((v) => ({ id: v.id, name: v.name, gender: v.gender, accent: v.accent })),
     ...EDGE_VOICES.map((v) => ({ ...v })),
-    ...(process.env.UPLIFT_API_KEY ? UPLIFT_VOICES.map((v) => ({ ...v })) : []),
+    ...(upliftKey() ? UPLIFT_VOICES.map((v) => ({ ...v })) : []),
     ...(geminiAvailable() ? GEMINI_VOICES.map((v) => ({ id: `gemini:${v.name}`, name: `${v.name} (Gemini, ${v.note})`, gender: v.gender, accent: "Urdu + English" })) : []),
   ];
 }
@@ -195,7 +195,7 @@ async function synthOne(text: string, voice?: string, speed?: number, lang: Voic
   // was requested), and Latin text always needs Kokoro (even if "ur" was requested).
   void lang;
   const textLang = detectLang(text) === "ur" ? "ur" : "en";
-  // Uplift AI (UPLIFT_API_KEY): the default for Urdu once the key is set. A voice chosen by name (Gemini, Edge,
+  // Uplift AI (key in Settings): the default for Urdu once the key is set. A voice chosen by name (Gemini, Edge,
   // Piper, including the Arabic one) still wins; without the key, or if a call fails, the voices below take over.
   if (upliftAvailable() && textLang === "ur" && (!voice || isUpliftVoice(voice))) {
     try {

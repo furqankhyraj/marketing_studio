@@ -597,6 +597,7 @@ export interface Settings {
   pexelsApiKeySet: boolean;
   pixabayApiKeySet: boolean;
   geminiApiKeySet?: boolean;    // Google AI Studio key stored: Gemini voice-over (natural Urdu / English narration)
+  upliftApiKeySet?: boolean;    // Uplift AI key stored: Urdu voice-over
 }
 
 export interface ApiError { error: string }

@@ -124,7 +124,7 @@ app.patch("/api/settings", (req, res) => {
   if (typeof b.claudeOauthToken === "string" && b.claudeOauthToken && !/^sk-ant-oat\d*-[A-Za-z0-9_-]{20,}$/.test(b.claudeOauthToken)) throw bad("That doesn't look like a Claude Code token (it starts with sk-ant-oat01-). Run `claude setup-token` to get one.");
   if (b.llmProvider !== undefined && !["auto", "api", "subscription"].includes(b.llmProvider)) throw bad("llmProvider must be auto, api or subscription");
   for (const k of ["anthropicApiKey", "claudeOauthToken"] as const) if (typeof b[k] === "string" && saveOwnerSecret(k, b[k].trim())) delete b[k]; // hosted: sealed as the owner's, used for everything
-  for (const k of ["anthropicApiKey", "igAppSecret", "fbAppSecret", "pexelsApiKey", "pixabayApiKey", "geminiApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
+  for (const k of ["anthropicApiKey", "igAppSecret", "fbAppSecret", "pexelsApiKey", "pixabayApiKey", "geminiApiKey", "upliftApiKey", "claudeOauthToken", "apifyToken", "cloudWorkerToken"]) if (typeof b[k] === "string") db.setSetting(k, b[k].trim());
   if (typeof b.cloudUrl === "string") {
     const u = b.cloudUrl.trim().replace(/\/+$/, "");
     if (u && !/^https?:\/\//.test(u)) throw bad("cloudUrl must start with https://");

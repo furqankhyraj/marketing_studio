@@ -50,7 +50,7 @@ export interface StockItem {
   source: "pexels" | "pixabay";
 }
 export interface VoiceModule {
-  configure?(opts: { pexelsApiKey?: string; pixabayApiKey?: string; geminiApiKey?: string; ffmpegPath?: string; dataDir?: string }): void;
+  configure?(opts: { pexelsApiKey?: string; pixabayApiKey?: string; geminiApiKey?: string; upliftApiKey?: string; ffmpegPath?: string; dataDir?: string }): void;
   listVoices(): { id: string; name: string; gender: string; accent: string }[];
   synthesize(text: string, opts: { voice?: string; speed?: number; outFile: string }): Promise<{ path: string; durationMs: number }>;
   synthesizeScenes(

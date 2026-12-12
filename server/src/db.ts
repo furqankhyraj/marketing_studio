@@ -1,6 +1,7 @@
 // SQLite storage (Node 24 built-in node:sqlite). Each entity is stored as a JSON document (TEXT)
 // plus a few indexed columns used for filtering. Secrets (tokens, API keys) live in separate columns
 // / keys and are never part of the returned documents.
+import { setUpliftCheck } from "./language.ts";
 import { DatabaseSync } from "node:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
@@ -70,6 +71,7 @@ export interface ServerSettings extends Settings {
   pexelsApiKeySet: boolean;
   pixabayApiKeySet: boolean;
   geminiApiKeySet?: boolean;
+  upliftApiKeySet?: boolean;
 }
 
 let readSetting: ReturnType<typeof db.prepare> | undefined; // prepared once: settings are read very often
@@ -144,16 +146,21 @@ const sharedOr = (key: string): string | undefined => (companyStore.getStore() ?
 export function anthropicKey(): string | undefined {
   return sharedOr("anthropicApiKey") || process.env.ANTHROPIC_API_KEY || undefined;
 }
+// On a render worker: the key the hosted Studio sent with the job being rendered. Kept in memory only.
+let jobUpliftKey: string | undefined;
+export const setJobUpliftKey = (key?: string) => void (jobUpliftKey = key || undefined);
 export const secrets = {
   igAppSecret: () => getSetting("igAppSecret") || process.env.IG_APP_SECRET || undefined,
   fbAppSecret: () => getSetting("fbAppSecret") || process.env.FB_APP_SECRET || undefined,
   pexels: () => mineOr("pexelsApiKey") || process.env.PEXELS_API_KEY || undefined,
   pixabay: () => mineOr("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
   gemini: () => mineOr("geminiApiKey") || process.env.GEMINI_API_KEY || undefined, // Google AI Studio key: Gemini voice-over
+  uplift: () => jobUpliftKey || mineOr("upliftApiKey") || process.env.UPLIFT_API_KEY || undefined, // Uplift AI key: Urdu voice-over
   etsy: () => mineOr("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
   apify: () => mineOr("apifyToken") || process.env.APIFY_TOKEN || undefined,
   claudeOauth: () => sharedOr("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
 };
+setUpliftCheck(() => !!secrets.uplift());
 /** The owner's time zone. Read often (every date Studio works out), so it is kept until the setting changes. */
 let tz: string | undefined;
 export const timezone = (): string => (tz ??= getSetting("timezone") || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
@@ -184,6 +191,7 @@ export function getSettings(): ServerSettings {
     pexelsApiKeySet: !!secrets.pexels(),
     pixabayApiKeySet: !!secrets.pixabay(),
     geminiApiKeySet: !!secrets.gemini(),
+    upliftApiKeySet: !!secrets.uplift(),
     etsyApiKeySet: !!secrets.etsy(),
     cloudUrl: process.env.CLOUD_URL || getSetting("cloudUrl") || undefined,
     cloudWorkerTokenSet: !!(process.env.CLOUD_WORKER_TOKEN || getSetting("cloudWorkerToken")),

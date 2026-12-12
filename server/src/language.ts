@@ -40,7 +40,9 @@ export function specLanguage(spec: { language?: string } | undefined, brand: Bra
 
 export const isUrduVoice = (id?: string) => !!id && (id.startsWith("uplift:") || (URDU_VOICES as readonly string[]).includes(id));
 /** Uplift AI is the default Urdu voice once its key is set on this machine. */
-const uplift = () => !!process.env.UPLIFT_API_KEY;
+let uplift = () => !!process.env.UPLIFT_API_KEY;
+/** db.ts plugs in the key saved in Settings. */
+export const setUpliftCheck = (fn: () => boolean) => void (uplift = fn);
 
 /** Voice + language for a reel's narration. `settingsVoice` is the global Kokoro voice. */
 export function narrationFor(spec: ReelSpec, brand: Brand | undefined, settingsVoice?: string): { lang: "en" | "ur"; voice?: string } {

@@ -1,7 +1,9 @@
-// Uplift AI voice-over (UPLIFT_API_KEY): Pakistani Urdu narration, the first choice for Urdu once the key is set.
+// Uplift AI voice-over (key from Settings, or UPLIFT_API_KEY): Pakistani Urdu narration, the first choice for Urdu once the key is set.
 // Text goes in Urdu script with English words in English letters. Returns mono Float32 samples at 24 kHz, like the
 // other voices. API: https://docs.upliftai.org/api-reference/endpoint/text-to-speech (no speed setting; a narration
 // that overruns the reel is sped up by the server).
+
+import { upliftKey } from "./config.ts";
 
 const URL = "https://api.upliftai.org/v1/synthesis/text-to-speech";
 export const UPLIFT_MAX_CHARS = 2500;
@@ -14,7 +16,11 @@ export const isUpliftVoice = (v?: string) => !!v && v.startsWith("uplift:");
 
 // a refused key or an exhausted limit: skip Uplift for a while so the rest of the reel goes straight to the fallback
 let pausedUntil = 0;
-export const upliftAvailable = () => !!process.env.UPLIFT_API_KEY && Date.now() > pausedUntil;
+let pausedKey = ""; // a new key in Settings is tried at once
+export const upliftAvailable = () => {
+  const key = upliftKey();
+  return !!key && (key !== pausedKey || Date.now() > pausedUntil);
+};
 /** Same line and voice: one paid request. */
 const cache = new Map<string, Float32Array>();
 
@@ -37,7 +43,7 @@ async function request(text: string, voiceId: string): Promise<Buffer> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(URL, {
       method: "POST",
-      headers: { authorization: `Bearer ${process.env.UPLIFT_API_KEY}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${upliftKey()}`, "content-type": "application/json" },
       body: JSON.stringify({ voiceId, text, outputFormat: "MP3_22050_128" }),
       signal: AbortSignal.timeout(120_000),
     });
@@ -46,6 +52,7 @@ async function request(text: string, voiceId: string): Promise<Buffer> {
       await new Promise((r) => setTimeout(r, res.status === 429 ? 30_000 : 2_000));
       continue;
     }
+    pausedKey = upliftKey() ?? "";
     if ([401, 402, 403].includes(res.status)) pausedUntil = Date.now() + 3600_000;
     if (res.status === 429) pausedUntil = Date.now() + 60_000;
     throw new Error(`Uplift TTS ${res.status}: ${(await res.text()).slice(0, 200)}`);

@@ -127,6 +127,8 @@ export function registerWorkerRoutes(app: Express) {
         post,
         brand: db.getBrand(post.brandId),
         base: SERVER_URL,
+        // the worker keeps no keys of its own: the brand owner's Uplift key travels with the job (used for its voice-over)
+        upliftApiKey: asBrandOwner(post.brandId, () => db.secrets.uplift()),
         settings: { voice: s.voice, autoVoiceover: s.autoVoiceover, autoMusic: s.autoMusic, musicVolume: s.musicVolume, defaultMusicMood: s.defaultMusicMood },
       },
     });
@@ -291,7 +293,7 @@ async function upload(cfg: { url: string; token: string }, postId: string, rel: 
   return true;
 }
 
-async function runJob(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string }) {
+async function runJob(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string; upliftApiKey?: string }) {
   const id = job.post.id;
   const base = job.base.replace(/\/$/, "");
   const jobPath = `/api/worker/jobs/${encodeURIComponent(id)}`;
@@ -309,6 +311,7 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
     post.status = "draft";
     post.mediaUrls = [];
     db.savePost(post);
+    db.setJobUpliftKey(job.upliftApiKey);
     enqueueRender(id);
 
     // 2. render with the normal local pipeline, reporting progress
@@ -380,7 +383,7 @@ async function tick() {
   if (q.running || q.queued.length) return; // this machine's own renders first
   busy = true;
   try {
-    const r = await call<{ job: { post: Post; brand?: Brand; base: string } | null }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities() });
+    const r = await call<{ job: { post: Post; brand?: Brand; base: string; upliftApiKey?: string } | null }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities() });
     lastOkAt = Date.now();
     if (lastError) console.log("[render-worker] connected to the hosted Studio again");
     lastError = "";
@@ -390,6 +393,7 @@ async function tick() {
     if (msg !== lastError) console.warn(`[render-worker] ${msg}`);
     lastError = msg;
   } finally {
+    db.setJobUpliftKey(undefined);
     busy = false;
   }
 }

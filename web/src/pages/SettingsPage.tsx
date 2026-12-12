@@ -26,7 +26,7 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
   const s = q.data;
   const [f, setF] = useState({ anthropicModel: "", igAppId: "", fbAppId: "", fbConfigId: "", publicBaseUrl: "", timezone: "", autoPublish: true, voice: "", autoVoiceover: true });
   const [mu, setMu] = useState({ autoMusic: true, musicVolume: 0.3, defaultMusicMood: "" });
-  const [secrets, setSecrets] = useState({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", geminiApiKey: "", etsyApiKey: "", apifyToken: "" });
+  const [secrets, setSecrets] = useState({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", geminiApiKey: "", upliftApiKey: "", etsyApiKey: "", apifyToken: "" });
   const [provider, setProvider] = useState<"auto" | "api" | "subscription">("auto");
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -62,7 +62,7 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
     try {
       const next = await api.updateSettings(patch);
       q.setData(next);
-      setSecrets({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", geminiApiKey: "", etsyApiKey: "", apifyToken: "" });
+      setSecrets({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", geminiApiKey: "", upliftApiKey: "", etsyApiKey: "", apifyToken: "" });
       toast("success", "Settings saved");
     } catch (err) { fail(err, "Couldn't save settings"); } finally { setSaving(false); }
   };
@@ -200,7 +200,8 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
           <SecretField label="Pixabay API key" isSet={s.pixabayApiKeySet} value={secrets.pixabayApiKey} onChange={(v) => setSecrets({ ...secrets, pixabayApiKey: v })} />
         </Section>
 
-        <Section icon={<Video className="size-5" />} title="Voice-over" desc="Natural, emotional narration (Urdu and English) from Google AI Studio. Without a key, the offline voices are used.">
+        <Section icon={<Video className="size-5" />} title="Voice-over" desc="Urdu narration from Uplift AI; Urdu and English from Google AI Studio. Without a key, the free voices are used.">
+          <SecretField label="Uplift AI API key (Urdu voice-over)" isSet={!!s.upliftApiKeySet} value={secrets.upliftApiKey} onChange={(v) => setSecrets({ ...secrets, upliftApiKey: v })} placeholder="sk_api_…" />
           <SecretField label="Google AI Studio (Gemini) API key" isSet={!!s.geminiApiKeySet} value={secrets.geminiApiKey} onChange={(v) => setSecrets({ ...secrets, geminiApiKey: v })} />
         </Section>
 
