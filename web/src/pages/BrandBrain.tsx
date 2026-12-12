@@ -356,7 +356,7 @@ function BrainEditor({ brandId }: { brandId: string }) {
               <p className="mt-2 text-xs text-zinc-500">Arabic voice: Kareem (male), a free local Piper voice that downloads once (~64 MB) on first use.</p>
             )}
             {langValue(brain.language).startsWith("ur") && (
-              <Field label="Urdu voice" className="mt-4" hint="Uplift voices need an Uplift AI key; without it a free voice is used. Fasih and Aegis are free local voices.">
+              <Field label="Urdu voice" className="mt-4" hint="Default is Uplift Info / Education. Without an Uplift AI key, Default and both Uplift choices use Gemini (if set up) or another free voice. Fasih and Aegis are free and run on the render computer.">
                 <Select value={/^(ur_|uplift:)/.test(brain.voiceId ?? "") ? brain.voiceId : ""} onChange={(e) => setB("voiceId", e.target.value)}>
                   {URDU_VOICES.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
                 </Select>
