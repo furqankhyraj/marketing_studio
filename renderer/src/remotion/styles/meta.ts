@@ -22,6 +22,13 @@ export const STYLE_LIST: StyleMeta[] = [
     supports: ["reel", "story"],
   },
   {
+    id: "vox",
+    name: "Explainer",
+    description: "The explainer look: newsprint paper, bold headlines with a yellow marker over the key words, torn photo cut-outs, hand-drawn circles and arrows. Breaks one idea down step by step, like a word-by-word meaning of a dhikr.",
+    tags: ["explainer", "educational", "editorial", "islamic", "urdu", "breakdown", "facts"],
+    supports: ["reel", "story"],
+  },
+  {
     id: "pukaar",
     name: "Pukaar",
     description: "An emotional call: black-and-white night footage of one person, a raw voice, and only a few words at a time in glowing blue captions in the lower third. Fast cuts and repetition carry the feeling.",
