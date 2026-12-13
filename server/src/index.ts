@@ -839,6 +839,30 @@ app.patch("/api/brands/:id/trends", async (req, res) => {
 });
 app.post("/api/brands/:id/trends/run", async (req, res) => res.json(await (await import("./trends.ts")).runTrendReport(brandOr404(p(req, "id")).id)));
 
+// ---------- format lab (trending reel formats, researched on a schedule) ----------
+app.get("/api/brands/:id/formats", async (req, res) => {
+  const f = await import("./formats.ts");
+  const b = brandOr404(p(req, "id"));
+  res.json({ settings: f.labOf(b), formats: f.listFormats(b.id, typeof req.query.status === "string" ? req.query.status : undefined) });
+});
+app.patch("/api/brands/:id/formats/settings", async (req, res) => res.json((await import("./formats.ts")).setLab(brandOr404(p(req, "id")).id, req.body ?? {})));
+app.post("/api/brands/:id/formats/run", async (req, res) => res.json(await (await import("./formats.ts")).runFormatResearch(brandOr404(p(req, "id")).id)));
+app.patch("/api/formats/:id", async (req, res) => {
+  const f = await import("./formats.ts");
+  const cur = f.getFormat(p(req, "id"));
+  if (!cur) return res.status(404).json({ error: "Format not found" });
+  brandOr404(cur.brandId);
+  res.json(f.updateFormat(cur.id, req.body ?? {}));
+});
+app.delete("/api/formats/:id", async (req, res) => {
+  const f = await import("./formats.ts");
+  const cur = f.getFormat(p(req, "id"));
+  if (!cur) return res.status(404).json({ error: "Format not found" });
+  brandOr404(cur.brandId);
+  f.deleteFormat(cur.id);
+  res.json({ ok: true });
+});
+
 // ---------- daily growth & plan email ----------
 app.get("/api/brands/:id/daily-email", async (req, res) => {
   const m = await import("./digest-email.ts");

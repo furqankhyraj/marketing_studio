@@ -11,6 +11,7 @@ import EtsyPage from "./pages/EtsyPage";
 import PinterestPage from "./pages/PinterestPage";
 import VideoChannelsPage from "./pages/VideoChannelsPage";
 import ResearchPage from "./pages/Research";
+import FormatLabPage from "./pages/FormatLab";
 import ApprovePage from "./pages/Approve";
 import ApprovalsPage from "./pages/Approvals";
 import LibraryPage from "./pages/Library";
@@ -54,6 +55,7 @@ export function App() {
               <Route path="etsy" element={<EtsyPage />} />
               <Route path="pinterest" element={<PinterestPage />} />
               <Route path="research" element={<ResearchPage />} />
+              <Route path="formats" element={<FormatLabPage />} />
               <Route path="company/approvals" element={<ToApprovals />} />
               <Route path="company/:tab?" element={<CompanyPage />} />
               <Route path="approvals" element={<ApprovalsPage />} />
