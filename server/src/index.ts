@@ -597,7 +597,16 @@ app.patch("/api/posts/:id", (req, res) => {
       const tags = body.hashtags.map((h: any) => String(h).replace(/^#/, "").replace(/\s+/g, ""));
       if (!same(tags, x.hashtags)) { x.hashtags = tags; changed.push("hashtags"); }
     }
-    if (spec && !same(spec, x.spec)) { x.spec = spec; changed.push("spec"); }
+    if (spec && !same(spec, x.spec)) {
+      // narration text changed but the old auto voice-over came along with the spec: drop it so the voice reads the new words
+      const said = (sp: any) => JSON.stringify((sp?.scenes ?? sp?.templateInput?.scenes ?? []).map((sc: any) => sc?.voiceoverText ?? ""));
+      if (spec.voiceover?.src?.includes(`/renders/${x.id}/`) && same(spec.voiceover, (x.spec as any).voiceover) && said(spec) !== said(x.spec)) {
+        delete spec.voiceover;
+        delete spec.captions;
+      }
+      x.spec = spec;
+      changed.push("spec");
+    }
     if (sched === null && x.scheduledAt) { x.scheduledAt = undefined; changed.push("scheduledAt"); }
     else if (sched && sched !== x.scheduledAt) { x.scheduledAt = sched; changed.push("scheduledAt"); }
     // Approval is tied to the exact words, media and time that were approved: any edit after approval sends the post back to review.
