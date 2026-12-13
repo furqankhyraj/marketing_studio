@@ -102,7 +102,8 @@ export type AutopilotInfo = { settings: AutopilotSettings; status: AutopilotStat
 export type AutopilotRun = { created: Post[]; plan: AutopilotPlanItem[]; summary: string; dryRun: boolean };
 export type Insights = {
   followers?: number; mediaCount?: number;
-  recent: { id: string; caption: string; likeCount: number; commentsCount: number; permalink: string; timestamp: string }[];
+  recent: { id: string; caption: string; likeCount: number; commentsCount: number; permalink: string; timestamp: string; isReel?: boolean; views?: number; reach?: number; shares?: number; saves?: number; avgWatchSec?: number }[];
+  metricsError?: string;
 };
 
 export const api = {

@@ -50,6 +50,7 @@ export const FB_SCOPES = [
   "instagram_content_publish",
   "instagram_manage_comments",
   "instagram_manage_messages",
+  "instagram_manage_insights",
 ];
 
 /** OAuth state: Instagram Login keeps the bare brand id (as before); Facebook Login prefixes it. */

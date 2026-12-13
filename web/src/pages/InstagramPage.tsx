@@ -104,6 +104,11 @@ function InstagramInner({ brandId }: { brandId: string }) {
           {(insights.data?.recent?.length ?? 0) > 0 && (
             <Card className="overflow-hidden">
               <div className="border-b border-zinc-200 px-5 py-3 font-semibold dark:border-zinc-800">Recent posts</div>
+              {insights.data?.metricsError ? (
+                <div className="border-b border-zinc-200 bg-amber-50 px-5 py-2 text-xs text-amber-800 dark:border-zinc-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  Views, reach, sends and saves need the insights permission: reconnect Instagram above to see them. ({insights.data.metricsError})
+                </div>
+              ) : null}
               <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {insights.data!.recent.map((r) => (
                   <li key={r.id} className="flex items-center gap-4 px-5 py-3 text-sm">
@@ -111,6 +116,11 @@ function InstagramInner({ brandId }: { brandId: string }) {
                       <div className="truncate">{r.caption || <span className="text-zinc-400">No caption</span>}</div>
                       <div className="text-xs text-zinc-500">{fmtDate(r.timestamp)}</div>
                     </div>
+                    {r.views !== undefined && <span className="tabular-nums text-zinc-600 dark:text-zinc-400" title="Views">{r.views} views</span>}
+                    {r.reach !== undefined && <span className="hidden tabular-nums text-zinc-500 sm:inline" title="Accounts reached">{r.reach} reach</span>}
+                    {r.shares !== undefined && <span className="tabular-nums text-zinc-500" title="Shares (sends)">{r.shares} sends</span>}
+                    {r.saves !== undefined && <span className="hidden tabular-nums text-zinc-500 sm:inline" title="Saves">{r.saves} saves</span>}
+                    {r.avgWatchSec !== undefined && <span className="tabular-nums text-zinc-500" title="Average watch time">{r.avgWatchSec}s avg</span>}
                     <span className="flex items-center gap-1 tabular-nums text-zinc-600 dark:text-zinc-400"><Heart className="size-4" />{r.likeCount}</span>
                     <span className="flex items-center gap-1 tabular-nums text-zinc-600 dark:text-zinc-400"><MessageCircle className="size-4" />{r.commentsCount}</span>
                     {fbPage.data?.pageId && (

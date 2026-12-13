@@ -128,7 +128,7 @@ test("fbLoginDialogUrl: config_id + override_default_response_type and no scope;
   assert.equal(withCfg.searchParams.get("scope"), null);
   const noCfg = new URL(A.fbLoginDialogUrl({ appId: "123", redirectUri: "https://s.test/cb", state: "fb:b1", version: "v23.0" }));
   assert.equal(noCfg.searchParams.get("config_id"), null);
-  assert.equal(noCfg.searchParams.get("scope"), "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages");
+  assert.equal(noCfg.searchParams.get("scope"), "instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,instagram_manage_insights");
 });
 
 test("fbCodeExchangeUrl hits graph.facebook.com/oauth/access_token with the matching redirect_uri", () => {

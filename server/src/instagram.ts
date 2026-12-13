@@ -30,6 +30,7 @@ export const IG_SCOPES = [
   "instagram_business_content_publish",
   "instagram_business_manage_comments",
   "instagram_business_manage_messages",
+  "instagram_business_manage_insights", // views, reach, shares, saves, watch time per post
 ];
 
 class IgError extends Error {}
@@ -326,29 +327,54 @@ export async function refreshTokens() {
 export interface Insights {
   followers?: number;
   mediaCount?: number;
-  recent: { id: string; caption: string; likeCount: number; commentsCount: number; permalink: string; timestamp: string }[];
+  recent: InsightMedia[];
+  /** Why views/reach/shares could not be read (usually the login lacks the insights permission: reconnect Instagram). */
+  metricsError?: string;
+}
+export interface InsightMedia {
+  id: string; caption: string; likeCount: number; commentsCount: number; permalink: string; timestamp: string;
+  mediaType?: string; isReel?: boolean;
+  views?: number; reach?: number; shares?: number; saves?: number; avgWatchSec?: number;
+}
+/**
+ * Per-post numbers: GET /{ig-media-id}/insights?metric=views,reach,shares,saved,total_interactions, and for reels
+ * ig_reels_avg_watch_time (ms). Needs instagram_business_manage_insights (Instagram Login) / instagram_manage_insights.
+ * https://developers.facebook.com/docs/instagram-platform/reference/instagram-media/insights
+ */
+async function mediaMetrics(m: InsightMedia, ctx: IgCtx): Promise<void> {
+  const val = (r: any, name: string) => (r.data ?? []).find((d: any) => d.name === name)?.values?.[0]?.value ?? (r.data ?? []).find((d: any) => d.name === name)?.total_value?.value;
+  const r = await get(`${m.id}/insights`, ctx, { metric: "views,reach,shares,saved,total_interactions" });
+  m.views = val(r, "views"); m.reach = val(r, "reach"); m.shares = val(r, "shares"); m.saves = val(r, "saved");
+  if (m.isReel) {
+    const w = await get(`${m.id}/insights`, ctx, { metric: "ig_reels_avg_watch_time" }).catch(() => null);
+    const ms = w ? val(w, "ig_reels_avg_watch_time") : undefined;
+    if (typeof ms === "number") m.avgWatchSec = Math.round(ms / 100) / 10;
+  }
 }
 export async function getInsights(brandId: string): Promise<Insights> {
   const { ctx, igUserId, mode } = creds(brandId);
   const fields = "followers_count,media_count,username";
   const me = await get(igUserId, ctx, { fields }).catch((e) => (mode === "instagram_login" ? get("me", ctx, { fields }) : Promise.reject(e)));
-  const mediaFields = "id,caption,like_count,comments_count,permalink,timestamp,media_type";
+  const mediaFields = "id,caption,like_count,comments_count,permalink,timestamp,media_type,media_product_type";
   // Meta's IG Media reference marks caption "Facebook Login only"; if a Unified-login token is refused it, read without it.
   const media = await get(`${igUserId}/media`, ctx, { fields: mediaFields, limit: 25 }).catch((e) =>
     mode === "facebook_login" ? get(`${igUserId}/media`, ctx, { fields: mediaFields.replace("caption,", ""), limit: 25 }) : Promise.reject(e),
   );
-  return {
-    followers: me.followers_count,
-    mediaCount: me.media_count,
-    recent: (media.data ?? []).map((m: any) => ({
-      id: m.id,
-      caption: m.caption ?? "",
-      likeCount: m.like_count ?? 0,
-      commentsCount: m.comments_count ?? 0,
-      permalink: m.permalink ?? "",
-      timestamp: m.timestamp ?? "",
-    })),
-  };
+  const recent: InsightMedia[] = (media.data ?? []).map((m: any) => ({
+    id: m.id,
+    caption: m.caption ?? "",
+    likeCount: m.like_count ?? 0,
+    commentsCount: m.comments_count ?? 0,
+    permalink: m.permalink ?? "",
+    timestamp: m.timestamp ?? "",
+    mediaType: m.media_type,
+    isReel: m.media_product_type === "REELS",
+  }));
+  let metricsError: string | undefined;
+  const results = await Promise.allSettled(recent.map((m) => mediaMetrics(m, ctx)));
+  const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+  if (failed && results.every((r) => r.status === "rejected")) metricsError = String(failed.reason?.message ?? failed.reason);
+  return { followers: me.followers_count, mediaCount: me.media_count, recent, metricsError };
 }
 
 // ---------- publishing ----------
