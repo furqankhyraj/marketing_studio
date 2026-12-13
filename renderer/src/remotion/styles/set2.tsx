@@ -7,7 +7,7 @@ import { MediaFill, MediaBox } from "../components/Media.tsx";
 import { Grain } from "../components/Brand.tsx";
 import { FadeUp, WordReveal } from "../components/Kinetic.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, initials, pad2, toItems, splitWords, urduStyle } from "../lib/text.ts";
+import { fitText, initials, pad2, toItems, splitWords, urduStyle, isUrdu } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import { darken, ensureContrast, lighten, mix, readable, rgba, isDark } from "../lib/color.ts";
 
@@ -238,7 +238,10 @@ const BlueprintScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
   const boxTop = L.isReel ? 390 : 170;
   const boxH = L.isReel ? 460 : 440;
   const boxW = L.W - L.side * 2;
-  const size = fitText(scene.headline, { maxW: L.innerW, maxH: L.isReel ? 300 : 230, max: 96, min: 44, charW: 0.6, lineH: 1.1 });
+  const ur = isUrdu(scene.headline);
+  const size = ur
+    ? fitText(scene.headline, { maxW: L.innerW, maxH: L.isReel ? 340 : 250, max: 110, min: 50, charW: 0.5, lineH: 1.5 })
+    : fitText(scene.headline, { maxW: L.innerW, maxH: L.isReel ? 300 : 230, max: 96, min: 44, charW: 0.6, lineH: 1.1 });
   return (
     <AbsoluteFill
       style={{
@@ -289,7 +292,7 @@ const BlueprintScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
         <WordReveal text={scene.headline} kind="type" delay={10} style={{ fontFamily: FONTS.mono, fontWeight: 700, fontSize: size, lineHeight: 1.1, color: ink }} align="left" />
         {scene.subtext ? (
           <FadeUp delay={24}>
-            <div style={{ marginTop: 22, fontFamily: FONTS.grotesk, fontSize: 36, lineHeight: 1.4, color: ink, opacity: 0.85, borderLeft: `4px solid ${hi}`, paddingLeft: 22 }}>{scene.subtext}</div>
+            <div style={{ marginTop: 22, fontFamily: FONTS.grotesk, fontSize: isUrdu(scene.subtext) ? 46 : 36, lineHeight: 1.4, color: ink, opacity: 0.85, ...(isUrdu(scene.subtext) ? { borderRight: `4px solid ${hi}`, paddingRight: 22 } : { borderLeft: `4px solid ${hi}`, paddingLeft: 22 }), ...urduStyle(scene.subtext) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
       </div>
