@@ -303,8 +303,9 @@ export function verdict(parts: { voice?: AudioReviewVoice; levels: AudioReview["
 }
 
 /** Why a reel can't be approved or published because of its audio check, or undefined when it may. */
-export function audioBlock(p: { type: string; revision: number; audioReview?: AudioReview; mediaUrls?: string[]; soundCheckOverride?: number }, forApproval: boolean): string | undefined {
+export function audioBlock(p: { type: string; revision: number; audioReview?: AudioReview; mediaUrls?: string[]; soundCheckOverride?: number; spec?: unknown }, forApproval: boolean): string | undefined {
   if (p.type !== "reel" && p.type !== "story") return undefined;
+  if ((p.spec as { kind?: string } | undefined)?.kind === "video") return undefined; // the owner's own finished video, posted as-is: Studio made no sound, so there is nothing to check
   if (!p.mediaUrls?.length) return undefined; // nothing rendered yet: approval waits for the render (approvedPending)
   const r = p.audioReview;
   if (!r || r.revision !== p.revision) return forApproval ? "The sound check hasn't run on this version of the reel. Render it again" : undefined;

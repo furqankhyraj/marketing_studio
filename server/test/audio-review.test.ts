@@ -133,6 +133,8 @@ test("verdict and gate: a failed check blocks approval and publishing; an old or
   const older = { ...passed, revision: 4 };
   assert.match(C.audioBlock(older, true)!, /hasn't run on this version/);
   assert.equal(C.audioBlock(older, false), undefined); // approved before the check existed: still publishes
+  const asIs = { type: "reel", revision: 1, mediaUrls: ["https://studio.example.test/files/renders/p/reel.mp4"], spec: { kind: "video" } };
+  assert.equal(C.audioBlock(asIs, true), undefined); // the owner's own finished video: no Studio sound to check
   assert.equal(C.audioBlock({ type: "image", revision: 1, mediaUrls: ["x"] }, true), undefined);
 });
 
