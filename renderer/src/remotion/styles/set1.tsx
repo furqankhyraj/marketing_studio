@@ -43,11 +43,13 @@ const CinematicScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
       <Vignette strength={0.6} />
       <Grain opacity={0.16} seed={index + 3} />
       <AbsoluteFill style={{ justifyContent: "flex-end", padding: `0 ${L.side}px ${L.isReel ? L.safeBottom + 10 : 200}px` }}>
-        <FadeUp delay={6}>
-          <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 28, letterSpacing: 10, color: gold, textTransform: "uppercase", marginBottom: 26, textAlign: "center" }}>
-            Chapter {pad2(index + 1)}
-          </div>
-        </FadeUp>
+        {isUrdu(scene.headline) ? null : (
+          <FadeUp delay={6}>
+            <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 28, letterSpacing: 10, color: gold, textTransform: "uppercase", marginBottom: 26, textAlign: "center" }}>
+              Chapter {pad2(index + 1)}
+            </div>
+          </FadeUp>
+        )}
         <WordReveal
           text={scene.headline}
           kind="blur"
@@ -57,7 +59,7 @@ const CinematicScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
         />
         {scene.subtext ? (
           <FadeUp delay={26}>
-            <div style={{ marginTop: 34, fontFamily: FONTS.sans, fontSize: 38, lineHeight: 1.4, color: "rgba(246,241,231,0.85)", textAlign: "center" }}>{scene.subtext}</div>
+            <div style={{ marginTop: 34, fontFamily: FONTS.sans, fontSize: isUrdu(scene.subtext) ? 48 : 38, lineHeight: 1.4, color: "rgba(246,241,231,0.85)", textAlign: "center", ...urduStyle(scene.subtext) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
         <div style={{ margin: "38px auto 0", width: interpolate(frame, [14, 50], [0, 180], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), height: 3, background: gold }} />
