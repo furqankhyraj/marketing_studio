@@ -26,7 +26,7 @@ export const MediaFill: React.FC<{
   const [failed, setFailed] = useState(false);
   if (!media?.src || failed) return <>{fallback}</>;
   // A clip shorter than its scene plays slower (slow motion) so it never freezes on its last frame.
-  const rate = media.kind === "video" && media.durationSec ? Math.min(1, Math.max(0.4, media.durationSec / Math.max(0.1, dur / fps))) : 1;
+  const rate = media.kind === "video" && media.durationSec ? Math.min(1, Math.max(0.3, media.durationSec / Math.max(0.1, dur / fps))) : 1;
 
   const t = interpolate(frame, [0, Math.max(1, dur)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   let scale = 1;
