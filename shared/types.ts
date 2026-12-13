@@ -180,9 +180,10 @@ export interface ReelOpener {
   projectile?: "bullet" | "dart";               // countdown
   target?: "can" | "balloon" | "image";         // countdown ("image" shows media, e.g. the product or logo)
   media?: MediaRef;             // countdown target image, the picture inside the spill's post · prompt: the result · beforeafter / realai: the picture · comment: background
+  before?: MediaRef;            // beforeafter: a separate "before" picture (a story's dark moment); absent = media shown dull
   count?: number;               // beads: the count the viewer waits for (default 33)
-  label?: string;               // loading: what is loading ("LOADING YOUR AI CAREER") · beads: line under the count · countdown: counter label · message: sender · comment: who commented
-  reveal?: string;              // fakeout: the stamp ("Not yet.") · loading: the line shown while it is stuck · countdown: line 1 · message: a second nudge · realai: the verdict stamp ("AI")
+  label?: string;               // loading: what is loading ("LOADING YOUR AI CAREER") · beads: line under the count · countdown: counter label · message: sender · comment: who commented · beforeafter: the "before" chip
+  reveal?: string;              // fakeout: the stamp ("Not yet.") · loading: the line shown while it is stuck · countdown: line 1 · message: a second nudge · realai: the verdict stamp ("AI") · beforeafter: the "after" chip
   payoff?: string;              // the line the opener ends on (fakeout / beads / loading / countdown)
   text?: string;                // fakeout: the hook on the reel · beads: the dhikr / word that lands · loading: the missing piece · spill: headline · light: the hook · ink: the Arabic words · message: the message · prompt: the prompt typed · beforeafter / realai: the hook · comment: the comment
 }

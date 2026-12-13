@@ -695,14 +695,18 @@ export const BeforeAfter: React.FC<Props> = ({ opener, brand, pal, headline }) =
   const x = lerp(1080, 0, wipe);
   const pop = backOut((t - tl.impactAt) / 0.35, 1.6);
   const chip = (label: string, side: "l" | "r", on: number) => (
-    <div style={{ position: "absolute", top: 1560, [side === "l" ? "left" : "right"]: 60, padding: "16px 34px", borderRadius: 40, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 44, letterSpacing: 2, background: side === "l" ? "rgba(0,0,0,0.6)" : accent, color: side === "l" ? "#fff" : readable(accent, ["#111111", "#ffffff"]), opacity: on, transform: `scale(${0.6 + 0.4 * on})` } as React.CSSProperties}>
+    <div style={{ position: "absolute", top: 1560, [side === "l" ? "left" : "right"]: 60, padding: "16px 34px", borderRadius: 40, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 44, letterSpacing: 2, background: side === "l" ? "rgba(0,0,0,0.6)" : accent, color: side === "l" ? "#fff" : readable(accent, ["#111111", "#ffffff"]), opacity: on, transform: `scale(${0.6 + 0.4 * on})`, ...urduStyle(label, 1.3) } as React.CSSProperties}>
       {label}
     </div>
   );
   const fallback = <div style={{ position: "absolute", inset: 0, background: `linear-gradient(160deg, ${pal.deep}, ${accent})` }} />;
   return (
     <Stage bg="#111">
-      <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="none" filter="grayscale(1) contrast(0.75) brightness(0.7) blur(3px)" fallback={fallback} />
+      {opener.before ? (
+        <MediaFill media={opener.before} dur={tl.dur * fps} kenBurns="in" strength={0.04} filter="saturate(0.85) brightness(0.9)" fallback={fallback} />
+      ) : (
+        <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="none" filter="grayscale(1) contrast(0.75) brightness(0.7) blur(3px)" fallback={fallback} />
+      )}
       <div style={{ position: "absolute", inset: 0, clipPath: `inset(0 0 0 ${x}px)` }}>
         <MediaFill media={opener.media} dur={tl.dur * fps} kenBurns="in" strength={0.06} filter="saturate(1.35) contrast(1.08)" fallback={fallback} />
       </div>
@@ -713,8 +717,8 @@ export const BeforeAfter: React.FC<Props> = ({ opener, brand, pal, headline }) =
       ) : null}
       <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 620, background: "linear-gradient(180deg, rgba(0,0,0,0.8), rgba(0,0,0,0))" }} />
       <Headline text={hook} top={170} accent={accent} opacity={clamp01(t / 0.2)} />
-      {chip("BEFORE", "l", clamp01(1 - wipe * 1.4))}
-      {chip("AFTER", "r", clamp01(pop))}
+      {chip(opener.label?.trim() || "BEFORE", "l", clamp01(1 - wipe * 1.4))}
+      {chip(opener.reveal?.trim() || "AFTER", "r", clamp01(pop))}
     </Stage>
   );
 };
