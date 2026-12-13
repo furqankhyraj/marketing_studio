@@ -52,6 +52,8 @@ export function urduStyle(text: string | undefined | null, lineHeight = URDU_LIN
  * Choose a font size so `text` fits roughly inside maxW x maxH.
  * charW: average glyph width as a fraction of font size (condensed ~0.45, regular sans ~0.55, wide ~0.62).
  */
+const HARAKAT = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+
 export function fitText(
   text: string,
   opts: { maxW: number; maxH: number; max: number; min?: number; charW?: number; lineH?: number; uppercase?: boolean },
@@ -62,7 +64,8 @@ export function fitText(
   // Lateef at 1.3x is about as wide per letter as Naskh (see urduStyle for the line height).
   const charW = urdu ? (arabicMode ? 0.5 : URDU_CHAR_W) : (opts.charW ?? 0.55) * (opts.uppercase ? 1.12 : 1);
   const lineH = urdu ? scriptLineHeight(URDU_LINE_HEIGHT) : opts.lineH ?? 1.1;
-  const words = (text || " ").split(/\s+/).filter(Boolean);
+  // harakat (zabar, zer, pesh, shadda…) sit above/below the letter and take no width: count base letters only
+  const words = (text || " ").split(/\s+/).filter(Boolean).map((w) => (urdu ? w.replace(HARAKAT, "") || w : w));
   const longest = Math.max(1, ...words.map((w) => w.length));
   for (let size = max; size > min; size -= 4) {
     if (longest * charW * size > maxW) continue;

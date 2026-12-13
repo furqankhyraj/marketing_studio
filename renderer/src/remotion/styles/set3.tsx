@@ -7,7 +7,7 @@ import { MediaFill, MediaBox } from "../components/Media.tsx";
 import { Grain, Scrim } from "../components/Brand.tsx";
 import { FadeUp, WordReveal } from "../components/Kinetic.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, pad2, urduStyle } from "../lib/text.ts";
+import { fitText, isUrdu, pad2, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import { darken, ensureContrast, lighten, mix, readable, rgba, isDark } from "../lib/color.ts";
 
@@ -28,7 +28,7 @@ const ClarityScene: React.FC<SceneProps> = ({ scene, index, total, pal, dur }) =
       <AbsoluteFill style={{ padding: `${L.safeTop}px ${L.side}px ${L.isReel ? L.safeBottom : 110}px`, justifyContent: "center" }}>
         {scene.media ? (
           <FadeUp distance={20}>
-            <MediaBox media={scene.media} dur={dur} kenBurns="in" strength={0.06} style={{ width: "100%", height: L.isReel ? 520 : 440, borderRadius: 28, marginBottom: 56 }} />
+            <MediaBox media={scene.media} dur={dur} kenBurns="in" strength={0.06} style={{ width: "100%", height: L.isReel ? 760 : 440, borderRadius: 28, marginBottom: 56 }} />
           </FadeUp>
         ) : null}
         <div style={{ display: "flex", alignItems: "center", gap: 20, marginBottom: 36 }}>
@@ -39,10 +39,10 @@ const ClarityScene: React.FC<SceneProps> = ({ scene, index, total, pal, dur }) =
             </div>
           </FadeUp>
         </div>
-        <WordReveal text={scene.headline} kind="fade" delay={6} stagger={2} align="left" gap="0 0.26em" style={{ fontFamily: FONTS.sans, fontWeight: 800, fontSize: size, lineHeight: 1.12, color: fg, letterSpacing: -2 }} />
+        <WordReveal text={scene.headline} kind="fade" delay={6} stagger={2} align={isUrdu(scene.headline) ? "right" : "left"} gap="0 0.26em" style={{ fontFamily: FONTS.sans, fontWeight: 800, fontSize: size, lineHeight: 1.12, color: fg, letterSpacing: -2, ...urduStyle(scene.headline) }} />
         {scene.subtext ? (
           <FadeUp delay={18} distance={20}>
-            <div style={{ marginTop: 36, fontFamily: FONTS.sans, fontWeight: 400, fontSize: 40, lineHeight: 1.45, color: rgba(fg, 0.68) }}>{scene.subtext}</div>
+            <div style={{ marginTop: 36, fontFamily: FONTS.sans, fontWeight: 400, fontSize: isUrdu(scene.subtext) ? 50 : 40, lineHeight: 1.45, color: rgba(fg, 0.68), ...(isUrdu(scene.subtext) ? { textAlign: "right" as const } : {}), ...urduStyle(scene.subtext) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
         {scene.bullets?.length ? (
