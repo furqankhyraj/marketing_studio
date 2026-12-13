@@ -85,12 +85,6 @@ export const MOODS: MoodDef[] = [
     drums: "brush", drumsLevel: 0.45, swing: 0.1, brightness: 5200, reverb: 0.5,
   },
   {
-    id: "focus", name: "Focus / Education", description: "Gentle 16th-note arpeggios and a light pulse that stays out of the way. Lessons, courses, explainers.",
-    energy: 3, bpm: 90, root: 57, minor: true, prog: [0, 5, 2, 6], barsPerChord: 1, sevenths: true, bars: 28,
-    pad: 0.5, keys: "pluck", keysLevel: 0.3, keysPattern: "arp16", bass: "roots", bassLevel: 0.45,
-    drums: "focus", drumsLevel: 0.5, swing: 0, brightness: 4800, reverb: 0.35,
-  },
-  {
     id: "islamic-suspense", name: "Islamic Suspense", description: "Hijaz drone with a slow pulse and a held breath. Islamic reels that build towards a reveal: a hadith, a reminder, a question.",
     energy: 2, bpm: 64, root: 50, minor: true, scale: HIJAZ, prog: [0, 1, 0, 6], barsPerChord: 2, sevenths: false, bars: 16,
     pad: 1, keys: "pluck", keysLevel: 0.22, keysPattern: "sparse", bass: "pulse8", bassLevel: 0.4,

@@ -236,7 +236,6 @@ export const MOOD_PROMPTS: Record<string, string> = {
   cinematic: "dark dramatic cinematic music",
   playful: "playful bouncy cheerful music",
   elegant: "elegant smooth jazzy lounge music",
-  focus: "minimal gentle electronic background music for studying",
 };
 export const ENERGY_PROMPTS = { low: "slow quiet relaxing music", mid: "music with a moderate steady tempo", high: "fast loud energetic music" } as const;
 const ENERGY_VALUE = { low: 1, mid: 3, high: 5 } as const;

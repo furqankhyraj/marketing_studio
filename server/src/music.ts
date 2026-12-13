@@ -22,6 +22,11 @@ for (const d of [BUILTIN_DIR, LIBRARY_DIR]) fs.mkdirSync(d, { recursive: true })
 const GEN_VERSION = "v1";
 const AUDIO_EXT = new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"]);
 export const MOOD_IDS = MOODS.map((m) => m.id);
+/** Tracks the owner banned everywhere (Dec 2026: the "Focus / Education" bed). Old posts that still point at one play no music. */
+export function isRetiredMusic(ref: { trackId?: string; src?: string } | undefined): boolean {
+  if (!ref) return false;
+  return ref.trackId === "builtin:focus" || /\/music\/builtin\/focus-/.test(ref.src ?? "");
+}
 
 // ---------------------------------------------------------------- optional online providers
 /**
@@ -207,6 +212,7 @@ export async function resolveTrack(id: string): Promise<{ track: MusicTrack; pat
 
 /** Local file for a MusicRef (track id first, then our /files URL, else download a remote URL into dir). */
 export async function musicFileFor(ref: MusicRef, downloadDir: string): Promise<string | undefined> {
+  if (isRetiredMusic(ref)) return undefined;
   if (ref.trackId) {
     try {
       const r = await resolveTrack(ref.trackId);
@@ -245,7 +251,6 @@ export async function musicFileFor(ref: MusicRef, downloadDir: string): Promise<
 const MOOD_RULES: [string, RegExp, number][] = [
   ["elegant", /\b(jewel(le)?ry|jewel|necklace|ring|rings|earring|bracelet|pendant|gold|silver|diamond|gem|luxury|luxe|elegant|premium|bridal|wedding|fashion|boutique|perfume|beauty|skincare|silk)\w*/g, 2],
   ["lofi", /\b(handmade|hand-made|etsy|craft|crafts|cozy|cosy|vintage|candle|pottery|ceramic|knit|crochet|sticker|stationery|art|artist|studio|coffee|aesthetic|behind the scenes|bts|chill|relax)\w*/g, 1.5],
-  ["focus", /\b(course|academy|learn|learning|lesson|education|educational|teach|teacher|tutor|school|study|student|exam|quran|arabic|language|class|classes|explainer|how to|guide|tutorial|tips|knowledge)\w*/g, 1.5],
   ["inspiring", /\b(inspir|motivat|success|business|career|growth|grow|coach|leader|entrepreneur|mission|achieve|confidence|transform|journey|dream|goal|community)\w*/g, 1.2],
   ["upbeat", /\b(sale|discount|deal|launch|new drop|drop|fitness|gym|energy|energetic|party|hype|trend|offer|limited|giveaway|announcement|bold)\w*/g, 1.2],
   ["playful", /\b(kid|kids|child|children|toy|toys|pet|pets|dog|cat|fun|funny|playful|game|games|cute|colorful|colourful|cartoon|baby)\w*/g, 1.3],

@@ -121,7 +121,7 @@ export async function mockHandle(method: string, path: string, body: any): Promi
     case "GET /styles": return { styles, captionStyles, htmlTemplates };
     case "GET /long-videos": return [];
     case "GET /voices": return voices;
-    case "GET /music": return ["calm", "lofi", "upbeat", "inspiring", "cinematic", "playful", "elegant", "focus"].map((m) => ({ id: `builtin:${m}`, name: m[0].toUpperCase() + m.slice(1), mood: m, source: "builtin", url: "", durationSec: 30 }));
+    case "GET /music": return ["calm", "lofi", "upbeat", "inspiring", "cinematic", "playful", "elegant"].map((m) => ({ id: `builtin:${m}`, name: m[0].toUpperCase() + m.slice(1), mood: m, source: "builtin", url: "", durationSec: 30 }));
     case "POST /posts/:id/music": {
       if (!post) break;
       const sp = post.spec as unknown as Record<string, any>;
