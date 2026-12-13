@@ -672,6 +672,7 @@ app.post("/api/posts/:id/approve", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (["posted", "publishing"].includes(x.status)) throw new HttpError(409, `Post is already ${x.status}`);
   if (x.companyTaskId) throw new HttpError(403, "This post was made by the agent team. Approve it in Company → Approvals"); // there the approval covers the exact version
+  if (x.status === "failed") throw new HttpError(409, `This post failed to render${x.error ? `: ${x.error}` : ""}. Fix it and render again before approving`);
   // the audio check must pass first (while it renders, the approval waits and finish() applies the same check)
   let audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
   // "Approve anyway": the owner listened to a reel the sound check failed (not one it couldn't check) and approves this version

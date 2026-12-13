@@ -493,6 +493,7 @@ export function approvePost(postId: string, scheduledAt?: string): Post {
   const x = postOrThrow(postId);
   if (["posted", "publishing"].includes(x.status)) throw new ChatError(409, `Post is already ${x.status}`);
   if (x.companyTaskId) throw new ChatError(403, "This post was made by the agent team. Approve it in Company → Approvals");
+  if (x.status === "failed") throw new ChatError(409, `This post failed to render${x.error ? `: ${x.error}` : ""}. Fix it and render again before approving`);
   const audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
   if (audio) throw new ChatError(409, audio);
   const b = brandOrThrow(x.brandId);
