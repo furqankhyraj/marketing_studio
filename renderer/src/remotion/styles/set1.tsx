@@ -241,7 +241,7 @@ const PaperScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
         </div>
         {scene.subtext ? (
           <FadeUp delay={16} style={{ marginTop: 50, maxWidth: L.innerW - 60 }}>
-            <div style={{ fontFamily: FONTS.soft, fontSize: 42, lineHeight: 1.38, color: ink, textAlign: "center", transform: `rotate(${-rot / 2}deg)` }}>
+            <div style={{ fontFamily: FONTS.soft, fontSize: isUrdu(scene.subtext) ? 52 : 42, lineHeight: 1.38, color: ink, textAlign: "center", transform: `rotate(${-rot / 2}deg)`, ...urduStyle(scene.subtext) }}>
               {scene.subtext}
             </div>
           </FadeUp>
