@@ -524,6 +524,11 @@ export async function publishPost(postId: string): Promise<Post> {
     })!;
     // Instagram confirmed it (media id returned): copy it to the linked Facebook Page if that's on (never affects the
     // Instagram post), then free this server's copy of the media (setting cleanupAfterPublish)
+    if (pub.id && getPost(postId)?.firstComment?.trim()) {
+      await postFirstComment(postId).catch((e) =>
+        updatePost(postId, (x) => void (x.publishWarnings = [...(x.publishWarnings ?? []), `First comment not posted: ${e?.message ?? e}`])),
+      );
+    }
     const fbDone = pub.id ? await crossPostToPage(postId) : undefined;
     const vDone = pub.id ? await publishToChannels(postId) : undefined; // YouTube / TikTok, while the file is still here
     // a YouTube / TikTok upload that failed keeps the video on the server, so it can be sent again
@@ -579,6 +584,19 @@ export async function listMediaComments(brandId: string, mediaId: string) {
 export async function replyToComment(brandId: string, commentId: string, message: string) {
   const { ctx } = creds(brandId);
   return post(`${commentId}/replies`, ctx, { message });
+}
+/** A top-level comment from the brand on its own media: POST /{ig-media-id}/comments (instagram_manage_comments). */
+export async function commentOnMedia(brandId: string, mediaId: string, message: string) {
+  const { ctx } = creds(brandId);
+  return post(`${mediaId}/comments`, ctx, { message }) as Promise<{ id: string }>;
+}
+/** Post the post's first comment once (after Instagram published it). Returns the post; throws when Instagram refuses. */
+export async function postFirstComment(postId: string): Promise<Post | undefined> {
+  const p = getPost(postId);
+  const text = p?.firstComment?.trim();
+  if (!p || !text || !p.igMediaId || p.firstCommentId) return p;
+  const r = await commentOnMedia(p.brandId, p.igMediaId, text);
+  return updatePost(postId, (x) => void (x.firstCommentId = r.id));
 }
 /** Delete a comment or reply on the brand's own media (DELETE /{ig-comment-id}; instagram_manage_comments). */
 export async function deleteComment(brandId: string, commentId: string) {

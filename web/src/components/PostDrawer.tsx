@@ -169,7 +169,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
   const dirty = useMemo(() => {
     if (!draft || !current) return false;
-    const pick = (p: Post) => JSON.stringify([p.title, p.hook, p.caption, p.hashtags, p.spec, p.scheduledAt ?? null]);
+    const pick = (p: Post) => JSON.stringify([p.title, p.hook, p.caption, p.firstComment ?? "", p.hashtags, p.spec, p.scheduledAt ?? null]);
     return pick(draft) !== pick(current);
   }, [draft, current]);
 
@@ -201,7 +201,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   };
   const save = async () => {
     const p = await api.updatePost(current.id, {
-      title: draft.title, hook: draft.hook, caption: draft.caption, hashtags: draft.hashtags, spec: draft.spec, scheduledAt: draft.scheduledAt,
+      title: draft.title, hook: draft.hook, caption: draft.caption, firstComment: draft.firstComment ?? "", hashtags: draft.hashtags, spec: draft.spec, scheduledAt: draft.scheduledAt,
     });
     apply(p);
     return p;
@@ -436,6 +436,15 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
           <Field label="Hook"><Input value={draft.hook} onChange={(e) => setDraft({ ...draft, hook: e.target.value })} /></Field>
           <Field label="Caption" right={<span className="text-xs font-normal text-zinc-400">{draft.caption.length}/2200</span>}>
             <Textarea value={draft.caption} maxLength={2200} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} className="min-h-28" />
+          </Field>
+          <Field
+            label="First comment"
+            hint={current.firstCommentId ? "Posted on Instagram." : current.igMediaId ? "Save, then post it under the reel." : "Studio posts it under the post right after Instagram publishes it. Pair it with a keyword reply in Automations (e.g. \"Comment ALI\")."}
+            right={current.igMediaId && !current.firstCommentId && (current.firstComment ?? "").trim() && !dirty ? (
+              <Button size="sm" variant="ghost" icon={<MessageCircle className="size-4" />} loading={busy === "first-comment"} onClick={() => run("first-comment", async () => { apply(await request<Post>("POST", `/api/posts/${current.id}/first-comment`, {})); toast("success", "First comment posted"); })}>Post now</Button>
+            ) : undefined}
+          >
+            <Textarea value={draft.firstComment ?? ""} maxLength={2200} onChange={(e) => setDraft({ ...draft, firstComment: e.target.value })} className="min-h-16" placeholder="Comment ALI and we'll DM you a saying of Imam Ali 📩" />
           </Field>
           <Field label="Hashtags" hint={`${draft.hashtags.length}/5 · Instagram allows max 5 · use specific niche keywords`}>
             <ChipInput hashtag value={draft.hashtags} onChange={(h) => setDraft({ ...draft, hashtags: h.slice(0, 5) })} placeholder="handmadejewelry, etsyfinds" />

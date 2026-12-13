@@ -585,6 +585,11 @@ app.patch("/api/posts/:id", (req, res) => {
     if (typeof body.title === "string" && body.title !== x.title) { x.title = body.title; changed.push("title"); }
     if (typeof body.hook === "string" && body.hook !== x.hook) { x.hook = body.hook; changed.push("hook"); }
     if (typeof body.caption === "string" && body.caption !== x.caption) { x.caption = body.caption; changed.push("caption"); }
+    if (typeof body.firstComment === "string" && body.firstComment.trim() !== (x.firstComment ?? "")) {
+      x.firstComment = body.firstComment.trim().slice(0, 2200) || undefined;
+      x.firstCommentId = undefined; // a new text can be posted again
+      changed.push("firstComment");
+    }
     if (Array.isArray(body.hashtags)) {
       const tags = body.hashtags.map((h: any) => String(h).replace(/^#/, "").replace(/\s+/g, ""));
       if (!same(tags, x.hashtags)) { x.hashtags = tags; changed.push("hashtags"); }
@@ -599,6 +604,16 @@ app.patch("/api/posts/:id", (req, res) => {
     }
   });
   if (changed.length) db.logEvent({ postId: cur.id, brandId: cur.brandId, action: wasApproved ? "edited_after_approval" : "edited", detail: { fields: changed, ...(wasApproved ? { approvalReset: true } : {}) } });
+  res.json(out);
+});
+// Post the first comment now on a post that is already on Instagram (new posts get it right after publishing)
+app.post("/api/posts/:id/first-comment", async (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (!x.firstComment?.trim()) throw bad("Write the first comment and save the post first");
+  if (!x.igMediaId) throw bad("This post is not on Instagram yet: the comment goes up right after it is published");
+  if (x.firstCommentId) return res.json(x);
+  const out = await ig.postFirstComment(x.id);
+  db.logEvent({ postId: x.id, brandId: x.brandId, action: "first_comment_posted", detail: { text: x.firstComment } });
   res.json(out);
 });
 app.get("/api/posts/:id/events", (req, res) => res.json(db.listPostEvents(postOr404(p(req, "id")).id)));

@@ -316,6 +316,8 @@ export interface Post {
   postedAt?: string;
   igMediaId?: string;
   igPermalink?: string;
+  firstComment?: string;        // the brand's own first comment, posted on Instagram right after publishing (e.g. "Comment ALI and we'll DM you…")
+  firstCommentId?: string;      // set once that comment is up
   mediaUrls: string[];          // rendered outputs (http URLs): [video] or [slide1.png, ...]
   thumbnailUrl?: string;
   renderProgress?: number;      // 0..1 while rendering
