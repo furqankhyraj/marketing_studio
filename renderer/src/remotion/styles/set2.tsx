@@ -507,7 +507,7 @@ const PulseScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
         </div>
         {scene.subtext ? (
           <FadeUp delay={Math.min(dur * 0.4, beatLen * 2)}>
-            <div style={{ marginTop: 50, background: fg, color: bg, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 40, padding: "16px 30px", borderRadius: 999, textAlign: "center", lineHeight: 1.25 }}>{scene.subtext}</div>
+            <div style={{ marginTop: 50, background: fg, color: bg, fontFamily: FONTS.heavy, fontWeight: 900, fontSize: isUrdu(scene.subtext) ? 54 : 40, padding: isUrdu(scene.subtext) ? "10px 36px 18px" : "16px 30px", borderRadius: 999, textAlign: "center", lineHeight: 1.25, ...urduStyle(scene.subtext) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
       </AbsoluteFill>
