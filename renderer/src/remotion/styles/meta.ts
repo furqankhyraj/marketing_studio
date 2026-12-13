@@ -43,6 +43,13 @@ export const STYLE_LIST: StyleMeta[] = [
     supports: ["reel", "carousel", "story"],
   },
   {
+    id: "film",
+    name: "Film",
+    description: "A cinematic short film for long YouTube videos: full-bleed AI or real footage in widescreen bars, film grain and almost no text (a quiet place or date line, the source in the bottom bar). Scenes without footage become title cards.",
+    tags: ["film", "storytelling", "cinematic", "history", "islamic", "urdu", "long-video", "dark"],
+    supports: ["reel", "story"],
+  },
+  {
     id: "cinematic",
     name: "Cinematic",
     description: "Letterbox bars, slow Ken Burns, film grain and an elegant italic serif. Feels like a trailer.",

@@ -1,5 +1,6 @@
 import type { StyleDef } from "./types.ts";
 import { cinematic, bold, paper, neon, magazine } from "./set1.tsx";
+import { film } from "./film.tsx";
 import { productDrop, textList, blueprint, zine, pulse } from "./set2.tsx";
 import { clarity, ember, velocity, story } from "./set3.tsx";
 import { persian } from "./set4.tsx";
@@ -7,7 +8,7 @@ import { noor } from "./noor.tsx";
 import { pukaar } from "./pukaar.tsx";
 import { vox } from "./vox.tsx";
 
-export const STYLES: StyleDef[] = [cinematic, bold, paper, neon, magazine, productDrop, textList, blueprint, zine, pulse, clarity, ember, velocity, story, persian, noor, pukaar, vox];
+export const STYLES: StyleDef[] = [cinematic, bold, paper, neon, magazine, productDrop, textList, blueprint, zine, pulse, clarity, ember, velocity, story, persian, noor, pukaar, vox, film];
 
 const byId = new Map(STYLES.map((s) => [s.meta.id, s]));
 

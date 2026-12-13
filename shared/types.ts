@@ -116,6 +116,7 @@ export interface MediaRef {
   src: string;                  // http(s) URL (renderer fetches it). Local files are exposed via server /files/...
   kind: "image" | "video";
   frame?: "phone";              // show the whole image inside a phone frame (app screenshots) instead of cropping it to fill
+  durationSec?: number;         // video: the clip's own length; a longer scene plays it slower (down to 0.4x) instead of freezing
 }
 
 /** A paper cut-out object on an Explainer scene (a photo of the thing, white border, tape). */

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AbsoluteFill, Img, OffthreadVideo, interpolate, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Img, OffthreadVideo, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import type { MediaRef } from "../../../../shared/types.ts";
 
 export type KenBurns = "in" | "out" | "pan-left" | "pan-right" | "none";
@@ -22,8 +22,11 @@ export const MediaFill: React.FC<{
   phoneBackdrop?: string;
 }> = ({ media, dur, kenBurns = "in", strength = 0.12, fallback = null, filter, style, phoneLayout = "full", phoneBackdrop }) => {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
   const [failed, setFailed] = useState(false);
   if (!media?.src || failed) return <>{fallback}</>;
+  // A clip shorter than its scene plays slower (slow motion) so it never freezes on its last frame.
+  const rate = media.kind === "video" && media.durationSec ? Math.min(1, Math.max(0.4, media.durationSec / Math.max(0.1, dur / fps))) : 1;
 
   const t = interpolate(frame, [0, Math.max(1, dur)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   let scale = 1;
@@ -73,6 +76,7 @@ export const MediaFill: React.FC<{
           <OffthreadVideo
             src={media.src}
             muted
+            playbackRate={rate}
             style={common}
             onError={() => setFailed(true)}
           />

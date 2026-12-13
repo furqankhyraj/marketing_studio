@@ -28,7 +28,8 @@ export function isDevotional(brand: { name?: string }, brain: BrandBrain): boole
  * An id the writer asked for wins when it is in the allowed pool.
  */
 export function pickStyle(styles: StyleMeta[], kind: "reel" | "story" | "carousel", brain: BrandBrain, recipe: ReelRecipe, idx: number, wanted?: string, used?: Set<string>): string {
-  const supported = styles.filter((s) => s.supports.includes(kind as any));
+  // "film" needs footage for every scene (long YouTube films): only when asked for by name
+  const supported = styles.filter((s) => s.supports.includes(kind as any) && (s.id !== "film" || s.id === wanted));
   const all = supported.length ? supported : styles;
   if (!all.length) return "bold";
   const text = brainText(brain);
