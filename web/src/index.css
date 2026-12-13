@@ -7,6 +7,16 @@
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
+/* Phones: a grid item may shrink below its content (long words, code, truncated text), so no page is wider than the screen. */
+@layer base {
+  .grid > * { min-width: 0; }
+}
+/* iPhone zooms the page in when a field's text is under 16px, and the page stays zoomed after typing. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: 16px; }
+}
+html { -webkit-text-size-adjust: 100%; }
+body { overflow-wrap: break-word; }
 html { color-scheme: light; }
 html.dark { color-scheme: dark; }
 body {

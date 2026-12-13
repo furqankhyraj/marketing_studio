@@ -236,9 +236,9 @@ const LABEL: Record<Tab, string> = { mine: "My settings", studio: "Studio", comp
 function Tabs({ tabs, current }: { tabs: Tab[]; current: Tab }) {
   if (tabs.length < 2) return null;
   return (
-    <nav className="-mt-2 flex gap-1 border-b border-zinc-200 dark:border-zinc-800" aria-label="Settings">
+    <nav className="-mt-2 flex gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800" aria-label="Settings">
       {tabs.map((t) => (
-        <NavLink key={t} to={`/settings?tab=${t}`} className={cx("border-b-2 px-3 py-2 text-sm font-medium", t === current ? "border-violet-600 text-violet-700 dark:text-violet-300" : "border-transparent text-zinc-600 dark:text-zinc-400")}>
+        <NavLink key={t} to={`/settings?tab=${t}`} className={cx("shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium", t === current ? "border-violet-600 text-violet-700 dark:text-violet-300" : "border-transparent text-zinc-600 dark:text-zinc-400")}>
           {LABEL[t]}
         </NavLink>
       ))}
