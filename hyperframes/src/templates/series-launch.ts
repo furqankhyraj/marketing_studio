@@ -274,9 +274,9 @@ export const seriesLaunch: TemplateDef = {
       })
       .join("\n");
 
-    const body = `<div class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="0"><div class="sky"></div><div class="stars"></div></div>
+    const body = `<div id="sky" class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="0"><div class="sky"></div><div class="stars"></div></div>
 ${scenes}
-<div class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="8" style="z-index:40">
+<div id="chrome" class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="8" style="z-index:40">
   <div class="topbar"><span class="sn">${esc(seriesName)}</span><span class="dn"><span class="d0">DAY ${series.day}</span></span></div>
   ${ctx.handle ? `<div class="wm">${esc(ctx.handle.toLowerCase())}</div>` : ""}
 </div>

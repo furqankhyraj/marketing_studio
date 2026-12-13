@@ -34,6 +34,9 @@ RUN cd server && npm ci --no-audit --no-fund --include=dev && cd ../mcp && npm c
 COPY --chown=node:node shared ./shared
 COPY --chown=node:node server ./server
 COPY --chown=node:node mcp ./mcp
+# HyperFrames templates build their HTML here (no npm deps needed for that); the worker renders it
+COPY --chown=node:node hyperframes/package.json ./hyperframes/package.json
+COPY --chown=node:node hyperframes/src ./hyperframes/src
 COPY --chown=node:node --from=build /app/web/dist ./web/dist
 # The commit this image was built from (Coolify passes SOURCE_COMMIT), so Studio can tell which ideas are live. Last, so it doesn't undo the cache.
 ARG SOURCE_COMMIT=

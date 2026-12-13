@@ -6,6 +6,8 @@ renderer
 browser
 voice
 hyperframes
+!hyperframes/package.json
+!hyperframes/src
 web/dist
 **/*.log
 **/.env
