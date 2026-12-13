@@ -99,7 +99,8 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
   const fg = readable(bg, [pal.onPrimary, "#ffffff", "#111111"]);
   const blockIn = spring({ frame: frame - 2, fps, config: { damping: 18 } });
   const upper = scene.headline.toUpperCase();
-  const size = fitText(upper, { maxW: L.innerW, maxH: L.isReel ? 700 : 640, max: 230, min: 70, charW: 0.43, lineH: 0.95 });
+  const ur = isUrdu(scene.headline);
+  const size = fitText(upper, { maxW: L.innerW, maxH: L.isReel ? 700 : 640, max: ur ? 150 : 230, min: ur ? 56 : 70, charW: ur ? 0.5 : 0.43, lineH: ur ? 1.5 : 0.95 });
   const hasMedia = !!scene.media;
   return (
     <AbsoluteFill style={{ background: bg, overflow: "hidden" }}>
@@ -139,14 +140,14 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
           kind="rise"
           delay={6}
           stagger={3}
-          align="left"
+          align={ur ? "right" : "left"}
           gap="0 0.2em"
-          style={{ fontFamily: FONTS.condensed, fontSize: size, lineHeight: 0.95, color: fg }}
+          style={{ fontFamily: FONTS.condensed, fontSize: size, lineHeight: 0.95, color: fg, ...urduStyle(scene.headline, 1.5) }}
           wordStyle={(i) => (i === accentWordIndex(splitWords(upper), 1) ? { color: ensureContrast(block, "#111111", 4.5), background: "#111111", padding: "0 0.1em" } : undefined)}
         />
         {scene.subtext ? (
           <FadeUp delay={18} distance={30}>
-            <div style={{ marginTop: 34, display: "inline-block", background: "#111111", color: "#ffffff", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 40, padding: "16px 26px", textTransform: "uppercase", lineHeight: 1.25 }}>
+            <div style={{ marginTop: 34, display: "inline-block", background: "#111111", color: "#ffffff", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: isUrdu(scene.subtext) ? 46 : 40, padding: "16px 26px", textTransform: "uppercase", lineHeight: 1.25, ...(isUrdu(scene.subtext) ? { float: "right" as const } : {}), ...urduStyle(scene.subtext ?? "", 1.6) }}>
               {scene.subtext}
             </div>
           </FadeUp>
@@ -387,7 +388,8 @@ const MagazineScene: React.FC<SceneProps> = ({ scene, index, total, brand, pal, 
   const ink = "#141414";
   const red = ensureContrast(pal.primary, paperC, 4.5);
   const rule = interpolate(frame, [0, 24], [0, 1], { extrapolateRight: "clamp" });
-  const imgH = L.isReel ? 520 : 480;
+  const urHead = isUrdu(scene.headline);
+  const imgH = L.isReel ? 640 : 480;
   const top = L.isReel ? 260 : 130;
   const size = fitText(scene.headline, { maxW: L.innerW, maxH: L.isReel ? 250 : 330, max: 120, min: 50, charW: 0.55, lineH: 1.02 });
   // drop cap only for Latin text: pulling out the first Urdu/Arabic letter would break the joined word
@@ -421,16 +423,16 @@ const MagazineScene: React.FC<SceneProps> = ({ scene, index, total, brand, pal, 
           kind="fade"
           delay={8}
           stagger={3}
-          align="left"
+          align={urHead ? "right" : "left"}
           gap="0 0.22em"
-          style={{ fontFamily: FONTS.didone, fontWeight: 700, fontSize: size, lineHeight: 1.02, color: ink, letterSpacing: -1 }}
-          wordStyle={(i) => (i === 0 ? { fontStyle: "italic", color: red } : undefined)}
+          style={{ fontFamily: FONTS.didone, fontWeight: 700, fontSize: size, lineHeight: 1.02, color: ink, letterSpacing: urHead ? 0 : -1, ...urduStyle(scene.headline, 1.5) }}
+          wordStyle={(i) => (i === 0 ? { fontStyle: urHead ? "normal" : "italic", color: red } : undefined)}
         />
         {scene.subtext ? (
           <FadeUp delay={22}>
             <div style={{ display: "flex", gap: 24, marginTop: 28, borderTop: `2px solid ${ink}`, paddingTop: 24 }}>
               {first ? <div style={{ fontFamily: FONTS.didone, fontSize: 96, lineHeight: 0.8, color: red }}>{first}</div> : null}
-              <div style={{ fontFamily: FONTS.serif, fontSize: L.isReel ? 32 : 34, lineHeight: 1.35, color: "#2a2a2a", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", ...(first ? {} : { flex: 1 }), ...urduStyle(rest) }}>{rest}</div>
+              <div style={{ fontFamily: FONTS.serif, fontSize: isUrdu(rest) ? 44 : L.isReel ? 32 : 34, lineHeight: 1.35, color: "#2a2a2a", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", ...(first ? {} : { flex: 1 }), ...urduStyle(rest, 1.6) }}>{rest}</div>
             </div>
           </FadeUp>
         ) : null}
