@@ -137,7 +137,7 @@ const EmberScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
         <WordReveal text={scene.headline} kind="blur" delay={4} stagger={4} style={{ fontFamily: FONTS.display, fontSize: size, lineHeight: 1.08, color: glowText, textShadow: `0 0 30px ${rgba(hot, 0.8)}, 0 4px 20px rgba(0,0,0,0.5)` }} />
         {scene.subtext ? (
           <FadeUp delay={22}>
-            <div style={{ marginTop: 44, fontFamily: FONTS.soft, fontStyle: "italic", fontSize: 42, lineHeight: 1.4, color: "#fff3e6", textAlign: "center", textShadow: "0 2px 12px rgba(0,0,0,0.5)" }}>{scene.subtext}</div>
+            <div style={{ marginTop: 44, fontFamily: FONTS.soft, fontStyle: "italic", fontSize: isUrdu(scene.subtext) ? 60 : 42, lineHeight: 1.4, color: "#fff3e6", textAlign: "center", textShadow: "0 2px 12px rgba(0,0,0,0.5)", ...urduStyle(scene.subtext) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
       </AbsoluteFill>
