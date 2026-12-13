@@ -50,6 +50,13 @@ export const STYLE_LIST: StyleMeta[] = [
     supports: ["reel", "story"],
   },
   {
+    id: "advent",
+    name: "Advent Doors",
+    description: "An advent calendar on a winter night: each scene zooms to a numbered wooden door that swings open to show the picture inside, a strip of mini doors fills with gold stars as the story goes, snow drifts in front. For countdowns and stories told day by day (set each scene's counter to its door number).",
+    tags: ["seasonal", "christmas", "winter", "countdown", "storytelling", "festive"],
+    supports: ["reel", "story"],
+  },
+  {
     id: "cinematic",
     name: "Cinematic",
     description: "Letterbox bars, slow Ken Burns, film grain and an elegant italic serif. Feels like a trailer.",

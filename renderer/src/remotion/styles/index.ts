@@ -4,11 +4,12 @@ import { film } from "./film.tsx";
 import { productDrop, textList, blueprint, zine, pulse } from "./set2.tsx";
 import { clarity, ember, velocity, story } from "./set3.tsx";
 import { persian } from "./set4.tsx";
+import { advent } from "./advent.tsx";
 import { noor } from "./noor.tsx";
 import { pukaar } from "./pukaar.tsx";
 import { vox } from "./vox.tsx";
 
-export const STYLES: StyleDef[] = [cinematic, bold, paper, neon, magazine, productDrop, textList, blueprint, zine, pulse, clarity, ember, velocity, story, persian, noor, pukaar, vox, film];
+export const STYLES: StyleDef[] = [cinematic, bold, paper, neon, magazine, productDrop, textList, blueprint, zine, pulse, clarity, ember, velocity, story, persian, noor, pukaar, vox, film, advent];
 
 const byId = new Map(STYLES.map((s) => [s.meta.id, s]));
 
