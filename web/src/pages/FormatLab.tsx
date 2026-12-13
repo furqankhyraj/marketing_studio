@@ -5,7 +5,7 @@ import { fmtDateTime, relTime } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
-import { Badge, Button, Card, EmptyState, Field, FilterChip, PageHeader, Select, Skeleton, Toggle } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Field, FilterChip, PageHeader, Select, Skeleton, Textarea, Toggle } from "../components/ui";
 
 type FormatStatus = "new" | "saved" | "used" | "rejected";
 type TrendFormat = {
@@ -13,7 +13,7 @@ type TrendFormat = {
   sources: { title: string; url: string }[]; fit: "ready" | "needs-build"; studioStyle?: string; studioOpener?: string;
   buildNote?: string; example?: string; status: FormatStatus; usedIn?: string[]; createdAt: string;
 };
-type LabSettings = { enabled: boolean; everyHours: 6 | 12 | 24 | 168; lastRunAt?: string; lastError?: string };
+type LabSettings = { enabled: boolean; everyHours: 6 | 12 | 24 | 168; sources: string[]; lastRunAt?: string; lastError?: string };
 type LabData = { settings: LabSettings; formats: TrendFormat[] };
 
 const EVERY: { v: LabSettings["everyHours"]; label: string }[] = [
@@ -75,6 +75,7 @@ function Lab({ brandId }: { brandId: string }) {
   const [fit, setFit] = useState<"all" | "ready" | "needs-build">("all");
   const [page, setPage] = useState(1);
   const [running, setRunning] = useState(false);
+  const [sources, setSources] = useState<string | null>(null); // the box's text while it is being edited
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: 0, new: 0, saved: 0, used: 0, rejected: 0 };
@@ -126,6 +127,18 @@ function Lab({ brandId }: { brandId: string }) {
               {s.lastError && <div className="text-red-600">Last run failed: {s.lastError}</div>}
               <div>Each run uses your Claude plan for a few minutes. Daily is enough for most brands.</div>
             </div>
+            <Field label="Trend pages read on every run (one per line)" hint="Read fresh each time, through the browser service when a page needs it, on top of Claude's own web search.">
+              <Textarea
+                rows={3}
+                className="w-full min-w-[20rem] font-mono text-xs"
+                value={sources ?? s.sources.join("\n")}
+                onChange={(e) => setSources(e.target.value)}
+                onBlur={() => {
+                  if (sources === null) return;
+                  void saveSettings({ sources: sources.split("\n").map((x) => x.trim()).filter(Boolean) }).then(() => setSources(null));
+                }}
+              />
+            </Field>
           </>
         ) : <Skeleton className="h-10 w-full" />}
       </Card>

@@ -12,11 +12,17 @@ import { getStyles } from "./engines.ts";
 import { researchJson } from "./llm.ts";
 import { usedLooks } from "./reel-craft.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { readPage } from "./web/read.ts";
 
 export const OPENER_KINDS = ["fakeout", "beads", "loading", "light", "ink", "message", "prompt", "beforeafter", "realai", "comment", "countdown", "spill", "quiz", "search"] as const;
 export const FORMAT_STATUSES = ["new", "saved", "used", "rejected"] as const;
 export type FormatStatus = (typeof FORMAT_STATUSES)[number];
 export const EVERY_HOURS = [6, 12, 24, 168] as const;
+/** Trend round-up pages read fresh on every run (through the browser service when a page needs JavaScript). */
+export const DEFAULT_SOURCES = [
+  "https://www.socialpilot.co/blog/tiktok-trends",
+  "https://newengen.com/insights/tiktok-trends/",
+];
 
 export interface TrendFormat {
   id: string;
@@ -42,6 +48,7 @@ export interface TrendFormat {
 export interface FormatLabSettings {
   enabled: boolean;
   everyHours: (typeof EVERY_HOURS)[number];
+  sources: string[]; // trend pages read on every run, besides Claude's own web search
   lastRunAt?: string;
   lastError?: string;
 }
@@ -53,7 +60,8 @@ const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim
 
 export function labOf(b: Brand): FormatLabSettings {
   const s = (b as Brand & { formatLab?: Partial<FormatLabSettings> }).formatLab ?? {};
-  return { enabled: s.enabled ?? false, everyHours: (EVERY_HOURS as readonly number[]).includes(Number(s.everyHours)) ? (Number(s.everyHours) as FormatLabSettings["everyHours"]) : 24, lastRunAt: s.lastRunAt, lastError: s.lastError };
+  const sources = Array.isArray(s.sources) ? s.sources.filter((u) => typeof u === "string" && /^https?:\/\//.test(u)).slice(0, 12) : DEFAULT_SOURCES;
+  return { enabled: s.enabled ?? false, sources, everyHours: (EVERY_HOURS as readonly number[]).includes(Number(s.everyHours)) ? (Number(s.everyHours) as FormatLabSettings["everyHours"]) : 24, lastRunAt: s.lastRunAt, lastError: s.lastError };
 }
 
 export function setLab(brandId: string, body: Partial<FormatLabSettings>): FormatLabSettings {
@@ -61,6 +69,11 @@ export function setLab(brandId: string, body: Partial<FormatLabSettings>): Forma
     const cur = labOf(x);
     const next: FormatLabSettings = { ...cur };
     if (typeof body.enabled === "boolean") next.enabled = body.enabled;
+    if (Array.isArray(body.sources)) {
+      const bad = body.sources.find((u) => typeof u !== "string" || !/^https?:\/\/[^\s]+$/.test(u.trim()));
+      if (bad !== undefined) throw httpErr(400, `Not a web address: ${String(bad)}`);
+      next.sources = [...new Set(body.sources.map((u) => u.trim()))].slice(0, 12);
+    }
     if (body.everyHours !== undefined) {
       if (!(EVERY_HOURS as readonly number[]).includes(Number(body.everyHours))) throw httpErr(400, `everyHours must be one of ${EVERY_HOURS.join(", ")}`);
       next.everyHours = Number(body.everyHours) as FormatLabSettings["everyHours"];
@@ -151,6 +164,16 @@ export async function runFormatResearch(brandId: string): Promise<{ added: Trend
   const styleIds = styles.map((s) => s.id);
   const known = listFormats(brandId).map((f) => f.name);
   const used = usedLooks(db.listPosts({ brandId }));
+  // fresh pages first: what the round-ups say today (a page that can't be read is just skipped)
+  const pages: string[] = [];
+  for (const url of labOf(b).sources) {
+    try {
+      const pg = await readPage(url, { patient: true });
+      if (pg.text.length > 200) pages.push(`[${pg.title || url}](${pg.url})\n${pg.text.slice(0, 3500)}`);
+    } catch (e: any) {
+      console.warn(`[formats] ${url}: ${e?.message ?? e}`);
+    }
+  }
   const about = [b.name, b.description, b.brain?.summary].filter(Boolean).join(". ").slice(0, 800);
   const system = [
     "You research short-video formats (templates) that are trending right now on Instagram Reels, TikTok and YouTube Shorts.",
@@ -163,6 +186,7 @@ export async function runFormatResearch(brandId: string): Promise<{ added: Trend
   ].join("\n");
   const user = [
     `Brand: ${about || b.name}`,
+    pages.length ? `Trend pages read today (use them as evidence and cite their URLs; still search for more):\n\n${pages.join("\n\n---\n\n")}` : "",
     known.length ? `Already in our list, do NOT repeat: ${known.join("; ")}` : "",
     Object.keys(used.styles).length ? `Looks this brand already used: ${Object.keys(used.styles).join(", ")} (prefer formats that need something else).` : "",
     "Return JSON: {\"formats\": [{\"name\", \"summary\", \"hook\", \"structure\": [beats], \"whyTrending\", \"platforms\": [\"instagram\"|\"tiktok\"|\"youtube\"], \"sources\": [{\"title\",\"url\"}], \"fit\": \"ready\"|\"needs-build\", \"studioStyle\", \"studioOpener\", \"buildNote\", \"example\": how this brand could use it}]} with 4 to 8 new formats.",

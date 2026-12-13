@@ -6,7 +6,7 @@ import path from "node:path";
 
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "formats-test-"));
 process.env.DATA_DIR = DATA;
-const { cleanFormats, labDue } = await import("../src/formats.ts");
+const { cleanFormats, labDue, labOf, DEFAULT_SOURCES } = await import("../src/formats.ts");
 after(() => fs.rmSync(DATA, { recursive: true, force: true }));
 
 test("cleanFormats drops known names, junk and bad fits", () => {
@@ -35,4 +35,11 @@ test("labDue follows the interval", () => {
   assert.equal(labDue({ enabled: true, everyHours: 24 }, now), true);
   assert.equal(labDue({ enabled: true, everyHours: 6, lastRunAt: "2026-12-13T07:00:00Z" }, now), false);
   assert.equal(labDue({ enabled: true, everyHours: 6, lastRunAt: "2026-12-13T05:59:00Z" }, now), true);
+});
+
+test("labOf: default trend pages, and only web addresses from saved ones", () => {
+  const b = { id: "b", name: "B" } as any;
+  assert.deepEqual(labOf(b).sources, DEFAULT_SOURCES);
+  assert.deepEqual(labOf({ ...b, formatLab: { sources: ["https://a.test/x", "nope", 5] } }).sources, ["https://a.test/x"]);
+  assert.deepEqual(labOf({ ...b, formatLab: { sources: [] } }).sources, []);
 });
