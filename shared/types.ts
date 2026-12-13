@@ -171,11 +171,14 @@ export interface ScriptFonts {
 //  - "beforeafter": a slider wipes from the dull "before" to the AI "after" (transformations, edits)
 //  - "realai":      a scan runs over an image, then the verdict stamp lands: "AI" (real-or-fake myths)
 //  - "comment":     a viewer's comment ("How did you make this?") pops up and the reel answers it
+// Quiz / curiosity hooks:
+//  - "quiz":   a question card with 2–4 answer options; a finger taps the right one, it turns green (trivia, "did you know")
+//  - "search": a query types itself into a search bar, suggestions drop in and one opens with its answer (curiosity)
 // Studies of other creators' reels (kept as references, not for a brand's own feed):
 //  - "countdown": a projectile creeps towards a target while a "frames to impact" counter runs down
 //  - "spill": paint leaves a mock post, runs over the app chrome and lands on the hook headline
 export interface ReelOpener {
-  kind: "fakeout" | "beads" | "loading" | "light" | "ink" | "message" | "prompt" | "beforeafter" | "realai" | "comment" | "countdown" | "spill";
+  kind: "fakeout" | "beads" | "loading" | "light" | "ink" | "message" | "prompt" | "beforeafter" | "realai" | "comment" | "countdown" | "spill" | "quiz" | "search";
   durationSec?: number;         // fakeout 3–7 (4.2) · beads 4.5–10 (6.5) · loading 4.5–10 (6) · countdown 4.5–12 (7) · spill 3–8 (4.5)
   projectile?: "bullet" | "dart";               // countdown
   target?: "can" | "balloon" | "image";         // countdown ("image" shows media, e.g. the product or logo)
@@ -185,7 +188,9 @@ export interface ReelOpener {
   label?: string;               // loading: what is loading ("LOADING YOUR AI CAREER") · beads: line under the count · countdown: counter label · message: sender · comment: who commented · beforeafter: the "before" chip
   reveal?: string;              // fakeout: the stamp ("Not yet.") · loading: the line shown while it is stuck · countdown: line 1 · message: a second nudge · realai: the verdict stamp ("AI") · beforeafter: the "after" chip
   payoff?: string;              // the line the opener ends on (fakeout / beads / loading / countdown)
-  text?: string;                // fakeout: the hook on the reel · beads: the dhikr / word that lands · loading: the missing piece · spill: headline · light: the hook · ink: the Arabic words · message: the message · prompt: the prompt typed · beforeafter / realai: the hook · comment: the comment
+  options?: string[];           // quiz: answer options (2–4) · search: suggestion rows (1–4)
+  answer?: number;              // quiz: index of the right option · search: the suggestion that opens (default 0)
+  text?: string;                // quiz: the question · search: the query typed · fakeout: the hook on the reel · beads: the dhikr / word that lands · loading: the missing piece · spill: headline · light: the hook · ink: the Arabic words · message: the message · prompt: the prompt typed · beforeafter / realai: the hook · comment: the comment
 }
 
 export interface ReelSpec {

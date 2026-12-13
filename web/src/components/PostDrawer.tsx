@@ -573,6 +573,8 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                         <option value="beforeafter">Before / after wipe (needs a picture, 3s)</option>
                         <option value="realai">Real or AI? scan (needs a picture, 3.4s)</option>
                         <option value="comment">Comment reply (a viewer's question, 3s)</option>
+                        <option value="quiz">Quiz tap (question + options, 4.6s)</option>
+                        <option value="search">Search bar (query + suggestions, 4.6s)</option>
                         <option value="countdown">Study: countdown (7s)</option>
                         <option value="spill">Study: spill (4.5s)</option>
                       </Select>
@@ -583,9 +585,9 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                         <option value="off">Off</option>
                       </Select>
                     </Field>
-                    {["fakeout", "beads", "loading", "light", "ink", "message", "prompt", "beforeafter", "realai", "comment"].includes((spec as ReelSpec).opener?.kind ?? "") && (
+                    {["fakeout", "beads", "loading", "light", "ink", "message", "prompt", "beforeafter", "realai", "comment", "quiz", "search"].includes((spec as ReelSpec).opener?.kind ?? "") && (
                       <>
-                        <Field label={(spec as ReelSpec).opener?.kind === "beads" ? "Dhikr that lands on the last bead" : (spec as ReelSpec).opener?.kind === "loading" ? "The missing piece (1–2 words)" : (spec as ReelSpec).opener?.kind === "ink" ? "Arabic words written in ink" : (spec as ReelSpec).opener?.kind === "message" ? "The message" : (spec as ReelSpec).opener?.kind === "prompt" ? "The prompt that types itself" : (spec as ReelSpec).opener?.kind === "comment" ? "The viewer's comment" : "Hook on the reel"}>
+                        <Field label={(spec as ReelSpec).opener?.kind === "beads" ? "Dhikr that lands on the last bead" : (spec as ReelSpec).opener?.kind === "loading" ? "The missing piece (1–2 words)" : (spec as ReelSpec).opener?.kind === "ink" ? "Arabic words written in ink" : (spec as ReelSpec).opener?.kind === "message" ? "The message" : (spec as ReelSpec).opener?.kind === "prompt" ? "The prompt that types itself" : (spec as ReelSpec).opener?.kind === "comment" ? "The viewer's comment" : (spec as ReelSpec).opener?.kind === "quiz" ? "The question" : (spec as ReelSpec).opener?.kind === "search" ? "What gets typed in the search bar" : "Hook on the reel"}>
                           <Input
                             value={(spec as ReelSpec).opener?.text ?? ""}
                             placeholder={(spec as ReelSpec).opener?.kind === "beads" ? "SubhanAllah" : (spec as ReelSpec).opener?.kind === "loading" ? "+1%" : ((spec as ReelSpec).scenes[0]?.headline ?? "")}
@@ -607,6 +609,36 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                               onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, label: e.target.value || undefined } })}
                             />
                           </Field>
+                        )}
+                        {["quiz", "search"].includes((spec as ReelSpec).opener?.kind ?? "") && (
+                          <>
+                            <Field label={(spec as ReelSpec).opener?.kind === "quiz" ? "Answer options, one per line" : "Suggestions, one per line"}>
+                              <Textarea
+                                rows={4}
+                                value={((spec as ReelSpec).opener?.options ?? []).join("\n")}
+                                placeholder={(spec as ReelSpec).opener?.kind === "quiz" ? "Bible\nTorah\nQuran" : "…how many times?\n…what did he say?"}
+                                onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, options: e.target.value.split("\n").slice(0, 4).filter((l, i, a) => l.trim() || i < a.length - 1) } })}
+                              />
+                            </Field>
+                            <Field label={(spec as ReelSpec).opener?.kind === "quiz" ? "Right answer (option number)" : "Suggestion that opens (number)"}>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={4}
+                                value={((spec as ReelSpec).opener?.answer ?? 0) + 1}
+                                onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, answer: Math.max(0, Number(e.target.value) - 1) } })}
+                              />
+                            </Field>
+                            {(spec as ReelSpec).opener?.kind === "search" && (
+                              <Field label="Answer shown under it">
+                                <Input
+                                  value={(spec as ReelSpec).opener?.reveal ?? ""}
+                                  placeholder="25 times"
+                                  onChange={(e) => setSpec({ ...(spec as ReelSpec), opener: { ...(spec as ReelSpec).opener!, reveal: e.target.value || undefined } })}
+                                />
+                              </Field>
+                            )}
+                          </>
                         )}
                         {(spec as ReelSpec).opener?.kind === "loading" && (
                           <>

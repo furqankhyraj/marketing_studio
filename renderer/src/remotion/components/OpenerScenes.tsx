@@ -9,7 +9,7 @@ import { beadPlan, beadState, loadingPercent, openerTimeline } from "../../../..
 import type { Palette } from "../lib/color.ts";
 import { contrast, darken, ensureContrast, lighten, readable, rgba } from "../lib/color.ts";
 import { FONTS } from "../lib/fonts.ts";
-import { urduStyle } from "../lib/text.ts";
+import { isUrdu as isUrduText, urduStyle } from "../lib/text.ts";
 import { MediaFill } from "./Media.tsx";
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -795,6 +795,123 @@ export const CommentHook: React.FC<Props> = ({ opener, brand, pal, headline }) =
         <div style={{ position: "absolute", left: 70, bottom: -26, width: 0, height: 0, borderLeft: "26px solid transparent", borderRight: "26px solid transparent", borderTop: "30px solid #fff" }} />
       </div>
       {payoff ? <Headline text={payoff} top={1020} accent={accent} opacity={up} y={lerp(40, 0, up)} /> : null}
+    </Stage>
+  );
+};
+
+// quiz tap: a question card, the options drop in, a finger taps the right one and it turns green
+export const QuizTap: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const accent = accentOf(brand, "#2F6BFF");
+  const green = "#1FA855";
+  const question = opener.text?.trim() || headline || brand.name;
+  const options = (opener.options ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 4);
+  const opts = options.length >= 2 ? options : ["A", "B", "C"];
+  const ans = Math.max(0, Math.min(opts.length - 1, Math.round(Number(opener.answer) || 0)));
+  const payoff = opener.payoff?.trim();
+  const qIn = backOut(t / 0.45, 1.3);
+  const rowH = 172, gap = 36, top0 = 980;
+  const rowY = (i: number) => top0 + i * (rowH + gap);
+  const lastIn = tl.textAt + (opts.length - 1) * 0.22 + 0.35;
+  // the finger glides from below to the right answer, presses, lifts
+  const go = easeInOut((t - lastIn) / Math.max(0.2, tl.impactAt - lastIn - 0.05));
+  const press = t >= tl.impactAt ? Math.exp(-(t - tl.impactAt) * 8) : 0;
+  const fx = lerp(760, 820, go), fy = lerp(1900, rowY(ans) + rowH * 0.55, go);
+  const ring = clamp01((t - tl.impactAt) / 0.5);
+  const done = t >= tl.impactAt;
+  const pay = easeOut((t - tl.impactAt - 0.25) / 0.4);
+  const ink = "#15171C";
+  return (
+    <Stage bg="#F6F1E7">
+      <div style={{ position: "absolute", inset: 0, background: `radial-gradient(80% 50% at 50% 30%, ${rgba(accent, 0.12)}, rgba(0,0,0,0) 70%)` }} />
+      <div style={{ position: "absolute", inset: 0, opacity: 0.35, backgroundImage: `radial-gradient(${rgba(ink, 0.12)} 1.5px, transparent 1.5px)`, backgroundSize: "40px 40px" }} />
+      {/* question card */}
+      <div style={{ position: "absolute", left: 70, right: 70, top: 300, padding: "64px 60px", borderRadius: 44, background: "#fff", boxShadow: "0 24px 70px rgba(20,20,30,0.14)", transform: `scale(${clamp01(qIn)}) rotate(${lerp(-2, 0, clamp01(qIn))}deg)`, opacity: clamp01(qIn * 2) }}>
+        <div style={{ fontFamily: FONTS.heavy, fontWeight: 800, fontSize: 30, letterSpacing: 4, color: accent, marginBottom: 18 }}>QUIZ</div>
+        <div style={{ fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(question, [[40, 92], [70, 80], [110, 64]], 54), lineHeight: 1.12, color: ink, ...urduStyle(question, 1.7) }}>{question}</div>
+      </div>
+      {opts.map((o, i) => {
+        const inP = backOut((t - tl.textAt - i * 0.22) / 0.4, 1.4);
+        const right = done && i === ans;
+        const dim = done && i !== ans ? 0.45 : 1;
+        const shake = right ? Math.sin((t - tl.impactAt) * 40) * 6 * Math.exp(-(t - tl.impactAt) * 6) : 0;
+        return (
+          <div key={i} style={{ position: "absolute", left: 90, right: 90, top: rowY(i), height: rowH, borderRadius: 75, display: "flex", alignItems: "center", gap: 30, padding: "0 46px", boxSizing: "border-box", background: right ? green : "#fff", border: `4px solid ${right ? green : rgba(ink, 0.12)}`, boxShadow: right ? `0 0 60px ${rgba(green, 0.55)}` : "0 10px 30px rgba(20,20,30,0.08)", opacity: clamp01(inP * 2) * dim, transform: `translateX(${lerp(260, 0, clamp01(inP)) + shake}px) scale(${right ? 1 + 0.06 * press : 1})` }}>
+            <div style={{ width: 74, height: 74, borderRadius: 37, flex: "none", background: right ? "#fff" : rgba(accent, 0.12), color: right ? green : accent, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 40 }}>{right ? "✓" : String.fromCharCode(65 + i)}</div>
+            <div style={{ fontFamily: FONTS.heavy, fontWeight: 800, fontSize: fit(o, [[14, 70], [24, 58], [40, 46]], 40), color: right ? "#fff" : ink, ...urduStyle(o, 1.5) }}>{o}</div>
+          </div>
+        );
+      })}
+      {/* tap ripple + finger */}
+      {done ? <div style={{ position: "absolute", left: fx - 30 - 90 * ring, top: fy - 30 - 90 * ring, width: 60 + 180 * ring, height: 60 + 180 * ring, borderRadius: "50%", border: `6px solid ${rgba("#ffffff", 1 - ring)}` }} /> : null}
+      {go > 0 && t < tl.impactAt + 0.7 ? (
+        <div style={{ position: "absolute", left: fx - 20, top: fy - 10, fontSize: 130, transform: `scale(${1 - 0.12 * press}) rotate(-12deg)`, filter: "drop-shadow(0 12px 18px rgba(0,0,0,0.3))", opacity: clamp01((tl.impactAt + 0.7 - t) / 0.25) }}>👆</div>
+      ) : null}
+      {payoff ? (
+        <div style={{ position: "absolute", left: 80, right: 80, top: rowY(opts.length) + 30, textAlign: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(payoff, [[24, 80], [44, 66], [80, 54]], 46), lineHeight: 1.15, color: ink, opacity: pay, transform: `translateY(${lerp(30, 0, pay)}px)`, ...urduStyle(payoff, 1.6) }}>{payoff}</div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// search: a query types into a search bar, suggestions drop in, one is picked and opens with its answer
+export const SearchHook: React.FC<Props> = ({ opener, brand, pal, headline }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const tl = openerTimeline(opener)!;
+  const t = frame / fps;
+  const accent = accentOf(brand, "#2F6BFF");
+  const ink = "#1D1F24";
+  const query = opener.text?.trim() || headline || brand.name;
+  const rows = (opener.options ?? []).map((o) => o.trim()).filter(Boolean).slice(0, 4);
+  const pick = Math.max(0, Math.min(Math.max(0, rows.length - 1), Math.round(Number(opener.answer) || 0)));
+  const answer = opener.reveal?.trim();
+  const payoff = opener.payoff?.trim();
+  const rtl = isUrduText(query);
+  const typed = Math.round(query.length * clamp01((t - 0.2) / Math.max(0.3, tl.textAt - 0.3)));
+  const caret = Math.floor(t * 3) % 2 === 0 && t < tl.textAt + 0.4;
+  const open = easeOut((t - tl.impactAt) / 0.4);
+  const hi = t >= tl.impactAt - 0.35 ? clamp01((t - (tl.impactAt - 0.35)) / 0.2) : 0;
+  const barTop = lerp(820, 520, easeInOut((t - tl.textAt + 0.2) / 0.5));
+  const rowH = 150;
+  const icon = (d: string, c: string, size = 50) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
+  const SEARCH = "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3";
+  return (
+    <Stage bg="#FFFFFF">
+      <div style={{ position: "absolute", inset: 0, background: `linear-gradient(180deg, ${rgba(accent, 0.07)}, rgba(255,255,255,0) 55%)` }} />
+      <div style={{ position: "absolute", left: 0, right: 0, top: barTop - 170, textAlign: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: 64, letterSpacing: -1, color: accent, opacity: clamp01(1 - (t - tl.textAt) / 0.4) }}>{brand.name}</div>
+      {/* the search bar + suggestion panel */}
+      <div style={{ position: "absolute", left: 60, right: 60, top: barTop, borderRadius: 46, background: "#fff", boxShadow: "0 18px 60px rgba(20,25,40,0.16)", border: `2px solid ${rgba(ink, 0.08)}`, overflow: "hidden" }}>
+        <div style={{ display: "flex", flexDirection: rtl ? "row-reverse" : "row", alignItems: "center", gap: 24, padding: "30px 40px", minHeight: 120, boxSizing: "border-box" }}>
+          {icon(SEARCH, "#8A8F98")}
+          <div style={{ flex: 1, fontFamily: FONTS.sans, fontSize: fit(query, [[30, 62], [60, 52], [100, 42]], 36), color: ink, textAlign: rtl ? "right" : "left", ...urduStyle(query, 1.7) }}>
+            {query.slice(0, typed)}
+            <span style={{ display: "inline-block", width: 4, height: 50, margin: "0 4px", verticalAlign: "middle", background: accent, opacity: caret ? 1 : 0 }} />
+          </div>
+        </div>
+        {rows.map((r, i) => {
+          const inP = easeOut((t - tl.textAt - i * 0.16) / 0.3);
+          const on = i === pick ? hi : 0;
+          const expanded = i === pick && answer ? open : 0;
+          return (
+            <div key={i} style={{ height: (rowH + expanded * 230) * clamp01(inP), opacity: clamp01(inP), overflow: "hidden", borderTop: `1px solid ${rgba(ink, 0.07)}`, background: on ? rgba(accent, 0.1 * on) : "transparent" }}>
+              <div style={{ display: "flex", flexDirection: rtl ? "row-reverse" : "row", alignItems: "center", gap: 24, padding: "0 40px", height: rowH }}>
+                {icon(SEARCH, on ? accent : "#B0B4BB", 40)}
+                <div style={{ flex: 1, fontFamily: FONTS.sans, fontWeight: on ? 800 : 500, fontSize: fit(r, [[30, 56], [60, 46]], 38), color: on ? ink : "#4A4F58", textAlign: rtl ? "right" : "left", ...urduStyle(r, 1.6) }}>{r}</div>
+              </div>
+              {answer && i === pick ? (
+                <div style={{ margin: "0 40px 30px", padding: "26px 34px", borderRadius: 28, background: accent, color: readable(accent, ["#111111", "#ffffff"]), fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(answer, [[16, 88], [30, 68], [60, 52]], 42), textAlign: rtl ? "right" : "left", transform: `scale(${lerp(0.9, 1, expanded)})`, opacity: expanded, ...urduStyle(answer, 1.5) }}>{answer}</div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      {payoff ? (
+        <div style={{ position: "absolute", left: 80, right: 80, bottom: 380, textAlign: "center", fontFamily: FONTS.heavy, fontWeight: 900, fontSize: fit(payoff, [[24, 76], [44, 62], [80, 50]], 42), lineHeight: 1.15, color: ink, opacity: easeOut((t - tl.impactAt - 0.3) / 0.4), ...urduStyle(payoff, 1.6) }}>{payoff}</div>
+      ) : null}
     </Stage>
   );
 };
