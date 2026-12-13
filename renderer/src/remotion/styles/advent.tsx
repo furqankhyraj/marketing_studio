@@ -104,16 +104,16 @@ const AdventScene: React.FC<SceneProps> = ({ scene, index, total, pal, dur }) =>
   const ease = swing < 0.5 ? 2 * swing * swing : 1 - Math.pow(-2 * swing + 2, 2) / 2; // ease in-out: the swing reads on screen
   const dw = L.isReel ? 800 : 640;
   const urduHead = isUrdu(scene.headline);
-  const dh = L.isReel ? (urduHead ? 820 : 900) : 560;
+  const dh = L.isReel ? (urduHead ? 760 : 820) : 560;
   const dx = (W - dw) / 2;
-  const dy = L.isReel ? 270 : 150;
+  const dy = L.isReel ? 340 : 150;
   const textTop = dy + dh + (L.isReel ? 40 : 26);
   const textBottom = L.isReel ? H - L.safeBottom - 30 : H - 90;
   const size = fitText(scene.headline, { maxW: L.innerW - 40, maxH: Math.max(150, textBottom - textTop - (scene.subtext ? 150 : 60)), max: 96, min: 42, charW: 0.52, lineH: 1.08 });
   const glow = interpolate(frame, [20, 40], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
     <AbsoluteFill style={{ overflow: "hidden", background: `radial-gradient(ellipse at 50% 30%, ${mix(k.night, "#ffffff", 0.08)} 0%, ${k.night} 45%, ${k.deep} 100%)` }}>
-      <DoorStrip total={total} index={index} counterOf={counterOf} W={W} top={L.isReel ? 140 : 60} k={k} pop={swing} />
+      <DoorStrip total={total} index={index} counterOf={counterOf} W={W} top={L.isReel ? 200 : 60} k={k} pop={swing} />
       {/* door frame and what is behind it */}
       <div style={{ position: "absolute", left: dx, top: dy, width: dw, height: dh, transform: `scale(${0.9 + 0.1 * arrive})`, transformOrigin: "50% 50%", perspective: 2200 }}>
         <div style={{ position: "absolute", inset: -18, borderRadius: 26, background: `linear-gradient(160deg, ${k.woodDark}, ${darken(k.woodDark, 0.4)})`, boxShadow: `0 30px 80px rgba(0,0,0,0.55), 0 0 ${60 * glow}px ${rgba(k.gold, 0.35)}` }} />
