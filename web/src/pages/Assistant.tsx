@@ -37,7 +37,7 @@ export default function AssistantPage() {
         subtitle="Ask in plain words — plan posts, change a reel, approve and schedule. It asks before approving, publishing or deleting."
         actions={<Button size="sm" icon={<MessageCirclePlus className="size-4" />} onClick={() => pick(undefined)}>New chat</Button>}
       />
-      <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <Card className="hidden max-h-[calc(100dvh-14rem)] overflow-y-auto p-2 lg:block">
           <div className="px-2 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Conversations</div>
           {sessions.length === 0 && <p className="px-2 py-4 text-sm text-zinc-500">No conversations yet.</p>}

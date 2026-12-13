@@ -117,7 +117,7 @@ function recordFail(key: string) {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** Where to go after signing in: a page of this dashboard only (links in emails open on a signed-out phone). */
 export const safeNext = (v: unknown): string => (typeof v === "string" && v.length < 500 && /^\/(?![/\\])[\w\-./?=&%~]*$/.test(v) && !/^\/(api|mcp|files|log(in|out))(\W|$)/.test(v) ? v : "/");
-const loginPage = (msg = "", login = "", next = "/") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+const loginPage = (msg = "", login = "", next = "/") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Studio"><meta name="theme-color" content="#7c3aed">
 <title>Social MCP Studio</title><style>
 :root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#0e1116;color:#f4f6fa}
 form{width:min(360px,calc(100vw - 32px));background:#171b22;border:1px solid #2a303b;border-radius:16px;padding:28px;box-sizing:border-box}
@@ -132,7 +132,7 @@ input:focus{outline:2px solid #25d366;outline-offset:1px}button{margin-top:20px;
 
 /** Paths anyone may reach. Media stays public (Instagram downloads it); the OAuth callback carries its own state check. */
 const isPublic = (req: Request) =>
-  req.path === "/api/health" || req.path === "/login" || req.path === "/logout" || req.path === "/api/instagram/callback" || req.path.startsWith("/api/shopify/webhooks/") || req.path === "/api/meta/webhook" || req.path.startsWith("/files/") || req.path === "/favicon.ico" || req.path === "/robots.txt";
+  req.path === "/api/health" || req.path === "/login" || req.path === "/logout" || req.path === "/api/instagram/callback" || req.path.startsWith("/api/shopify/webhooks/") || req.path === "/api/meta/webhook" || req.path.startsWith("/files/") || req.path === "/favicon.ico" || req.path === "/robots.txt" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/");
 
 /** Mount before every route. */
 export function installAuth(app: Express) {

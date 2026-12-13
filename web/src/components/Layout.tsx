@@ -332,7 +332,7 @@ export function Layout() {
       {drawer && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-zinc-950/50" onClick={() => setDrawer(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-white px-3 py-5 dark:bg-zinc-900">
+          <div className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-white px-3 py-5 pt-[calc(1.25rem+env(safe-area-inset-top))] dark:bg-zinc-900">
             <div className="mb-6 flex items-center justify-between px-2">
               <Logo />
               <button onClick={() => setDrawer(false)} className="rounded-lg p-1 text-zinc-500" aria-label="Close menu">
@@ -345,7 +345,7 @@ export function Layout() {
       )}
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-zinc-200 bg-zinc-50/85 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
+        <header className="sticky top-0 z-20 pt-[env(safe-area-inset-top)] border-b border-zinc-200 bg-zinc-50/85 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
           <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:gap-3 sm:px-6">
             <button onClick={() => setDrawer(true)} className="-ml-1 rounded-lg p-2 text-zinc-600 lg:hidden dark:text-zinc-300" aria-label="Open menu">
               <Menu className="size-5" />

@@ -194,7 +194,7 @@ export function AssistantLauncher() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 40, opacity: 0 }}
             transition={{ type: "spring", stiffness: 380, damping: 34 }}
-            className="fixed inset-x-0 bottom-0 top-16 z-40 flex flex-col border-l border-zinc-200 bg-white shadow-2xl sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[26rem] dark:border-zinc-800 dark:bg-zinc-950"
+            className="fixed inset-x-0 bottom-0 top-[calc(4rem+env(safe-area-inset-top))] z-40 flex flex-col border-l border-zinc-200 bg-white shadow-2xl sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[26rem] dark:border-zinc-800 dark:bg-zinc-950"
             aria-label="Assistant"
           >
             <div className="flex items-center gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
