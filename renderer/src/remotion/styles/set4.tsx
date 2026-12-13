@@ -8,7 +8,7 @@ import { STYLE_META } from "./meta.ts";
 import { MediaFill } from "../components/Media.tsx";
 import { FadeUp, WordReveal } from "../components/Kinetic.tsx";
 import { FONTS } from "../lib/fonts.ts";
-import { fitText, urduStyle } from "../lib/text.ts";
+import { fitText, isUrdu, urduStyle } from "../lib/text.ts";
 import { useLayout } from "../lib/layout.ts";
 import { darken, mix, rgba, type Palette } from "../lib/color.ts";
 
@@ -159,7 +159,9 @@ const PersianScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
   const { W, H } = L;
   // Arch window
   const aw = L.isReel ? 780 : 640;
-  const ah = L.isReel ? 760 : 560;
+  const urduHead = isUrdu(scene.headline);
+  // Arabic/Urdu lines need more height (tall script + harakat), so the arch gives up some room
+  const ah = L.isReel ? (urduHead ? 600 : 760) : urduHead ? 470 : 560;
   const ax = (W - aw) / 2;
   const ay = L.isReel ? 200 : 120;
   const arch = archPath(ax, ay, aw, ah);
@@ -213,7 +215,7 @@ const PersianScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
         <Divider gold={k.gold} width={420} grow={interpolate(frame, [16, 44], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })} />
         {scene.subtext ? (
           <FadeUp delay={24}>
-            <div style={{ marginTop: 22, fontFamily: FONTS.sans, fontWeight: 500, fontSize: 36, lineHeight: 1.35, color: rgba(k.ivory, 0.85), textAlign: "center", ...urduStyle(scene.subtext, 1.8) }}>{scene.subtext}</div>
+            <div style={{ marginTop: 22, fontFamily: FONTS.sans, fontWeight: 500, fontSize: isUrdu(scene.subtext) ? 46 : 36, lineHeight: 1.35, color: rgba(k.ivory, 0.85), textAlign: "center", ...urduStyle(scene.subtext, 1.8) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
       </div>
