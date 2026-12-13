@@ -258,6 +258,8 @@ const StoryScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
   const card = spring({ frame: frame - 2, fps, config: { damping: 18, mass: 1 } });
   const t = frame / fps;
   const size = fitText(scene.headline, { maxW: L.innerW - 140, maxH: L.isReel ? 460 : 400, max: 92, min: 44, charW: 0.5, lineH: 1.2 });
+  const ur = isUrdu(scene.headline);
+  const subUr = isUrdu(scene.subtext ?? "");
   return (
     <AbsoluteFill style={{ background: base, overflow: "hidden" }}>
       <div style={{ position: "absolute", width: 900, height: 900, borderRadius: 999, background: blobA, filter: "blur(90px)", left: -300 + Math.sin(t * 0.6) * 60, top: -200 + Math.cos(t * 0.5) * 60, opacity: 0.85 }} />
@@ -274,14 +276,14 @@ const StoryScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
             opacity: card,
           }}
         >
-          {scene.media ? <MediaBox media={scene.media} dur={dur} kenBurns="in" strength={0.08} style={{ width: "100%", height: L.isReel ? 460 : 340, borderRadius: 30, marginBottom: 40 }} /> : null}
-          <div style={{ fontFamily: FONTS.soft, fontSize: 200, lineHeight: 0.6, height: 90, color: accent }}>“</div>
-          <WordReveal text={scene.headline} kind="fade" delay={10} stagger={2} align="left" gap="0 0.24em" style={{ fontFamily: FONTS.soft, fontStyle: "italic", fontSize: size, lineHeight: 1.2, color: ink }} />
+          {scene.media ? <MediaBox media={scene.media} dur={dur} kenBurns="in" strength={0.08} style={{ width: "100%", height: L.isReel ? 640 : 340, borderRadius: 30, marginBottom: 40 }} /> : null}
+          <div style={{ fontFamily: FONTS.soft, fontSize: 200, lineHeight: 0.6, height: 90, color: accent, textAlign: ur ? "right" : "left" }}>{ur ? "”" : "“"}</div>
+          <WordReveal text={scene.headline} kind="fade" delay={10} stagger={2} align={ur ? "right" : "left"} gap="0 0.24em" style={{ fontFamily: FONTS.soft, fontStyle: ur ? "normal" : "italic", fontSize: size, lineHeight: 1.2, color: ink, ...urduStyle(scene.headline, 1.6) }} />
           {scene.subtext ? (
             <FadeUp delay={24} distance={16}>
-              <div style={{ marginTop: 34, display: "flex", alignItems: "center", gap: 18 }}>
-                <div style={{ width: 50, height: 4, background: accent, borderRadius: 2 }} />
-                <div style={{ fontFamily: FONTS.sans, fontSize: 34, lineHeight: 1.4, color: rgba(ink, 0.8) }}>{scene.subtext}</div>
+              <div style={{ marginTop: 34, display: "flex", flexDirection: subUr ? "row-reverse" : "row", alignItems: "center", gap: 18 }}>
+                <div style={{ width: 50, height: 4, flexShrink: 0, background: accent, borderRadius: 2 }} />
+                <div style={{ fontFamily: FONTS.sans, fontSize: subUr ? 46 : 34, lineHeight: 1.4, color: rgba(ink, 0.8), textAlign: subUr ? "right" : "left", ...urduStyle(scene.subtext ?? "", 1.7) }}>{scene.subtext}</div>
               </div>
             </FadeUp>
           ) : null}
