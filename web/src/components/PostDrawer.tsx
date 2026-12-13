@@ -160,6 +160,12 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   // Action history: who did what to this post (dashboard, Claude via MCP, system), refreshed whenever the post changes.
   const events = useApi(() => (post ? api.postEvents(post.id) : Promise.resolve([] as PostEvent[])), [post?.id, current?.updatedAt]);
   const assets = useApi(() => (post ? api.assets(post.brandId) : Promise.resolve([])), [post?.brandId]);
+  // looks this brand already used in other reels (the owner never wants a format twice)
+  type UsedLooks = { styles: Record<string, number>; openers: Record<string, number> };
+  const usedLooks = useApi<UsedLooks>(
+    () => (post && post.type !== "carousel" && post.type !== "image" ? request<UsedLooks>("GET", `/api/brands/${post.brandId}/used-looks?exclude=${encodeURIComponent(post.id)}`) : Promise.resolve({ styles: {}, openers: {} })),
+    [post?.id],
+  );
 
   useEffect(() => {
     setCurrent(post);
@@ -536,8 +542,14 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                   <Field label="Reel style">
                     <Select value={(spec as ReelSpec).style} onChange={(e) => setSpec({ ...(spec as ReelSpec), style: e.target.value } as Post["spec"])}>
                       {!styleOptions.some((s) => s.id === (spec as ReelSpec).style) && <option value={(spec as ReelSpec).style}>{(spec as ReelSpec).style}</option>}
-                      {styleOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      {styleOptions.map((s) => {
+                        const n = usedLooks.data?.styles[s.id] ?? 0;
+                        return <option key={s.id} value={s.id}>{s.name}{n ? ` · used in ${n} reel${n > 1 ? "s" : ""}` : " · new"}</option>;
+                      })}
                     </Select>
+                    {(usedLooks.data?.styles[(spec as ReelSpec).style] ?? 0) > 0 && (
+                      <p className="mt-1 text-xs text-amber-600">This brand already has a reel in this style. Pick one marked "new" so no two reels look the same.</p>
+                    )}
                   </Field>
                   {draft.type !== "carousel" && (
                     <Field label="Caption style">

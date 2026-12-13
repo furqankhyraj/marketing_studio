@@ -16,7 +16,7 @@ import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
-import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional } from "./reel-craft.ts";
+import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional, usedLooks } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 
 export interface Idea {
@@ -250,7 +250,9 @@ async function ideaToSpec(
   // the content picks the reel type (storm-to-calm for trust, explainer for meanings, pukaar for a plea) unless the writer chose
   // the owner's topic counts too (its first line), and a content rule beats the writer's own pick
   const fit = kind === "carousel" ? undefined : contentStyle([pillar?.split("\n")[0], idea.title, idea.hook, ...(idea.scenes ?? []).map((s) => `${s.headline} ${s.subtext ?? ""}`)].join(" "), brain);
-  const style = pickStyle(styles, kind, brain, recipe, idx, fit?.style ?? idea.style);
+  const used = kind === "carousel" ? undefined : new Set(Object.keys(usedLooks(listPosts({ brandId: brand.id })).styles));
+  const want = fit?.style ?? idea.style;
+  const style = pickStyle(styles, kind, brain, recipe, idx, want && used?.has(want) ? undefined : want, used);
   if (idea.type === "carousel") {
     const slides = (idea.slides?.length ? idea.slides : (idea.scenes ?? []).map((s) => ({ headline: s.headline, body: s.subtext })))
       .slice(0, 8)

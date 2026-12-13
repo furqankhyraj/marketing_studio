@@ -25,6 +25,7 @@ import { registerLimitRoutes } from "./core/limits.ts";
 import { registerCatalogRoutes } from "./company/catalog.ts";
 import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
 import * as db from "./db.ts";
+import { usedLooks } from "./reel-craft.ts";
 import { createRebrandPost, translateLines } from "./rebrand.ts";
 import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
 import { referenceLines, researchBrief, researchTopic } from "./research.ts";
@@ -744,6 +745,7 @@ app.get("/api/calendar", (req, res) => {
 });
 
 // ---------- automations / comments ----------
+app.get("/api/brands/:id/used-looks", (req, res) => res.json(usedLooks(db.listPosts({ brandId: brandOr404(p(req, "id")).id }), typeof req.query.exclude === "string" ? req.query.exclude : undefined)));
 app.get("/api/brands/:id/automations", (req, res) => res.json(db.listAutomations(brandOr404(p(req, "id")).id)));
 app.post("/api/brands/:id/automations", (req, res) => {
   const b = brandOr404(p(req, "id"));

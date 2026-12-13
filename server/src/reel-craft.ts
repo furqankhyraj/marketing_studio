@@ -27,7 +27,7 @@ export function isDevotional(brand: { name?: string }, brain: BrandBrain): boole
  * (devotional styles only for devotional brands), rotating so a week of reels doesn't look the same.
  * An id the writer asked for wins when it is in the allowed pool.
  */
-export function pickStyle(styles: StyleMeta[], kind: "reel" | "story" | "carousel", brain: BrandBrain, recipe: ReelRecipe, idx: number, wanted?: string): string {
+export function pickStyle(styles: StyleMeta[], kind: "reel" | "story" | "carousel", brain: BrandBrain, recipe: ReelRecipe, idx: number, wanted?: string, used?: Set<string>): string {
   const supported = styles.filter((s) => s.supports.includes(kind as any));
   const all = supported.length ? supported : styles;
   if (!all.length) return "bold";
@@ -35,6 +35,11 @@ export function pickStyle(styles: StyleMeta[], kind: "reel" | "story" | "carouse
   const devotional = DEVOTIONAL.test(text);
   let pool = recipe.styles.length ? all.filter((s) => recipe.styles.includes(s.id)) : all.filter((s) => devotional || !DEVOTIONAL_STYLES.has(s.id));
   if (!pool.length) pool = all;
+  // no repeat formats (owner, Dec 2026): looks the brand has already used go to the back of the queue
+  if (used?.size) {
+    const fresh = pool.filter((s) => !used.has(s.id));
+    if (fresh.length) pool = fresh;
+  }
   if (wanted && pool.some((s) => s.id === wanted)) return wanted;
   if (recipe.styles.length) return pool[idx % pool.length].id;
   const score = (s: StyleMeta) =>
@@ -151,4 +156,26 @@ export function fitToLength<T extends { durationSec: number }>(scenes: T[], budg
   out = out.map((s, k) => ({ ...s, durationSec: Math.round((s.durationSec - Math.max(0, s.durationSec - floor(k)) * f) * 10) / 10 }));
   while (total() > budgetSec + 0.05 && out.length > 3) out.splice(out.length - 2, 1);
   return out;
+}
+
+/**
+ * Reel looks a brand has already used: style id → how many reels, opener kind → how many reels.
+ * The owner never wants two reels in the same format (Dec 2026), so pickers and the planner steer away from these.
+ * Translations of one reel (same title before " EN"/" UR"/"(") count once.
+ */
+export function usedLooks(posts: { id: string; type: string; status: string; title?: string; spec?: unknown }[], excludeId?: string): { styles: Record<string, number>; openers: Record<string, number> } {
+  const styles: Record<string, number> = {};
+  const openers: Record<string, number> = {};
+  const seen = new Set<string>();
+  for (const p of posts) {
+    if (p.id === excludeId || (p.type !== "reel" && p.type !== "story") || p.status === "failed") continue;
+    const sp = p.spec as { style?: string; opener?: { kind?: string }; engine?: string } | undefined;
+    if (!sp?.style || sp.engine) continue;
+    const key = `${(p.title ?? p.id).replace(/\s*(\(|\b(EN|UR|english|urdu)\b).*$/i, "").trim().toLowerCase()}|${sp.style}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    styles[sp.style] = (styles[sp.style] ?? 0) + 1;
+    if (sp.opener?.kind) openers[sp.opener.kind] = (openers[sp.opener.kind] ?? 0) + 1;
+  }
+  return { styles, openers };
 }
