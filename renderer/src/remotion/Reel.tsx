@@ -78,11 +78,13 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
       <Sequence from={open} durationInFrames={ctaStart - open} name="Logo bug">
         <LogoBug brand={brand} pal={pal} onDark={darkChrome} />
       </Sequence>
-      <Sequence from={ctaStart} durationInFrames={endLen} name="CTA">
-        <EnterTransition kind={style.transition === "cut" ? "cut" : style.transition} frames={T} enabled={spec.scenes.length > 0} accent={pal.accent}>
-          <CtaCard cta={spec.cta} brand={brand} pal={pal} theme={style.cta(pal)} />
-        </EnterTransition>
-      </Sequence>
+      {endLen > 0 && (
+        <Sequence from={ctaStart} durationInFrames={endLen} name="CTA">
+          <EnterTransition kind={style.transition === "cut" ? "cut" : style.transition} frames={T} enabled={spec.scenes.length > 0} accent={pal.accent}>
+            <CtaCard cta={spec.cta} brand={brand} pal={pal} theme={style.cta(pal)} />
+          </EnterTransition>
+        </Sequence>
+      )}
       {spec.progressBar ? <ProgressBar from={open} to={ctaStart} color={pal.accent} /> : null}
       {spec.captionStyle && words.length ? (
         <Sequence from={open} name="Captions" layout="none">

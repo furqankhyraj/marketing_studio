@@ -22,7 +22,8 @@ import { guardAccount } from "./core/account-guard.ts";
 import { probeMp4 } from "./mp4probe.ts";
 import { fullCaption } from "./posts.ts";
 import { seal, unseal } from "./vault.ts";
-import { shortProblems, ytAuthUrl, ytChannel, ytDescription, ytExchangeCode, ytRefresh, ytTags, ytTitle, ytUpload, ytWatchUrl, type OAuthApp, type TokenSet } from "./youtube.ts";
+import { isLongSpec, longDescription } from "./longvideo.ts";
+import { shortProblems, ytLongUrl, ytAuthUrl, ytChannel, ytDescription, ytExchangeCode, ytRefresh, ytTags, ytTitle, ytUpload, ytWatchUrl, type OAuthApp, type TokenSet } from "./youtube.ts";
 import { TT_PRIVACY, ttAuthUrl, ttCreatorInfo, ttExchangeCode, ttPostVideo, ttRefresh, ttRevoke, ttScopes, ttStatus, ttUser, ttVideoUrl, type TtApp, type TtTokens } from "./tiktok.ts";
 
 export const PLATFORMS: VideoPlatform[] = ["youtube", "tiktok"];
@@ -145,7 +146,8 @@ export function setChannelSettings(brandId: string, p: VideoPlatform, body: any)
 // ---------- which channels a post goes to ----------
 export type Platform = "instagram" | VideoPlatform;
 export const ALL_PLATFORMS: Platform[] = ["instagram", "youtube", "tiktok"];
-const isVideo = (p: Post) => p.type === "reel";
+const isVideo = (p: Post) => p.type === "reel" || p.type === "video";
+const isLong = (p: Pick<Post, "type">) => p.type === "video"; // long-form: YouTube only, as a normal video (longvideo.ts)
 const igReady = (b: Brand) => !!b.igConnected && !!b.igUserId && !!db.getIgCreds(b.id);
 const channelOn = (b: Brand, p: VideoPlatform) => (p === "youtube" ? youtubeOf(b).enabled : tiktokOf(b).enabled) && isConnected(b.id, p);
 
@@ -156,6 +158,12 @@ const channelOn = (b: Brand, p: VideoPlatform) => (p === "youtube" ? youtubeOf(b
 export function platformsForApproval(post: Post, asked?: unknown): Post["platforms"] {
   const b = db.getBrand(post.brandId);
   if (!b) return { instagram: true };
+  if (isLong(post)) {
+    // a long video only goes to YouTube; the brand's "reels to Shorts" switch doesn't apply to it
+    if (Array.isArray(asked) && asked.some((x) => x !== "youtube")) throw httpErr(400, "A long video goes to YouTube only");
+    if (!isConnected(b.id, "youtube")) throw httpErr(400, `YouTube isn't connected for ${b.name}`);
+    return { instagram: false, youtube: true, tiktok: false };
+  }
   if (asked !== undefined && asked !== null) {
     if (!Array.isArray(asked) || asked.some((x) => !ALL_PLATFORMS.includes(x))) throw httpErr(400, `platforms must be a list of ${ALL_PLATFORMS.join(", ")}`);
     if (!asked.length) throw httpErr(400, "Choose at least one platform");
@@ -177,7 +185,7 @@ export function targetsOf(post: Post): { instagram: boolean; youtube: boolean; t
   return {
     igMissing: chosen?.instagram !== false && !igReady(b), // approved for Instagram, which isn't connected now: the post waits
     instagram: chosen?.instagram !== false && igReady(b),
-    youtube: !!chosen?.youtube && isVideo(post) && channelOn(b, "youtube"),
+    youtube: !!chosen?.youtube && isVideo(post) && (isLong(post) ? isConnected(b.id, "youtube") : channelOn(b, "youtube")),
     tiktok: !!chosen?.tiktok && isVideo(post) && channelOn(b, "tiktok"),
   };
 }
@@ -188,7 +196,7 @@ export function describeTargets(post: Post, platforms = post.platforms): string 
   if (!b) return "";
   const out: string[] = [];
   if (platforms?.instagram !== false) out.push(igReady(b) ? "Instagram" : "Instagram (not connected)");
-  if (platforms?.youtube) out.push(`YouTube Shorts (${youtubeOf(b).privacy})`);
+  if (platforms?.youtube) out.push(`${isLong(post) ? "YouTube" : "YouTube Shorts"} (${youtubeOf(b).privacy})`);
   if (platforms?.tiktok) {
     const t = tiktokOf(b);
     out.push(t.mode === "direct" ? `TikTok (posted directly, ${t.privacyLevel ?? "no privacy chosen"})` : "TikTok (draft in the TikTok inbox)");
@@ -209,19 +217,21 @@ const done = (r: ChannelResult | undefined) => !!r && ["posted", "draft", "proce
 
 async function toYouTube(post: Post, b: Brand, file: string): Promise<Omit<ChannelResult, "at">> {
   const s = youtubeOf(b);
-  const problems = shortProblems(probeMp4(file));
+  const long = isLong(post);
+  const problems = long ? [] : shortProblems(probeMp4(file));
   if (problems.length) return { status: "skipped", error: `Not a Short: ${problems.join("; ")}` };
   guardAccount(b.id, "youtube", s.accountId, post.id);
   const token = await accessToken(b.id, "youtube");
+  const tags = long && isLongSpec(post.spec) ? [...(post.spec.tags ?? []), ...post.hashtags] : post.hashtags;
   const id = await ytUpload(token, file, {
-    title: ytTitle(post),
-    description: ytDescription(fullCaption(post)),
-    tags: ytTags(post.hashtags),
+    title: long ? ytTitle({ title: post.title, hook: post.title }) : ytTitle(post),
+    description: ytDescription(long ? longDescription(post) : fullCaption(post)),
+    tags: ytTags(tags),
     categoryId: s.categoryId,
     privacy: s.privacy,
     madeForKids: s.madeForKids,
   });
-  return { status: "posted", id, url: ytWatchUrl(id), privacy: s.privacy };
+  return { status: "posted", id, url: long ? ytLongUrl(id) : ytWatchUrl(id), privacy: s.privacy };
 }
 
 async function toTikTok(post: Post, b: Brand, file: string): Promise<Omit<ChannelResult, "at">> {

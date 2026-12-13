@@ -33,6 +33,7 @@ import { runAudit } from "./audit.ts";
 import { planPosts } from "./planner.ts";
 import { newPost, normalizeSpec } from "./posts.ts";
 import { enqueueRender, resumeRenderQueue, queueState, configureVoice } from "./render.ts";
+import { advanceLongVideos, deleteChapters, isLongSpec, registerLongVideoRoutes } from "./longvideo.ts";
 import { requestChange } from "./change.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { getStyles, loadHyperframes, loadVoice } from "./engines.ts";
@@ -621,6 +622,7 @@ app.get("/api/brands/:id/events", (req, res) => res.json(db.listBrandEvents(bran
 app.delete("/api/posts/:id", (req, res) => {
   const x = postOr404(p(req, "id"));
   db.logEvent({ postId: x.id, brandId: x.brandId, action: "deleted", detail: { title: x.title, status: x.status } });
+  deleteChapters(x, RENDERS_DIR); // a long video's chapters go with it
   db.deletePostRow(x.id);
   fs.rmSync(path.join(RENDERS_DIR, x.id), { recursive: true, force: true });
   res.json({ ok: true });
@@ -646,7 +648,8 @@ app.post("/api/posts/:id/preview", (req, res) => {
   if (x.status === "publishing") throw new HttpError(409, "Post is being published");
   if (x.status === "rendering") throw new HttpError(409, "This post is rendering; preview it when that ends");
   const spec = x.spec as { scenes?: unknown[]; engine?: string; html?: string } | undefined;
-  if ((x.type !== "reel" && x.type !== "story") || !Array.isArray(spec?.scenes) || spec?.engine || spec?.html) throw new HttpError(400, "Preview frames are for designed reels and stories");
+  const long = x.type === "video" && isLongSpec(x.spec); // a long video previews every chapter
+  if (!long && ((x.type !== "reel" && x.type !== "story") || !Array.isArray(spec?.scenes) || spec?.engine || spec?.html)) throw new HttpError(400, "Preview frames are for designed reels and stories");
   db.updatePost(x.id, (y) => void (y.previewOnly = true));
   res.json(enqueueRender(x.id));
 });
@@ -879,6 +882,7 @@ registerVoiceProfileRoutes(app); // the owner's voice from their own reels, appr
 (await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base
 (await import("./web/routes.ts")).registerWebRoutes(app); // Studio's own news search and page reader
 vc.registerVideoChannelRoutes(app); // YouTube Shorts + TikTok: connect, settings
+registerLongVideoRoutes(app); // long YouTube videos made of 16:9 chapters (longvideo.ts)
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones

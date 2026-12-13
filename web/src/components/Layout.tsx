@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
-  Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, Clapperboard, ChevronDown, ChevronRight, ClipboardCheck, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
+  Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, Clapperboard, ChevronDown, ChevronRight, ClipboardCheck, Film, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
   MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, SlidersHorizontal, Store, Sun, Target, Users, Wand2, X, Zap,
 } from "lucide-react";
 import { Instagram } from "./icons";
@@ -31,6 +31,7 @@ export const NAV: NavGroup[] = [
       { to: "/plan", label: "Weekly plan", icon: <Wand2 className="size-4" /> },
       { to: "/autopilot", label: "Autopilot", icon: <Rocket className="size-4" /> },
       { to: "/clips", label: "Clips", icon: <Scissors className="size-4" /> },
+      { to: "/long-videos", label: "Long videos", icon: <Film className="size-4" /> },
       { to: "/styles", label: "Styles", icon: <Palette className="size-4" /> },
     ],
   },

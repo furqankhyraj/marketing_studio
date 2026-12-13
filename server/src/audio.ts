@@ -109,6 +109,7 @@ export interface MasterInput {
   voice?: { path: string; segments?: VoiceSegment[]; delayMs?: number }; // delayMs: narration starts after a hook opener
   music?: { path: string; volume: number };
   sfx?: { path: string };      // sound-effects bed, already placed on the video timeline (sfx.ts)
+  duckUnderVideo?: boolean;    // no separate voice: duck the music under the video's own sound (a long video's narration)
 }
 export const TARGET_LUFS = -14;
 export const TARGET_TP = -1.5;
@@ -127,6 +128,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
   let mix: string[] = [];
   let idx = 1;
   let voiceLabel: string | undefined;
+  let origMixed = false;
 
   if (inp.voice && fs.existsSync(inp.voice.path)) {
     const vi = idx++;
@@ -173,6 +175,12 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
       g.push(`[voice]asplit=2[vmix][vsc]`);
       g.push(`[mus][vsc]sidechaincompress=threshold=0.05:ratio=4:attack=20:release=400[mduck]`);
       mix.push("[vmix]", "[mduck]");
+    } else if (videoHasAudio && inp.duckUnderVideo && !solo) {
+      // the narration is already in the video (joined long-video chapters): it drives the ducking
+      g.push(`[0:a]${FMT},asplit=2[orig][osc]`);
+      g.push(`[mus][osc]sidechaincompress=threshold=0.05:ratio=4:attack=20:release=400[mduck]`);
+      mix.push("[orig]", "[mduck]");
+      origMixed = true;
     } else mix.push("[mus]");
   } else if (voiceLabel) mix.push("[voice]");
 
@@ -184,7 +192,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
     mix.push("[sfx]");
   }
 
-  if (videoHasAudio) {
+  if (videoHasAudio && !origMixed) {
     g.push(`[0:a]${FMT}[orig]`);
     mix.push("[orig]");
   }

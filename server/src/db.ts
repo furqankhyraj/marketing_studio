@@ -287,7 +287,8 @@ export function saveAudit(a: Audit): Audit {
 }
 
 // ---------- posts ----------
-export function listPosts(f: { brandId?: string; status?: string; type?: string } = {}): Post[] {
+/** Posts, oldest first. Chapters of long videos (Post.chapterOf) are left out unless includeChapters: they belong to their video. */
+export function listPosts(f: { brandId?: string; status?: string; type?: string; includeChapters?: boolean } = {}): Post[] {
   const where: string[] = [];
   const args: string[] = [];
   if (f.brandId) {
@@ -304,7 +305,8 @@ export function listPosts(f: { brandId?: string; status?: string; type?: string 
   }
   if (f.brandId && !canSeeBrand(f.brandId)) return [];
   const sql = `SELECT data FROM posts ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY COALESCE(scheduled_at, created_at)`;
-  const all = parseAll<Post>(db.prepare(sql).all(...args) as Row[]);
+  const rows = parseAll<Post>(db.prepare(sql).all(...args) as Row[]);
+  const all = f.includeChapters ? rows : rows.filter((p) => !p.chapterOf);
   return currentUser() ? all.filter((p) => canSeeBrand(p.brandId)) : all;
 }
 export function getPost(id: string): Post | undefined {

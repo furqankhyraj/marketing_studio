@@ -199,7 +199,8 @@ export async function ytUpload(accessToken: string, file: string, meta: YtUpload
     }
     throw new YouTubeError(`YouTube didn't start the upload (HTTP ${start.status}): ${msg}`, start.status);
   }
-  const buf = fs.readFileSync(file);
+  // streamed from disk: a long video can be hundreds of MB, more than a small server should hold in memory
+  const blob = await fs.openAsBlob(file, { type: "video/mp4" });
   let from = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
     let res: Response | undefined;
@@ -207,7 +208,7 @@ export async function ytUpload(accessToken: string, file: string, meta: YtUpload
       res = await fetch(session, {
         method: "PUT",
         headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "video/mp4", ...(from > 0 ? { "Content-Range": `bytes ${from}-${size - 1}/${size}` } : {}) },
-        body: new Uint8Array(buf.subarray(from)),
+        body: from > 0 ? blob.slice(from) : blob,
       });
     } catch {
       res = undefined; // network drop: ask how far it got, then resume
@@ -247,3 +248,4 @@ export async function ytUpload(accessToken: string, file: string, meta: YtUpload
 }
 
 export const ytWatchUrl = (id: string) => `https://www.youtube.com/shorts/${id}`;
+export const ytLongUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;

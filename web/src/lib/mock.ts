@@ -119,6 +119,7 @@ export async function mockHandle(method: string, path: string, body: any): Promi
       settings = { ...settings, ...b }; return settings;
     }
     case "GET /styles": return { styles, captionStyles, htmlTemplates };
+    case "GET /long-videos": return [];
     case "GET /voices": return voices;
     case "GET /music": return ["calm", "lofi", "upbeat", "inspiring", "cinematic", "playful", "elegant", "focus"].map((m) => ({ id: `builtin:${m}`, name: m[0].toUpperCase() + m.slice(1), mood: m, source: "builtin", url: "", durationSec: 30 }));
     case "POST /posts/:id/music": {

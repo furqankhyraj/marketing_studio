@@ -207,7 +207,7 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
     if (i > 0) ev.push({ atMs: t * 1000, kind: "whoosh", pan: i % 2 ? 0.25 : -0.25 });
     t += Math.max(0.5, Number(sc.durationSec) || 3);
   });
-  ev.push({ atMs: t * 1000 + 120, kind: "pop" }); // end card lands
+  if (!spec.endCardOff) ev.push({ atMs: t * 1000 + 120, kind: "pop" }); // end card lands
   return ev.sort((a, b) => a.atMs - b.atMs);
 }
 

@@ -18,6 +18,7 @@ import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
 import { startJob } from "./core/jobs.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { isLongSpec, mergeLongVideo, startLongVideo } from "./longvideo.ts";
 
 const queue: string[] = [];
 let running: string | undefined;
@@ -37,6 +38,11 @@ export function enqueueRender(postId: string): Post | undefined {
   }
   if (isVideoAsIsSpec(p.spec)) {
     outsideUser(() => setImmediate(() => void runVideoJob(postId))); // own finished video: checked here, never re-rendered
+    return p;
+  }
+  if (isLongSpec(p.spec) && p.spec.stage !== "merge") {
+    // a long video renders its chapters first (longvideo.ts); the merge is queued here once they are all done
+    outsideUser(() => setImmediate(() => void startLongVideo(postId).catch((e) => console.warn(`[long] ${postId}: ${e?.message ?? e}`))));
     return p;
   }
   if (running === postId || leases.has(postId)) rerun.add(postId); // edited while rendering: render again with the new spec when this one ends
@@ -139,7 +145,7 @@ export function remoteFail(id: string, worker: string, error: string): boolean {
 
 /** On boot: re-queue posts left in "rendering" by a previous process. */
 export function resumeRenderQueue() {
-  for (const p of listPosts({ status: "rendering" })) enqueueRender(p.id);
+  for (const p of listPosts({ status: "rendering", includeChapters: true })) enqueueRender(p.id);
 }
 
 async function pump() {
@@ -184,7 +190,7 @@ export async function configureVoice(v: VoiceModule) {
 }
 
 /** Synthesize narration for scenes with voiceoverText; stretch durations; add word captions. */
-async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string): Promise<ReelSpec> {
+async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string, fitLength = true): Promise<ReelSpec> {
   const s = getSettings();
   const lines = spec.scenes.filter((sc) => sc.voiceoverText?.trim());
   if (!s.autoVoiceover || !lines.length || spec.voiceover?.src) return spec;
@@ -211,7 +217,7 @@ async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string): P
     // robotic (owner, Dec 2026), so a longer narration makes a longer reel instead.
     const budgetMs = (normalizeReelRecipe(brandId ? getBrand(brandId)?.reelRecipe : undefined).maxSeconds - 3) * 1000;
     const narrMs = Math.max(0, ...res.scenes.map((t) => t.endMs));
-    const tempo = Math.min(1.08, narrMs / budgetMs);
+    const tempo = fitLength ? Math.min(1.08, narrMs / budgetMs) : 1; // a long video's chapter is as long as its narration
     if (tempo > 1.03 && FFMPEG) {
       const fast = path.join(voDir, "narration-fit.wav");
       const r = spawnSync(FFMPEG, ["-y", "-v", "error", "-i", audioPath, "-filter:a", `atempo=${tempo.toFixed(3)}`, fast]);
@@ -273,6 +279,13 @@ async function renderOne(id: string) {
     updatePost(id, (x) => void (x.spec.language = "ar"));
   }
 
+  if (isLongSpec(spec)) {
+    // long video: join the rendered chapters, add the music bed (longvideo.ts)
+    const r = await mergeLongVideo(post, outDir, (p) => progress(id, p));
+    finish(id, [fileUrlFor(r.videoPath)], r.thumbPath ? fileUrlFor(r.thumbPath) : undefined);
+    return;
+  }
+
   if (post.type === "image") {
     // single 4:5 graphic (Remotion still) → image.jpg + thumb.jpg
     const r = await renderImageOutputs(post, outDir, (p) => progress(id, p));
@@ -319,7 +332,7 @@ async function renderOne(id: string) {
   }
   await attachAutoMusic(id);
   let reel = (getPost(id)?.spec ?? spec) as ReelSpec;
-  const voiced = await addVoiceover(reel, outDir, post.brandId);
+  const voiced = await addVoiceover(reel, outDir, post.brandId, !post.chapterOf);
   if (voiced !== reel) {
     reel = voiced;
     updatePost(id, (x) => {

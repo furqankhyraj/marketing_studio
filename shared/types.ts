@@ -212,10 +212,33 @@ export interface ReelSpec {
   hookPunch?: boolean;          // scene 1: headline lands in the first frames with a zoom punch + flash
   progressBar?: boolean;        // thin accent bar across the top that fills as the reel plays
   punchZooms?: boolean;         // quick zoom punch on every cut
+  endCardOff?: boolean;         // no end card (a long video's chapters, except the last)
 }
 
 // Second render engine: HyperFrames (HTML + GSAP compositions → MP4, Apache-2.0).
 // Lets Claude (via MCP) author a fully custom reel as HTML. Post.type "reel"/"story" may carry this spec.
+// Long-form video (Post.type "video", YouTube): an ordered list of chapters. Each chapter is its own 16:9 reel post
+// (Post.chapterOf = this post's id) rendered by the normal queue, so it gets the scene editor, frame preview and
+// voice-over. When every chapter is rendered, the post itself is queued: the render worker joins the chapters
+// (no picture re-encode) and lays one music bed under the whole video (server/src/longvideo.ts).
+export interface LongVideoChapter {
+  postId: ID;                   // the chapter's reel post
+  title: string;                // shown as a YouTube chapter ("01:12 Wiladat")
+  mediaUrl?: string;            // the chapter render the merge used (set when the merge is queued)
+  startSec?: number;            // where it starts in the merged video (set by the merge)
+  durationSec?: number;
+}
+export interface LongVideoSpec {
+  engine: "long";
+  width: number;                // 1920
+  height: number;               // 1080
+  chapters: LongVideoChapter[];
+  stage?: "chapters" | "merge"; // while rendering: chapters first, then the merge
+  music?: MusicRef;             // one bed under the whole video (auto-picked when absent)
+  musicOff?: boolean;
+  tags?: string[];              // YouTube tags (keywords, spelling variants); the post's hashtags are added after them
+}
+
 export interface HtmlReelSpec {
   engine: "hyperframes";
   width: number;                // 1080
@@ -291,7 +314,7 @@ export interface CaptionStyleMeta {
 }
 
 // ---------- Posts ----------
-export type PostType = "reel" | "carousel" | "story" | "image"; // "image" = single 4:5 feed graphic (ImageSpec)
+export type PostType = "reel" | "carousel" | "story" | "image" | "video"; // "image" = single 4:5 feed graphic (ImageSpec); "video" = long-form YouTube video (LongVideoSpec)
 export type PostStatus =
   | "draft"              // idea/spec exists, not rendered
   | "rendering"
@@ -311,7 +334,7 @@ export interface Post {
   hook: string;
   caption: string;              // Instagram caption (without hashtags)
   hashtags: string[];           // without '#'
-  spec: ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec; // PhotoSpec = the owner's own design posted as-is (type image or carousel); ImageSpec for type "image"; ReelSpec (Remotion) or HtmlReelSpec (HyperFrames, has engine:"hyperframes") for reel/story; CarouselSpec for carousel
+  spec: ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec | LongVideoSpec; // PhotoSpec = the owner's own design posted as-is (type image or carousel); ImageSpec for type "image"; ReelSpec (Remotion) or HtmlReelSpec (HyperFrames, has engine:"hyperframes") for reel/story; CarouselSpec for carousel
   scheduledAt?: string;         // ISO
   postedAt?: string;
   igMediaId?: string;
@@ -701,6 +724,7 @@ export interface HookVariant {
 }
 
 export interface Post {
+  chapterOf?: ID;               // a chapter of this long video (LongVideoSpec): hidden from post lists, never published on its own
   altText?: string[];           // alt text per image (index-aligned with mediaUrls); carousel/image posts only
   coverUrl?: string;            // branded reel cover (JPEG, /files URL); sent as cover_url when publicBaseUrl is set
   coverRevision?: number;       // post.revision the cover was rendered for

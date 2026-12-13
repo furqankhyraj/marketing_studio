@@ -349,6 +349,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
     carousel: clampN(opts.carousels ?? 0),
     story: clampN(opts.stories ?? 0),
     image: clampN(opts.images ?? 0),
+    video: 0, // long videos are made on their own page (longvideo.ts), never planned here
   };
   const total = counts.reel + counts.carousel + counts.story + counts.image;
   if (!total) return [];

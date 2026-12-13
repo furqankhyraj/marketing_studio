@@ -1,7 +1,7 @@
 import { cleanBoxes, cleanLines } from "./rebrand.ts";
 import { nanoid } from "nanoid";
 import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
-import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, VideoAsIsSpec, Brand } from "../../shared/types.ts";
+import type { Post, PostType, ReelSpec, CarouselSpec, HtmlReelSpec, ImageSpec, PhotoSpec, VideoAsIsSpec, Brand, LongVideoSpec } from "../../shared/types.ts";
 import { isPhotoSpec, normalizePhotoSpec } from "./photopost.ts";
 import { isVideoAsIsSpec, normalizeVideoSpec } from "./videopost.ts";
 import { isImageSpec, normalizeImageSpec } from "./imagepost.ts";
@@ -10,7 +10,7 @@ import { savePost , listAssets } from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
 import { capHashtags, composeCaption } from "./hashtags.ts";
 
-export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec;
+export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec | LongVideoSpec;
 export { isImageSpec, isPhotoSpec };
 
 export const isHtmlSpec = (s: any): s is HtmlReelSpec => !!s && s.engine === "hyperframes";
@@ -31,6 +31,11 @@ function framePhones(spec: any, brandId: string) {
 
 export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec {
   if (!spec || typeof spec !== "object") throw new Error("spec is required");
+  if (type === "video" || spec.engine === "long") {
+    // long video (longvideo.ts): its chapters are their own posts; here only the list, titles and music change
+    if (type !== "video" || spec.engine !== "long") throw new Error("a long video is a video post with engine 'long'");
+    return normalizeLongSpec(spec);
+  }
   if (isVideoAsIsSpec(spec)) {
     // the owner's own finished video, posted as-is (videopost.ts)
     if (type !== "reel") throw new Error("an as-is video is a reel post");
@@ -101,6 +106,33 @@ export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec 
       headline: String(s.headline ?? ""),
     })),
   } satisfies ReelSpec;
+}
+
+function normalizeLongSpec(spec: any): LongVideoSpec {
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const chapters = (Array.isArray(spec.chapters) ? spec.chapters : [])
+    .filter((c: any) => c && typeof c.postId === "string" && c.postId)
+    .map((c: any) => {
+      const startSec = num(c.startSec);
+      const durationSec = num(c.durationSec);
+      return {
+        postId: c.postId,
+        title: String(c.title ?? "").replace(/\s+/g, " ").trim().slice(0, 100),
+        ...(typeof c.mediaUrl === "string" && c.mediaUrl ? { mediaUrl: c.mediaUrl } : {}),
+        ...(startSec !== undefined ? { startSec } : {}),
+        ...(durationSec !== undefined ? { durationSec } : {}),
+      };
+    });
+  return {
+    engine: "long",
+    width: 1920,
+    height: 1080,
+    chapters,
+    ...(spec.stage === "chapters" || spec.stage === "merge" ? { stage: spec.stage } : {}),
+    ...(spec.music && typeof spec.music === "object" ? { music: spec.music } : {}),
+    ...(spec.musicOff ? { musicOff: true } : {}),
+    ...(Array.isArray(spec.tags) ? { tags: [...new Set(spec.tags.map((t: unknown) => String(t).replace(/^#+/, "").trim()).filter(Boolean))].slice(0, 30) as string[] } : {}),
+  };
 }
 
 export function hookOf(spec: AnySpec): string {

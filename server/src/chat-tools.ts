@@ -352,7 +352,7 @@ export async function applyPostEdits(postId: string, e: PostEdits, note: string)
     const st = styles.find((s) => s.id.toLowerCase() === want) ?? styles.find((s) => s.name.toLowerCase() === want);
     if (!st) warnings.push(`Unknown style “${e.style}” (try: ${styles.map((s) => s.id).join(", ")})`);
     else if (st.id !== (spec as ReelSpec).style) {
-      if (st.supports?.length && cur.type !== "image" && !st.supports.includes(cur.type)) warnings.push(`Style ${st.name} isn't made for ${cur.type}s, using it anyway.`);
+      if (st.supports?.length && cur.type !== "image" && cur.type !== "video" && !st.supports.includes(cur.type)) warnings.push(`Style ${st.name} isn't made for ${cur.type}s, using it anyway.`);
       (spec as ReelSpec | CarouselSpec).style = st.id;
       specChanged = true;
       changes.push(`style → ${st.name}`);

@@ -27,6 +27,7 @@ import CompanyPage from "./pages/Company"; // work board, agent team, approvals
 import AssistantPage from "./pages/Assistant";
 import AutopilotPage from "./pages/Autopilot";
 import ClipsPage from "./pages/Clips"; // long video → short clips
+import LongVideosPage from "./pages/LongVideosPage"; // long YouTube videos made of 16:9 chapters
 import { Compass } from "lucide-react";
 
 /** The inbox used to live under Company: old links (emails, bookmarks) land on the same item. */
@@ -49,6 +50,7 @@ export function App() {
               <Route path="plan" element={<PlanPage />} />
               <Route path="autopilot" element={<AutopilotPage />} />
               <Route path="clips" element={<ClipsPage />} />
+              <Route path="long-videos" element={<LongVideosPage />} />
               <Route path="etsy" element={<EtsyPage />} />
               <Route path="pinterest" element={<PinterestPage />} />
               <Route path="research" element={<ResearchPage />} />

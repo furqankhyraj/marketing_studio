@@ -12,6 +12,7 @@ export function sceneFrames(spec: ReelSpec, fps: number): number[] {
 
 /** End card length: 3s with a CTA, 2s brand outro otherwise. */
 export function ctaFrames(spec: ReelSpec, fps: number): number {
+  if (spec.endCardOff) return 0; // a long video's chapter: only the last one ends on the card
   return Math.round((spec.cta && (spec.cta.text || spec.cta.keyword) ? 3 : 2) * fps);
 }
 
