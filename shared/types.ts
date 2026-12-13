@@ -138,6 +138,34 @@ export interface Scene {
   stickers?: Sticker[];         // Explainer (vox) style: 1-3 objects shown as paper cut-out stickers that pop in
   counter?: string;             // repetition counter shown under the text, e.g. "6 / 10" (dhikr "say it with me" reels)
   backdrop?: "storm-calm";      // animated backdrop that tells the meaning (noor): a boat on a stormy sea that calms scene by scene
+  panel?: ScenePanel;           // series-launch (HyperFrames): the graphic this scene shows instead of a plain headline
+}
+
+/**
+ * A motion-graphic panel for the series-launch template (creator "Day N" series reels): the scene's point told as UI.
+ *  - "day":     flip-clock "DAY N" title
+ *  - "chips":   items stack in as glowing chips, one per beat (e.g. Soch / Tools / Clients)
+ *  - "grid":    a wall of the brand's own work (scene media + items as images); label = caption above it
+ *  - "stack":   an isometric block that grows one labelled layer per item (skills / steps)
+ *  - "counter": a number counts from `from` to `to` (prefix/suffix e.g. "Rs ", " din"); `stamp` lands on it at the end
+ *  - "feed":    a phone feed scrolls past fast and the brand's post stays ("follow" beat)
+ *  - "comment": a comment box types the keyword, a DM toast confirms, items list what the DM holds
+ */
+export interface ScenePanel {
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment";
+  items?: string[];             // chips / stack layers / comment DM list / grid image URLs
+  label?: string;               // small mono label above the panel
+  from?: number;
+  to?: number;
+  prefix?: string;
+  suffix?: string;
+  stamp?: string;               // counter: word stamped on the number ("FREE")
+}
+
+/** A recurring series the reel belongs to (shown as a top bar "NAME · DAY N" and "Next · Day N+1" at the end). */
+export interface SeriesRef {
+  name: string;                 // "AI Creator Series"
+  day: number;                  // 0, 1, 2…
 }
 
 export interface BrandStyleRef {
@@ -265,7 +293,7 @@ export interface HtmlReelSpec {
   // Narration lines for custom HTML (no template): synthesized, concatenated and played from t=0.
   narration?: { id: string; text: string }[];
   // The input buildFromTemplate() used, so the server can re-time scenes to the narration and rebuild the HTML.
-  templateInput?: { brand: BrandStyleRef; scenes: Scene[]; cta?: { text: string; keyword?: string }; durationSec?: number };
+  templateInput?: { brand: BrandStyleRef; scenes: Scene[]; cta?: { text: string; keyword?: string }; durationSec?: number; series?: SeriesRef };
 }
 
 // ---------- Music ----------

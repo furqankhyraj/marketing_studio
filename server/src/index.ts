@@ -507,7 +507,8 @@ app.post("/api/brands/:id/html-reel-from-template", async (req, res) => {
   }));
   let spec;
   try {
-    spec = h.buildFromTemplate(templateId, { brand: brandStyleRef(b), scenes, cta: body.cta, durationSec: body.durationSec });
+    const series = body.series && typeof body.series.name === "string" && Number.isFinite(Number(body.series.day)) ? { name: String(body.series.name).slice(0, 40), day: Math.max(0, Math.floor(Number(body.series.day))) } : undefined;
+    spec = h.buildFromTemplate(templateId, { brand: brandStyleRef(b), scenes, cta: body.cta, durationSec: body.durationSec, ...(series ? { series } : {}) });
   } catch (e: any) {
     throw bad(`Template error: ${e?.message ?? e}`);
   }

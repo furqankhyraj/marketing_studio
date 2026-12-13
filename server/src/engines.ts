@@ -14,6 +14,7 @@ import type {
   HtmlReelSpec,
   BrandStyleRef,
   Scene,
+  SeriesRef,
 } from "../../shared/types.ts";
 
 export interface RendererModule {
@@ -34,7 +35,7 @@ export interface HyperframesModule {
   listHtmlTemplates(): HtmlTemplateMeta[];
   buildFromTemplate(
     templateId: string,
-    input: { brand: BrandStyleRef; scenes: Scene[]; cta?: { text: string; keyword?: string }; durationSec?: number },
+    input: { brand: BrandStyleRef; scenes: Scene[]; cta?: { text: string; keyword?: string }; durationSec?: number; series?: SeriesRef },
   ): HtmlReelSpec;
   renderHtmlReel(spec: HtmlReelSpec, outDir: string, onProgress?: (p: number) => void): Promise<{ videoPath: string; thumbnailPath: string }>;
   validateHtml?(html: string): { ok: boolean; errors: string[] };

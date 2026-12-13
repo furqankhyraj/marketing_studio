@@ -339,13 +339,13 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
         t += dur;
         return { ...sc, durationSec: dur };
       });
-      const rebuilt = h.buildFromTemplate(spec.template!, { brand: ti!.brand ?? spec.brand!, scenes, cta: ti!.cta });
+      const rebuilt = h.buildFromTemplate(spec.template!, { brand: ti!.brand ?? spec.brand!, scenes, cta: ti!.cta, ...(ti!.series ? { series: ti!.series } : {}) });
       next = {
         ...spec,
         html: rebuilt.html,
         durationSec: rebuilt.durationSec,
         assets: rebuilt.assets,
-        templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(ti!.cta ? { cta: ti!.cta } : {}) },
+        templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(ti!.cta ? { cta: ti!.cta } : {}), ...(ti!.series ? { series: ti!.series } : {}) },
         voiceover: { src: fileUrlFor(audioPath), segments },
       };
     } else {

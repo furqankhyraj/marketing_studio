@@ -4,7 +4,7 @@
 //   - one <section class="clip"> per scene + a CTA end card, timed with data-start / data-duration
 //   - one paused GSAP timeline registered as window.__timelines["reel"]
 // GSAP is loaded from ./gsap.min.js (copied from node_modules at render time -> renders offline).
-import type { BrandStyleRef, HtmlReelSpec, Scene } from "../../../shared/types.ts";
+import type { BrandStyleRef, HtmlReelSpec, Scene, SeriesRef } from "../../../shared/types.ts";
 
 export const W = 1080;
 export const H = 1920;
@@ -20,6 +20,7 @@ export interface TemplateInput {
   scenes: Scene[];
   cta?: { text: string; keyword?: string };
   durationSec?: number;
+  series?: SeriesRef;
 }
 
 export interface TemplateMeta {
@@ -71,6 +72,7 @@ export interface Ctx {
   total: number;
   logo?: MediaSlot;
   assets: { name: string; src: string }[];
+  series?: SeriesRef;
 }
 
 export interface TemplateParts {
@@ -354,6 +356,7 @@ export function makeCtx(def: TemplateDef, input: TemplateInput): Ctx {
     total,
     logo,
     assets,
+    ...(input.series ? { series: input.series } : {}),
   };
 }
 
@@ -545,7 +548,7 @@ export function buildSpec(def: TemplateDef, input: TemplateInput): HtmlReelSpec 
     assets: ctx.assets,
     brand: input.brand,
     // kept so the server can re-time scenes to a voiceover and rebuild the HTML
-    templateInput: { brand: input.brand, scenes: input.scenes ?? [], ...(input.cta ? { cta: input.cta } : {}), ...(input.durationSec ? { durationSec: input.durationSec } : {}) },
+    templateInput: { brand: input.brand, scenes: input.scenes ?? [], ...(input.cta ? { cta: input.cta } : {}), ...(input.durationSec ? { durationSec: input.durationSec } : {}), ...(input.series ? { series: input.series } : {}) },
   };
 }
 
