@@ -68,6 +68,14 @@ export function openerTimeline(o: ReelOpener | undefined): OpenerTimeline | unde
       const dur = clamp(d || 3, 2.5, 5);
       return { dur, textAt: r2(0.3), impactAt: r2(dur * 0.62) };
     }
+    case "quiz": {
+      const dur = clamp(d || 4.6, 3.5, 7);
+      return { dur, textAt: r2(0.7), impactAt: r2(dur * 0.66) };
+    }
+    case "search": {
+      const dur = clamp(d || 4.6, 3.5, 7);
+      return { dur, textAt: r2(dur * 0.38), impactAt: r2(dur * 0.68) };
+    }
     default:
       return undefined;
   }
