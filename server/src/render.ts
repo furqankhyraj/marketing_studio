@@ -206,11 +206,12 @@ async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string): P
       fs.copyFileSync(audioPath, dest);
       audioPath = dest;
     }
-    // Keep the reel near the brand's length: a narration that overruns it is sped up, up to 1.25x
-    // (pitch kept by atempo), and its scene timings are scaled to match.
+    // Keep the reel near the brand's length: a narration that overruns it is sped up a little, at most 1.08x
+    // (pitch kept by atempo), and its scene timings are scaled to match. More than that makes the voice sound
+    // robotic (owner, Dec 2026), so a longer narration makes a longer reel instead.
     const budgetMs = (normalizeReelRecipe(brandId ? getBrand(brandId)?.reelRecipe : undefined).maxSeconds - 3) * 1000;
     const narrMs = Math.max(0, ...res.scenes.map((t) => t.endMs));
-    const tempo = Math.min(1.25, narrMs / budgetMs);
+    const tempo = Math.min(1.08, narrMs / budgetMs);
     if (tempo > 1.03 && FFMPEG) {
       const fast = path.join(voDir, "narration-fit.wav");
       const r = spawnSync(FFMPEG, ["-y", "-v", "error", "-i", audioPath, "-filter:a", `atempo=${tempo.toFixed(3)}`, fast]);
