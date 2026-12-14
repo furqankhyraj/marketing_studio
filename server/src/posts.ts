@@ -102,7 +102,7 @@ export function normalizeSpec(type: PostType, spec: any, brand: Brand): AnySpec 
     scenes: spec.scenes.map((s: any, i: number) => ({
       ...s,
       id: String(s.id ?? `s${i + 1}`),
-      durationSec: Math.max(1, Math.min(15, Number(s.durationSec) || 3)),
+      durationSec: Math.max(1, Math.min(30, Number(s.durationSec) || 3)),
       headline: String(s.headline ?? ""),
     })),
   } satisfies ReelSpec;
