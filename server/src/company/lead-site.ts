@@ -183,8 +183,9 @@ const STATES: [string, string[]][] = [
 ];
 export const STATE_CODES = STATES.flatMap(([s]) => s.split(" "));
 /** Every time zone the business may be in. A state with two zones, or an unknown state, has to suit all of them. */
+const EU_ZONE: Record<string, string> = { IE: "Europe/Dublin", FR: "Europe/Paris", SE: "Europe/Stockholm", FI: "Europe/Helsinki", NO: "Europe/Oslo", PT: "Europe/Lisbon", EE: "Europe/Tallinn", LV: "Europe/Riga", HR: "Europe/Zagreb", SI: "Europe/Ljubljana", SK: "Europe/Bratislava", HU: "Europe/Budapest", LU: "Europe/Luxembourg" };
 export const zonesOf = (l: { country: string; region?: string }): string[] =>
-  l.country === "UK" ? ["Europe/London"] : STATES.find(([s]) => l.region && s.split(" ").includes(l.region))?.[1] ?? [ET, PT, "America/Anchorage", "Pacific/Honolulu"];
+  l.country === "UK" ? ["Europe/London"] : EU_ZONE[l.country] ? [EU_ZONE[l.country]] : STATES.find(([s]) => l.region && s.split(" ").includes(l.region))?.[1] ?? [ET, PT, "America/Anchorage", "Pacific/Honolulu"];
 /** Monday to Friday, 9:00 to 16:00 there by default (Settings → Limits). */
 const hourFormats = new Map<string, Intl.DateTimeFormat>(); // one per zone: making one is slow
 export const officeHours = (now: number, zones: string[]) =>

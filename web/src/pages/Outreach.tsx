@@ -9,7 +9,7 @@ import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { MarketData } from "./MarketData";
-import { COACHES, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
+import { COACHES, COUNTRY_NAMES, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -850,8 +850,8 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
           </Field>
         )}
         {(auto || autoWrite) && (
-          <Field label="Emails written a day, per country" hint="Leave all empty to write to every country with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total.">
-            <div className="flex flex-wrap gap-3">{SEND_COUNTRIES.map((c) => <label key={c} className="flex items-center gap-2 text-sm">{c}<Input type="number" min={0} className="w-24" value={countries[c] ?? ""} onChange={(e) => setCountries({ ...countries, [c]: e.target.value })} aria-label={`Emails a day for ${c}`} /></label>)}</div>
+          <Field label="Emails written a day, per country" hint="Leave all empty for the US and UK with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total. In Europe Studio only writes to a general address like info@, and French emails wait for you. Poland, Germany, the Netherlands, Spain, Italy and other countries that need consent first aren't listed.">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{SEND_COUNTRIES.map((c) => <label key={c} className="flex items-center justify-between gap-2 text-sm">{COUNTRY_NAMES[c]}<Input type="number" min={0} className="w-20" value={countries[c] ?? ""} onChange={(e) => setCountries({ ...countries, [c]: e.target.value })} aria-label={`Emails a day for ${c}`} /></label>)}</div>
           </Field>
         )}
         {(auto || autoWrite) && <Field label="US states only" hint="Two-letter codes, e.g. TX, CA, NY. Leave empty for every state."><Input value={usStates} onChange={(e) => setUsStates(e.target.value)} aria-label="US states only" /></Field>}

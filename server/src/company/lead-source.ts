@@ -4,11 +4,16 @@
 import { zstdDecompressSync } from "node:zlib";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
 
-export interface Place { name: string; website: string; city: string; region?: string; country: "UK" | "US"; trade: string; id?: string; category?: string; address?: string; phone?: string }
+export interface Place { name: string; website: string; city: string; region?: string; country: string; trade: string; id?: string; category?: string; address?: string; phone?: string }
 const CATALOG = "https://stac.overturemaps.org";
 const HOSTS = /^https:\/\/(?:stac\.overturemaps\.org|overturemapswestus2\.blob\.core\.windows\.net|overturemaps-us-west-2\.s3\.(?:us-west-2\.)?amazonaws\.com)\//;
-const BOX = { UK: [-8.2, 49.8, 1.8, 59], US: [-124, 25, -67, 49] };
-const CODE = { UK: "GB", US: "US" };
+const BOX: Record<string, number[]> = {
+  UK: [-8.2, 49.8, 1.8, 59], US: [-124, 25, -67, 49], IE: [-10.7, 51.3, -5.9, 55.5], FR: [-5.2, 41.3, 9.6, 51.2], SE: [10.9, 55.3, 24.2, 69.1], FI: [20.5, 59.7, 31.6, 70.1],
+  NO: [4.5, 57.9, 31.2, 71.2], PT: [-9.6, 36.9, -6.1, 42.2], EE: [21.7, 57.5, 28.3, 59.7], LV: [20.9, 55.6, 28.3, 58.1], HR: [13.4, 42.3, 19.5, 46.6], SI: [13.3, 45.4, 16.7, 46.9],
+  SK: [16.8, 47.7, 22.6, 49.7], HU: [16.1, 45.7, 22.9, 48.6], LU: [5.7, 49.4, 6.6, 50.2],
+};
+/** Overture's country code: ISO 3166, so the UK is GB. */
+const code = (country: string) => (country === "UK" ? "GB" : country);
 /** Their kinds of business, and the words an imported list uses for them. */
 const KINDS: [RegExp, RegExp][] = [
   [/^(?:eyewear_store|optometry|optometrist|optician)$/, /optic|optom|eye/], [/^(?:dental_clinic|.*_dentistry|dentist|orthodontist)$/, /dent/], [/^chiropract/, /chiro/], [/^(?:physical_therapy|physiotherap\w*)$/, /physio|physical/],
@@ -34,19 +39,20 @@ const json = async (url: string): Promise<any> => JSON.parse(Buffer.from(await g
 const any = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
 /** Which row becomes a business to look at, or undefined. */
-export function toPlace(r: any, country: "UK" | "US", trades: string[]): Place | undefined {
+export function toPlace(r: any, country: string, trades: string[]): Place | undefined {
   const a = r.addresses?.[0];
   const trade = tradeOf(r.taxonomy?.primary ?? "", trades);
   const website = r.websites?.[0];
-  if (!trade || !website || !r.names?.primary || a?.country !== CODE[country] || /closed/.test(r.operating_status ?? "") || r.confidence < 0.6) return;
+  if (!trade || !website || !r.names?.primary || a?.country !== code(country) || /closed/.test(r.operating_status ?? "") || r.confidence < 0.6) return;
   if (r.brand?.names?.primary || r.brand?.wikidata || (r.sources ?? []).some((s: any) => /foursquare/i.test(s.dataset) || !/^(?:CDLA-Permissive-2\.0|CC0-1\.0)$/i.test(s.license ?? ""))) return;
   return { name: String(r.names.primary).slice(0, 300), website: String(website).slice(0, 500), city: String(a.locality ?? "").slice(0, 100), region: country === "US" ? /^US-([A-Z]{2})$/.exec(a.region ?? "")?.[1] : undefined, country, trade, id: r.id ? String(r.id).slice(0, 100) : undefined, category: r.taxonomy?.primary ? String(r.taxonomy.primary).slice(0, 100) : undefined, address: a.freeform ? String(a.freeform).slice(0, 300) : undefined, phone: r.phones?.[0] ? String(r.phones[0]).slice(0, 40) : undefined };
 }
 /** Businesses in these trades from a random part of the country. */
-async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
+async function read(country: string, trades: string[]): Promise<Place[]> {
   const root = await json(`${CATALOG}/catalog.json`);
   const base = `${CATALOG}/${root.latest}/places/place/`;
   const links = (await json(`${base}collection.json`)).links.filter((l: any) => l.rel === "item");
+  if (!BOX[country]) return [];
   const [w, s, e, n] = BOX[country];
   const items = (await Promise.all(links.map((l: any) => json(new URL(l.href, `${base}collection.json`).href)))).filter((i: any) => i.bbox[0] < e && i.bbox[2] > w && i.bbox[1] < n && i.bbox[3] > s);
   // US: two reads in three come from west of the Eastern states, so the evening hours here (Central, Mountain and Pacific
@@ -64,7 +70,9 @@ async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
       const c = g.columns.find((x) => x.meta_data?.path_in_schema.join(".") === "addresses.list.element.country")?.meta_data?.statistics;
       const start = at;
       at += Number(g.num_rows);
-      return { start, end: at, only: c?.min_value === CODE[country] && c?.max_value === CODE[country] };
+      // the big countries have parts of a file that are theirs alone; a small one shares them with its neighbours, and toPlace() keeps only its own rows
+      const big = country === "UK" || country === "US";
+      return { start, end: at, only: big ? c?.min_value === code(country) && c?.max_value === code(country) : !!c && String(c.min_value) <= code(country) && String(c.max_value) >= code(country) };
     }).filter((g) => g.only);
     const g = any(groups);
     if (!g) continue;

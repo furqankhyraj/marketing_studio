@@ -98,11 +98,11 @@ test("leads without an email or who asked not to be emailed can't get one; other
     assert.equal((await call("POST", "/outreach/draft", { ids: [of(n).id] })).status, 409);
   }
   assert.equal(of("Sample Lunettes").blocked, undefined);
-  assert.match(O.blocked(of("Sample Lunettes"))!, /only sends to UK and US businesses on its own/); // never sent automatically
+  assert.match(O.blocked(of("Sample Lunettes"))!, /doesn't send to this country on its own/); // never sent automatically
   // an email to another country shows the owner why Studio didn't send it
   await call("PATCH", `/outreach/${of("Sample Lunettes").id}`, { subject: "Hello", body: "Hi" });
   const item = (await call("GET", "/approvals")).body.find((x: any) => x.id === of("Sample Lunettes").id);
-  assert.match(item.warning, /only sends to UK and US businesses on its own/);
+  assert.match(item.warning, /doesn't send to this country on its own/);
   await call("POST", `/approvals/outreach/${of("Sample Lunettes").id}/reject`, {});
   assert.equal(of("Sample Lunettes").state, "new");
   // a UK business the register didn't confirm: never sent automatically, the owner reads it and sends it (UK Manual Review and Send)

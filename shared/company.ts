@@ -209,7 +209,7 @@ export interface Lead {
   state: LeadState;
   at: string;
   score: number;
-  country: string;              // "UK" and "US" are the ones with rules
+  country: string;              // "UK", "US" or a code in EU_SEND: the ones with rules
   trade: string;
   name: string;
   city: string;
@@ -310,7 +310,12 @@ export interface PitchStat { by: "offer" | "angle" | "segment" | "email" | "styl
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 /** Countries Studio finds, writes and sends to on its own. */
-export const SEND_COUNTRIES = ["US", "UK"] as const;
+export const SEND_COUNTRIES = ["US", "UK", "IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
+/** European countries where a first business email needs no prior consent (Fieldfisher's EU e-marketing table, Jan 2024). Poland, Germany, Austria, the Netherlands,
+ *  Spain, Italy, Denmark, Belgium, Czechia and Switzerland need consent first, so they aren't here (owner, 14 Dec 2026). Studio writes to these only at a general
+ *  company address such as info@: Ireland and Sweden allow it to companies, Finland, Norway and Portugal only to addresses that aren't a person's. */
+export const EU_SEND = ["IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
+export const COUNTRY_NAMES: Record<string, string> = { US: "United States", UK: "United Kingdom", IE: "Ireland", FR: "France", SE: "Sweden", FI: "Finland", NO: "Norway", PT: "Portugal", EE: "Estonia", LV: "Latvia", HR: "Croatia", SI: "Slovenia", SK: "Slovakia", HU: "Hungary", LU: "Luxembourg" };
 export interface OutreachSettings {
   address: string;
   dailyLimit: number;

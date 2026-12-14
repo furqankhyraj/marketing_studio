@@ -531,6 +531,16 @@ test("the owner picks countries, a number a day for each, and US states", () => 
   assert.equal(O.countryQuota("UK"), 0);
   const id = lead("Quota Eyes", { region: "OH" });
   assert.ok(!O.usable.is(O.get(id))); // Ohio isn't chosen: not written to
+  // Europe: only countries that allow a first business email, only at a general address, in their own office hours; French ones wait for the owner
+  assert.throws(() => O.saveOutreach({ countries: { DE: 5 } }), /can't send to DE/);
+  assert.deepEqual(O.saveOutreach({ countries: { US: 40, IE: 10, FR: 5 } }).countries, { US: 40, IE: 10, FR: 5 });
+  assert.ok(O.generalAddress("info@sample.ie") && O.generalAddress("Contact@sample.fr") && !O.generalAddress("mary@sample.ie"));
+  assert.match(O.blocked({ ...O.get(id), country: "IE", email: "mary@sample.ie" })!, /general company address/);
+  assert.equal(O.blocked({ ...O.get(id), country: "IE", email: "info@sample.ie" }), undefined);
+  assert.match(O.blocked({ ...O.get(id), country: "FR", email: "contact@sample.fr" })!, /French/);
+  assert.match(O.blocked({ ...O.get(id), country: "PL", email: "biuro@sample.pl" })!, /consent/);
+  assert.deepEqual(S.zonesOf({ country: "FI" }), ["Europe/Helsinki"]);
+  assert.equal(S.officeHours(Date.parse("2026-12-02T08:30:00Z"), S.zonesOf({ country: "FR" })), true); // 9:30 in Paris
   O.saveOutreach({ countries: {}, usStates: [] });
   assert.ok(O.countryWanted({ country: "UK" }));
   assert.equal(O.countryQuota("US"), undefined);

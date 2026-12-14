@@ -4,7 +4,7 @@
 // - A matched offer gets two follow-ups, on day 3 and day 7, each from a new angle; any reply, bounce or opt-out ends it. An e-book idea gets one.
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
-import { COACHES, SEND_COUNTRIES } from "../../../shared/company.ts";
+import { COACHES, EU_SEND, SEND_COUNTRIES } from "../../../shared/company.ts";
 import type { AgentHealth, BoardColumn, CompanyRun, Correction, FirstStyle, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
 import { offerOf } from "./catalog.ts";
@@ -167,11 +167,15 @@ export function stopped(l: Lead): string | undefined {
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.sale) return "Already bought from you";
   if (l.country === "UK" && l.ukCheck?.ok === undefined) return "Not confirmed yet as an active company on the UK register"; // checked automatically (uk-register.ts)
+  if ((EU_SEND as readonly string[]).includes(l.country) && !generalAddress(l.email)) return "In Europe Studio only writes to a general company address such as info@, not to a person's own address";
 }
+/** A company's general address, not a person's: the one kind every country in EU_SEND allows a first business email to. */
+export const generalAddress = (email: string) => /^(?:info|contact|contacto|contato|hello|hi|hey|office|admin|enquiries|enquiry|inquiries|inquiry|sales|mail|post|team|studio|bonjour|kontakt|kontakti|kontaktai|asiakaspalvelu|myynti|toimisto|posti|iroda|ugyfelszolgalat|biuro|ured|pisarna|recepcia|support|hola|geral|info\.[a-z]{2})@/i.test(email.trim());
 /** Studio doesn't send these itself. The owner may, after reading the email and this reason (owner, 7 Dec 2026). */
 export function ownerRule(l: Lead): string | undefined {
   if (ukManual(l)) return `For ${UK_MANUAL}. ${l.ukCheck!.why ?? "The UK company register didn't confirm it as an active company"}`;
-  if (l.country !== "UK" && l.country !== "US") return "Studio only sends to UK and US businesses on its own. It doesn't know the rules for other countries yet.";
+  if (!(SEND_COUNTRIES as readonly string[]).includes(l.country)) return "Studio doesn't send to this country on its own: it needs consent before a business email there, or Studio doesn't know its rules yet.";
+  if (l.country === "FR" && !l.follow) return "First emails in French wait for you to read them, until you're happy with how Studio writes French";
 }
 /** UK leads the register didn't confirm: written and checked like the others, then only the owner sends them (owner, 8 Dec 2026). */
 export const UK_MANUAL = "UK Manual Review and Send";
@@ -600,7 +604,7 @@ function text(l: Lead): string {
   const { signature } = mailSettings();
   const { address } = outreachSettings();
   const flat = (s: string) => s.replace(/[\s,]+/g, " ").toLowerCase();
-  return [l.body, flat(signature).includes(flat(address)) ? signature : `${signature}\n${address}`, OPT_OUT].join("\n\n");
+  return [l.body, flat(signature).includes(flat(address)) ? signature : `${signature}\n${address}`, l.country === "FR" ? `${OPT_OUT}\nSi vous préférez ne plus recevoir de message de ma part, répondez « non » et je ne vous écrirai plus.` : OPT_OUT].join("\n\n");
 }
 const shown = (l: Lead) => `From: ${mailSettings().address}\nTo: ${l.email}\nSubject: ${l.subject}\n\n${text(l)}`;
 export const hash = (l: Lead) => sha([l.id, shown(l)]);

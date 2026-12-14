@@ -4,6 +4,7 @@
 // say what isn't working (mailbox.ts drafts that answer). The writer's own subject is an extra: one that doesn't pass is replaced.
 import { nanoid } from "nanoid";
 import type { CompanyRun, FirstStyle, Hook, Lead, Pitch } from "../../../shared/company.ts";
+import { COUNTRY_NAMES } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
 import { offerOf } from "./catalog.ts";
 import { nowIso } from "../config.ts";
@@ -12,7 +13,7 @@ import { faults, flat, mentions, type Checked } from "./lead-site.ts";
 import { GAP, URL_RE } from "./mail-text.ts";
 import { claimProblem, HOOKS, hookProblem, nextHook, nextStyle, subjectProblem } from "./outreach.ts";
 /** Where the business is, for the writer: town, US state and country, so spelling, words and any local detail fit (owner, 14 Dec 2026). */
-export const where = (l: Pick<Lead, "city" | "region" | "country">) => [l.city && `Town: ${l.city}`, l.region && `State: ${l.region}`, `Country: ${l.country}${l.country === "US" ? " (American English spelling)" : l.country === "UK" ? " (British English spelling)" : ""}`].filter(Boolean).join("\n");
+export const where = (l: Pick<Lead, "city" | "region" | "country">) => [l.city && `Town: ${l.city}`, l.region && `State: ${l.region}`, `Country: ${COUNTRY_NAMES[l.country] ?? l.country}${l.country === "US" ? " (American English spelling)" : l.country === "FR" ? " (write the subject and email in French, polite vous form)" : " (British English spelling)"}`].filter(Boolean).join("\n");
 
 const SYSTEM = `You fill in the parts of a short first email from a small agency to one business: two lines, the way a person writes to someone whose work they know. Every part is checked against the business's website by someone else.
 
@@ -201,13 +202,15 @@ export function searchLabel(name: string, trade = "", city = ""): boolean {
   return stems.some((st) => head.some((w) => w.startsWith(st))) || (!!city && m[2].toLowerCase().startsWith(city.toLowerCase()));
 }
 /** "Hi Sample Eyes team," only if their website has that name, and it is a name. */
-function greeting(name: string, site: string, l?: Pick<Lead, "trade" | "city">): string {
-  if (searchLabel(name, l?.trade, l?.city)) return "Hello,";
+function greeting(name: string, site: string, l?: Pick<Lead, "trade" | "city"> & { country?: string }): string {
+  const fr = l?.country === "FR";
+  if (searchLabel(name, l?.trade, l?.city)) return fr ? "Bonjour," : "Hello,";
   const short = name.replace(/[\s,]+(?:llc|l\.l\.c|inc|ltd|limited|llp|pllc|p\.?c|corp)\.?$/i, "").trim();
   const bare = (s: string) => ` ${s.toLowerCase().replace(/['’]/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  if (fr) return short && bare(site).includes(bare(short)) ? `Bonjour à l'équipe ${short},` : "Bonjour,";
   return short && bare(site).includes(bare(short)) ? `Hi ${short} team,` : "Hello,";
 }
-export function email(p: Parts, name: string, site: string, l?: Pick<Lead, "trade" | "city">): { hook: Hook; style: FirstStyle; subject: string; body: string; proof: string } {
+export function email(p: Parts, name: string, site: string, l?: Pick<Lead, "trade" | "city"> & { country?: string }): { hook: Hook; style: FirstStyle; subject: string; body: string; proof: string } {
   // two lines, no pitch (owner, 14 Dec 2026). A subject that didn't pass falls back to a plain one, never the service's name.
-  return { hook: p.hook, style: p.style, subject: p.subject || "A question", proof: p.quote, body: [greeting(name, site, l), p.fact, p.ask].join("\n\n") };
+  return { hook: p.hook, style: p.style, subject: p.subject || (l?.country === "FR" ? "Une question" : "A question"), proof: p.quote, body: [greeting(name, site, l), p.fact, p.ask].join("\n\n") };
 }
