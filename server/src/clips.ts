@@ -19,7 +19,7 @@ import type { ChildProcess } from "node:child_process";
 import type { Express, Request } from "express";
 import { nanoid } from "nanoid";
 import type { Asset, Brand, ClipJob, ClipJobOptions, ClipJobStage, ClipMoment, ClipReelSpec, ClipTranscript, HideBox, Post } from "../../shared/types.ts";
-import { DATA_DIR, UPLOADS_DIR, fileUrlFor, nowIso } from "./config.ts";
+import { DATA_DIR, UPLOADS_DIR, fileUrlFor, localPathForUrl, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
 import { newPost } from "./posts.ts";
@@ -279,6 +279,12 @@ async function runJob(id: string) {
   if (!fs.existsSync(src)) throw new Error(`Source video not found: ${src}`);
 
   // ---- probe
+  if (!job.source.durationMs && !FFMPEG) {
+    // hosted Studio (no ffmpeg in its image): an imported transcript gives the length; the worker does the cutting
+    const t0 = loadTranscript(job.source, job.options.language);
+    if (!t0?.durationMs) throw new Error("This Studio has no ffmpeg: import a transcript (SRT) with the video so clips can be cut on the render worker");
+    job = updateJob(id, (j) => (j.source.durationMs = t0.durationMs))!;
+  }
   if (!job.source.durationMs) {
     const info = await probeVideo(src);
     if (!info.hasAudio) throw new Error("This video has no audio track, so there is nothing to transcribe");
@@ -573,7 +579,7 @@ function createClipPost(job: ClipJob, m: ClipMoment, t: ClipTranscript | undefin
     width: 1080,
     height: 1920,
     fps: 30,
-    source: { assetId: job.source.assetId, path: job.source.path, name: job.source.name },
+    source: { assetId: job.source.assetId, path: job.source.path, name: job.source.name, url: fileUrlFor(job.source.path) },
     startMs: m.startMs,
     endMs: m.endMs,
     layout: resolvedLayout(job),
@@ -775,7 +781,9 @@ export async function renderClipPost(postId: string, outDir: string, onProgress:
   const post = db.getPost(postId);
   if (!post || !isClipSpec(post.spec)) throw new Error("not a clip post");
   let spec = post.spec;
-  const src = spec.source.path ?? (spec.source.assetId ? db.getAsset(spec.source.assetId)?.path : undefined);
+  let src = spec.source.path ?? (spec.source.assetId ? db.getAsset(spec.source.assetId)?.path : undefined);
+  // on a render worker the source is the copy mirrored from the hosted Studio's /files URL
+  if ((!src || !fs.existsSync(src)) && spec.source.url) src = localPathForUrl(spec.source.url) ?? src;
   if (!src || !fs.existsSync(src)) throw new Error(`Source video not found: ${src ?? spec.source.name}`);
   // fresh captions for the current range (after trim/extend), from the cached transcript
   const t = loadTranscript({ assetId: spec.source.assetId, path: src, name: spec.source.name ?? "" });

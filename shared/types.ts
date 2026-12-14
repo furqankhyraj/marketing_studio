@@ -989,7 +989,7 @@ export interface ClipReelSpec {
   width: number;                // 1080
   height: number;               // 1920
   fps: number;                  // 30
-  source: { assetId?: string; path?: string; name?: string };
+  source: { assetId?: string; path?: string; name?: string; url?: string }; // url: the hosted /files URL, so a render worker can fetch the source
   startMs: number;
   endMs: number;
   layout: Exclude<ClipLayout, "auto">;
