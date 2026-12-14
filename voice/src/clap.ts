@@ -1,5 +1,5 @@
 // Music tagging for the audio reviewer: LAION CLAP (laion/clap-htsat-unfused, Apache-2.0), the quantized ONNX export
-// Xenova/clap-htsat-unfused, run on the CPU by @huggingface/transformers (Apache-2.0), which kokoro-js already brings.
+// Xenova/clap-htsat-unfused, run on the CPU by @huggingface/transformers (Apache-2.0).
 // Zero-shot: the track is compared with short text descriptions, so the label sets live with the caller.
 // Downloads ~160 MB into <dataDir>/models on first use. The loaded model takes ~700 MB of RAM that isn't given back,
 // so the server runs it in a short-lived process (engines.ts callOnce); loading it from disk takes a few seconds.

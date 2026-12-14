@@ -1,10 +1,10 @@
 # Render worker (STUDIO_ROLE=local + CLOUD_URL + CLOUD_WORKER_TOKEN): pulls render jobs from the hosted Studio,
-# renders them with the render engines (Remotion, HyperFrames, Kokoro/Piper voice, whisper.cpp, ffmpeg) and
+# renders them with the render engines (Remotion, HyperFrames, Google AI Studio voice, whisper.cpp, ffmpeg) and
 # uploads the results. In worker mode it never schedules, publishes, replies or runs the company agents
 # (cloud-config.ts workerMode()), and it holds no Studio secrets: only the worker token, which opens the render queue.
 # Run it with hard limits so a render can't starve the sites on the same server, e.g. --cpus 1.5 --memory 3g.
-# Models (Kokoro, whisper, Piper voices) download on first use into the /data volume. Piper (Urdu/Arabic narration)
-# is the piper-tts Python package: its onnxruntime reads the Piper 1.5 Urdu voices, which the Linux release binary can't.
+# Models (whisper, CLAP) download on first use into the /data volume. Voice-over comes only from Google AI Studio
+# (the brand owner's key arrives with each job); there is no local fallback voice.
 FROM node:24-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl git build-essential tar xz-utils python3 python3-venv \
@@ -16,7 +16,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && for w in Regular Medium Bold; do curl -fsSL -o /usr/share/fonts/truetype/lateef/Lateef-$w.ttf \
       https://raw.githubusercontent.com/google/fonts/main/ofl/lateef/Lateef-$w.ttf; done \
  && fc-cache -f && rm -rf /var/lib/apt/lists/* \
- && python3 -m venv /opt/piper && /opt/piper/bin/pip install --no-cache-dir piper-tts==1.2.0 \
  && mkdir -p /app /data /opt/puppeteer && chown node:node /app /data /opt/puppeteer
 ENV NODE_ENV=production \
     STUDIO_ROLE=local \
@@ -25,8 +24,7 @@ ENV NODE_ENV=production \
     AUTOPILOT=0 \
     PUPPETEER_CACHE_DIR=/opt/puppeteer \
     ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
-    npm_config_onnxruntime_node_install_cuda=skip \
-    PIPER_BIN=/opt/piper/bin/piper
+    npm_config_onnxruntime_node_install_cuda=skip
 USER node
 WORKDIR /app
 COPY --chown=node:node renderer/package.json renderer/package-lock.json ./renderer/

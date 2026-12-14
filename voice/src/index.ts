@@ -1,7 +1,7 @@
 /**
  * Social MCP Studio — voice & media package (CONTRACTS.md "Voice & media package").
- * Local, CPU-only, no Python: Kokoro-82M TTS (kokoro-js / onnxruntime-node), whisper.cpp word
- * timings (@remotion/install-whisper-cpp), Pexels / Pixabay stock search.
+ * Voice-over only from Google AI Studio (Gemini TTS, no fallback voices), whisper.cpp word timings
+ * (@remotion/install-whisper-cpp), Pexels / Pixabay stock search.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,8 +13,8 @@ export { configure, type VoiceConfig } from "./config.ts";
 export { searchStock, downloadStock, type StockItem } from "./stock.ts";
 export { listVoices, warmup, type VoiceMeta, type VoiceLang } from "./tts.ts";
 export { ensureWhisper } from "./whisper.ts";
-export { detectLang, PIPER_VOICES, DEFAULT_URDU_VOICE, ensurePiperBinary, ensurePiperVoice } from "./piper.ts";
-import { detectLang } from "./piper.ts";
+export { detectLang } from "./lang.ts";
+import { detectLang } from "./lang.ts";
 import type { VoiceLang } from "./tts.ts";
 
 /**
@@ -51,8 +51,8 @@ export async function synthesize(
 }
 
 /**
- * One narration for all scenes. Urdu-script scene text is voiced by Piper (Urdu voice: opts.voice when it is
- * "ur_fasih"/"ur_aegis_female", else ur_fasih); Latin text by Kokoro. Same wav format + sidecar either way.
+ * One narration for all scenes, voiced by Google AI Studio (Gemini TTS; opts.voice "gemini:<Name>", default Algenib).
+ * Throws when Gemini can't voice it: there is no fallback voice.
  */
 export async function synthesizeScenes(
   scenes: SceneInput[],
@@ -136,7 +136,7 @@ export function alignUrduToScript(heard: Word[], scenes: SidecarScene[], fallbac
 
 /**
  * Pause-aware estimate for one narration file (used for Urdu when whisper is unavailable / disagrees).
- * Piper leaves short silences at sentence and comma boundaries, so each scene's script is split into
+ * The voice leaves short silences at sentence and comma boundaries, so each scene's script is split into
  * punctuation chunks, the longest silences inside the scene's span become chunk boundaries, and words are
  * spread by letter count inside each voiced chunk. Falls back to the plain span estimate.
  */

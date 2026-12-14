@@ -67,7 +67,7 @@ const sceneSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Narration line for this scene. ALWAYS fill this: the server auto-generates a free voiceover + word-timed captions from it and stretches scene durations to fit the narration. English → Kokoro voice. For Urdu brands (brain.language \"ur\" or \"ur-roman\") write it in Urdu script (e.g. \"آج ہم سیکھیں گے\"; English terms phonetically: AI → \"اے آئی\"): Urdu script is voiced by a Piper Urdu voice, Roman Urdu/Latin text is NOT (it falls back to the English voice). For Arabic (brain.language \"ar\" or language \"ar\") write Modern Standard Arabic in Arabic script — voiced by the Piper Arabic voice.",
+      "Narration line for this scene. ALWAYS fill this: the server auto-generates a Google AI Studio (Gemini) voiceover + word-timed captions from it and stretches scene durations to fit the narration (no fallback voice: if Gemini fails the render fails). For Urdu brands (brain.language \"ur\" or \"ur-roman\") write it in Urdu script (e.g. \"آج ہم سیکھیں گے\"; English terms phonetically: AI → \"اے آئی\"). For Arabic (brain.language \"ar\" or language \"ar\") write Modern Standard Arabic in Arabic script.",
     ),
   captionText: z
     .string()
@@ -346,7 +346,7 @@ export function registerTools(server: McpServer) {
             voiceId: z
               .string()
               .optional()
-              .describe("Optional narration voice for this brand: \"ur_fasih\" (male) or \"ur_aegis_female\" (female) for Urdu, or a Kokoro id (see list_voices if available). \"\" = default."),
+              .describe("Optional narration voice for this brand: a Google AI Studio voice id \"gemini:<Name>\" (see list_voices; default gemini:Algenib). \"\" = default."),
           })
           .describe("Partial brand brain."),
       },
@@ -476,7 +476,7 @@ export function registerTools(server: McpServer) {
     "list_voices",
     {
       title: "List voiceover voices",
-      description: "List the free local Kokoro TTS voices available for auto-voiceover (the active voice is set in app Settings).",
+      description: "List the Google AI Studio (Gemini TTS) voices available for auto-voiceover (the active voice is set in app Settings).",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -626,7 +626,7 @@ export function registerTools(server: McpServer) {
       description: [
         "Write a full Instagram reel yourself and queue its render. The brand's colors, name, handle and logo are filled in automatically from the brand brain.",
         "Guidelines: scene 1 is a selling hook with the proof visible (≤2s): show, don't explain; 4–7 scenes, each showing one thing; short on-screen headlines. Numbered lists and open loops are options, not the default.",
-        "Keep narration short: voiceoverText where a voice helps (the server auto-generates a free Kokoro voiceover + word-timed captions from it and fits scene durations to the narration); leave it empty on scenes the pictures and music carry. ALWAYS set captionStyle (see list_styles).",
+        "Keep narration short: voiceoverText where a voice helps (the server auto-generates a Google AI Studio voiceover + word-timed captions from it and fits scene durations to the narration); leave it empty on scenes the pictures and music carry. ALWAYS set captionStyle (see list_styles).",
         "End with one clear cta that has a comment keyword (e.g. \"Comment GROW\") and create a matching automation.",
         "Respect the brand brain's voice and claimsToAvoid. Read the social-mcp://guides/reelspec resource for the full guide.",
         "Before creating: run score_hook on the hook (aim for 7+) and lint_copy on the caption + narration. For reach, add an opener (fakeout, loading, or beads for dhikr content).",

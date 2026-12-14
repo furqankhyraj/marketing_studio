@@ -1,4 +1,4 @@
-// Child process that runs the CPU-heavy voice work (Kokoro TTS, whisper alignment) so the API's event
+// Child process that runs the CPU-heavy voice work (voice-over, whisper alignment) so the API's event
 // loop stays responsive. Started by engines.ts via child_process.fork; talks over IPC.
 import path from "node:path";
 import { pathToFileURL } from "node:url";

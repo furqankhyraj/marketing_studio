@@ -1,15 +1,15 @@
 /**
- * End-to-end check: Kokoro TTS for two brands, whisper.cpp word timings, first-run downloads.
- * Run: npm test   (env DATA_DIR overrides ../data; VOICE_DISABLE_WHISPER=1 tests the fallback)
+ * End-to-end check: Google AI Studio (Gemini) voice-over for two brands, whisper.cpp word timings, first-run downloads.
+ * Run: GEMINI_API_KEY=... npm test   (env DATA_DIR overrides ../data; VOICE_DISABLE_WHISPER=1 tests the estimate)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  listVoices, synthesizeScenes, transcribeWords, ensureWhisper, warmup, searchStock,
+  listVoices, synthesizeScenes, transcribeWords, ensureWhisper, searchStock,
   lastTranscribeMethod, lastTranscribeError,
 } from "../src/index.ts";
-import { dataDir, modelsDir, whisperDir } from "../src/config.ts";
+import { dataDir, whisperDir } from "../src/config.ts";
 import { readWav } from "../src/wav.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +27,7 @@ const sec = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const jobs = [
   {
     name: "saqqa-academy",
-    voice: "af_heart",
+    voice: "gemini:Algenib",
     scenes: [
       { id: "s1", text: "Want to learn Arabic the right way? Welcome to Saqqa Academy." },
       { id: "s2", text: "Live classes with qualified teachers, flexible schedules, and lessons for every level." },
@@ -36,7 +36,7 @@ const jobs = [
   },
   {
     name: "etsy-shop",
-    voice: "bm_george",
+    voice: "gemini:Kore",
     scenes: [
       { id: "s1", text: "Handmade gifts that actually feel personal." },
       { id: "s2", text: "Every piece is designed, printed, and packed by hand in our small studio." },
@@ -49,15 +49,9 @@ async function main() {
   console.log(`data dir: ${dataDir()}`);
   console.log(`voices (${listVoices().length}): ${listVoices().map((v) => v.id).join(", ")}`);
 
-  const modelsBefore = dirSize(modelsDir());
+  if (!process.env.GEMINI_API_KEY) throw new Error("Set GEMINI_API_KEY: Studio's only voice is Google AI Studio");
   let t = Date.now();
-  await warmup();
-  const loadMs = Date.now() - t;
-  const modelsAfter = dirSize(modelsDir());
-  console.log(`\n[kokoro] model load ${sec(loadMs)}; cache ${mb(modelsAfter)} (downloaded this run: ${mb(modelsAfter - modelsBefore)})`);
-
   const whBefore = dirSize(whisperDir());
-  t = Date.now();
   let whisperOk = true;
   if (process.env.VOICE_DISABLE_WHISPER !== "1") {
     try {

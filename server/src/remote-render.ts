@@ -71,13 +71,6 @@ async function receiveFile(req: Request, abs: string) {
 }
 
 // ------------------------------------------------------------------ hosted side
-/** Narration in Arabic script (Urdu, Arabic) is spoken by Piper, which only some machines have (Windows, and machines with PIPER_BIN set). */
-export function needsPiper(post: Post): boolean {
-  const spec = post.spec as any;
-  if (!spec || typeof spec !== "object" || spec.voiceover?.src) return false; // already voiced
-  const lines = [...(Array.isArray(spec.scenes) ? spec.scenes : []), ...(Array.isArray(spec.narration) ? spec.narration : [])].map((s: any) => s?.voiceoverText ?? s?.text ?? "").join(" ");
-  return /[\u0600-\u06FF]/.test(lines);
-}
 
 export interface WorkerCaps {
   styles?: unknown[];
@@ -123,9 +116,7 @@ export function registerWorkerRoutes(app: Express) {
     const live = serverCommit();
     const theirs = String(req.body?.commit ?? "").trim().toLowerCase();
     if (live && theirs && req.body?.autoUpdate === true && theirs !== live) return void res.json({ job: null, update: live });
-    // a machine without the Urdu/Arabic voice is never handed a job that needs it (it would come back silent)
-    const piper = caps?.piper === true;
-    const post = claimRemote(worker(req), (p) => piper || !needsPiper(p));
+    const post = claimRemote(worker(req));
     if (!post) return void res.json({ job: null });
     const s = asBrandOwner(post.brandId, () => db.getSettings()); // the brand owner's voice and music defaults
     res.json({
@@ -133,8 +124,8 @@ export function registerWorkerRoutes(app: Express) {
         post,
         brand: db.getBrand(post.brandId),
         base: SERVER_URL,
-        // the worker keeps no keys of its own: the brand owner's Uplift key travels with the job (used for its voice-over)
-        upliftApiKey: asBrandOwner(post.brandId, () => db.secrets.uplift()),
+        // the worker keeps no keys of its own: the brand owner's Google AI Studio key travels with the job (its voice-over)
+        geminiApiKey: asBrandOwner(post.brandId, () => db.secrets.gemini()),
         settings: { voice: s.voice, autoVoiceover: s.autoVoiceover, autoMusic: s.autoMusic, musicVolume: s.musicVolume, defaultMusicMood: s.defaultMusicMood },
       },
     });
@@ -231,11 +222,7 @@ async function capabilities() {
   } catch {
     /* none */
   }
-  // Piper (Urdu / Arabic narration) installs itself on Windows; elsewhere PIPER_BIN points at an installed one (the
-  // Linux worker image). WORKER_PIPER=1 forces it on, WORKER_PIPER=0 keeps Urdu jobs away from this machine.
-  const piperAuto = process.platform === "win32" || !!process.env.PIPER_BIN?.trim();
-  const piper = /^(1|true|yes)$/i.test(process.env.WORKER_PIPER ?? "") || (piperAuto && !/^(0|false|no)$/i.test(process.env.WORKER_PIPER ?? ""));
-  return { ...s, voices, piper, platform: process.platform };
+  return { ...s, voices, platform: process.platform };
 }
 
 /** Every one of the hosted Studio's /files URLs inside a JSON text. */
@@ -299,7 +286,7 @@ async function upload(cfg: { url: string; token: string }, postId: string, rel: 
   return true;
 }
 
-async function runJob(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string; upliftApiKey?: string }) {
+async function runJob(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string; geminiApiKey?: string }) {
   const id = job.post.id;
   const base = job.base.replace(/\/$/, "");
   const jobPath = `/api/worker/jobs/${encodeURIComponent(id)}`;
@@ -317,7 +304,7 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
     post.status = "draft";
     post.mediaUrls = [];
     db.savePost(post);
-    db.setJobUpliftKey(job.upliftApiKey);
+    db.setJobGeminiKey(job.geminiApiKey);
     enqueueRender(id);
 
     // 2. render with the normal local pipeline, reporting progress
@@ -390,7 +377,7 @@ async function tick() {
   busy = true;
   try {
     const mine = localCommit();
-    const r = await call<{ job: { post: Post; brand?: Brand; base: string; upliftApiKey?: string } | null; update?: string }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities(), ...(mine ? { commit: mine, autoUpdate: autoUpdateOn() && !updateFailedFor } : {}) });
+    const r = await call<{ job: { post: Post; brand?: Brand; base: string; geminiApiKey?: string } | null; update?: string }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities(), ...(mine ? { commit: mine, autoUpdate: autoUpdateOn() && !updateFailedFor } : {}) });
     lastOkAt = Date.now();
     if (lastError) console.log("[render-worker] connected to the hosted Studio again");
     lastError = "";
@@ -401,7 +388,7 @@ async function tick() {
     if (msg !== lastError) console.warn(`[render-worker] ${msg}`);
     lastError = msg;
   } finally {
-    db.setJobUpliftKey(undefined);
+    db.setJobGeminiKey(undefined);
     busy = false;
   }
 }

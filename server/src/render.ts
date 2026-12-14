@@ -211,7 +211,7 @@ function progress(id: string, p: number) {
 
 export async function configureVoice(v: VoiceModule) {
   try {
-    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini(), upliftApiKey: secrets.uplift() ?? "", ffmpegPath: FFMPEG, dataDir: DATA_DIR });
+    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini() ?? "", ffmpegPath: FFMPEG, dataDir: DATA_DIR });
   } catch {
     /* optional */
   }
@@ -228,7 +228,7 @@ async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string, fi
     await configureVoice(v);
     const voDir = path.join(outDir, "voice");
     fs.mkdirSync(voDir, { recursive: true });
-    const vo = narrationFor(spec, brandId ? getBrand(brandId) : undefined, s.voice); // Urdu script → Piper Urdu voice
+    const vo = narrationFor(spec, brandId ? getBrand(brandId) : undefined, s.voice); // always a Google AI Studio voice
     const res = await v.synthesizeScenes(
       lines.map((sc) => ({ id: sc.id, text: sc.voiceoverText!.trim(), captionText: sc.captionText })),
       { voice: vo.voice, lang: vo.lang, outDir: voDir },
@@ -290,8 +290,8 @@ async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string, fi
     }
     return next;
   } catch (e: any) {
-    console.warn("[render] voiceover failed, rendering without narration:", e?.message ?? e);
-    return spec;
+    // no fallback voice and no silent reel: the post fails and shows why (owner, 14 Dec 2026)
+    throw new Error(`Voice-over failed: ${e?.message ?? e}`);
   }
 }
 

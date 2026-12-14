@@ -83,14 +83,14 @@ const comments: CommentLog[] = [
 ];
 let settings = {
   anthropicApiKeySet: false, anthropicModel: "claude-sonnet-5-5", igAppSecretSet: false, igRedirectUri: "http://localhost:4300/api/instagram/callback", timezone: "Asia/Karachi", autoPublish: true,
-  voice: "af_heart", autoVoiceover: true, pexelsApiKeySet: false, pixabayApiKeySet: false, etsyApiKeySet: false,
+  voice: "gemini:Algenib", autoVoiceover: true, pexelsApiKeySet: false, pixabayApiKeySet: false, etsyApiKeySet: false,
 } as Record<string, unknown>;
 
 const styles = ["cinematic", "bold-minimal", "warm-film", "neon-pop", "editorial", "kinetic-type", "gradient-wave", "split-screen", "retro-vhs", "clean-corporate", "handwritten", "news-flash"]
   .map((s) => ({ id: s, name: s.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), description: `A ${s.replace(/-/g, " ")} look for reels.`, tags: ["motion", "text"], supports: (s.length % 2 ? ["reel", "carousel"] : ["reel", "story"]) as ("reel" | "carousel" | "story")[] }));
 const captionStyles = ["white-pill", "karaoke", "bold-outline", "minimal", "boxed", "typewriter"].map((c) => ({ id: c, name: c.replace(/-/g, " "), description: `${c} captions` }));
 const htmlTemplates = ["promo-burst", "quote-card", "product-spin", "countdown", "listicle", "testimonial"].map((t) => ({ id: t, name: t.replace(/-/g, " "), description: `HTML/GSAP ${t} composition`, tags: ["gsap", "html"] }));
-const voices = [{ id: "af_heart", name: "Heart", gender: "female", accent: "American" }, { id: "am_adam", name: "Adam", gender: "male", accent: "American" }, { id: "bf_emma", name: "Emma", gender: "female", accent: "British" }];
+const voices = [{ id: "gemini:Algenib", name: "Algenib (Google AI Studio, deep, gravelly)", gender: "male", accent: "Urdu + English + Arabic" }, { id: "gemini:Kore", name: "Kore (Google AI Studio, firm)", gender: "female", accent: "Urdu + English + Arabic" }];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

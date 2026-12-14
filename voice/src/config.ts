@@ -9,8 +9,7 @@ export interface VoiceConfig {
   pexelsApiKey?: string;
   pixabayApiKey?: string;
   geminiApiKey?: string;        // Google AI Studio key: Gemini voice-over
-  upliftApiKey?: string;        // Uplift AI key: Urdu voice-over
-  ffmpegPath?: string;          // ffmpeg binary (the server's ffmpeg-static), used to decode Edge voice MP3
+  ffmpegPath?: string;          // ffmpeg binary (the server's ffmpeg-static)
   dataDir?: string;
 }
 
@@ -18,7 +17,7 @@ const state: VoiceConfig = {};
 
 /** Called by the server with keys from settings. Undefined fields are left unchanged; empty string clears. */
 export function configure(cfg: VoiceConfig): void {
-  for (const k of ["pexelsApiKey", "pixabayApiKey", "geminiApiKey", "upliftApiKey", "ffmpegPath", "dataDir"] as const) {
+  for (const k of ["pexelsApiKey", "pixabayApiKey", "geminiApiKey", "ffmpegPath", "dataDir"] as const) {
     if (cfg[k] !== undefined) state[k] = cfg[k] || undefined;
   }
 }
@@ -45,10 +44,6 @@ export function pixabayKey(): string | undefined {
 
 export function geminiKey(): string | undefined {
   return state.geminiApiKey || process.env.GEMINI_API_KEY || undefined;
-}
-
-export function upliftKey(): string | undefined {
-  return state.upliftApiKey || process.env.UPLIFT_API_KEY || undefined;
 }
 
 export function ffmpegPath(): string {

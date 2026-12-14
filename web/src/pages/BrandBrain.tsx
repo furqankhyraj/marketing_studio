@@ -19,12 +19,15 @@ const LANGUAGES = [
   { value: "ur-roman", label: "Roman Urdu (Latin letters on screen, Urdu voice)" },
   { value: "ar", label: "Arabic (العربية — Arabic voice, Naskh captions)" },
 ];
-const URDU_VOICES = [
-  { value: "", label: "Default" },
-  { value: "uplift:v_8eelc901", label: "Uplift: Info / Education" },
-  { value: "uplift:v_30s70t3a", label: "Uplift: News" },
-  { value: "ur_fasih", label: "Fasih (male)" },
-  { value: "ur_aegis_female", label: "Aegis (female)" },
+// Studio's only voice-over is Google AI Studio (Gemini TTS); no fallback voices.
+const BRAND_VOICES = [
+  { value: "", label: "Default (Algenib)" },
+  { value: "gemini:Algenib", label: "Algenib (male, deep)" },
+  { value: "gemini:Charon", label: "Charon (male, calm)" },
+  { value: "gemini:Orus", label: "Orus (male, firm)" },
+  { value: "gemini:Sulafat", label: "Sulafat (female, warm)" },
+  { value: "gemini:Kore", label: "Kore (female, firm)" },
+  { value: "gemini:Achernar", label: "Achernar (female, soft)" },
 ];
 function langValue(v?: string): string {
   const s = (v ?? "").trim().toLowerCase();
@@ -352,16 +355,11 @@ function BrainEditor({ brandId }: { brandId: string }) {
                 {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
               </Select>
             </Field>
-            {langValue(brain.language) === "ar" && (
-              <p className="mt-2 text-xs text-zinc-500">Arabic voice: Kareem (male), a free local Piper voice that downloads once (~64 MB) on first use.</p>
-            )}
-            {langValue(brain.language).startsWith("ur") && (
-              <Field label="Urdu voice" className="mt-4" hint="Default is Uplift Info / Education. Without an Uplift AI key, Default and both Uplift choices use Gemini (if set up) or another free voice. Fasih and Aegis are free and run on the render computer.">
-                <Select value={/^(ur_|uplift:)/.test(brain.voiceId ?? "") ? brain.voiceId : ""} onChange={(e) => setB("voiceId", e.target.value)}>
-                  {URDU_VOICES.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-                </Select>
-              </Field>
-            )}
+            <Field label="Voice" className="mt-4" hint="Every voice-over comes from Google AI Studio (key in Settings > Voice-over). If it can't make the voice, the render fails and shows why; no other voice is used.">
+              <Select value={/^gemini:/.test(brain.voiceId ?? "") ? brain.voiceId : ""} onChange={(e) => setB("voiceId", e.target.value)}>
+                {BRAND_VOICES.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+              </Select>
+            </Field>
           </Card>
         </div>
       </div>

@@ -30,10 +30,10 @@ export interface BrandBrain {
   contentPillars: string[];     // recurring themes
   competitors?: string[];       // similar creators/brands
   bestTimes?: string[];         // e.g. ["Tue 18:00","Thu 12:30","Sat 10:00"] local time
-  language?: string;            // default "en". "ur" = Urdu script (Piper Urdu voice + Lateef captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
+  language?: string;            // default "en". "ur" = Urdu script (Urdu voice + Lateef captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
   voiceProfile?: VoiceProfile;  // the owner-approved voice from their own reels (voice-profile.ts); prompts use it only once approved
   wordsWeKeep?: string[];       // words and names the owner uses on purpose: rewrite suggestions never suggest replacing them
-  voiceId?: string;             // optional per-brand narration voice (e.g. "ur_fasih", "ur_aegis_female", or a Kokoro id); default: settings.voice / ur_fasih for Urdu
+  voiceId?: string;             // optional per-brand narration voice, a Google AI Studio voice "gemini:<Name>"; default: settings.voice / gemini:Algenib
 }
 
 /** How the owner really talks, from transcripts of their own reels, edited and approved by the owner. */
@@ -657,7 +657,7 @@ export interface Settings {
   publicBaseUrl?: string;       // optional tunnel URL (e.g. cloudflared) for IG to fetch media
   timezone: string;             // e.g. "Asia/Karachi"
   autoPublish: boolean;         // publish approved posts at their time (default true)
-  voice: string;                // Kokoro voice id, default "af_heart"
+  voice: string;                // Google AI Studio voice "gemini:<Name>", default "gemini:Algenib"
   autoVoiceover: boolean;       // default true
   autoMusic: boolean;           // add a mood-matched background track to reels/stories (default true)
   musicVolume: number;          // 0–1 music level relative to the voice (default 0.3; ducked further while speaking)
@@ -665,7 +665,6 @@ export interface Settings {
   pexelsApiKeySet: boolean;
   pixabayApiKeySet: boolean;
   geminiApiKeySet?: boolean;    // Google AI Studio key stored: Gemini voice-over (natural Urdu / English narration)
-  upliftApiKeySet?: boolean;    // Uplift AI key stored: Urdu voice-over
 }
 
 export interface ApiError { error: string }

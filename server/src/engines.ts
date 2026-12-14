@@ -51,14 +51,14 @@ export interface StockItem {
   source: "pexels" | "pixabay";
 }
 export interface VoiceModule {
-  configure?(opts: { pexelsApiKey?: string; pixabayApiKey?: string; geminiApiKey?: string; upliftApiKey?: string; ffmpegPath?: string; dataDir?: string }): void;
+  configure?(opts: { pexelsApiKey?: string; pixabayApiKey?: string; geminiApiKey?: string; ffmpegPath?: string; dataDir?: string }): void;
   listVoices(): { id: string; name: string; gender: string; accent: string }[];
   synthesize(text: string, opts: { voice?: string; speed?: number; outFile: string }): Promise<{ path: string; durationMs: number }>;
   synthesizeScenes(
     scenes: { id: string; text: string; captionText?: string }[],
-    opts: { voice?: string; speed?: number; lang?: "en" | "ur" | "auto"; outDir: string },
+    opts: { voice?: string; speed?: number; lang?: "en" | "ur" | "ar" | "auto"; outDir: string },
   ): Promise<{ path: string; durationMs: number; scenes: { id: string; startMs: number; endMs: number }[] }>;
-  transcribeWords(audioFile: string, opts?: { lang?: "en" | "ur" | "auto" }): Promise<{ text: string; startMs: number; endMs: number }[]>;
+  transcribeWords(audioFile: string, opts?: { lang?: "en" | "ur" | "ar" | "auto" }): Promise<{ text: string; startMs: number; endMs: number }[]>;
   /** Raw whisper.cpp words, never aligned to a script (audio reviewer). Throws when whisper can't run. */
   transcribeHeard?(audioFile: string, opts?: { lang?: string }): Promise<{ text: string; startMs: number; endMs: number }[]>;
   /** CLAP zero-shot tags per label group, averaged over a few windows of the part the reel uses (audio reviewer). */
@@ -90,7 +90,7 @@ async function load<T>(pkg: string): Promise<T> {
 export const loadRenderer = () => load<RendererModule>("renderer");
 export const loadHyperframes = () => load<HyperframesModule>("hyperframes");
 // Voice: list/search/download run in-process (cheap); synthesizeScenes/transcribeWords run in a forked
-// worker so Kokoro inference never blocks the HTTP server.
+// worker so voice work never blocks the HTTP server.
 let worker: ChildProcess | undefined;
 let nextId = 1;
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();

@@ -23,7 +23,7 @@ const MEMBER = { id: "u-test-member", role: "member" as const };
 const at = new Date().toISOString();
 db.setSetting("ownerUserId", OWNER.id);
 db.setSetting("claudeOauthToken", COMPANY);
-db.setSetting("voice", "company_voice");
+db.setSetting("voice", "gemini:Charon");
 db.saveBrand({ id: "b-member", name: "Test brand", ownerId: MEMBER.id, analysisStatus: "done", igConnected: false, createdAt: at, updatedAt: at } as any);
 db.saveBrand({ id: "b-legacy", name: "Old brand", analysisStatus: "done", igConnected: false, createdAt: at, updatedAt: at } as any);
 
@@ -57,7 +57,7 @@ const call = async (who: "owner" | "member", method: string, body?: object, prin
 };
 
 test("a saved token is sealed in the database and shown only as its last 4 characters", async () => {
-  const r = await call("member", "PATCH", { claudeOauthToken: TOKEN_A, voice: "member_voice" });
+  const r = await call("member", "PATCH", { claudeOauthToken: TOKEN_A, voice: "gemini:Kore" });
   assert.equal(r.status, 200);
   assert.ok(!r.text.includes(TOKEN_A) && !r.text.includes("a".repeat(10)));
   assert.deepEqual(JSON.parse(r.text).claudeOauthToken, { set: true, last4: "TSTA" });
@@ -65,17 +65,17 @@ test("a saved token is sealed in the database and shown only as its last 4 chara
   assert.ok(!raw.value.includes(TOKEN_A) && !raw.value.includes("TSTA"));
   const g = await call("member", "GET");
   assert.ok(!g.text.includes(TOKEN_A));
-  assert.equal(JSON.parse(g.text).voice, "member_voice");
+  assert.equal(JSON.parse(g.text).voice, "gemini:Kore");
 });
 
 test("each person gets their own token and defaults; anyone without one gets the company's", () => {
   db.userStore.run(MEMBER, () => {
     assert.equal(db.secrets.claudeOauth(), TOKEN_A);
-    assert.equal(db.getSettings().voice, "member_voice");
+    assert.equal(db.getSettings().voice, "gemini:Kore");
   });
   db.userStore.run(OWNER, () => {
     assert.equal(db.secrets.claudeOauth(), COMPANY);
-    assert.equal(db.getSettings().voice, "company_voice");
+    assert.equal(db.getSettings().voice, "gemini:Charon");
   });
   db.userStore.run(MEMBER, () => db.companyView(() => assert.equal(db.secrets.claudeOauth(), COMPANY)));
   assert.equal(db.outsideUser(() => db.secrets.claudeOauth()), COMPANY);

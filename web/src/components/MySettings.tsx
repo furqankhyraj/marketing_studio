@@ -10,7 +10,7 @@ import { SecretField, Section } from "./settings-ui";
 import { isOwner, useMe } from "../state/me";
 
 type Secret = { set: boolean; last4?: string };
-const SECRETS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "geminiApiKey", "upliftApiKey", "etsyApiKey"] as const;
+const SECRETS = ["claudeOauthToken", "anthropicApiKey", "apifyToken", "pexelsApiKey", "pixabayApiKey", "geminiApiKey", "etsyApiKey"] as const;
 const PLAIN = ["llmProvider", "anthropicModel", "voice", "autoVoiceover", "autoMusic", "musicVolume", "defaultMusicMood"] as const;
 type SecretKey = (typeof SECRETS)[number];
 type PlainKey = (typeof PLAIN)[number];
@@ -146,8 +146,7 @@ export function MySettings() {
           {secret("pixabayApiKey", "Pixabay API key")}
         </Section>
 
-        <Section icon={<Video className="size-5" />} title="Voice-over" desc="Urdu narration from Uplift AI; Urdu and English from Google AI Studio.">
-          {secret("upliftApiKey", "Uplift AI API key", "sk_api_…")}
+        <Section icon={<Video className="size-5" />} title="Voice-over" desc="All narration (Urdu, English, Arabic) comes from Google AI Studio. Without a working key, voiced reels fail with the reason.">
           {secret("geminiApiKey", "Google AI Studio (Gemini) API key", "AIza…")}
         </Section>
 

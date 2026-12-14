@@ -38,8 +38,3 @@ SOFTWARE.
 - Used in: `renderer/src/remotion/fonts/Lateef-Medium.ttf`, `Lateef-Bold.ttf` (Urdu and Arabic text in renders)
 - License: SIL Open Font License 1.1 (https://openfontlicense.org)
 
-## msedge-tts
-
-- Source: https://github.com/Migushthe2nd/MsEdgeTTS
-- Used in: `voice/src/edge.ts` (npm dependency) for the free online Edge neural voices
-- License: MIT

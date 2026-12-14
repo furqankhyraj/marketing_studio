@@ -1,13 +1,13 @@
 // Gemini voice-over (Google AI Studio key): natural, directable narration in Urdu and English. The text is sent
 // with a short delivery note ("warm, heartfelt, brisk reel pace") so the read fits devotional and emotional reels.
-// Returns mono Float32 samples at 24 kHz, the same rate as the offline voices, so the rest of the pipeline is unchanged.
+// Returns mono Float32 samples at 24 kHz. This is Studio's only voice engine: errors are thrown, never papered over.
 import { geminiKey } from "./config.ts";
+export { geminiKey };
 
-// Each TTS model has its own free daily limit, so when one model's day is used up the next one is tried before
-// handing over to Edge. GEMINI_TTS_MODEL (comma-separated) overrides the order. Only models that read Urdu cleanly are
-// listed: gemini-3.8-flash-lite-tts padded short Urdu lines and garbled them (a 1.5 s line came back as 5.5 s and the
-// sound check heard 81% wrong letters), and gemini-2.5-flash-preview-tts returned no audio, so after these two the free
-// Edge voice is the better fallback.
+// Each TTS model has its own free daily limit, so when one model's day is used up the next Gemini model is tried.
+// GEMINI_TTS_MODEL (comma-separated) overrides the order. Only models that read Urdu cleanly are listed:
+// gemini-3.8-flash-lite-tts padded short Urdu lines and garbled them (a 1.5 s line came back as 5.5 s and the sound
+// check heard 81% wrong letters), and gemini-2.5-flash-preview-tts returned no audio.
 export const GEMINI_TTS_MODELS = (process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview")
   .split(",")
   .map((m) => m.trim())
@@ -35,9 +35,17 @@ let lastCallAt = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const isGeminiVoice = (v?: string) => !!v && v.startsWith("gemini:");
-// after a quota/billing failure, skip Gemini for an hour so the rest of the reel goes straight to the free Edge voice
+// after a quota/billing failure, stop calling Gemini for an hour (the rest of the reel fails fast with the reason)
 let pausedUntil = 0;
-export const geminiAvailable = () => !!geminiKey() && Date.now() > pausedUntil && !!liveModel();
+let pausedWhy = "";
+export const geminiAvailable = () => !geminiUnavailableReason();
+/** Why Gemini can't voice a line right now, or "" when it can. */
+export function geminiUnavailableReason(): string {
+  if (!geminiKey()) return "no Google AI Studio API key (Settings > Voice-over)";
+  if (Date.now() <= pausedUntil) return `${pausedWhy || "quota used up"}; try again after ${new Date(pausedUntil).toISOString().slice(11, 16)} UTC`;
+  if (!liveModel()) return "every Gemini TTS model's free daily limit is used up; try again tomorrow";
+  return "";
+}
 
 const DELIVERY: Record<string, string> = {
   ur: "Read this in natural Pakistani Urdu, warm and heartfelt, like a reminder to a friend, at a natural brisk pace for a short reel, with only brief pauses between lines:",
@@ -88,8 +96,11 @@ export async function geminiSamples(text: string, opts: { voice?: string; lang: 
       attempt--;
       continue;
     }
-    // a daily quota that is used up won't come back in a minute: give up and let the free Edge voice take over
-    if (/per ?day|PerDay|daily/i.test(txt) || attempt === 3) pausedUntil = Date.now() + 3600_000;
+    // a daily quota that is used up won't come back in a minute: give up (the render fails with this reason)
+    if (/per ?day|PerDay|daily/i.test(txt) || attempt === 3) {
+      pausedUntil = Date.now() + 3600_000;
+      pausedWhy = /per ?day|PerDay|daily/i.test(txt) ? "Gemini free daily limit reached" : "Gemini rate limit (429) kept failing";
+    }
     if (/per ?day|PerDay|daily/i.test(txt) || attempt === 3) throw new Error(`Gemini TTS 429: ${txt.slice(0, 200)}`);
     const sec = Number(txt.match(/"retryDelay":\s*"(\d+(?:\.\d+)?)s"/)?.[1]) || 20 * (attempt + 1);
     await sleep(Math.min(65, sec + 1) * 1000);

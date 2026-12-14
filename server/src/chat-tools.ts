@@ -149,13 +149,14 @@ export function parseWhen(input: string, now = new Date()): string | undefined {
 }
 
 // ---------- voices / music ----------
+// Google AI Studio (Gemini TTS) voices: Studio's only voice-over engine.
 const FALLBACK_VOICES = [
-  { id: "af_heart", name: "Heart", gender: "female", accent: "American" },
-  { id: "af_bella", name: "Bella", gender: "female", accent: "American" },
-  { id: "am_michael", name: "Michael", gender: "male", accent: "American" },
-  { id: "am_adam", name: "Adam", gender: "male", accent: "American" },
-  { id: "bf_emma", name: "Emma", gender: "female", accent: "British" },
-  { id: "bm_george", name: "George", gender: "male", accent: "British" },
+  { id: "gemini:Algenib", name: "Algenib (Google AI Studio, deep, gravelly)", gender: "male", accent: "Urdu + English + Arabic" },
+  { id: "gemini:Charon", name: "Charon (Google AI Studio, calm, informative)", gender: "male", accent: "Urdu + English + Arabic" },
+  { id: "gemini:Orus", name: "Orus (Google AI Studio, firm)", gender: "male", accent: "Urdu + English + Arabic" },
+  { id: "gemini:Sulafat", name: "Sulafat (Google AI Studio, warm)", gender: "female", accent: "Urdu + English + Arabic" },
+  { id: "gemini:Kore", name: "Kore (Google AI Studio, firm)", gender: "female", accent: "Urdu + English + Arabic" },
+  { id: "gemini:Achernar", name: "Achernar (Google AI Studio, soft)", gender: "female", accent: "Urdu + English + Arabic" },
 ];
 export async function listVoices(): Promise<{ id: string; name: string; gender: string; accent: string }[]> {
   const v = await tryLoad(loadVoice);
@@ -575,7 +576,7 @@ const S = {
       headline: { type: "string", description: "Big on-screen text, max ~7 words." },
       subtext: { type: "string" },
       bullets: { type: "array", items: { type: "string" } },
-      voiceoverText: { type: "string", description: "Narration line. ALWAYS fill: free voiceover + word captions are generated from it." },
+      voiceoverText: { type: "string", description: "Narration line. ALWAYS fill: a Google AI Studio voiceover + word captions are generated from it." },
       mediaAssetId: { type: "string", description: "Uploaded brand asset id (list_assets) as background." },
       mediaUrl: { type: "string" },
       durationSec: { type: "number", description: "1.5–4 typical; first scene ≤2s." },

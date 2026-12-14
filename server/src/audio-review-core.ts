@@ -133,7 +133,7 @@ export function judgeVoice(script: string, heardRaw: string, lang: "en" | "ur" |
   const s = arabicLetters(script);
   const h = arabicLetters(heard);
   const a = align([...s], [...h]);
-  // English words written in English letters inside Urdu (how Uplift / Gemini read them best) are heard back in Urdu
+  // English words written in English letters inside Urdu (how Gemini reads them best) are heard back in Urdu
   // letters, which only look like extra letters here: with such a script, extra letters don't count
   const mixed = /[A-Za-z]{2,}/.test(script);
   const rate = s.length ? (a.errors - (mixed ? a.added.length : 0)) / s.length : 0;

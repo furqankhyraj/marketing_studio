@@ -271,7 +271,7 @@ export function rendererSpec<T extends ReelSpec>(spec: T): T {
 
 async function configureVoiceModule(v: { configure?: (o: any) => void }) {
   try {
-    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini(), upliftApiKey: secrets.uplift() ?? "", ffmpegPath: FFMPEG, dataDir: DATA_DIR });
+    v.configure?.({ pexelsApiKey: secrets.pexels(), pixabayApiKey: secrets.pixabay(), geminiApiKey: secrets.gemini() ?? "", ffmpegPath: FFMPEG, dataDir: DATA_DIR });
   } catch {
     /* optional */
   }
@@ -356,8 +356,8 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
     });
     return next;
   } catch (e: any) {
-    console.warn("[audio] HyperFrames voiceover failed, rendering without narration:", e?.message ?? e);
-    return spec;
+    // no fallback voice and no silent reel: the post fails and shows why (owner, 14 Dec 2026)
+    throw new Error(`Voice-over failed: ${e?.message ?? e}`);
   }
 }
 
