@@ -26,7 +26,7 @@ const DELAY_RENDER_TIMEOUT = 90_000;
 const VIDEO_RENDER_TIMEOUT = 300_000;
 // Remotion sizes its video frame cache from the machine's memory, not the container's limit: on the 3 GB render
 // worker the decoder was killed by the kernel (SIGKILL) and every reel with video clips timed out.
-const VIDEO_CACHE_BYTES = 512 * 1024 * 1024;
+const VIDEO_CACHE_BYTES = 256 * 1024 * 1024;
 
 // ---------------------------------------------------------------- metadata
 
@@ -237,6 +237,9 @@ export async function renderReel(
       overwrite: true,
       concurrency,
       offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
+      // with video clips, also: one decoder thread, and encode after the frames instead of alongside them, so
+      // ffmpeg's memory doesn't come on top of Chrome's and the decoder's
+      ...(videos ? { offthreadVideoThreads: 1, disallowParallelEncoding: true } : {}),
       puppeteerInstance: browser,
       timeoutInMilliseconds: timeout,
       onProgress: ({ progress }) => {
