@@ -102,9 +102,23 @@ export function align<T>(said: T[], heard: T[]): { errors: number; missing: T[];
   return { errors: d[n][m], missing, changed, added };
 }
 
+/**
+ * What whisper writes for sounds that aren't speech: "[MUSIC]", "(upbeat music)", "[SPEAKING KOREAN]", "♪ ... ♪",
+ * "*laughs*". Over a music bed whisper often makes these up; they are never part of the narration, so they are dropped
+ * before the comparison (otherwise a made-up tag after the last line reads as "the voice is cut off").
+ */
+export function stripNonSpeech(heard: string): string {
+  return heard
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|<[^>]*>/g, " ")
+    .replace(/[♪♫♬🎵🎶]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** The voice part of the review. lang "en" compares words; "ur" / "ar" compare letters. */
-export function judgeVoice(script: string, heard: string, lang: "en" | "ur" | "ar"): AudioReviewVoice {
-  const base = { lang, heard: heard.trim().slice(0, 2000) };
+export function judgeVoice(script: string, heardRaw: string, lang: "en" | "ur" | "ar"): AudioReviewVoice {
+  const heard = stripNonSpeech(heardRaw);
+  const base = { lang, heard: heardRaw.trim().slice(0, 2000) };
   if (!script.trim()) return { ...base, status: "skipped", note: "No narration in this reel", missing: [], changed: [] };
   if (lang === "en") {
     const s = englishWords(script);

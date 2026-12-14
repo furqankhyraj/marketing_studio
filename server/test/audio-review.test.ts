@@ -42,6 +42,16 @@ test("English voice: a clean read passes, dropped words fail, a cut ending fails
   assert.equal(cut.status, "fail");
 });
 
+test("Made-up non-speech tags over music ([SPEAKING KOREAN], (music), ♪) don't count as words or a cut ending", () => {
+  const script = "Stop scrolling if you love handmade mugs. Every glaze is one of a kind. Comment MUG for the link.";
+  const heard = "[MUSIC] Stop scrolling if you love handmade mugs every glaze is one of a kind comment mug for the link (upbeat music) [SPEAKING KOREAN] ♪";
+  const r = C.judgeVoice(script, heard, "en");
+  assert.equal(r.status, "pass");
+  assert.equal(r.cutEnd, false);
+  assert.equal(r.heard, heard); // what whisper wrote is kept for the owner to see
+  assert.equal(C.stripNonSpeech("[SPEAKING KOREAN] hello *laughs* world"), "hello world");
+});
+
 test("Urdu voice: letter variants and spacing don't count, missing words do", () => {
   const script = "گھر کی بنی روٹی کا اصل ذائقہ۔ آٹا ہم خود پیستے ہیں۔";
   // whisper writes Arabic-style ي and ه and joins words differently: still the same letters

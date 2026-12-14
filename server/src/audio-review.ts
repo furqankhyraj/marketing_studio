@@ -15,7 +15,7 @@ import type { AudioReview, HtmlReelSpec, MusicRef, Post, ReelSpec } from "../../
 import { nowIso } from "./config.ts";
 import { getBrand, getPost, updatePost } from "./db.ts";
 import { loadVoice, tryLoad } from "./engines.ts";
-import { findSilences, measureLoudness, probeMedia, rawPathFor, stemLoudness } from "./audio.ts";
+import { findSilences, measureLoudness, mixInputsFor, probeMedia, rawPathFor, stemLoudness } from "./audio.ts";
 import { ENERGY_PROMPTS, LIMITS, MOOD_PROMPTS, judgeLevels, judgeMusic, judgeVoice, readTags, verdict, voiceOverBed } from "./audio-review-core.ts";
 
 const isArabicScript = (t: string) => /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/.test(t);
@@ -45,6 +45,38 @@ async function trackFor(ref: MusicRef, brandId: string) {
   const t = ref.trackId ? tracks.find((x) => x.id === ref.trackId) : undefined;
   const name = t?.name ?? ref.credit ?? path.basename(decodeURIComponent(ref.src.split(/[?#]/)[0])).replace(/\.[a-z0-9]+$/i, "");
   return { id: t?.id ?? ref.trackId, name, tracks, file: musicFileFor };
+}
+
+/** The voice-over file alone against the script; undefined when it can't be checked or doesn't clear the reel. */
+async function checkVoiceTrack(
+  post: Post,
+  videoPath: string,
+  videoSec: number,
+  script: { text: string; lang: "en" | "ur" | "ar" },
+  v: { transcribeHeard?: (f: string, o: { lang?: string }) => Promise<{ text: string }[]> },
+  mixed: AudioReview["voice"] & {},
+): Promise<AudioReview["voice"] | undefined> {
+  try {
+    const inputs = await mixInputsFor(post, rawPathFor(videoPath), videoPath);
+    const vo = inputs.voice;
+    if (!vo || !v.transcribeHeard) return undefined;
+    const voSec = (await probeMedia(vo.path)).durationSec || 0;
+    // where the voice ends on the reel's timeline: after the opener delay, or at the last placed segment
+    const endSec = vo.segments?.length ? Math.max(...vo.segments.map((s) => s.atMs + (s.endMs - s.startMs))) / 1000 : (vo.delayMs ?? 0) / 1000 + voSec;
+    if (!voSec || endSec > videoSec + 0.3) return undefined; // the reel really ends before the voice does
+    const heard = await v.transcribeHeard(vo.path, { lang: script.lang });
+    const alone = judgeVoice(script.text, heard.map((w) => w.text).join(" "), script.lang);
+    if (alone.status === "fail" || alone.cutEnd) return undefined; // the voice-over itself is off: keep the reel's verdict
+    return {
+      ...alone,
+      status: "warn",
+      heard: mixed.heard,
+      note: `Over the music whisper heard the voice poorly ("${mixed.heard.slice(0, 120)}"), but the voice-over track on its own matches the script and ends at ${endSec.toFixed(1)} s of a ${videoSec.toFixed(1)} s reel. Listen once to be sure.`,
+    };
+  } catch (e: any) {
+    console.warn(`[audio-review] ${post.id}: voice-over track check skipped: ${e?.message ?? e}`);
+    return undefined;
+  }
 }
 
 /** Listen to the finished reel at `videoPath`, store the verdict on the post and return it. Never throws. */
@@ -81,6 +113,10 @@ export async function reviewAudio(postId: string, videoPath: string): Promise<Au
       if (!v?.transcribeHeard) throw new Error("whisper.cpp isn't available on this machine");
       const heard = await v.transcribeHeard(videoPath, { lang: script.lang });
       voice = judgeVoice(script.text, heard.map((w) => w.text).join(" "), script.lang);
+      // Over music whisper can mishear or make up words. When the finished reel doesn't match, listen to the
+      // voice-over track on its own: if that matches the script and the whole of it fits inside the reel, the voice
+      // is there and complete, and only the mix confused whisper (a warning to listen, not a block).
+      if (voice.status === "fail" || voice.cutEnd) voice = (await checkVoiceTrack(post, videoPath, D, script, v, voice)) ?? voice;
     } else if (script.text) {
       voice = { status: "fail", lang: script.lang, heard: "", missing: [], changed: [], cutEnd: true, note: "The script has narration but the reel has no voiceover" };
     } else voice = judgeVoice("", "", script.lang);

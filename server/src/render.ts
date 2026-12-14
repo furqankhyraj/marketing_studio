@@ -148,6 +148,34 @@ export function resumeRenderQueue() {
   for (const p of listPosts({ status: "rendering", includeChapters: true })) enqueueRender(p.id);
 }
 
+/**
+ * Posts that say "rendering" but that no queue, lease or render holds: e.g. a /render that reached an old server
+ * process during a redeploy, whose in-memory queue went with it. Such a post would wait at 0% forever. Seen twice in
+ * a row (so a job being handed over right now isn't counted), it goes back in the queue. Photo / as-is video jobs
+ * run in-process and long videos advance in longvideo.ts: those are left alone.
+ */
+const orphanSuspects = new Set<string>();
+export function requeueOrphans(): string[] {
+  if (HOSTED) expireLeases();
+  const seen = new Set<string>();
+  const requeued: string[] = [];
+  for (const p of listPosts({ status: "rendering", includeChapters: true })) {
+    if (isPhotoSpec(p.spec) || isVideoAsIsSpec(p.spec) || (isLongSpec(p.spec) && p.spec.stage !== "merge")) continue;
+    if (queue.includes(p.id) || running === p.id || leases.has(p.id) || rerun.has(p.id)) continue;
+    seen.add(p.id);
+    if (!orphanSuspects.has(p.id)) continue;
+    console.warn(`[render] ${p.id}: was "rendering" with no render job behind it: queued again`);
+    queue.push(p.id);
+    requeued.push(p.id);
+    seen.delete(p.id);
+  }
+  orphanSuspects.clear();
+  for (const id of seen) orphanSuspects.add(id);
+  if (requeued.length) outsideUser(() => setImmediate(pump));
+  return requeued;
+}
+startJob({ name: "render-orphans", label: "Rendering: re-queue posts stuck in \"rendering\" with no job behind them", everyMs: 60_000, logTag: "render" }, () => void requeueOrphans());
+
 async function pump() {
   if (HOSTED) return; // rendered by the render PC
   if (running) return;
