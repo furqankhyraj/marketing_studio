@@ -4,11 +4,11 @@
 //   tick    countdown opener         riser  the second before an impact
 //   impact  the hit                  drip   the spill opener starting
 import fs from "node:fs";
-import type { ReelSpec } from "../../shared/types.ts";
+import type { ReelSpec, SceneSfxKind } from "../../shared/types.ts";
 import { beadPlan, openerTimeline } from "../../shared/opener.ts";
 import { SR, encodeWavStereo } from "./musicgen.ts";
 
-export type SfxKind = "whoosh" | "pop" | "tick" | "impact" | "riser" | "drip" | "click" | "chime" | "blip";
+export type SfxKind = SceneSfxKind;
 export interface SfxEvent {
   atMs: number;       // where the sound's key moment sits on the video timeline
   kind: SfxKind;
@@ -30,6 +30,62 @@ function noise(seed: number) {
 /** Each voice returns mono samples plus the offset (in samples) of its key moment. */
 function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anchor: number } {
   const n = noise(seed + 17);
+  if (kind === "heartbeat") {
+    // lub-dub: two low thumps
+    const len = Math.round(SR * 0.75);
+    const buf = new Float32Array(len);
+    for (const [off, amp] of [[0, 1], [0.27, 0.7]] as const) {
+      let ph = 0;
+      const s0 = Math.round(off * SR);
+      for (let i = s0; i < len; i++) {
+        const t = (i - s0) / SR;
+        ph += (2 * Math.PI * (48 + 30 * Math.exp(-t * 30))) / SR;
+        buf[i] += Math.sin(ph) * Math.exp(-t * 14) * amp * Math.min(1, t * 400);
+      }
+    }
+    return { buf, anchor: 0 };
+  }
+  if (kind === "drone" || kind === "wind") {
+    // beds: a dark low drone (two detuned tones + rumble) or gusting filtered noise, faded in and out
+    const len = Math.round((SR * Math.max(800, lenMs || 4000)) / 1000);
+    const buf = new Float32Array(len);
+    const fade = Math.min(len / 3, SR * 0.8);
+    let lp = 0;
+    let lp2 = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.min(1, i / fade, (len - i) / fade);
+      if (kind === "drone") {
+        lp += 0.02 * (n() - lp);
+        const swell = 0.8 + 0.2 * Math.sin(2 * Math.PI * 0.13 * t);
+        buf[i] = (Math.sin(2 * Math.PI * 55 * t) * 0.5 + Math.sin(2 * Math.PI * 55.6 * t + 1) * 0.35 + Math.sin(2 * Math.PI * 82.4 * t) * 0.18 + lp * 2.2) * swell * env;
+      } else {
+        const gust = 0.55 + 0.45 * Math.sin(2 * Math.PI * 0.17 * t + Math.sin(2 * Math.PI * 0.05 * t) * 3);
+        const a = 1 - Math.exp((-2 * Math.PI * (250 + 900 * gust)) / SR);
+        lp += a * (n() - lp);
+        lp2 += a * (lp - lp2);
+        buf[i] = lp2 * 2.4 * gust * env;
+      }
+    }
+    return { buf, anchor: 0 };
+  }
+  if (kind === "boom") {
+    // cinematic hit: sub drop + distorted low brass-like tone, long tail
+    const len = Math.round(SR * 2.6);
+    const buf = new Float32Array(len);
+    let ph = 0;
+    let ph2 = 0;
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      ph += (2 * Math.PI * (32 + 60 * Math.exp(-t * 9))) / SR;
+      ph2 += (2 * Math.PI * 55) / SR;
+      lp += 0.08 * (n() - lp);
+      const brass = Math.tanh((Math.sin(ph2) + 0.5 * Math.sin(2 * ph2) + 0.33 * Math.sin(3 * ph2)) * 2) * 0.35 * Math.exp(-t * 1.6);
+      buf[i] = (Math.sin(ph) * Math.exp(-t * 2.2) * 0.9 + brass + lp * Math.exp(-t * 6) * 1.2) * Math.min(1, t * 300);
+    }
+    return { buf, anchor: 0 };
+  }
   if (kind === "whoosh") {
     const len = Math.round(SR * 0.42);
     const buf = new Float32Array(len);
@@ -127,7 +183,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
   return { buf, anchor: len };
 }
 
-const BASE_GAIN: Record<SfxKind, number> = { whoosh: 0.3, pop: 0.42, tick: 0.2, impact: 0.85, riser: 0.3, drip: 0.34, click: 0.5, chime: 0.4, blip: 0.16 };
+const BASE_GAIN: Record<SfxKind, number> = { whoosh: 0.3, pop: 0.42, tick: 0.2, impact: 0.85, riser: 0.3, drip: 0.34, click: 0.5, chime: 0.4, blip: 0.16, heartbeat: 0.75, drone: 0.3, wind: 0.28, boom: 0.85 };
 
 /** Where the sounds go, from the (voice-stretched) spec. */
 export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
@@ -204,11 +260,37 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
   }
   let t = open;
   spec.scenes.forEach((sc, i) => {
-    if (i > 0) ev.push({ atMs: t * 1000, kind: "whoosh", pan: i % 2 ? 0.25 : -0.25 });
-    t += Math.max(0.5, Number(sc.durationSec) || 3);
+    const d = Math.max(0.5, Number(sc.durationSec) || 3);
+    if (Array.isArray(sc.sfx) && sc.sfx.length) ev.push(...sceneCues(sc.sfx, t, d));
+    else if (i > 0) ev.push({ atMs: t * 1000, kind: "whoosh", pan: i % 2 ? 0.25 : -0.25 });
+    t += d;
   });
   if (!spec.endCardOff) ev.push({ atMs: t * 1000 + 120, kind: "pop" }); // end card lands
   return ev.sort((a, b) => a.atMs - b.atMs);
+}
+
+const KINDS = new Set<string>(Object.keys(BASE_GAIN));
+
+/** A scene's own sound-design cues, on the video timeline. A scene that has cues gets no default whoosh. */
+export function sceneCues(cues: NonNullable<ReelSpec["scenes"][number]["sfx"]>, start: number, dur: number): SfxEvent[] {
+  const ev: SfxEvent[] = [];
+  for (const c of cues) {
+    if (!c || !KINDS.has(c.kind)) continue;
+    const at0 = Number(c.at) || 0;
+    const at = Math.max(0, Math.min(dur, at0 < 0 ? dur + at0 : at0));
+    const gain = c.gain == null ? undefined : Math.max(0, Math.min(2, Number(c.gain) || 0));
+    const pan = c.pan == null ? undefined : Number(c.pan) || 0;
+    const len = Number(c.len) > 0 ? Number(c.len) : undefined;
+    if (c.kind === "heartbeat") {
+      const beats = len ? Math.max(1, Math.min(60, Math.floor(len / 0.95))) : 1;
+      for (let k = 0; k < beats; k++) ev.push({ atMs: (start + at + k * 0.95) * 1000, kind: "heartbeat", gain, pan });
+    } else if (c.kind === "drone" || c.kind === "wind") {
+      ev.push({ atMs: (start + at) * 1000, kind: c.kind, gain, pan, lenMs: (len ?? Math.max(0.8, dur - at)) * 1000 });
+    } else if (c.kind === "riser") {
+      ev.push({ atMs: (start + at) * 1000, kind: "riser", gain, pan, lenMs: (len ?? Math.min(1.4, Math.max(0.3, at))) * 1000 });
+    } else ev.push({ atMs: (start + at) * 1000, kind: c.kind, gain, pan });
+  }
+  return ev;
 }
 
 export function renderSfx(events: SfxEvent[], durationSec: number): { L: Float32Array; R: Float32Array } {

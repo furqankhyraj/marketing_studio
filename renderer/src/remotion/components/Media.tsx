@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { AbsoluteFill, Img, OffthreadVideo, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, OffthreadVideo, Sequence, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import type { MediaRef } from "../../../../shared/types.ts";
+import { loopPlan } from "../../../../shared/loop-plan.ts";
 
 export type KenBurns = "in" | "out" | "pan-left" | "pan-right" | "none";
 
@@ -26,7 +27,9 @@ export const MediaFill: React.FC<{
   const [failed, setFailed] = useState(false);
   if (!media?.src || failed) return <>{fallback}</>;
   // A clip shorter than its scene plays slower (slow motion) so it never freezes on its last frame.
-  const rate = media.kind === "video" && media.durationSec ? Math.min(1, Math.max(0.3, media.durationSec / Math.max(0.1, dur / fps))) : 1;
+  // Past 0.3x it would still run out: then it plays at 0.4x and loops with a crossfade (see loopPlan).
+  const plan = media.kind === "video" ? loopPlan(media.durationSec, dur, fps) : null;
+  const rate = plan ? plan.rate : 1;
 
   const t = interpolate(frame, [0, Math.max(1, dur)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   let scale = 1;
@@ -72,7 +75,13 @@ export const MediaFill: React.FC<{
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
       <AbsoluteFill style={{ transform: `scale(${scale}) translateX(${tx}%)` }}>
-        {media.kind === "video" ? (
+        {media.kind === "video" && plan && plan.segments > 1 ? (
+          Array.from({ length: plan.segments }, (_, i) => (
+            <Sequence key={i} from={i * (plan.segFrames - plan.xfade)} durationInFrames={plan.segFrames} layout="none">
+              <LoopSegment src={media.src} rate={rate} fadeIn={i > 0 ? plan.xfade : 0} style={common} onError={() => setFailed(true)} />
+            </Sequence>
+          ))
+        ) : media.kind === "video" ? (
           <OffthreadVideo
             src={media.src}
             muted
@@ -90,6 +99,16 @@ export const MediaFill: React.FC<{
           />
         )}
       </AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
+
+const LoopSegment: React.FC<{ src: string; rate: number; fadeIn: number; style: React.CSSProperties; onError: () => void }> = ({ src, rate, fadeIn, style, onError }) => {
+  const frame = useCurrentFrame();
+  const opacity = fadeIn > 0 ? interpolate(frame, [0, fadeIn], [0, 1], { extrapolateRight: "clamp" }) : 1;
+  return (
+    <AbsoluteFill style={{ opacity }}>
+      <OffthreadVideo src={src} muted playbackRate={rate} style={style} onError={onError} />
     </AbsoluteFill>
   );
 };

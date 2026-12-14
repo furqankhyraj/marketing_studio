@@ -5,6 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
 import { bundle } from "@remotion/bundler";
 import {
   ensureBrowser,
@@ -119,7 +120,24 @@ export async function probe(url: string | undefined, kind: "image" | "video" | "
 async function checkMedia(m: MediaRef | undefined): Promise<MediaRef | undefined> {
   if (!m?.src) return undefined;
   const kind = m.kind === "video" ? "video" : "image";
-  return (await probe(m.src, kind)) ? { src: m.src, kind, ...(m.frame === "phone" && kind === "image" ? { frame: "phone" as const } : {}) } : undefined;
+  if (!(await probe(m.src, kind))) return undefined;
+  if (kind === "video") {
+    // Keep (or measure) the clip's length: the renderer slows / loops a short clip so it never freezes on its last frame.
+    const known = Number(m.durationSec);
+    const durationSec = known > 0 ? known : await clipSeconds(m.src);
+    return { src: m.src, kind, ...(durationSec ? { durationSec } : {}) };
+  }
+  return { src: m.src, kind, ...(m.frame === "phone" ? { frame: "phone" as const } : {}) };
+}
+
+async function clipSeconds(src: string): Promise<number | undefined> {
+  // ffprobe reads only the header (moov) of a URL or file; no ffprobe / no answer in 20 s = unknown (plays as before)
+  return new Promise((resolve) => {
+    execFile("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src], { timeout: 20000 }, (err, out) => {
+      const sec = Number(String(out ?? "").trim());
+      resolve(!err && sec > 0 ? sec : undefined);
+    });
+  });
 }
 
 function clampNum(v: unknown, d: number, min: number, max: number): number {

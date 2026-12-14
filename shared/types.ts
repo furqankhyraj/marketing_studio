@@ -139,6 +139,17 @@ export interface Scene {
   counter?: string;             // repetition counter shown under the text, e.g. "6 / 10" (dhikr "say it with me" reels)
   backdrop?: "storm-calm";      // animated backdrop that tells the meaning (noor): a boat on a stormy sea that calms scene by scene
   panel?: ScenePanel;           // series-launch (HyperFrames): the graphic this scene shows instead of a plain headline
+  sfx?: SceneSfx[];             // film sound design: cues placed in this scene (replace the default whoosh on its cut)
+}
+
+/** Synthesized sound kinds a scene can cue (server/src/sfx.ts). drone/wind are beds that last `len` seconds (default: to the scene's end). */
+export type SceneSfxKind = "whoosh" | "pop" | "tick" | "impact" | "riser" | "drip" | "click" | "chime" | "blip" | "heartbeat" | "drone" | "wind" | "boom";
+export interface SceneSfx {
+  kind: SceneSfxKind;
+  at?: number;                  // seconds from the scene's start (negative = from its end); riser/boom/impact land here. Default 0
+  len?: number;                 // seconds: drone/wind bed length, riser build-up, heartbeat run (repeats every ~0.95 s)
+  gain?: number;                // 0..2 multiplier
+  pan?: number;                 // -1..1
 }
 
 /**
