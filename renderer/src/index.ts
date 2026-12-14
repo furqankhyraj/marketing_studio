@@ -24,6 +24,9 @@ const PKG_ROOT = path.resolve(HERE, "..");
 const CONCURRENCY = Math.max(1, Math.min(8, Math.floor(os.cpus().length / 2)));
 const DELAY_RENDER_TIMEOUT = 90_000;
 const VIDEO_RENDER_TIMEOUT = 300_000;
+// Remotion sizes its video frame cache from the machine's memory, not the container's limit: on the 3 GB render
+// worker the decoder was killed by the kernel (SIGKILL) and every reel with video clips timed out.
+const VIDEO_CACHE_BYTES = 512 * 1024 * 1024;
 
 // ---------------------------------------------------------------- metadata
 
@@ -233,6 +236,7 @@ export async function renderReel(
       outputLocation: videoPath,
       overwrite: true,
       concurrency,
+      offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
       puppeteerInstance: browser,
       timeoutInMilliseconds: timeout,
       onProgress: ({ progress }) => {
@@ -246,6 +250,7 @@ export async function renderReel(
     // thumbnail: ~1.4s in (after the first scene's entrance), clamped to the video
     const frame = Math.min(composition.durationInFrames - 1, Math.round(composition.fps * (1.4 + openerSeconds(prepared.opener))));
     await remotionRenderStill({
+      offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
       composition,
       serveUrl,
       inputProps,
@@ -274,6 +279,7 @@ export async function renderCarousel(spec: CarouselSpec, outDir: string): Promis
       const composition = await selectComposition({ serveUrl, id: "CarouselSlide", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT });
       const file = path.join(out, `slide-${String(i + 1).padStart(2, "0")}.png`);
       await remotionRenderStill({
+        offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
         composition,
         serveUrl,
         inputProps,
@@ -317,6 +323,7 @@ export async function renderPreview(spec: ReelSpec, outDir: string, count = 4): 
     for (const [k, i] of [...new Set(pick)].entries()) {
       const file = path.join(dir, `preview-${k + 1}.jpg`);
       await remotionRenderStill({
+        offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
         composition, serveUrl, inputProps, output: file, imageFormat: "jpeg", jpegQuality: 85, overwrite: true,
         frame: Math.max(0, Math.min(composition.durationInFrames - 1, starts[i])),
         scale: 0.5, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT,
@@ -339,6 +346,7 @@ export async function renderStill(spec: ReelSpec, frame: number, outFile: string
     const composition = await selectComposition({ serveUrl, id: "Reel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT });
     const f = Math.max(0, Math.min(composition.durationInFrames - 1, Math.round(Number(frame) || 0)));
     await remotionRenderStill({
+      offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
       composition,
       serveUrl,
       inputProps,
