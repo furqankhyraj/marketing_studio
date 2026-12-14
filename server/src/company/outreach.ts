@@ -4,7 +4,7 @@
 // - A matched offer gets two follow-ups, on day 3 and day 7, each from a new angle; any reply, bounce or opt-out ends it. An e-book idea gets one.
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
-import { COACHES } from "../../../shared/company.ts";
+import { COACHES, SEND_COUNTRIES } from "../../../shared/company.ts";
 import type { AgentHealth, BoardColumn, CompanyRun, Correction, FirstStyle, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
 import { offerOf } from "./catalog.ts";
@@ -108,6 +108,17 @@ export function saveOutreach(b: any): OutreachSettings {
   if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.prices === "string") s.prices = b.prices.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.payment === "string") s.payment = b.payment.trim().slice(0, 600);
+  if (b.countries && typeof b.countries === "object" && !Array.isArray(b.countries)) {
+    const c: Record<string, number> = {};
+    for (const [k, v] of Object.entries(b.countries)) {
+      if (!(SEND_COUNTRIES as readonly string[]).includes(k)) throw httpErr(400, `Studio can't send to ${String(k).slice(0, 20)} on its own yet`);
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 5000) throw httpErr(400, "Choose from 0 to 5,000 emails a day for each country");
+      if (n) c[k] = n;
+    }
+    s.countries = c;
+  }
+  if (Array.isArray(b.usStates)) s.usStates = [...new Set<string>(b.usStates.map((x: unknown) => String(x).trim().toUpperCase()))].filter((x) => /^[A-Z]{2}$/.test(x));
   if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || FINDER_TRADES.includes(t) || all().some((l) => l.trade === t));
   const was = s.auto;
   if (typeof b.auto === "boolean") s.auto = b.auto;
@@ -165,6 +176,15 @@ export function ownerRule(l: Lead): string | undefined {
 /** UK leads the register didn't confirm: written and checked like the others, then only the owner sends them (owner, 8 Dec 2026). */
 export const UK_MANUAL = "UK Manual Review and Send";
 export const ukManual = (l: Lead) => l.country === "UK" && l.ukCheck?.ok === false;
+export { SEND_COUNTRIES };
+/** The lead is in a country and US state the owner chose (Outreach → Sending). Nothing chosen: every country Studio sends to (owner, 14 Dec 2026). */
+export function countryWanted(l: Pick<Lead, "country" | "region">, s = outreachSettings()): boolean {
+  const c = s.countries ?? {};
+  if (Object.keys(c).length && !((c[l.country] ?? 0) > 0)) return false;
+  return !(l.country === "US" && s.usStates?.length && !s.usStates.includes(l.region ?? ""));
+}
+/** Today's first emails for this country, when the owner set a number for it. */
+export const countryQuota = (country: string, s = outreachSettings()): number | undefined => (Object.keys(s.countries ?? {}).length ? s.countries![country] ?? 0 : undefined);
 /** Not sent automatically. */
 export const blocked = (l: Lead): string | undefined => stopped(l) ?? ownerRule(l);
 /** What stops a send the owner approved, and what stops an automatic one. */
@@ -544,7 +564,7 @@ export function claimProblem(text: string, name: string): string | undefined {
 export const subjectProblem = (s: string) => (/^\s*(re|fw|fwd)\s*:/i.test(s) ? "The subject must not look like a reply" : undefined);
 /** Writes the email from what we know. An automatic one is written from their website (outreach-write.ts). */
 export async function compose(l: Lead): Promise<{ hook: Hook; subject: string; body: string }> {
-  const facts = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
+  const facts = Object.entries({ Name: l.name, "Kind of business": l.trade, City: l.city, State: l.region, Country: l.country, "Found by an automatic check": usableFindings(l), "We could offer": l.offer }).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n");
   const hook = nextHook(l, false);
   const tag = `lead-${nanoid(10)}`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost

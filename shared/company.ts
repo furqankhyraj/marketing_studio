@@ -309,6 +309,8 @@ export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "res
 export interface PitchStat { by: "offer" | "angle" | "segment" | "email" | "style"; key: string; label: string; sent: number; replied: number }
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
+/** Countries Studio finds, writes and sends to on its own. */
+export const SEND_COUNTRIES = ["US", "UK"] as const;
 export interface OutreachSettings {
   address: string;
   dailyLimit: number;
@@ -321,6 +323,8 @@ export interface OutreachSettings {
   prices: string;               // what e-books cost, for drafted replies
   payment?: string;             // how clients pay: the owner's own bank transfer details. Empty: replies leave a gap for them
   stopped?: string;             // why it switched itself off
+  countries?: Record<string, number>; // first emails to write a day per country, e.g. { US: 40, UK: 40 }. Empty: every country Studio can send to, no split (owner, 14 Dec 2026)
+  usStates?: string[];          // US leads only from these states (two-letter codes). Empty: every state
 }
 /** One page of an e-book. `text` is plain text: "- " a list, "1. " steps, "[ ] " a box to tick, "### " a small heading, "> " a coloured box, ___ a line to write on, **bold**, [1] a source. */
 export interface EbookPage {

@@ -20,7 +20,7 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
+import { all, blocked, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
@@ -81,7 +81,7 @@ export function rewriteOldStyle(): number {
   return n;
 }
 rewriteOldStyle();
-usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok);
+usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok) && countryWanted(l);
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
 const forOwnerWhy = (l: Lead): string | undefined => ownerRule(l) ?? (outreachSettings().autoTrades.includes(l.trade) ? undefined : `${l.trade} isn't on your list of trades for automatic emails`);
@@ -244,6 +244,13 @@ function schedule(now: number) {
 const writePerDay = () => lim("outreach.writePerDay"); // its own number, independent of the send limit (owner, 8 Dec 2026)
 /** First emails Studio started writing today, whichever day they're for. */
 const writtenToday = () => all().filter((l) => l.forDay && l.autoAt && dayOf(l.autoAt) === today()).length;
+/** First emails Studio started writing today for this country. */
+const writtenTodayIn = (country: string) => all().filter((l) => l.country === country && l.forDay && !l.forDay.startsWith("owner:") && l.autoAt && dayOf(l.autoAt) === today()).length;
+/** The country still has room under its own daily number (Outreach → Sending). No numbers set: every country does. */
+const countryRoom = (country: string, cache = new Map<string, boolean>()) => {
+  if (!cache.has(country)) { const q = countryQuota(country); cache.set(country, q === undefined || writtenTodayIn(country) < q); }
+  return cache.get(country)!;
+};
 const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
 /** A lead picked 3 times today that still isn't written or skipped: it waits until tomorrow, with the reason on it. */
 function parked(l: Lead): boolean {
@@ -287,8 +294,9 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const done = contacted();
   const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
   const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
+  const room = new Map<string, boolean>();
   const list = all("new")
-    .filter((l) => usable.is(l) && !l.readyAt && !parked(l) && !(l.warmUntil && Date.parse(l.warmUntil) > now) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
+    .filter((l) => usable.is(l) && countryRoom(l.country, room) && !l.readyAt && !parked(l) && !(l.warmUntil && Date.parse(l.warmUntil) > now) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
     .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
   const b = booked();
   const tried = new Set<string>();
@@ -882,7 +890,12 @@ export async function research() {
     // then new businesses like them, until the day's number of new leads is reached
     const list = all();
     const trades = outreachSettings().autoTrades.filter((t) => t !== COACHES); // those are found another way
-    const countries = (["UK", "US"] as const).filter((c) => list.some((l) => l.country === c));
+    const quota = outreachSettings().countries ?? {};
+    const least = Math.max(1, Math.min(...Object.values(quota)));
+    // with a number per country, a country is read as often as its share of the numbers (US 40 + UK 40: every other read); without, every country that has leads
+    const countries = Object.keys(quota).length
+      ? SEND_COUNTRIES.flatMap((c) => Array<(typeof SEND_COUNTRIES)[number]>(Math.round((quota[c] ?? 0) / least)).fill(c)).sort(() => Math.random() - 0.5)
+      : SEND_COUNTRIES.filter((c) => list.some((l) => l.country === c));
     const seen = new Set([...contacted(), ...list.flatMap(businessKeys)]);
     for (let round = 0; round < 12 && trades.length && countries.length && !out() && !met(); round++) {
       const fresh: Lead[] = [];
@@ -891,7 +904,7 @@ export async function research() {
         const domain = ownDomain(p.website);
         const offer = usualOffer(list, p.trade) || "Chosen when the email is written, from what their website shows"; // match() picks the one service at writing time
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };
-        if (!domain || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || (readLately(domain) && kept(domain))) continue; // read before anything was kept about it: read again once
+        if (!domain || !countryWanted(draft) || genericName(draft.name, draft.city, draft.region) || businessKeys(draft).some((k) => seen.has(k)) || (readLately(domain) && kept(domain))) continue; // read before anything was kept about it: read again once
         businessKeys(draft).forEach((k) => seen.add(k));
         place.set(draft.id, p);
         fresh.push(draft);

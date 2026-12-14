@@ -9,7 +9,7 @@ import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { MarketData } from "./MarketData";
-import { COACHES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
+import { COACHES, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -806,6 +806,8 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const [autoWrite, setAutoWrite] = useState(wroteWas);
   const [autoLimit, setAutoLimit] = useState(String(s.autoLimit));
   const [autoTrades, setAutoTrades] = useState(s.autoTrades);
+  const [countries, setCountries] = useState<Record<string, string>>(Object.fromEntries(Object.entries(s.countries ?? {}).map(([k, v]) => [k, String(v)])));
+  const [usStates, setUsStates] = useState((s.usStates ?? []).join(", "));
   const [sample, setSample] = useState(s.sample);
   const [prices, setPrices] = useState(s.prices);
   const [payment, setPayment] = useState(s.payment ?? "");
@@ -813,7 +815,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, payment, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, countries: Object.fromEntries(Object.entries(countries).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])), usStates: usStates.split(/[\s,]+/).filter(Boolean), sample, prices, payment, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -847,6 +849,12 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
             <div className="space-y-2">{[...new Set([COACHES, ...trades])].map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
           </Field>
         )}
+        {(auto || autoWrite) && (
+          <Field label="Emails written a day, per country" hint="Leave all empty to write to every country with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total.">
+            <div className="flex flex-wrap gap-3">{SEND_COUNTRIES.map((c) => <label key={c} className="flex items-center gap-2 text-sm">{c}<Input type="number" min={0} className="w-24" value={countries[c] ?? ""} onChange={(e) => setCountries({ ...countries, [c]: e.target.value })} aria-label={`Emails a day for ${c}`} /></label>)}</div>
+          </Field>
+        )}
+        {(auto || autoWrite) && <Field label="US states only" hint="Two-letter codes, e.g. TX, CA, NY. Leave empty for every state."><Input value={usStates} onChange={(e) => setUsStates(e.target.value)} aria-label="US states only" /></Field>}
         <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. If you leave this empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
         <Field label="E-book prices" hint="For replies to people who ask. If you leave this empty, you'll fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
         <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>

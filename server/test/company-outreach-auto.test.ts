@@ -518,6 +518,25 @@ test("rules: companies, domains and time zones", () => {
   assert.equal(at("2026-12-02T16:00:00Z", "UK"), false);
 });
 
+test("the owner picks countries, a number a day for each, and US states", () => {
+  assert.throws(() => O.saveOutreach({ countries: { PL: 10 } }), /can't send to PL/);
+  assert.throws(() => O.saveOutreach({ countries: { US: -1 } }), /0 to 5,000/);
+  const s = O.saveOutreach({ countries: { US: 40, UK: 0 }, usStates: ["tx", "ca", "bad!"] });
+  assert.deepEqual(s.countries, { US: 40 }); // 0 is the same as not chosen
+  assert.deepEqual(s.usStates, ["TX", "CA"]);
+  assert.ok(O.countryWanted({ country: "US", region: "TX" }));
+  assert.ok(!O.countryWanted({ country: "US", region: "OH" })); // not one of the states
+  assert.ok(!O.countryWanted({ country: "UK" })); // no number for it
+  assert.equal(O.countryQuota("US"), 40);
+  assert.equal(O.countryQuota("UK"), 0);
+  const id = lead("Quota Eyes", { region: "OH" });
+  assert.ok(!O.usable.is(O.get(id))); // Ohio isn't chosen: not written to
+  O.saveOutreach({ countries: {}, usStates: [] });
+  assert.ok(O.countryWanted({ country: "UK" }));
+  assert.equal(O.countryQuota("US"), undefined);
+  assert.ok(O.usable.is(O.get(id)));
+  O.put({ ...O.get(id), skip: "test over" });
+});
 test("an email that fails the check is written again with the reason, once; waiting drafts can go back in the queue", async () => {
   mock.timers.setTime(Date.parse("2026-12-21T15:00:00Z"));
   on({ autoLimit: 20 });
