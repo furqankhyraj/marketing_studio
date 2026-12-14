@@ -55,6 +55,7 @@ const FilmScene: React.FC<SceneProps> = ({ scene, index, dur }) => {
               textShadow: "0 2px 18px rgba(0,0,0,0.85)",
               letterSpacing: ur ? 0 : card ? 2 : 0.5,
               textWrap: "balance",
+              whiteSpace: "pre-line",
               ...(ur ? urduStyle(text, 1.5) : {}),
             }}
           >
