@@ -71,7 +71,7 @@ async function serveTools(tools: Record<string, Tool>) {
 }
 
 export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stillMine: () => boolean): Promise<T> {
-  const model = getSettings().anthropicModel;
+  const model = job.model ?? getSettings().anthropicModel;
   run.model = model;
   let done: { work: T } | undefined;
   let refused = "";
@@ -116,7 +116,7 @@ export async function runInClaudeCode<T>(run: CompanyRun, job: AgentJob<T>, stil
   const env: NodeJS.ProcessEnv = { CLAUDE_CODE_OAUTH_TOKEN: secrets.claudeOauth(), ENABLE_TOOL_SEARCH: "false" };
   for (const [k, v] of Object.entries(process.env)) if (KEEP_ENV.test(k)) env[k] = v;
   const args = [
-    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, "--effort", "medium", "--max-budget-usd", String(runUsd()),
+    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, ...(/haiku/.test(model) ? [] : ["--effort", "medium"]), "--max-budget-usd", String(runUsd()),
     "--system-prompt", system, "--tools", job.web ? "WebSearch" : "", "--allowedTools", names.join(","), "--permission-mode", "dontAsk",
     "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: { studio: { type: "http", url: server.url } } }),
     "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",

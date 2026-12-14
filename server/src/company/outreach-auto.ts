@@ -12,7 +12,7 @@ import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
 import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
-import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
+import { CHECK_MODEL, EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { FINDER_TRADES, ONLINE_STORE, places, type Place } from "./lead-source.ts";
 import { keepBusiness, kept } from "./businesses.ts";
 import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, flat, zonesOf, type Checked, type Site } from "./lead-site.ts";
@@ -33,7 +33,13 @@ import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes
 const WHO = "Outreach";
 const rewrites = () => lim("outreach.rewrites"); // more tries after the fact check or the auditor refuses it: 1 by default, so Claude's limit isn't spent on one lead (7 Dec 2026)
 export const DROPPED = "Its email still read as machine-written after a rewrite, so Studio moved on to the next lead"; // dropped, not held (owner, 7 Dec 2026)
-const TEXT = 20_000; // characters of their website an email is checked against
+const TEXT = 6_000; // characters of their website an email is written from and checked against: one fact needs one passage, and less text is fewer tokens (owner, 14 Dec 2026)
+/** Their website text cut to TEXT, keeping the careers page passage (an opening there is the strongest signal) even when the home page is long. */
+const cut = (t: string) => {
+  const head = t.slice(0, TEXT);
+  const jobs = /Their careers page:\n[\s\S]{0,4000}?(?=\n\n|$)/.exec(t)?.[0];
+  return jobs && !head.includes(jobs) ? `${head}\n\n${jobs}` : head;
+};
 
 // ---------- who can be next ----------
 writer.prepare = (l) => prepare(l, true) as Promise<Exclude<Awaited<ReturnType<typeof prepare>>, { warm: unknown }>>; // mine: never warmed up, so never { warm } // the owner's "Draft email" gets the same website read, fact check and wording check
@@ -125,7 +131,7 @@ async function check(l: Lead, list: string[], site: string, mine = false): Promi
   const part = (tag: string, text: string) => `<${tag}-${id}>\n${text}\n</${tag}-${id}>`;
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "reviewer", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   return runAgent<Checked[]>(run, {
-    system: CHECKER, schema: SCHEMA, check: (x) => x.sentences, runMs: EMAIL_RUN_MS,
+    system: CHECKER, schema: SCHEMA, check: (x) => x.sentences, runMs: EMAIL_RUN_MS, model: CHECK_MODEL,
     prompt: `${part("website", site)}\n\n${part("offers", l.offer)}\n\n${part("email", list.map((s, i) => `${i + 1}. ${s}`).join("\n"))}\n\nCheck all ${list.length} sentences.`,
   }, () => mine || !offWrite()); // checking is part of writing: it runs while sending is off
 }
@@ -599,7 +605,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
     // nothing true can be written without their website: never an email from the old offer instead (master, 8 Dec 2026)
     return { skip: unread(String(e?.message ?? e)) };
   }
-  const text = site.text.slice(0, TEXT);
+  const text = cut(site.text);
   // warm-up first (owner, 14 Dec 2026): a lead with social profiles waits while the owner comments on their posts. Never for the owner's own request
   const sig = site.signals;
   if (!mine && !l.warmUntil && lim("outreach.warmUpDays") > 0 && (sig?.instagram || sig?.facebook || sig?.tiktok)) return { warm: { instagram: sig.instagram, facebook: sig.facebook, tiktok: sig.tiktok } };
@@ -760,7 +766,7 @@ async function followUp(l: Lead, now: number) {
   change(l.id, { autoAt: nowIso(), warning: undefined });
   const site = await readSite(l.website);
   const w = await composeFollowUp(l);
-  const why = site.noSales ? "Their website says no sales emails" : (await factCheck(l, w.claims, site.text.slice(0, TEXT))) ?? (await human(w, "a business coach"));
+  const why = site.noSales ? "Their website says no sales emails" : (await factCheck(l, w.claims, cut(site.text))) ?? (await human(w, "a business coach"));
   failed = 0;
   if (gaveUp.delete(l.id)) return;
   const fresh = get(l.id);
@@ -796,7 +802,7 @@ async function touchUp(l: Lead, now: number) {
   } catch (e: any) {
     why = `Their website couldn't be checked: ${String(e?.message ?? e).slice(0, 200)}`;
   }
-  const page = site ? `${site.text.slice(0, TEXT)}\n\n${NOTES_HEAD}\n${notes(site.signals ?? noSignals(), site.chat)}` : "";
+  const page = site ? `${cut(site.text)}\n\n${NOTES_HEAD}\n${notes(site.signals ?? noSignals(), site.chat)}` : "";
   const lx = { ...l, offer: l.pitch!.offer };
   let w: { subject: string; body: string } | undefined;
   for (let n = 0, last: Parameters<typeof writeTouch>[5]; ; n++) {

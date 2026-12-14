@@ -42,7 +42,10 @@ export interface AgentJob<T> {
   check: (work: any) => T | Promise<T>; // throws with a readable reason when the work isn't good enough
   preview?: (work: T) => { label: string; jpeg: Buffer }[]; // images the agent may look at before handing in
   runMs?: number; // the most one run may take before it is stopped (default 30 minutes)
+  model?: string; // a cheaper model for a yes/no check (CHECK_MODEL); the owner's model otherwise
 }
+/** Yes/no checks (the fact check, the machine-feel audit) run on the small model: about a quarter of the price, and writing stays on the owner's model (owner, 14 Dec 2026). */
+export const CHECK_MODEL = "claude-haiku-5-5";
 
 /** The most the next call could cost: everything sent, the web results it may read, and a full-length answer. */
 function worstCase(model: string, messages: Anthropic.MessageParam[], system: string, web: AgentJob<unknown>["web"], images: number): number {
@@ -65,7 +68,7 @@ function getClient(): Anthropic {
 export async function runAgent<T>(run: CompanyRun, job: AgentJob<T>, stillMine: () => boolean): Promise<T> {
   if (llmMode() === "subscription") return runInClaudeCode(run, job, stillMine);
   const api = getClient();
-  const model = getSettings().anthropicModel;
+  const model = job.model ?? getSettings().anthropicModel;
   run.model = model;
   const tools: Anthropic.ToolUnion[] = [
     { name: "save_work", description: "Hand in your finished work. Call this once, when everything is ready.", strict: true, input_schema: job.schema as Anthropic.Tool.InputSchema },
