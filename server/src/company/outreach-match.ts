@@ -94,7 +94,7 @@ export const NOTES_HEAD = "What Studio saw in the website's code:";
 
 // ---------- what we deliver ----------
 /** Offered as a partner, never as a customer: firms that sell what we sell (owner, 8 Dec 2026). */
-export const PARTNER: Service[] = ["white_label", "ai_partner"];
+export const PARTNER: Service[] = ["white_label", "ai_partner", "dev_partner"];
 
 const INDUSTRY: [RegExp, Industry][] = [
   [/coach|consult|mentor|therap(?:y|ist)|counsel/i, "coach"], [/salon|hair|beaut|nail|spa\b|barber|lash|brow|aesthetic/i, "salon"], [/dent|orthodont/i, "dental"],
@@ -137,8 +137,8 @@ export function match(l: Pick<Lead, "trade">, s: Signals, chat: string | undefin
   // an opening on their careers page beats every other signal: help with that work while they hire (owner, 8 Dec 2026)
   if (s.hiring?.service && offerOn(s.hiring.service)) return { ...pick(industry, [[s.hiring.service, 10, `Their careers page lists a ${s.hiring.role} opening, so the offer is to cover that work until they've hired`]], used, "customer"), angle: "any-hiring", role: s.hiring.role };
   // firms that sell what we sell get a partner offer, not a customer pitch (owner, 8 Dec 2026)
-  if (industry === "agency") return pickOn(industry, [["white_label", 10, "A marketing or social media agency, so the offer is to do content work for their clients, not to sell to them directly"]], used, "partner");
-  if (industry === "webagency") return pickOn(industry, [["ai_partner", 10, "A web or IT agency, so the offer is to build and look after AI tools for their clients, alongside them"]], used, "partner");
+  if (industry === "agency") return pickOn(industry, [["white_label", 10, "A marketing or social media agency, so the offer is to do content work for their clients, not to sell to them directly"], ["dev_partner", 9, "A marketing or social media agency, so the offer is to build websites and apps for their clients under their name, not to sell to them directly"]], used, "partner");
+  if (industry === "webagency") return pickOn(industry, [["ai_partner", 10, "A web or IT agency, so the offer is to build and look after AI tools for their clients, alongside them"], ["dev_partner", 9, "A web or IT agency, so the offer is to take on their overflow build work (apps, portals, SaaS) under their name"]], used, "partner");
   const local = ["salon", "dental", "clinic", "restaurant", "trades", "finance"].includes(industry);
   const old = s.copyright && s.copyright <= new Date().getUTCFullYear() - 2 ? s.copyright : 0;
   // website health first: whatever else they need, an insecure or phone-unfriendly site comes before it

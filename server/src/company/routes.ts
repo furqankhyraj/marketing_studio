@@ -24,6 +24,7 @@ import { deliverabilityTick } from "./deliverability.ts";
 import { ukTick } from "./uk-register.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
+import { findPeople, markPerson, people, peopleSettings, peopleStats, peopleTick, savePeopleSettings, PEOPLE_COUNTRIES } from "./linkedin-people.ts";
 import { draftNote, jobPosts, jobSettings, jobTick, findJobPosts, markJob, saveJobSettings } from "./job-posts.ts";
 import { all as allLeads, changeLead, put as putLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import { clearMarket, filterOf, forLeads, linkLead, market, SIGNALS } from "./businesses.ts";
@@ -321,6 +322,20 @@ export function registerCompanyRoutes(app: Express) {
   app.get("/api/company/outreach/queue", (_req, res) => res.json(queue()));
   app.get("/api/company/outreach/:id", (req, res) => res.json(lead(id(req))));
   // job posts: remote B2B openings in Poland, where a cold business email needs consent first (owner, 14 Dec 2026)
+  // LinkedIn people: agency founders to connect with by hand, with a first message to paste (owner, 14 Dec 2026)
+  app.get("/api/company/linkedin-people", (_req, res) => res.json({ settings: peopleSettings(), people: people(), stats: peopleStats(), countries: PEOPLE_COUNTRIES }));
+  app.put("/api/company/linkedin-people/settings", (req, res) => {
+    owner(req);
+    res.json(savePeopleSettings(req.body ?? {}));
+  });
+  app.post("/api/company/linkedin-people/find", async (req, res) => {
+    owner(req);
+    res.json({ found: await findPeople(true) });
+  });
+  app.post("/api/company/linkedin-people/:id/state", (req, res) => {
+    owner(req);
+    res.json(markPerson(id(req), req.body?.state));
+  });
   app.get("/api/company/jobs", (_req, res) => res.json({ settings: jobSettings(), posts: jobPosts() }));
   app.put("/api/company/jobs/settings", (req, res) => {
     owner(req);
@@ -403,6 +418,7 @@ export function startCompanyWorkers() {
   minute("mx", "Outreach: check mail servers", () => db.outsideUser(() => mxTick()));
   minute("deliverability", "Outreach: watch bounces and spam notices", () => db.outsideUser(() => deliverabilityTick()));
   minute("ebook-orders", "E-books: handle orders", () => db.outsideUser(async () => orderTick()));
+  startJob({ name: "linkedin-people", label: "Outreach: find agency founders on LinkedIn once a day", everyMs: 30 * 60_000, firstMs: 90_000, skipsOnRenderPc: true, logTag: "company" }, () => db.outsideUser(async () => peopleTick()));
   startJob({ name: "job-posts", label: "Outreach: read new job posts in Poland once a day", everyMs: 30 * 60_000, firstMs: 60_000, skipsOnRenderPc: true, logTag: "company" }, () => db.outsideUser(async () => jobTick()));
   minute("health", "Health: report problems to the fixer", () => db.outsideUser(async () => healthTick()));
   // sending never waits for writing; every 5 seconds, so a 25 to 35 second gap is kept, not rounded up to a minute

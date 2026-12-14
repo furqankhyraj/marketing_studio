@@ -28,7 +28,7 @@ import { moreSources, readStory, search } from "./web/news.ts";
 import { pageText, politeGet } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, exchangePageCode, LinkedInError, PAGE_SCOPES, publishImagePost, publishPagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
-import { buildPostPrompt, checkPost, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { buildPostPrompt, CASE_RULES, checkPost, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
@@ -202,7 +202,14 @@ async function ownPages(id: string, topic: LinkedInTopic): Promise<SourceText[]>
 }
 export interface Material { sources: SourceText[]; stories: Map<string, Story>; findings?: Findings; missed?: string } // stories: by source id
 /** Today's material: the chosen stories' articles, the owner's notes, and the promoted product's page. */
+const CASE_TITLE = "Owner's past project: ";
+const caseTitle = (c: string) => CASE_TITLE + crypto.createHash("sha1").update(c).digest("hex").slice(0, 10);
 export async function gatherSources(brandId: string, topic: LinkedInTopic, now = new Date()): Promise<Material> {
+  if (topic.cases?.length) { // "Our work": one past project, no news
+    const used = bothDrafts(brandId, 60).flatMap((d) => d.sources.filter((x) => x.title.startsWith(CASE_TITLE)).map((x) => topic.cases!.find((c) => x.title === caseTitle(c)) ?? ""));
+    const c = topic.cases[nextCase(topic.cases, used)];
+    return { sources: [{ id: "note1", kind: "note", title: caseTitle(c), text: `${c}\n\n${CASE_RULES}` }], stories: new Map() };
+  }
   const stories = new Map<string, Story>();
   const news: SourceText[] = [];
   const product = topic.promote ? (await readPage(topic.promote.url)).slice(0, 4000) : "";
@@ -234,7 +241,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   if (!deps.available()) throw httpErr(409, "Connect Claude in Settings first");
   const b = brandOr404(brandId);
   const s = settingsOf(brandId);
-  step("Searching the web for what people are talking about");
+  step(topic.cases?.length ? "Choosing a past project" : "Searching the web for what people are talking about");
   const m = await gatherSources(brandId, topic, now);
   const { sources } = m;
   if (!sources.some((x) => x.kind !== "product")) throw httpErr(409, `No fresh ${topic.name} material: no readable article from the last days was found, and there are no notes`);

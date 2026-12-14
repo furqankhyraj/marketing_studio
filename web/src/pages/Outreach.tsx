@@ -9,7 +9,7 @@ import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { MarketData } from "./MarketData";
-import { COACHES, COUNTRY_NAMES, type JobPost, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
+import { COACHES, COUNTRY_NAMES, type JobPost, type LinkedInPerson, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -26,7 +26,7 @@ const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written
 const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
 const WHAT: Record<string, string> = { found: "were found as new leads", usable: "were found that day and are still fine to email", written: "had an email written that day", dropped: "were dropped by the Writer that day", booked: "had an email written and booked that day", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
 /** The page's tabs, kept in ?view= so a tab survives a reload and can be linked to. */
-export const VIEWS = ["overview", "pipeline", "leads", "inbox", "insights", "jobs"] as const;
+export const VIEWS = ["overview", "pipeline", "leads", "inbox", "insights", "jobs", "linkedin"] as const;
 type View = (typeof VIEWS)[number];
 const FILTERS = ["q", "state", "country", "trade", "email", "stage", "day", "what", "agent"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
@@ -125,6 +125,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
     { id: "inbox", label: "Inbox", count: inbox },
     { id: "insights", label: "Insights" },
     { id: "jobs", label: "Job posts" },
+    { id: "linkedin", label: "LinkedIn people" },
   ];
   return (
     <div className="space-y-4">
@@ -225,6 +226,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
         </div>
       )}
       {view === "jobs" && <JobPosts />}
+      {view === "linkedin" && <LinkedInPeople />}
       {view === "insights" && (
         <div className="space-y-4">
           {v.pitches.some((p) => p.sent) && (
@@ -923,6 +925,83 @@ function JobPosts() {
             {p.state !== "applied" && <Button variant="primary" loading={busy === `a${p.id}`} onClick={() => void act(`a${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/state`, { state: "applied" }))}>I applied</Button>}
             {p.state === "new" && <Button loading={busy === `s${p.id}`} onClick={() => void act(`s${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/state`, { state: "skipped" }))}>Skip</Button>}
             {p.state !== "new" && <Button onClick={() => void act(`r${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/state`, { state: "new" }))}>Back to apply</Button>}
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+type PeopleData = { settings: { on: boolean; perDay: number; countries: string[]; kinds: string[]; lastRun?: string; error?: string }; people: LinkedInPerson[]; stats: { week: number; invited: number; accepted: number; replied: number }; countries: Record<string, { name: string }> };
+const PERSON_TABS: [LinkedInPerson["state"], string][] = [["new", "To connect"], ["invited", "Invited"], ["accepted", "Accepted"], ["replied", "Replied"], ["skipped", "Skipped"]];
+function LinkedInPeople() {
+  const { data, reload } = useApi(() => request<PeopleData>("GET", "/api/company/linkedin-people"), []);
+  const refresh = () => reload(true);
+  const { toast, fail } = useToast();
+  const [busy, setBusy] = useState("");
+  const [kinds, setKinds] = useState<string>();
+  const [show, setShow] = useState<LinkedInPerson["state"]>("new");
+  if (!data) return <Skeleton className="h-40" />;
+  const s = data.settings;
+  const st = data.stats;
+  const act = async (key: string, fn: () => Promise<unknown>, done?: string) => {
+    setBusy(key);
+    try {
+      await fn();
+      if (done) toast("success", done);
+      await refresh();
+    } catch (e) {
+      fail(e, "Couldn't do that");
+    }
+    setBusy("");
+  };
+  const put = (b: object) => request("PUT", "/api/company/linkedin-people/settings", b);
+  const mark = (p: LinkedInPerson, state: LinkedInPerson["state"]) => void act(`${state}${p.id}`, () => request("POST", `/api/company/linkedin-people/${p.id}/state`, { state }));
+  const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : "–");
+  const list = data.people.filter((p) => p.state === show);
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium">Find agency founders on LinkedIn every day: {s.on ? "on" : "off"}</p>
+            <p className="mt-1 text-sm text-zinc-500">Studio never logs in to LinkedIn, because bots get accounts restricted. Once a day it finds public profiles of agency and software-house founders through a Google search (Apify, about $0.005 a search) and writes a short first message for each. You open the profile and press Connect without a note. When they accept, paste the message. About 20 a day keeps you under LinkedIn's limit of about 100 invites a week.</p>
+            {s.error && <p className="mt-1 text-sm text-red-600">Last try failed: {s.error}</p>}
+            {s.lastRun && <p className="mt-1 text-xs text-zinc-500">Last looked {relTime(s.lastRun)}</p>}
+          </div>
+          <Toggle checked={s.on} onChange={(on) => void act("on", () => put({ on }))} label="Find agency founders" />
+        </div>
+        <p className={cx("text-sm", st.week >= 90 ? "text-red-600" : "text-zinc-600 dark:text-zinc-400")}>Invites this week: {st.week} of about 100 · accepted {st.accepted} ({pct(st.accepted, st.invited)}) · replied {st.replied} ({pct(st.replied, st.accepted)})</p>
+        <div className="flex flex-wrap gap-3 text-sm">
+          {Object.entries(data.countries).map(([c, x]) => (
+            <label key={c} className="flex items-center gap-1.5"><input type="checkbox" className="size-4 accent-violet-600" checked={s.countries.includes(c)} onChange={(e) => void act("c", () => put({ countries: e.target.checked ? [...s.countries, c] : s.countries.filter((y) => y !== c) }))} />{x.name}</label>
+          ))}
+        </div>
+        <Field label="Kinds of firm" hint={`Up to ${s.perDay} new people a day. Separate with commas.`}>
+          <div className="flex gap-2">
+            <Input value={kinds ?? s.kinds.join(", ")} onChange={(e) => setKinds(e.target.value)} aria-label="Kinds of firm" />
+            <Button disabled={kinds === undefined} loading={busy === "kinds"} onClick={() => void act("kinds", () => put({ kinds: kinds!.split(",") }).then(() => setKinds(undefined)), "Saved")}>Save</Button>
+            <Button loading={busy === "find"} onClick={() => void act("find", () => request("POST", "/api/company/linkedin-people/find"), "Looked for new people")}>Find now</Button>
+          </div>
+        </Field>
+      </Card>
+      <div className="flex flex-wrap gap-2 text-sm">{PERSON_TABS.map(([x, label]) => <button key={x} className={cx("rounded-full px-3 py-1", show === x ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "bg-zinc-100 dark:bg-zinc-800")} onClick={() => setShow(x)}>{label} ({data.people.filter((p) => p.state === x).length})</button>)}</div>
+      {!list.length && <EmptyState icon={<Users className="size-6" />} title="Nobody here">New agency founders show up here once a day.</EmptyState>}
+      {list.map((p) => (
+        <Card key={p.id} className="space-y-2 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <a href={p.url} target="_blank" rel="noreferrer" className="font-medium underline">{p.name}</a>
+            <span className="text-xs text-zinc-500">{data.countries[p.country]?.name ?? p.country} · {p.kind}</span>
+          </div>
+          {p.headline && <p className="text-sm text-zinc-600 dark:text-zinc-400">{p.headline}</p>}
+          {p.message && <Textarea readOnly value={p.message} aria-label="Message to paste" className="min-h-20" />}
+          <div className="flex flex-wrap gap-2">
+            {p.message && p.state !== "new" && <Button onClick={() => void navigator.clipboard.writeText(p.message!).then(() => toast("success", "Copied"))}>Copy message</Button>}
+            {p.state === "new" && <Button variant="primary" loading={busy === `invited${p.id}`} onClick={() => mark(p, "invited")}>I sent the invite</Button>}
+            {p.state === "invited" && <Button variant="primary" loading={busy === `accepted${p.id}`} onClick={() => mark(p, "accepted")}>They accepted</Button>}
+            {p.state === "accepted" && <Button variant="primary" loading={busy === `replied${p.id}`} onClick={() => mark(p, "replied")}>They replied</Button>}
+            {p.state === "new" && <Button loading={busy === `skipped${p.id}`} onClick={() => mark(p, "skipped")}>Skip</Button>}
+            {p.state === "skipped" && <Button onClick={() => mark(p, "new")}>Back to connect</Button>}
           </div>
         </Card>
       ))}

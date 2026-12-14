@@ -44,7 +44,13 @@ export const offerOf = (s: Service): OfferText => {
 };
 /** Switched-off offers are never pitched. */
 export const offerOn = (s: Service) => offers().find((x) => x.service === s)?.on ?? true;
-export const angles = (): Angle[] => read<Angle[]>(ANGLES_KEY) ?? DEFAULT_ANGLES;
+/** The owner's saved angles, plus the shipped ones for any offer added since they saved (none of theirs covers it). */
+export const angles = (): Angle[] => {
+  const saved = read<Angle[]>(ANGLES_KEY);
+  if (!saved) return DEFAULT_ANGLES;
+  const covered = new Set(saved.flatMap((a) => a.services));
+  return [...saved, ...DEFAULT_ANGLES.filter((a) => a.services.length && a.services.every((x) => !covered.has(x)) && !saved.some((b) => b.id === a.id))];
+};
 
 const LIMITS = { offer: 80, does: 300, about: 120, result: 200, idea: 200 };
 function check(text: unknown, label: string, max: number): string {

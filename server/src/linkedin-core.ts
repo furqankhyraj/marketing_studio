@@ -89,13 +89,21 @@ export function cleanSettings(cur: LinkedInSettings, b: any, page = false): Link
       const pages = page ? (Array.isArray(t?.pages) ? t.pages : []).filter((f: unknown) => str(f, 600)).slice(0, 12).map((f: unknown) => httpsUrl(f, `${name}: page`)) : [];
       if (page && !pages.length) throw bad(`${name}: add at least one page of the company's own website`);
       const p = t?.promote;
-      return { id, name, brief: str(t?.brief, 600), feeds, ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
+      const cases = (Array.isArray(t?.cases) ? t.cases : []).map((c: unknown) => str(c, 1500)).filter((c: string) => c.length >= 20).slice(0, 40);
+      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
     });
   }
   if (typeof b?.enabled === "boolean") s.enabled = b.enabled;
   if (s.enabled && !s.topics.length) throw bad("Add at least one topic first");
   return s;
 }
+
+/** The past project a case-study post tells: one never used, else the one used longest ago. used: the case texts of earlier posts, newest first. */
+export function nextCase(cases: string[], used: string[]): number {
+  const ago = (c: string) => { const i = used.indexOf(c); return i < 0 ? Infinity : i; };
+  return cases.map((c, i) => [i, ago(c)] as const).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? -1;
+}
+export const CASE_RULES = "This is a story about the owner's own past project, told from the note. Never name or hint at who the client was. Tell it as problem, what was built, what changed, and the client's own words, quoted exactly. Use only figures the note gives; most projects have none, so say what changed without numbers.";
 
 export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 /** Topics take turns by posting day, counted on the calendar, so a missed day never repeats one. */
