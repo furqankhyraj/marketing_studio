@@ -23,6 +23,7 @@ const PKG_ROOT = path.resolve(HERE, "..");
 
 const CONCURRENCY = Math.max(1, Math.min(8, Math.floor(os.cpus().length / 2)));
 const DELAY_RENDER_TIMEOUT = 90_000;
+const VIDEO_RENDER_TIMEOUT = 300_000;
 
 // ---------------------------------------------------------------- metadata
 
@@ -212,9 +213,14 @@ export async function renderReel(
   const inputProps = { spec: prepared };
   const videoPath = path.join(out, "reel.mp4");
   const thumbnailPath = path.join(out, "thumb.jpg");
+  // Video clips (film chapters, slow motion) make the first frame fetches slow on a small server: wait longer and
+  // decode fewer clips at once.
+  const videos = (prepared.scenes ?? []).filter((s: any) => s.media?.kind === "video").length;
+  const timeout = videos ? VIDEO_RENDER_TIMEOUT : DELAY_RENDER_TIMEOUT;
+  const concurrency = videos > 2 ? Math.min(CONCURRENCY, 2) : CONCURRENCY;
 
   await withBrowser(async (browser) => {
-    const composition = await selectComposition({ serveUrl, id: "Reel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: DELAY_RENDER_TIMEOUT });
+    const composition = await selectComposition({ serveUrl, id: "Reel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: timeout });
     let last = -1;
     await renderMedia({
       composition,
@@ -226,9 +232,9 @@ export async function renderReel(
       enforceAudioTrack: true,
       outputLocation: videoPath,
       overwrite: true,
-      concurrency: CONCURRENCY,
+      concurrency,
       puppeteerInstance: browser,
-      timeoutInMilliseconds: DELAY_RENDER_TIMEOUT,
+      timeoutInMilliseconds: timeout,
       onProgress: ({ progress }) => {
         const p = Math.round(progress * 0.95 * 100) / 100;
         if (p !== last) {
@@ -249,7 +255,7 @@ export async function renderReel(
       jpegQuality: 88,
       overwrite: true,
       puppeteerInstance: browser,
-      timeoutInMilliseconds: DELAY_RENDER_TIMEOUT,
+      timeoutInMilliseconds: timeout,
     });
   });
   onProgress?.(1);
