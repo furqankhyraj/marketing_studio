@@ -13,7 +13,7 @@ import { faults, flat, mentions, type Checked } from "./lead-site.ts";
 import { GAP, URL_RE } from "./mail-text.ts";
 import { claimProblem, HOOKS, hookProblem, nextHook, nextStyle, subjectProblem } from "./outreach.ts";
 /** Where the business is, for the writer: town, US state and country, so spelling, words and any local detail fit (owner, 14 Dec 2026). */
-export const where = (l: Pick<Lead, "city" | "region" | "country">) => [l.city && `Town: ${l.city}`, l.region && `State: ${l.region}`, `Country: ${COUNTRY_NAMES[l.country] ?? l.country}${l.country === "US" ? " (American English spelling)" : l.country === "FR" ? " (write the subject and email in French, polite vous form)" : " (British English spelling)"}`].filter(Boolean).join("\n");
+export const where = (l: Pick<Lead, "city" | "region" | "country">) => [l.city && `Town: ${l.city}`, l.region && `State: ${l.region}`, `Country: ${COUNTRY_NAMES[l.country] ?? l.country}${l.country === "US" ? " (American English spelling)" : l.country === "FR" ? " (write the subject and email in French, polite vous form)" : l.country === "CA" ? " (Canadian English spelling)" : " (British English spelling)"}`].filter(Boolean).join("\n");
 
 const SYSTEM = `You fill in the parts of a short first email from a small agency to one business: two lines, the way a person writes to someone whose work they know. Every part is checked against the business's website by someone else.
 

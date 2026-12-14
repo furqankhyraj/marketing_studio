@@ -854,7 +854,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
           </Field>
         )}
         {(auto || autoWrite) && (
-          <Field label="Emails written a day, per country" hint="Leave all empty for the US and UK with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total. In Europe Studio only writes to a general address like info@, and French emails wait for you. Poland gets one email in Polish and English that only asks permission, with no follow-up; only a yes gets the pitch. Germany, the Netherlands, Spain, Italy and other countries that need consent first aren't listed.">
+          <Field label="Emails written a day, per country" hint="Leave all empty for the US and UK with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total. In Europe Studio only writes to a general address like info@, and French emails wait for you. Poland gets one email in Polish and English that only asks permission, with no follow-up; only a yes gets the pitch. Canada leaves out Quebec (French only). Germany, the Netherlands, Spain, Italy and other countries that need consent first aren't listed.">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{SEND_COUNTRIES.map((c) => <label key={c} className="flex items-center justify-between gap-2 text-sm">{COUNTRY_NAMES[c]}<Input type="number" min={0} className="w-20" value={countries[c] ?? ""} onChange={(e) => setCountries({ ...countries, [c]: e.target.value })} aria-label={`Emails a day for ${c}`} /></label>)}</div>
           </Field>
         )}

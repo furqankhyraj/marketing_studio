@@ -540,6 +540,12 @@ test("the owner picks countries, a number a day for each, and US states", () => 
   assert.match(O.blocked({ ...O.get(id), country: "FR", email: "contact@sample.fr" })!, /French/);
   assert.match(O.blocked({ ...O.get(id), country: "DE", email: "info@sample.de" })!, /consent/);
   assert.deepEqual(S.zonesOf({ country: "FI" }), ["Europe/Helsinki"]);
+  // Canada, Australia, New Zealand: their own zones; Quebec, or a province not known, isn't written to
+  assert.deepEqual(S.zonesOf({ country: "AU", region: "WA" }), ["Australia/Perth"]);
+  assert.deepEqual(S.zonesOf({ country: "NZ" }), ["Pacific/Auckland"]);
+  assert.equal(O.blocked({ ...O.get(id), country: "CA", region: "ON", email: "mary@sample.ca" }), undefined);
+  assert.match(O.blocked({ ...O.get(id), country: "CA", region: "QC" })!, /French/);
+  assert.match(O.blocked({ ...O.get(id), country: "CA", region: undefined })!, /province isn't known/);
   assert.equal(S.officeHours(Date.parse("2026-12-02T08:30:00Z"), S.zonesOf({ country: "FR" })), true); // 9:30 in Paris
   // Poland: one fixed email that only asks permission, at a general address, with no follow-up; a yes is answered from every offer
   const ask = O.consentEmail({ name: "Próbna Firma" });

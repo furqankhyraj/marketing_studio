@@ -315,7 +315,7 @@ export interface JobPost { id: string; at: string; url: string; title: string; c
 /** An agency founder's public LinkedIn profile, for the owner to connect with by hand; message: the first message to paste once they accept. */
 export interface LinkedInPerson { id: string; at: string; url: string; name: string; headline: string; about: string; country: string; kind: string; state: "new" | "invited" | "accepted" | "replied" | "skipped"; message?: string; invitedAt?: string; acceptedAt?: string; repliedAt?: string }
 /** Countries Studio finds, writes and sends to on its own. */
-export const SEND_COUNTRIES = ["US", "UK", "PL", "IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
+export const SEND_COUNTRIES = ["US", "UK", "CA", "AU", "NZ", "PL", "IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
 /** European countries where a first business email needs no prior consent (Fieldfisher's EU e-marketing table, Jan 2024). Poland, Germany, Austria, the Netherlands,
  *  Spain, Italy, Denmark, Belgium, Czechia and Switzerland need consent first, so they aren't here (owner, 14 Dec 2026). Studio writes to these only at a general
  *  company address such as info@: Ireland and Sweden allow it to companies, Finland, Norway and Portugal only to addresses that aren't a person's. */
@@ -324,7 +324,11 @@ export const EU_SEND = ["IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "S
  *  no follow-up, and pitches only to those who say yes. A Warsaw court held a one-time request like this isn't marketing (II SA/Wa 1971/24,
  *  17 Jun 2025) (owner, 14 Dec 2026). */
 export const CONSENT_FIRST = ["PL"] as const;
-export const COUNTRY_NAMES: Record<string, string> = { US: "United States", UK: "United Kingdom", PL: "Poland", IE: "Ireland", FR: "France", SE: "Sweden", FI: "Finland", NO: "Norway", PT: "Portugal", EE: "Estonia", LV: "Latvia", HR: "Croatia", SI: "Slovenia", SK: "Slovakia", HU: "Hungary", LU: "Luxembourg" };
+/** Canada (CASL), Australia (Spam Act, Schedule 2) and New Zealand (Unsolicited Electronic Messages Act): a business address the business
+ *  published itself may get a business email about its work, unless a "no marketing" note is next to it. Studio takes addresses from their
+ *  own website and leaves sites that say no sales emails. Quebec is left out: commercial email there must be in French (owner, 14 Dec 2026). */
+export const PUBLISHED_OK = ["CA", "AU", "NZ"] as const;
+export const COUNTRY_NAMES: Record<string, string> = { US: "United States", UK: "United Kingdom", CA: "Canada (not Quebec)", AU: "Australia", NZ: "New Zealand", PL: "Poland", IE: "Ireland", FR: "France", SE: "Sweden", FI: "Finland", NO: "Norway", PT: "Portugal", EE: "Estonia", LV: "Latvia", HR: "Croatia", SI: "Slovenia", SK: "Slovakia", HU: "Hungary", LU: "Luxembourg" };
 export interface OutreachSettings {
   address: string;
   dailyLimit: number;

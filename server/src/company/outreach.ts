@@ -168,6 +168,7 @@ export function stopped(l: Lead): string | undefined {
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.sale) return "Already bought from you";
   if (l.country === "UK" && l.ukCheck?.ok === undefined) return "Not confirmed yet as an active company on the UK register"; // checked automatically (uk-register.ts)
+  if (l.country === "CA" && (l.region === "QC" || !l.region)) return l.region ? "In Quebec a business email must be in French, which Studio doesn't write there" : "The Canadian province isn't known, so it may be Quebec, where a business email must be in French";
   if ([...EU_SEND, ...CONSENT_FIRST].includes(l.country as never) && !generalAddress(l.email)) return "In Europe Studio only writes to a general company address such as info@, not to a person's own address";
 }
 /** Poland: the first email only asked permission (CONSENT_FIRST). What the answer is drafted from. */
