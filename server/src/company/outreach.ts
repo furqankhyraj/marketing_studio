@@ -5,7 +5,7 @@
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { COACHES } from "../../../shared/company.ts";
-import type { AgentHealth, BoardColumn, CompanyRun, Correction, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import type { AgentHealth, BoardColumn, CompanyRun, Correction, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual, OwnType } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
 import { offerOf } from "./catalog.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
@@ -84,6 +84,21 @@ export const outreachSettings = (): OutreachSettings => {
   if (parsed?.raw !== raw) parsed = { raw, s: JSON.parse(raw) };
   return { address: "", dailyLimit: 20, auto: false, autoLimit: 10, autoTrades: [], sample: "", prices: "", ...parsed.s, autoWrite: parsed.s.autoWrite ?? true };
 };
+const MAX_TYPES = 20;
+function ownTypes(list: unknown): OwnType[] {
+  if (!Array.isArray(list) || list.length > MAX_TYPES) throw httpErr(400, `You can add up to ${MAX_TYPES} types of business`);
+  const taken = new Set([COACHES, ...FINDER_TRADES].map((t) => t.toLowerCase()));
+  return list.map((x: any) => {
+    const name = String(x?.name ?? "").replace(/\s+/g, " ").trim();
+    if (!/^[\p{L}\p{N}][\p{L}\p{N} &'-]{1,39}$/u.test(name)) throw httpErr(400, "Give the type of business a short name, 2 to 40 letters");
+    if (taken.has(name.toLowerCase())) throw httpErr(400, `“${name}” is already on the list`);
+    taken.add(name.toLowerCase());
+    const given = (Array.isArray(x.categories) ? x.categories : []).map((c: unknown) => String(c).trim().toLowerCase().replace(/[\s-]+/g, "_")).filter(Boolean);
+    const categories = [...new Set<string>(given.length ? given : [name.toLowerCase().replace(/[\s-]+/g, "_")])];
+    if (categories.length > 10 || categories.some((c) => !/^[a-z0-9_]{2,60}$/.test(c))) throw httpErr(400, `The map words for “${name}” can only have English letters, numbers and _ (up to 10, with commas between)`);
+    return { name, categories };
+  });
+}
 export function saveOutreach(b: any): OutreachSettings {
   const s = outreachSettings();
   if (typeof b.address === "string") s.address = b.address.trim().slice(0, 300);
@@ -100,7 +115,14 @@ export function saveOutreach(b: any): OutreachSettings {
   if (typeof b.sample === "string") s.sample = b.sample.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.prices === "string") s.prices = b.prices.replace(/\s+/g, " ").trim().slice(0, 300);
   if (typeof b.payment === "string") s.payment = b.payment.trim().slice(0, 600);
-  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || FINDER_TRADES.includes(t) || all().some((l) => l.trade === t));
+  const removed: string[] = [];
+  if (b.ownTypes !== undefined) {
+    const next = ownTypes(b.ownTypes);
+    removed.push(...(s.ownTypes ?? []).map((o) => o.name).filter((n) => !next.some((o) => o.name === n)));
+    s.ownTypes = next;
+  }
+  if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || FINDER_TRADES.includes(t) || s.ownTypes?.some((o) => o.name === t) || all().some((l) => l.trade === t));
+  s.autoTrades = s.autoTrades.filter((t) => !removed.includes(t)); // a removed type's leads wait for the owner again
   const was = s.auto;
   if (typeof b.auto === "boolean") s.auto = b.auto;
   const wrote = s.autoWrite;

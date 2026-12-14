@@ -792,6 +792,24 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const [autoWrite, setAutoWrite] = useState(wroteWas);
   const [autoLimit, setAutoLimit] = useState(String(s.autoLimit));
   const [autoTrades, setAutoTrades] = useState(s.autoTrades);
+  const [ownTypes, setOwnTypes] = useState(s.ownTypes ?? []);
+  const [typeName, setTypeName] = useState("");
+  const [typeWords, setTypeWords] = useState("");
+  const [gone, setGone] = useState<string[]>([]);
+  const addType = () => {
+    const name = typeName.replace(/\s+/g, " ").trim();
+    if (!name) return;
+    setOwnTypes([...ownTypes, { name, categories: typeWords.split(",").map((w) => w.trim()).filter(Boolean) }]);
+    setGone(gone.filter((g) => g !== name));
+    setTypeName("");
+    setTypeWords("");
+  };
+  const removeType = (name: string) => {
+    setOwnTypes(ownTypes.filter((o) => o.name !== name));
+    setAutoTrades(autoTrades.filter((t) => t !== name));
+    setGone([...gone, name]);
+  };
+  const choices = [...new Set([COACHES, ...trades, ...ownTypes.map((o) => o.name)])].filter((t) => !gone.includes(t) || trades.includes(t));
   const [sample, setSample] = useState(s.sample);
   const [prices, setPrices] = useState(s.prices);
   const [payment, setPayment] = useState(s.payment ?? "");
@@ -799,7 +817,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, sample, prices, payment, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, ownTypes, sample, prices, payment, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -830,9 +848,28 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
         {(auto || autoWrite) && <Field label="Automatic emails a day" hint={`Up to ${limit || 0}. They go out Monday to Friday, 9:00 to 16:00 where the lead is`}><Input type="number" min={1} max={Number(limit) || 1} value={autoLimit} onChange={(e) => setAutoLimit(e.target.value)} aria-label="Automatic emails a day" /></Field>}
         {(auto || autoWrite) && (
           <Field label="Write and send automatically to" hint="Every email to the others waits for your approval">
-            <div className="space-y-2">{[...new Set([COACHES, ...trades])].map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
+            <div className="space-y-2">{choices.map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
           </Field>
         )}
+        <div>
+          <p className="text-sm font-medium">Add your own type of business</p>
+          <p className="mt-1 text-sm text-zinc-500">Studio looks for them in the UK and US, the countries your leads are already in. Every email to them waits for your approval until you tick the type above.</p>
+          {ownTypes.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {ownTypes.map((o) => (
+                <li key={o.name} className="flex items-center justify-between gap-3 rounded-xl bg-zinc-50 px-3 py-2 text-sm dark:bg-zinc-800/50">
+                  <span className="min-w-0 break-words">{o.name}{o.categories.length > 0 && <span className="block text-zinc-500">{o.categories.join(", ")}</span>}</span>
+                  <Button size="sm" variant="ghost" aria-label={`Remove ${o.name}`} onClick={() => removeType(o.name)}>Remove</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-3 space-y-3">
+            <Field label="Name"><Input value={typeName} maxLength={40} placeholder="Florist" onChange={(e) => setTypeName(e.target.value)} aria-label="Name of the type of business" /></Field>
+            <Field label="Map words (optional)" hint="The open map's own words for it, with commas between, such as gift_shop. Left empty, Studio uses the name. A word the map doesn't use finds nothing."><Input value={typeWords} maxLength={300} onChange={(e) => setTypeWords(e.target.value)} aria-label="Map words" /></Field>
+            <Button disabled={!typeName.trim()} onClick={addType}>Add type</Button>
+          </div>
+        </div>
         <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. If you leave this empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
         <Field label="E-book prices" hint="For replies to people who ask. If you leave this empty, you'll fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
         <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>

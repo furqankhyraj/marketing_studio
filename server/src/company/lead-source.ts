@@ -3,6 +3,7 @@
 // The files are huge, so only small random parts of them are read.
 import { zstdDecompressSync } from "node:zlib";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
+import type { OwnType } from "../../../shared/company.ts";
 
 export interface Place { name: string; website: string; city: string; region?: string; country: "UK" | "US"; trade: string; id?: string; category?: string; address?: string; phone?: string }
 const CATALOG = "https://stac.overturemaps.org";
@@ -22,7 +23,12 @@ const KINDS: [RegExp, RegExp][] = [
 export const FINDER_TRADES = ["Marketing agency", "Web design agency", "Accountant", "HR services", "Online store"];
 /** An online store lead is kept only when its website runs Shopify or WooCommerce: a shop with no online store isn't one. */
 export const ONLINE_STORE = /^online store$/i;
-export const tradeOf = (kind: string, trades: string[]) => trades.find((t) => t.toLowerCase().replace(/\s+/g, "_") === kind || KINDS.some(([theirs, ours]) => theirs.test(kind) && ours.test(t.toLowerCase())));
+/** A type the owner added takes only the categories they gave it, so its name can't pull in another trade ("Dental lab" isn't a dentist). */
+export function tradeOf(kind: string, trades: string[], own: OwnType[] = []): string | undefined {
+  const mine = own.find((o) => o.categories.includes(kind) && trades.includes(o.name));
+  if (mine) return mine.name;
+  return trades.find((t) => !own.some((o) => o.name === t) && (t.toLowerCase().replace(/\s+/g, "_") === kind || KINDS.some(([theirs, ours]) => theirs.test(kind) && ours.test(t.toLowerCase()))));
+}
 
 async function get(url: string, range?: string): Promise<ArrayBuffer> {
   if (!HOSTS.test(url)) throw new Error("The open places data moved to an address Studio doesn't know");
@@ -34,16 +40,16 @@ const json = async (url: string): Promise<any> => JSON.parse(Buffer.from(await g
 const any = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
 /** Which row becomes a business to look at, or undefined. */
-export function toPlace(r: any, country: "UK" | "US", trades: string[]): Place | undefined {
+export function toPlace(r: any, country: "UK" | "US", trades: string[], own: OwnType[] = []): Place | undefined {
   const a = r.addresses?.[0];
-  const trade = tradeOf(r.taxonomy?.primary ?? "", trades);
+  const trade = tradeOf(r.taxonomy?.primary ?? "", trades, own);
   const website = r.websites?.[0];
   if (!trade || !website || !r.names?.primary || a?.country !== CODE[country] || /closed/.test(r.operating_status ?? "") || r.confidence < 0.6) return;
   if (r.brand?.names?.primary || r.brand?.wikidata || (r.sources ?? []).some((s: any) => /foursquare/i.test(s.dataset) || !/^(?:CDLA-Permissive-2\.0|CC0-1\.0)$/i.test(s.license ?? ""))) return;
   return { name: String(r.names.primary).slice(0, 300), website: String(website).slice(0, 500), city: String(a.locality ?? "").slice(0, 100), region: country === "US" ? /^US-([A-Z]{2})$/.exec(a.region ?? "")?.[1] : undefined, country, trade, id: r.id ? String(r.id).slice(0, 100) : undefined, category: r.taxonomy?.primary ? String(r.taxonomy.primary).slice(0, 100) : undefined, address: a.freeform ? String(a.freeform).slice(0, 300) : undefined, phone: r.phones?.[0] ? String(r.phones[0]).slice(0, 40) : undefined };
 }
 /** Businesses in these trades from a random part of the country. */
-async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
+async function read(country: "UK" | "US", trades: string[], own: OwnType[] = []): Promise<Place[]> {
   const root = await json(`${CATALOG}/catalog.json`);
   const base = `${CATALOG}/${root.latest}/places/place/`;
   const links = (await json(`${base}collection.json`)).links.filter((l: any) => l.rel === "item");
@@ -69,7 +75,7 @@ async function read(country: "UK" | "US", trades: string[]): Promise<Place[]> {
     const g = any(groups);
     if (!g) continue;
     const rows = await parquetReadObjects({ file, metadata, rowStart: g.start, rowEnd: g.end, columns: ["id", "names", "phones", "taxonomy", "websites", "addresses", "operating_status", "sources", "brand", "confidence"], compressors: { ZSTD: (x) => new Uint8Array(zstdDecompressSync(x)) } });
-    return rows.map((r) => toPlace(r, country, trades)).filter((p) => !!p);
+    return rows.map((r) => toPlace(r, country, trades, own)).filter((p) => !!p);
   }
   return [];
 }

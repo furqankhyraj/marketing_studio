@@ -872,13 +872,15 @@ export async function research() {
     });
     // then new businesses like them, until the day's number of new leads is reached
     const list = all();
-    const trades = outreachSettings().autoTrades.filter((t) => t !== COACHES); // those are found another way
+    const { autoTrades, ownTypes = [] } = outreachSettings();
+    // the owner's own types are looked for ticked or not: unticked, their emails wait for approval. Coaches are found another way
+    const trades = [...new Set([...autoTrades, ...ownTypes.map((o) => o.name)])].filter((t) => t !== COACHES);
     const countries = (["UK", "US"] as const).filter((c) => list.some((l) => l.country === c));
     const seen = new Set([...contacted(), ...list.flatMap(businessKeys)]);
     for (let round = 0; round < 12 && trades.length && countries.length && !out() && !met(); round++) {
       const fresh: Lead[] = [];
       const place = new Map<string, Place>();
-      for (const p of await places.read(countries[round % countries.length], trades)) {
+      for (const p of await places.read(countries[round % countries.length], trades, ownTypes)) {
         const domain = ownDomain(p.website);
         const offer = usualOffer(list, p.trade) || "Chosen when the email is written, from what their website shows"; // match() picks the one service at writing time
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };

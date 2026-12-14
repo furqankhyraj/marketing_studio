@@ -304,6 +304,8 @@ export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "res
 export interface PitchStat { by: "offer" | "angle" | "segment" | "email"; key: string; label: string; sent: number; replied: number }
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
+/** A type of business the owner added. `categories` are the open map data's words for it (Overture Maps), e.g. "gift_shop". */
+export interface OwnType { name: string; categories: string[] }
 export interface OutreachSettings {
   address: string;
   dailyLimit: number;
@@ -312,6 +314,7 @@ export interface OutreachSettings {
   autoLimit: number;            // of those, a day
   leadTarget?: number;          // new leads to find a day, UK and US together (default 1,000). Not a sending number
   autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
+  ownTypes?: OwnType[];         // types of business the owner added: Studio looks for them too
   sample: string;               // one sentence about a sample e-book. Empty: Studio's own sample, once there is one
   prices: string;               // what e-books cost, for drafted replies
   payment?: string;             // how clients pay: the owner's own bank transfer details. Empty: replies leave a gap for them
