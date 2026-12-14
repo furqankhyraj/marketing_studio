@@ -304,13 +304,15 @@ export interface Signals {
   popup?: string;               // a signup or abandoned-cart popup tool, like Privy
   hiring?: { role: string; kind: "marketing" | "web" | "ads" | "support" | "finance"; url: string; seen: string; service?: Service }; // an opening on their own careers page: the strongest signal (owner, 8 Dec 2026)
 }
-export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "ebook";
+export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "dev_partner" | "ebook";
 export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
 export interface PitchStat { by: "offer" | "angle" | "segment" | "email" | "style"; key: string; label: string; sent: number; replied: number }
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 /** A remote B2B opening on a Polish job board: the owner applies on the board with the drafted note (owner, 14 Dec 2026). */
 export interface JobPost { id: string; at: string; url: string; title: string; company: string; board: string; pay?: string; skills: string[]; postedAt?: string; state: "new" | "applied" | "skipped"; appliedAt?: string; note?: string }
+/** An agency founder's public LinkedIn profile, for the owner to connect with by hand; message: the first message to paste once they accept. */
+export interface LinkedInPerson { id: string; at: string; url: string; name: string; headline: string; about: string; country: string; kind: string; state: "new" | "invited" | "accepted" | "replied" | "skipped"; message?: string; invitedAt?: string; acceptedAt?: string; repliedAt?: string }
 /** Countries Studio finds, writes and sends to on its own. */
 export const SEND_COUNTRIES = ["US", "UK", "IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
 /** European countries where a first business email needs no prior consent (Fieldfisher's EU e-marketing table, Jan 2024). Poland, Germany, Austria, the Netherlands,

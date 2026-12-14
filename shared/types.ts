@@ -1711,6 +1711,7 @@ export interface LinkedInTopic {
   feeds: string[];              // public https RSS/Atom feeds the facts come from
   promote?: { name: string; url: string; about?: string }; // product to name in the post; described only from its own page
   pages?: string[];             // company page: the company's own pages its posts are about
+  cases?: string[];             // "Our work": the owner's past projects; each post tells one, least recently used first, with no news (owner, 14 Dec 2026)
 }
 export interface LinkedInSettings {
   enabled: boolean;             // write drafts on the chosen days (nothing is ever posted without approval)

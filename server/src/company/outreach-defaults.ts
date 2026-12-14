@@ -20,6 +20,8 @@ export const DEFAULT_SERVICES: Record<Service, OfferText> = {
   white_label: { offer: "Social media content for your clients", does: "makes social media posts and reels for the agency's clients, under the agency's name, so it can take on more work without hiring", about: "social media content for your clients" },
   ebook: { offer: "A short e-book for your clients", does: "writes and designs a short e-book in the business's name, so the people they help can download it from their website", about: "a short e-book for your clients" },
   ai_partner: { offer: "AI tools for your clients", does: "builds and looks after AI automations for the agency's clients, under the agency's name or alongside it", about: "AI tools for your clients" },
+  // white-label builds: agencies hand over overflow web, app and SaaS work under their own name (owner, 14 Dec 2026)
+  dev_partner: { offer: "Web and app builds for your clients", does: "builds websites, web apps and mobile apps for the agency's clients under the agency's name, so it can say yes to build work without hiring developers", about: "web and app builds for your clients" },
 };
 
 /** The ideas behind the email's middle sentence: a problem businesses of this kind have, said in the writer's own words, never as a fact about them. */
@@ -62,6 +64,9 @@ export const DEFAULT_ANGLES: Angle[] = [
   { id: "finance-search", industry: "finance", services: ["local_seo"], idea: "Plenty of small business owners search for an accountant nearby" },
   { id: "finance-guide", industry: "finance", services: ["lead_magnet"], idea: "Business owners may want something useful to read before they pick an adviser" },
   { id: "any-whitelabel", industry: "any", services: ["white_label"], idea: "Extra content work is hard to take on without hiring" },
+  { id: "agency-devpartner", industry: "agency", services: ["dev_partner"], idea: "Clients who like an agency's marketing often ask it for a website or an app too" },
+  { id: "webagency-devpartner", industry: "webagency", services: ["dev_partner"], idea: "A busy month can bring more build work, like apps or client portals, than the team has hands for" },
+  { id: "any-devpartner", industry: "any", services: ["dev_partner"], idea: "Taking on build work for clients usually means hiring developers for it" },
   { id: "any-aipartner", industry: "any", services: ["ai_partner"], idea: "Taking on AI work for clients usually means hiring for it" },
   { id: "any-social", industry: "any", services: ["social", "reels"], idea: "Keeping social media going every week is hard to fit around running the business" },
   { id: "any-ads", industry: "any", services: ["meta_ads", "analytics"], idea: "Ads are hard to judge when it isn't clear which ones brought customers" },
