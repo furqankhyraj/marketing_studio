@@ -519,7 +519,7 @@ test("rules: companies, domains and time zones", () => {
 });
 
 test("the owner picks countries, a number a day for each, and US states", () => {
-  assert.throws(() => O.saveOutreach({ countries: { PL: 10 } }), /can't send to PL/);
+  assert.throws(() => O.saveOutreach({ countries: { XX: 10 } }), /can't send to XX/);
   assert.throws(() => O.saveOutreach({ countries: { US: -1 } }), /0 to 5,000/);
   const s = O.saveOutreach({ countries: { US: 40, UK: 0 }, usStates: ["tx", "ca", "bad!"] });
   assert.deepEqual(s.countries, { US: 40 }); // 0 is the same as not chosen
@@ -538,9 +538,17 @@ test("the owner picks countries, a number a day for each, and US states", () => 
   assert.match(O.blocked({ ...O.get(id), country: "IE", email: "mary@sample.ie" })!, /general company address/);
   assert.equal(O.blocked({ ...O.get(id), country: "IE", email: "info@sample.ie" }), undefined);
   assert.match(O.blocked({ ...O.get(id), country: "FR", email: "contact@sample.fr" })!, /French/);
-  assert.match(O.blocked({ ...O.get(id), country: "PL", email: "biuro@sample.pl" })!, /consent/);
+  assert.match(O.blocked({ ...O.get(id), country: "DE", email: "info@sample.de" })!, /consent/);
   assert.deepEqual(S.zonesOf({ country: "FI" }), ["Europe/Helsinki"]);
   assert.equal(S.officeHours(Date.parse("2026-12-02T08:30:00Z"), S.zonesOf({ country: "FR" })), true); // 9:30 in Paris
+  // Poland: one fixed email that only asks permission, at a general address, with no follow-up; a yes is answered from every offer
+  const ask = O.consentEmail({ name: "Próbna Firma" });
+  assert.match(ask.body, /Próbna Firma/);
+  assert.match(ask.body, /reply "yes"/);
+  assert.match(O.blocked({ ...O.get(id), country: "PL", email: "jan@sample.pl" })!, /general company address/);
+  assert.equal(O.blocked({ ...O.get(id), country: "PL", email: "biuro@sample.pl" }), undefined);
+  assert.match(O.consentPitch(), /only asked if we may send information/);
+  assert.equal(A.touchDue({ ...O.get(id), state: "sent", consentAsk: true, pitch: { service: "social" } as any, sentText: "x", sentAt: "2026-11-01T10:00:00Z" }, Date.now()), false);
   O.saveOutreach({ countries: {}, usStates: [] });
   assert.ok(O.countryWanted({ country: "UK" }));
   assert.equal(O.countryQuota("US"), undefined);

@@ -20,7 +20,8 @@ import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
-import { all, blocked, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
+import { CONSENT_FIRST } from "../../../shared/company.ts";
+import { all, blocked, consentEmail, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
@@ -754,6 +755,7 @@ async function write(l: Lead, day: string) {
   if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
   at("checking their mail server");
   if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
+  if ((CONSENT_FIRST as readonly string[]).includes(l.country)) return consentAsk(l);
   const r = await prepare(l);
   if ("skip" in r) return void change(l.id, { skip: r.skip });
   if ("warm" in r) return void change(l.id, { warmUntil: new Date(Date.now() + lim("outreach.warmUpDays") * 86400_000).toISOString(), warm: r.warm });
@@ -768,6 +770,20 @@ async function write(l: Lead, day: string) {
   const why = r.why ?? mine ?? ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return void put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
   put({ ...next, readyAt: nowIso() });
+}
+/** Poland: the fixed permission email, no Claude run. Their website is still read: a site that says no sales emails, or isn't theirs, is left alone. */
+async function consentAsk(l: Lead) {
+  let site: Site;
+  try {
+    site = await readSite(l.website);
+  } catch (e: any) {
+    return void change(l.id, { skip: unread(String(e?.message ?? e)) });
+  }
+  if (site.noSales) return void change(l.id, { skip: "Their website says no sales emails" });
+  if (!mentions(site.text, l.name)) return void change(l.id, { skip: "The website doesn't mention this business's name" });
+  const fresh = get(l.id);
+  if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || blocked(fresh) || offWrite()) return;
+  put({ ...fresh, ...consentEmail(fresh), consentAsk: true, signals: site.signals ?? fresh.signals, warning: undefined, readyAt: nowIso() });
 }
 /** The one follow-up to an e-book idea. Their answer, if any, is in the mailbox by now: off() checks that it was read. */
 async function followUp(l: Lead, now: number) {
@@ -785,7 +801,7 @@ async function followUp(l: Lead, now: number) {
  *  opt-out ends the thread (the lead leaves "sent"), and so does an address that may not be emailed. */
 const touchDays = (touch: 2 | 3) => lim(touch === 2 ? "outreach.followUp1Days" : "outreach.followUp2Days"); // 3 and 7 by default
 export function touchDue(l: Lead, now: number): boolean {
-  if (!rules.followUps || l.state !== "sent" || !l.pitch || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
+  if (!rules.followUps || l.state !== "sent" || !l.pitch || l.consentAsk || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
   const touch = ((l.touch ?? 1) + 1) as 2 | 3;
   if (touch > 3) return false;
   const first = Date.parse(l.earlier?.[0]?.sentAt ?? l.sentAt);

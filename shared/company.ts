@@ -209,6 +209,7 @@ export interface Lead {
   state: LeadState;
   at: string;
   score: number;
+  consentAsk?: boolean;         // Poland (CONSENT_FIRST): the first email only asked permission; no follow-ups
   country: string;              // "UK", "US" or a code in EU_SEND: the ones with rules
   trade: string;
   name: string;
@@ -312,12 +313,16 @@ export interface LeadDetail extends Lead { blocked?: string; text?: string; cont
 /** A remote B2B opening on a Polish job board: the owner applies on the board with the drafted note (owner, 14 Dec 2026). */
 export interface JobPost { id: string; at: string; url: string; title: string; company: string; board: string; pay?: string; skills: string[]; postedAt?: string; state: "new" | "applied" | "skipped"; appliedAt?: string; note?: string }
 /** Countries Studio finds, writes and sends to on its own. */
-export const SEND_COUNTRIES = ["US", "UK", "IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
+export const SEND_COUNTRIES = ["US", "UK", "PL", "IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
 /** European countries where a first business email needs no prior consent (Fieldfisher's EU e-marketing table, Jan 2024). Poland, Germany, Austria, the Netherlands,
  *  Spain, Italy, Denmark, Belgium, Czechia and Switzerland need consent first, so they aren't here (owner, 14 Dec 2026). Studio writes to these only at a general
  *  company address such as info@: Ireland and Sweden allow it to companies, Finland, Norway and Portugal only to addresses that aren't a person's. */
 export const EU_SEND = ["IE", "FR", "SE", "FI", "NO", "PT", "EE", "LV", "HR", "SI", "SK", "HU", "LU"] as const;
-export const COUNTRY_NAMES: Record<string, string> = { US: "United States", UK: "United Kingdom", IE: "Ireland", FR: "France", SE: "Sweden", FI: "Finland", NO: "Norway", PT: "Portugal", EE: "Estonia", LV: "Latvia", HR: "Croatia", SI: "Slovenia", SK: "Slovakia", HU: "Hungary", LU: "Luxembourg" };
+/** Countries that need consent before a business email: Studio sends one fixed email there that only asks permission, with no offer and
+ *  no follow-up, and pitches only to those who say yes. A Warsaw court held a one-time request like this isn't marketing (II SA/Wa 1971/24,
+ *  17 Jun 2025) (owner, 14 Dec 2026). */
+export const CONSENT_FIRST = ["PL"] as const;
+export const COUNTRY_NAMES: Record<string, string> = { US: "United States", UK: "United Kingdom", PL: "Poland", IE: "Ireland", FR: "France", SE: "Sweden", FI: "Finland", NO: "Norway", PT: "Portugal", EE: "Estonia", LV: "Latvia", HR: "Croatia", SI: "Slovenia", SK: "Slovakia", HU: "Hungary", LU: "Luxembourg" };
 export interface OutreachSettings {
   address: string;
   dailyLimit: number;

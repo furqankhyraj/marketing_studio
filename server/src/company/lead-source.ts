@@ -8,7 +8,7 @@ export interface Place { name: string; website: string; city: string; region?: s
 const CATALOG = "https://stac.overturemaps.org";
 const HOSTS = /^https:\/\/(?:stac\.overturemaps\.org|overturemapswestus2\.blob\.core\.windows\.net|overturemaps-us-west-2\.s3\.(?:us-west-2\.)?amazonaws\.com)\//;
 const BOX: Record<string, number[]> = {
-  UK: [-8.2, 49.8, 1.8, 59], US: [-124, 25, -67, 49], IE: [-10.7, 51.3, -5.9, 55.5], FR: [-5.2, 41.3, 9.6, 51.2], SE: [10.9, 55.3, 24.2, 69.1], FI: [20.5, 59.7, 31.6, 70.1],
+  UK: [-8.2, 49.8, 1.8, 59], US: [-124, 25, -67, 49], PL: [14.1, 49.0, 24.2, 54.9], IE: [-10.7, 51.3, -5.9, 55.5], FR: [-5.2, 41.3, 9.6, 51.2], SE: [10.9, 55.3, 24.2, 69.1], FI: [20.5, 59.7, 31.6, 70.1],
   NO: [4.5, 57.9, 31.2, 71.2], PT: [-9.6, 36.9, -6.1, 42.2], EE: [21.7, 57.5, 28.3, 59.7], LV: [20.9, 55.6, 28.3, 58.1], HR: [13.4, 42.3, 19.5, 46.6], SI: [13.3, 45.4, 16.7, 46.9],
   SK: [16.8, 47.7, 22.6, 49.7], HU: [16.1, 45.7, 22.9, 48.6], LU: [5.7, 49.4, 6.6, 50.2],
 };

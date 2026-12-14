@@ -4,10 +4,10 @@
 // - A matched offer gets two follow-ups, on day 3 and day 7, each from a new angle; any reply, bounce or opt-out ends it. An e-book idea gets one.
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
-import { COACHES, EU_SEND, SEND_COUNTRIES } from "../../../shared/company.ts";
+import { CONSENT_FIRST, COACHES, EU_SEND, SEND_COUNTRIES } from "../../../shared/company.ts";
 import type { AgentHealth, BoardColumn, CompanyRun, Correction, FirstStyle, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
-import { offerOf } from "./catalog.ts";
+import { offerOf, offers } from "./catalog.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -37,6 +37,7 @@ db.db.exec("CREATE TABLE IF NOT EXISTS company_leads (id TEXT PRIMARY KEY, state
 onPitch((email) => {
   const r = db.db.prepare("SELECT data FROM company_leads WHERE lower(json_extract(data, '$.email')) = ? ORDER BY rowid DESC LIMIT 1").get(email.toLowerCase()) as any;
   const l: Lead | undefined = r && JSON.parse(r.data);
+  if (l?.consentAsk) return consentPitch();
   if (!l?.pitch) return "";
   const o = offerOf(l.pitch.service);
   return [`The service: ${l.pitch.offer}`, `What it does: ${o.does}`, `One real result: ${o.result || "none given. Mention no result."}`].join("\n");
@@ -167,7 +168,29 @@ export function stopped(l: Lead): string | undefined {
   if (barred(l.email)) return "Asked not to be emailed";
   if (l.sale) return "Already bought from you";
   if (l.country === "UK" && l.ukCheck?.ok === undefined) return "Not confirmed yet as an active company on the UK register"; // checked automatically (uk-register.ts)
-  if ((EU_SEND as readonly string[]).includes(l.country) && !generalAddress(l.email)) return "In Europe Studio only writes to a general company address such as info@, not to a person's own address";
+  if ([...EU_SEND, ...CONSENT_FIRST].includes(l.country as never) && !generalAddress(l.email)) return "In Europe Studio only writes to a general company address such as info@, not to a person's own address";
+}
+/** Poland: the first email only asked permission (CONSENT_FIRST). What the answer is drafted from. */
+export const consentPitch = () => [
+  "Our first email only asked if we may send information about our services, because the law there needs their yes first. Nothing was offered yet.",
+  "- If they say yes: answer in four short lines at most, in the language they wrote in. What we do in one line from the services below, the one real result word for word if there is one, then end with \"Want me to share how it works?\".",
+  "- If they say no or ask not to be contacted: thank them in one line and promise not to write again.",
+  "Our services:",
+  ...offers().filter((o) => o.on).map((o) => `- ${o.offer}: ${o.does}`),
+  `One real result: ${offers().map((o) => o.result).find(Boolean) || "none given. Mention no result."}`,
+].join("\n");
+/** The one email a CONSENT_FIRST lead gets: their permission, nothing offered. Fixed wording in Polish and English, so no Claude run. */
+export function consentEmail(l: Pick<Lead, "name">): { subject: string; body: string } {
+  const name = l.name.replace(/\s+/g, " ").trim().slice(0, 80);
+  return {
+    subject: "Pytanie o zgodę / A question about consent",
+    body: [
+      "Dzień dobry,",
+      `prowadzę małą agencję marketingową i internetową. Czy mogą Państwo wyrazić zgodę na przesłanie na ten adres krótkiej informacji handlowej o tym, jak moglibyśmy pomóc firmie ${name}? Wyślę ją tylko po odpowiedzi „tak”. Jeśli nie, nie będę więcej pisać.`,
+      "Hello,",
+      `I run a small marketing and web agency. May I send a short note to this address about how we could help ${name}? I'll only send it if you reply "yes". If not, I won't write again.`,
+    ].join("\n\n"),
+  };
 }
 /** A company's general address, not a person's: the one kind every country in EU_SEND allows a first business email to. */
 export const generalAddress = (email: string) => /^(?:info|contact|contacto|contato|hello|hi|hey|office|admin|enquiries|enquiry|inquiries|inquiry|sales|mail|post|team|studio|bonjour|kontakt|kontakti|kontaktai|asiakaspalvelu|myynti|toimisto|posti|iroda|ugyfelszolgalat|biuro|ured|pisarna|recepcia|support|hola|geral|info\.[a-z]{2})@/i.test(email.trim());
