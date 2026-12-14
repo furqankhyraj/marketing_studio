@@ -9,7 +9,7 @@ import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { MarketData } from "./MarketData";
-import { COACHES, COUNTRY_NAMES, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
+import { COACHES, COUNTRY_NAMES, type JobPost, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -26,7 +26,7 @@ const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written
 const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
 const WHAT: Record<string, string> = { found: "were found as new leads", usable: "were found that day and are still fine to email", written: "had an email written that day", dropped: "were dropped by the Writer that day", booked: "had an email written and booked that day", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
 /** The page's tabs, kept in ?view= so a tab survives a reload and can be linked to. */
-export const VIEWS = ["overview", "pipeline", "leads", "inbox", "insights"] as const;
+export const VIEWS = ["overview", "pipeline", "leads", "inbox", "insights", "jobs"] as const;
 type View = (typeof VIEWS)[number];
 const FILTERS = ["q", "state", "country", "trade", "email", "stage", "day", "what", "agent"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
@@ -124,6 +124,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
     { id: "leads", label: "Leads", count: total },
     { id: "inbox", label: "Inbox", count: inbox },
     { id: "insights", label: "Insights" },
+    { id: "jobs", label: "Job posts" },
   ];
   return (
     <div className="space-y-4">
@@ -223,6 +224,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
           {!inbox && <EmptyState icon={<Users className="size-6" />} title="Nothing waiting for you">Replies, emails to check by hand and corrections show up here.</EmptyState>}
         </div>
       )}
+      {view === "jobs" && <JobPosts />}
       {view === "insights" && (
         <div className="space-y-4">
           {v.pitches.some((p) => p.sent) && (
@@ -860,5 +862,70 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
         <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>
       </div>
     </Modal>
+  );
+}
+
+/** Remote B2B openings in Poland: a cold business email there needs consent first, so the owner applies on the board instead (owner, 14 Dec 2026). */
+function JobPosts() {
+  const { data, reload } = useApi(() => request<{ settings: { on: boolean; keywords: string[]; perDay: number; lastRun?: string; error?: string }; posts: JobPost[] }>("GET", "/api/company/jobs"), []);
+  const refresh = () => reload(true);
+  const { toast, fail } = useToast();
+  const [busy, setBusy] = useState("");
+  const [words, setWords] = useState<string>();
+  const [show, setShow] = useState<JobPost["state"]>("new");
+  if (!data) return <Skeleton className="h-40" />;
+  const s = data.settings;
+  const act = async (key: string, fn: () => Promise<unknown>, done?: string) => {
+    setBusy(key);
+    try {
+      await fn();
+      if (done) toast("success", done);
+      await refresh();
+    } catch (e) {
+      fail(e, "Couldn't do that");
+    }
+    setBusy("");
+  };
+  const list = data.posts.filter((p) => p.state === show);
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium">Look for job posts in Poland every day: {s.on ? "on" : "off"}</p>
+            <p className="mt-1 text-sm text-zinc-500">Poland needs consent before a business email, so Studio doesn't email there. Companies that post a remote B2B opening are asking people to apply, so Studio finds those posts on Pracuj.pl, JustJoin.it, No Fluff Jobs and RocketJobs.pl (through Apify, about $0.002 a post) and writes a short note for you to paste into the apply form.</p>
+            {s.error && <p className="mt-1 text-sm text-red-600">Last try failed: {s.error}</p>}
+            {s.lastRun && <p className="mt-1 text-xs text-zinc-500">Last looked {relTime(s.lastRun)}</p>}
+          </div>
+          <Toggle checked={s.on} onChange={(on) => void act("on", () => request("PUT", "/api/company/jobs/settings", { on }))} label="Look for job posts" />
+        </div>
+        <Field label="Search words" hint={`One run reads up to ${s.perDay} new posts. Separate words with commas.`}>
+          <div className="flex gap-2">
+            <Input value={words ?? s.keywords.join(", ")} onChange={(e) => setWords(e.target.value)} aria-label="Search words" />
+            <Button disabled={words === undefined} loading={busy === "words"} onClick={() => void act("words", () => request("PUT", "/api/company/jobs/settings", { keywords: words!.split(",") }).then(() => setWords(undefined)), "Saved")}>Save</Button>
+            <Button loading={busy === "find"} onClick={() => void act("find", () => request("POST", "/api/company/jobs/find"), "Looked for new posts")}>Look now</Button>
+          </div>
+        </Field>
+      </Card>
+      <div className="flex gap-2 text-sm">{(["new", "applied", "skipped"] as const).map((x) => <button key={x} className={cx("rounded-full px-3 py-1", show === x ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900" : "bg-zinc-100 dark:bg-zinc-800")} onClick={() => setShow(x)}>{{ new: "To apply", applied: "Applied", skipped: "Skipped" }[x]} ({data.posts.filter((p) => p.state === x).length})</button>)}</div>
+      {!list.length && <EmptyState icon={<Users className="size-6" />} title="No job posts here">New remote B2B posts show up here once a day.</EmptyState>}
+      {list.map((p) => (
+        <Card key={p.id} className="space-y-2 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <a href={p.url} target="_blank" rel="noreferrer" className="font-medium underline">{p.title}</a>
+            <span className="text-xs text-zinc-500">{p.board}{p.pay ? ` · ${p.pay}` : ""}</span>
+          </div>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">{p.company}{p.skills.length ? ` · ${p.skills.join(", ")}` : ""}</p>
+          {p.note && <Textarea readOnly value={p.note} aria-label="Note to paste" className="min-h-28" />}
+          <div className="flex flex-wrap gap-2">
+            {p.note ? <Button onClick={() => void navigator.clipboard.writeText(p.note!).then(() => toast("success", "Copied"))}>Copy note</Button>
+              : <Button loading={busy === `n${p.id}`} onClick={() => void act(`n${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/note`))}>Write note</Button>}
+            {p.state !== "applied" && <Button variant="primary" loading={busy === `a${p.id}`} onClick={() => void act(`a${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/state`, { state: "applied" }))}>I applied</Button>}
+            {p.state === "new" && <Button loading={busy === `s${p.id}`} onClick={() => void act(`s${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/state`, { state: "skipped" }))}>Skip</Button>}
+            {p.state !== "new" && <Button onClick={() => void act(`r${p.id}`, () => request("POST", `/api/company/jobs/${p.id}/state`, { state: "new" }))}>Back to apply</Button>}
+          </div>
+        </Card>
+      ))}
+    </div>
   );
 }

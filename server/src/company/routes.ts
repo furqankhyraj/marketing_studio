@@ -24,6 +24,7 @@ import { deliverabilityTick } from "./deliverability.ts";
 import { ukTick } from "./uk-register.ts";
 import { readEmail, sendEmail, sentLog } from "./send-email.ts";
 import { healthTick, issues, nextIssue, onAlert, reportIssue } from "./health.ts";
+import { draftNote, jobPosts, jobSettings, jobTick, findJobPosts, markJob, saveJobSettings } from "./job-posts.ts";
 import { all as allLeads, changeLead, put as putLead, importLeads, lead, leads, outreachTick, recoverOutreach, redoDrafts, saveOutreach, wantDrafts } from "./outreach.ts";
 import { clearMarket, filterOf, forLeads, linkLead, market, SIGNALS } from "./businesses.ts";
 import { nanoid } from "nanoid";
@@ -319,6 +320,24 @@ export function registerCompanyRoutes(app: Express) {
   app.get("/api/company/outreach", (req, res) => res.json(leads(req.query)));
   app.get("/api/company/outreach/queue", (_req, res) => res.json(queue()));
   app.get("/api/company/outreach/:id", (req, res) => res.json(lead(id(req))));
+  // job posts: remote B2B openings in Poland, where a cold business email needs consent first (owner, 14 Dec 2026)
+  app.get("/api/company/jobs", (_req, res) => res.json({ settings: jobSettings(), posts: jobPosts() }));
+  app.put("/api/company/jobs/settings", (req, res) => {
+    owner(req);
+    res.json(saveJobSettings(req.body ?? {}));
+  });
+  app.post("/api/company/jobs/find", async (req, res) => {
+    owner(req);
+    res.json({ found: await findJobPosts(true) });
+  });
+  app.post("/api/company/jobs/:id/state", (req, res) => {
+    owner(req);
+    res.json(markJob(id(req), req.body?.state));
+  });
+  app.post("/api/company/jobs/:id/note", async (req, res) => {
+    owner(req);
+    res.json(await draftNote(id(req)));
+  });
   app.put("/api/company/outreach/settings", (req, res) => {
     owner(req);
     res.json(saveOutreach(req.body ?? {}));
@@ -384,6 +403,7 @@ export function startCompanyWorkers() {
   minute("mx", "Outreach: check mail servers", () => db.outsideUser(() => mxTick()));
   minute("deliverability", "Outreach: watch bounces and spam notices", () => db.outsideUser(() => deliverabilityTick()));
   minute("ebook-orders", "E-books: handle orders", () => db.outsideUser(async () => orderTick()));
+  startJob({ name: "job-posts", label: "Outreach: read new job posts in Poland once a day", everyMs: 30 * 60_000, firstMs: 60_000, skipsOnRenderPc: true, logTag: "company" }, () => db.outsideUser(async () => jobTick()));
   minute("health", "Health: report problems to the fixer", () => db.outsideUser(async () => healthTick()));
   // sending never waits for writing; every 5 seconds, so a 25 to 35 second gap is kept, not rounded up to a minute
   startJob({ name: "outreach-send", label: "Outreach: send booked emails", everyMs: 5_000, skipsOnRenderPc: true, logTag: "company" }, () => db.outsideUser(() => autoSend()));
