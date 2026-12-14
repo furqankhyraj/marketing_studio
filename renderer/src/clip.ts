@@ -9,7 +9,12 @@ import type { ClipReelSpec } from "../../shared/types.ts";
 import { getServeUrl, withBrowser, probe, prepareScriptFonts } from "./index.ts";
 
 const TIMEOUT = 120_000;
-const CONCURRENCY = Math.max(1, Math.min(8, Math.floor(os.cpus().length / 2)));
+// A clip is one long video: on a small worker (3 GB) its frame fetches are slow and memory-heavy, so the same
+// settings as reels with video clips: a longer wait, 2 tabs at most, one decoder thread, a capped frame cache and
+// encoding after the frames.
+const VIDEO_TIMEOUT = 300_000;
+const CONCURRENCY = Math.max(1, Math.min(2, Math.floor(os.cpus().length / 2)));
+const VIDEO_CACHE_BYTES = 256 * 1024 * 1024;
 
 export async function renderClipReel(
   spec: ClipReelSpec & { videoSrc: string },
@@ -42,8 +47,11 @@ export async function renderClipReel(
       outputLocation: videoPath,
       overwrite: true,
       concurrency: CONCURRENCY,
+      offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
+      offthreadVideoThreads: 1,
+      disallowParallelEncoding: true,
       puppeteerInstance: browser,
-      timeoutInMilliseconds: TIMEOUT,
+      timeoutInMilliseconds: VIDEO_TIMEOUT,
       onProgress: ({ progress }) => {
         const p = Math.round(progress * 0.97 * 100) / 100;
         if (p !== last) {
@@ -63,7 +71,7 @@ export async function renderClipReel(
       jpegQuality: 86,
       overwrite: true,
       puppeteerInstance: browser,
-      timeoutInMilliseconds: TIMEOUT,
+      timeoutInMilliseconds: VIDEO_TIMEOUT,
     });
   });
   onProgress?.(1);
