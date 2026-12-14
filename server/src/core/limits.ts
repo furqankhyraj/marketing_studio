@@ -36,6 +36,7 @@ export const LIMITS: LimitDef[] = [
   L("Outreach", "outreach.sendGapSeconds", "Gap between two emails", "Studio waits at least this long between two sends.", "seconds", 30, 1),
   HOUR("Outreach", "outreach.officeStart", "Office hours start", "Emails go out only after this hour in the business's own time zone, Monday to Friday.", 9),
   HOUR("Outreach", "outreach.officeEnd", "Office hours end", "No emails go out from this hour onwards, in the business's time zone.", 16, 1, 24),
+  L("Outreach", "outreach.warmUpDays", "Warm up on social first", "When above 0, a lead whose website links to Instagram, Facebook or TikTok gets no first email for this many days. It shows under its lead as \"Warming up\" with the profiles, so you can like and comment on their posts first; then Studio writes to it as usual. 0 turns warm-up off.", "days", 0),
   L("Outreach", "outreach.followUp1Days", "First follow-up after", "Days after the first email before the first follow-up, if they haven't replied.", "days", 3, 1),
   L("Outreach", "outreach.followUp2Days", "Second follow-up after", "Days after the first email before the second (and last) follow-up.", "days", 7, 1),
   L("Outreach", "outreach.rewrites", "Rewrites after a failed check", "When the fact check or the auditor rejects an email, Studio writes it again this many times before moving on.", "times", 1),

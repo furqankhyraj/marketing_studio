@@ -24,6 +24,8 @@ const { approve, pendingApprovals, reject } = await import("../src/approvals.ts"
 const R = await import("../src/company/ebook-orders.ts");
 const { pickColours } = await import("../src/company/ebook-client.ts");
 const { net } = await import("../src/web/read.ts");
+const W = await import("../src/company/outreach-write.ts");
+W.rules.style = "ask"; // the A/B test's style B is tested with outreach
 after(() => {
   api.close();
   server.close();
@@ -61,9 +63,9 @@ const first = { firstName: "Pat", fact: "Your work helps family bakeries plan th
 let wrong: object = {};
 const realPrepare = O.writer.prepare; // the Draft tests below cover the e-book writer's own checks; automatic emails use the one writer
 // what the one writer answers for a coach offered the e-book, and its follow-ups
-const parts = { fact: "Your work helps family bakeries plan their week.", quote: "We help family bakeries plan their week.", problem: "People who aren't ready to book often want something useful to read first.", line: "We can write and design a short e-book called The Calm Week for bakery owners to download.", ask: "Would you like me to send one over?", subject: "An e-book for bakery owners" };
-const touch2 = { problem: "A short guide lets someone get a feel for a coach's way of working before they get in touch.", line: "We can write and design it, with a draft to check first.", ask: "Shall I send a couple of ideas?" };
-const touch3 = { problem: "Something to download gives a first-time visitor a reason to come back.", line: "We can write it from what is already on the website.", ask: "Is it worth sending a couple of ideas, or better to leave it there?" };
+const parts = { fact: "Your work helps family bakeries plan their week.", quote: "We help family bakeries plan their week.", ask: "Do most new clients find you through your posts or by word of mouth?", subject: "new bakery clients" };
+const touch2 = { ask: "Do bakery owners usually ask a lot before they sign up with you?" };
+const touch3 = { problem: "Something to download gives a first-time visitor a reason to come back.", line: "We can write it from what is already on the website." };
 const touch = (prompt: string) => (/This is the last email/.test(prompt) ? touch3 : touch2);
 const NEW = /^You fill in the parts of a short first email from a small agency/;
 const FOLLOW = /^You write one short follow-up in a thread/;
@@ -179,8 +181,8 @@ test("a ticked type is automatic: coaches are found, written to and followed up 
   mock.timers.setTime(Date.parse("2027-01-06T15:30:00Z"));
   for (let i = 0; i < 4 && of("Fine Coaching").state === "new"; i++) await run();
   assert.equal(of("Fine Coaching").state, "sent", of("Fine Coaching").warning);
-  assert.match(of("Fine Coaching").sentText!, /We've made a 14-page sample called "Test Book"\./);
-  assert.match(checked.find((c) => /1\. Your work/.test(c))!, /1\. Your work helps family bakeries plan their week\.\n2\. People who aren't ready/);
+  assert.doesNotMatch(of("Fine Coaching").sentText!, /sample|e-book/i); // the first email only asks; the e-book comes once they reply (owner, 14 Dec 2026)
+  assert.match(checked.find((c) => /1\. Your work/.test(c))!, /1\. Your work helps family bakeries plan their week\.\n2\. Do most new clients/);
   assert.equal(of("Fine Coaching").pitch?.service, "ebook");
   assert.match(of("Fine Coaching").offer, /^E-book idea:/); // a yes is still matched to the e-book
   const after1 = server.delivered.length;
@@ -190,8 +192,8 @@ test("a ticked type is automatic: coaches are found, written to and followed up 
   for (let i = 0; i < 6; i++) await run();
   assert.equal(of("Fine Coaching").follow, true);
   assert.equal(of("Fine Coaching").state, "sent", of("Fine Coaching").warning);
-  assert.match(of("Fine Coaching").sentText!, /Subject: Re: An e-book for bakery owners/);
-  assert.match(of("Fine Coaching").sentText!, /I wrote a few days ago about a short e-book for your clients\./);
+  assert.match(of("Fine Coaching").sentText!, /Subject: Re: new bakery clients/);
+  assert.match(of("Fine Coaching").sentText!, /\n\nDo bakery owners usually ask a lot before they sign up with you\?\n\n/);
   const mine = () => server.delivered.filter((d) => d.to.includes("fine.example")).length;
   assert.equal(mine(), 2);
   mock.timers.setTime(Date.parse("2027-01-27T15:30:00Z"));

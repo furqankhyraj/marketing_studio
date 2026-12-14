@@ -228,11 +228,11 @@ export function Outreach({ onChange }: { onChange: () => void }) {
           {v.pitches.some((p) => p.sent) && (
             <details open className="text-sm">
               <summary className="cursor-pointer font-medium">Replies by offer, topic and kind of business</summary>
-              {(["offer", "email", "segment", "angle"] as const).map((by) => {
+              {(["style", "offer", "email", "segment", "angle"] as const).map((by) => {
                 const rows = v.pitches.filter((p) => p.by === by);
                 return !!rows.length && (
                   <div key={by} className="mt-3">
-                    <h4 className="text-zinc-500">{{ offer: "Offer", email: "Which email", segment: "Kind of business", angle: "Topic of the email" }[by]}</h4>
+                    <h4 className="text-zinc-500">{{ style: "First email A/B test", offer: "Offer", email: "Which email", segment: "Kind of business", angle: "Topic of the email" }[by]}</h4>
                     <ul className="mt-1 space-y-1">{rows.map((p) => <li key={p.key}>{by === "segment" ? SEGMENT[p.key] ?? p.key : p.label}: {p.sent} sent, {p.replied} replied{p.sent >= 50 ? ` (${Math.round((100 * p.replied) / p.sent)}%)` : ""}</li>)}</ul>
                   </div>
                 );
@@ -552,6 +552,7 @@ function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }
         <b dir="auto" className="content-text">{l.name}</b>
         <span className="block break-words text-zinc-500">{[l.trade, l.city, l.country, l.email].filter(Boolean).join(" · ")}</span>
         {note && <span className="block text-amber-800 dark:text-amber-300">{note}</span>}
+        {warming(l) && <span className="block text-sky-800 dark:text-sky-300">Warming up until {when(l.warmUntil!, true)}: like and comment on their posts first</span>}
         {l.stage === "booked" && <span className="block text-violet-800 dark:text-violet-300">{l.sendAt ? `Goes out ${when(l.sendAt, true)} (your time)` : "Approved, waiting its turn to send"}</span>}
         {l.stage === "sent" && l.sentAt && <span className="block text-zinc-500">Sent {when(l.sentAt, true)} (your time)</span>}
       </span>
@@ -569,6 +570,18 @@ function seen(s: Signals): string {
   const and = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(", ")} and ${x.at(-1)}` : x[0]);
   const pages = s.pages === 1 ? "the one page" : `the ${s.pages} pages`;
   return `${has.length ? `On ${pages} Studio read, their website ${and(has as string[])}.` : `Studio found none of the usual tools on ${pages} it read: no social links, pixel, analytics, chat, booking, signup or blog.`}${lacks.length ? ` It ${and(lacks)}.` : ""}${old}`;
+}
+/** A lead in warm-up: no first email yet, while the owner comments on their posts (Settings → Limits → Warm up on social first). */
+const warming = (l: Pick<Lead, "warmUntil" | "state">) => l.state === "new" && !!l.warmUntil && Date.parse(l.warmUntil) > Date.now();
+function WarmUp({ l }: { l: Pick<Lead, "warmUntil" | "warm"> }) {
+  const links = (["instagram", "facebook", "tiktok"] as const).map((k) => [k, l.warm?.[k]] as const).filter(([, u]) => !!u);
+  return (
+    <section>
+      <h3 className="font-semibold">Warm up first</h3>
+      <p className="text-zinc-500">No email goes out before {when(l.warmUntil!, true)}. Till then, like and leave a real comment on a few of their posts, so your name is known when the first email arrives.</p>
+      <ul className="mt-1 flex flex-wrap gap-3">{links.map(([k, u]) => <li key={k}><a href={u} target="_blank" rel="noreferrer" className="underline">{k === "tiktok" ? "TikTok" : k[0].toUpperCase() + k.slice(1)}</a></li>)}</ul>
+    </section>
+  );
 }
 function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: boolean; onClose: () => void; changed: () => Promise<void> }) {
   const { toast, fail } = useToast();
@@ -609,6 +622,7 @@ function LeadDrawer({ id, sending, onClose, changed }: { id: string; sending: bo
       <div className="max-w-2xl space-y-6 text-sm">
         {l.warning && <Note>{l.warning}</Note>}
         {!!l.log?.length && <Timeline l={l} sending={sending} />}
+        {warming(l) && <WarmUp l={l} />}
         {open && l.blocked && <Note>{l.blocked}</Note>}
         {open && l.skip && <Note>Never emailed automatically. {l.skip}</Note>}
         {l.reply && <section><h3 className="font-semibold">Their reply</h3><p className="text-zinc-500">{l.reply.from} · {relTime(l.reply.at)}</p><Plain>{l.reply.text}</Plain><Link to="/company/email" className="mt-2 inline-block underline">Answer it in Email</Link></section>}

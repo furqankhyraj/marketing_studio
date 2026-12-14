@@ -2,7 +2,8 @@
 // these are the starting values and what "Reset to defaults" brings back (see catalog.ts).
 import type { Industry, Service } from "../../../shared/company.ts";
 
-export type OfferText = { offer: string; does: string; about: string };
+/** result: one real result the owner can stand behind, said once they reply (owner, 14 Dec 2026). Never written by Studio: empty until the owner adds one. */
+export type OfferText = { offer: string; does: string; about: string; result?: string };
 export type Angle = { id: string; industry: Industry | "any"; services: Service[]; idea: string };
 
 export const DEFAULT_SERVICES: Record<Service, OfferText> = {

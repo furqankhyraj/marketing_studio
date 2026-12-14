@@ -24,8 +24,8 @@ for (const l of leads) {
   const who = `${l.trade} ${l.country}`;
   try {
     const r = await prepare(l);
-    if ("skip" in r) {
-      console.log(`skip  ${who}: ${r.skip}`);
+    if ("skip" in r || "warm" in r) {
+      console.log("skip" in r ? `skip  ${who}: ${r.skip}` : `warm  ${who}: warming up on social first`);
       continue;
     }
     n.tried++;

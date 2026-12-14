@@ -33,20 +33,20 @@ export function offers(): Offer[] {
   return SERVICE_IDS.map((service) => {
     const d = DEFAULT_SERVICES[service];
     const o = saved[service] ?? {};
-    const text = { offer: o.offer?.trim() || d.offer, does: o.does?.trim() || d.does, about: o.about?.trim() || d.about };
-    return { service, ...text, on: o.on !== false, changed: o.on === false || text.offer !== d.offer || text.does !== d.does || text.about !== d.about };
+    const text = { offer: o.offer?.trim() || d.offer, does: o.does?.trim() || d.does, about: o.about?.trim() || d.about, result: o.result?.trim() || "" };
+    return { service, ...text, on: o.on !== false, changed: o.on === false || text.offer !== d.offer || text.does !== d.does || text.about !== d.about || !!text.result };
   });
 }
 /** The wording in use for one offer (the owner's, or the shipped one). */
 export const offerOf = (s: Service): OfferText => {
   const o = offers().find((x) => x.service === s);
-  return o ? { offer: o.offer, does: o.does, about: o.about } : DEFAULT_SERVICES[s] ?? { offer: s, does: s, about: s };
+  return o ? { offer: o.offer, does: o.does, about: o.about, result: o.result } : DEFAULT_SERVICES[s] ?? { offer: s, does: s, about: s };
 };
 /** Switched-off offers are never pitched. */
 export const offerOn = (s: Service) => offers().find((x) => x.service === s)?.on ?? true;
 export const angles = (): Angle[] => read<Angle[]>(ANGLES_KEY) ?? DEFAULT_ANGLES;
 
-const LIMITS = { offer: 80, does: 300, about: 120, idea: 200 };
+const LIMITS = { offer: 80, does: 300, about: 120, result: 200, idea: 200 };
 function check(text: unknown, label: string, max: number): string {
   const t = typeof text === "string" ? text.trim().replace(/\s+/g, " ") : "";
   if (!t) throw httpErr(400, `${label} can't be empty`);
@@ -66,7 +66,7 @@ export function setOffers(list: unknown, who: string): Offer[] {
     const s = raw?.service as Service;
     if (!SERVICE_IDS.includes(s)) throw httpErr(400, `Unknown offer: ${String(s)}`);
     const name = DEFAULT_SERVICES[s].offer;
-    out[s] = { offer: check(raw.offer, `${name}: name`, LIMITS.offer), does: check(raw.does, `${name}: what it does`, LIMITS.does), about: check(raw.about, `${name}: in an email`, LIMITS.about), on: raw.on !== false };
+    out[s] = { offer: check(raw.offer, `${name}: name`, LIMITS.offer), does: check(raw.does, `${name}: what it does`, LIMITS.does), about: check(raw.about, `${name}: in an email`, LIMITS.about), ...(typeof raw.result === "string" && raw.result.trim() ? { result: check(raw.result, `${name}: one real result`, LIMITS.result) } : {}), on: raw.on !== false };
   }
   if (SERVICE_IDS.every((s) => out[s]?.on === false)) throw httpErr(400, "Keep at least one offer switched on");
   db.setSetting(OFFERS_KEY, JSON.stringify(out));

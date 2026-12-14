@@ -42,6 +42,7 @@ const S = await import("../src/company/lead-site.ts");
 const { noSignals: noSig } = await import("../src/company/outreach-match.ts");
 const W = await import("../src/company/outreach-write.ts");
 W.rules.oneOpening = false;
+W.rules.style = "ask"; // the A/B test's style B has its own test
 W.rules.followUps = false; // its own test switches follow-ups on
 // the stand-in writes the same opening every time; its own test switches the rule on
 const P = await import("../src/company/lead-source.ts");
@@ -91,7 +92,7 @@ const go = async (minutes = 6) => {
   await O.outreachTick();
   await A.autoNext();
 };
-const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", problem: "Parents often have questions about a first eye test before they book.", line: "We can add a website chat that answers common questions.", ask: "Shall I show you how it would look?", subject: "Chat for parents" };
+const GOOD = { fact: "Your children's eye tests run every Saturday.", quote: "We offer children's eye tests every Saturday.", ask: "Do most parents book those online or by phone?", subject: "Chat for parents" };
 const write = (x: object = {}) => (api.mail = (p) => (/^You draft|Draft the first email/m.test(p) ? { subject: "Test data: a question", email: "Hi Sample team,\n\nTest data: would a website chat help?" } : { ...GOOD, ...x }));
 const facts = (change: object = {}, n = 0) =>
   (api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^We can/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no", ...(Number(m[1]) === n ? change : {}) })) }));
@@ -155,10 +156,10 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
   assert.deepEqual([O.get(bravo).warning, /isn't on their website/.test(O.get(bravo).heldWhy!)], [undefined, true]);
   facts({ aboutThem: "no", quote: "" }, 1); // the checker may not wave through a sentence that starts with "Your"
   await held("Charlie Eyes", /isn't on their website/);
-  facts({ haveIt: "yes" }, 2);
-  await held("Delta Eyes", /already have/);
-  facts({ haveIt: "yes" }, 3);
-  await held("Echo Eyes", /already have/);
+  facts({ offer: "yes" }, 2); // the first email only asks: a question that pitches waits (owner, 14 Dec 2026)
+  await held("Delta Eyes", /pitches a service/);
+  facts({ aboutThem: "yes", quote: "" }, 2); // a question that assumes something their website doesn't show
+  await held("Echo Eyes", /isn't on their website/);
   facts();
   write({ quote: "We open on Sundays too" }); // the writer may not make up its proof
   const n = api.requests.length;
@@ -432,7 +433,7 @@ test("research completes known leads and looks for new ones through the day unti
   assert.match(A.shortBy({ day: "2026-12-16", visits: 25000, found: 500, filled: 0 }, 1000), /stopped at its limit of 25,000 websites a day, so the limit is the cause: reaching 1,000 at that pace would need about 50,000 websites a day\./);
 });
 
-test("our own words never hold an email: a refused subject or offer sentence is replaced by the service on the list", async () => {
+test("the first email is two lines, a fact and an easy question, with no pitch; a refused subject is replaced by a plain one", async () => {
   mock.timers.setTime(Date.parse("2026-12-18T15:00:00Z"));
   on({ autoLimit: 20 });
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
@@ -444,27 +445,25 @@ test("our own words never hold an email: a refused subject or offer sentence is 
   };
   const good = await sent("Amber Eyes");
   assert.equal(good.subject, "Chat for parents");
-  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\. Parents often have questions about a first eye test before they book\.\n\nWe can add a website chat that answers common questions\.\n\nShall I show you how it would look\?$/);
+  assert.match(good.body!, /^Hi Amber Eyes team,\n\nYour children's eye tests run every Saturday\.\n\nDo most parents book those online or by phone\?$/);
   assert.match(good.proof!, /every Saturday/);
-  facts({ aboutThem: "yes", quote: "" }, 3); // the checker takes our sentence for a claim about them: code made sure it isn't
-  assert.match((await sent("Beryl Eyes")).body!, /\n\nWe can add a website chat that answers common questions\.\n\n/);
-  facts({ aboutThem: "yes", quote: "" }, 5);
-  const coral = await sent("Coral Eyes");
-  assert.equal(coral.subject!.replace(/\?$/, ""), coral.pitch!.offer); // the service their website's signals justify
+  facts({ aboutThem: "yes", quote: "" }, 3); // the subject says something their website doesn't: a plain one instead
+  assert.equal((await sent("Beryl Eyes")).subject, "A question");
   facts();
   write({ subject: "URGENT: your booking" });
-  const denim = await sent("Denim Eyes");
-  assert.equal(denim.subject!.replace(/\?$/, ""), denim.pitch!.offer);
-  // a line that says anything about them is never used: the writer must try again
-  let n = 0;
-  api.mail = (p) => ({ ...GOOD, line: n++ ? GOOD.line : "We can answer your patients." });
-  const dusk = lead("Dusk Eyes", { offer: "Online booking; Website chat" });
-  await go();
-  assert.match(O.get(dusk).warning!, /only about the service/);
-  O.change(dusk, { autoAt: undefined }); // as on the next day
-  await go(11);
-  assert.match(O.get(dusk).sentText!, /We can add a website chat/);
-  assert.equal(n, 2);
+  assert.equal((await sent("Denim Eyes")).subject, "A question");
+  // a question that pitches, assumes a problem or asks for a call is never used: the writer must try again
+  for (const [ask, why] of [["Shall I show you how online booking would look?", /no pitch/], ["Do parents struggle to book on weekends?", /Ask, don't assume/], ["Could we hop on a quick call this week?", /call or a meeting/]] as const) {
+    let n = 0;
+    api.mail = (p) => ({ ...GOOD, ask: n++ ? GOOD.ask : ask });
+    const id = lead(`${ask.split(" ")[1]}x Eyes`, { offer: "Online booking; Website chat" });
+    await go();
+    assert.match(O.get(id).warning!, why);
+    O.change(id, { autoAt: undefined }); // as on the next day
+    await go(11);
+    assert.match(O.get(id).sentText!, /Do most parents book those online or by phone\?/);
+    assert.equal(n, 2);
+  }
   write();
   // the human-feel check: a draft that reads as machine-written goes back to the writer with the auditor's notes once; then it's dropped, not held
   const tell = (p: string) => ({ verdict: "machine", tells: [{ quote: "every Saturday", why: "Test data: sounds like a template" }, { quote: "not in the email", why: "Test data: a guess" }] });
@@ -1181,9 +1180,10 @@ test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new a
   for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
   for (const l of [...O.all("approved"), ...O.all("sending")]) O.change(l.id, { state: "drafted", approved: undefined }); // left by earlier tests: they'd hold up sending
   for (const l of O.all("sent")) O.change(l.id, { tries: 3 }); // earlier tests' emails: no follow-ups for them here
-  const FOLLOW = { problem: "Parents can find it hard to ask about eye tests before a first visit.", line: "We can plan and post updates on Instagram.", ask: "Would a couple of ideas for this be useful?" };
+  const FOLLOW = { problem: "Parents can find it hard to ask about eye tests before a first visit.", line: "We can plan and post updates on Instagram." };
+  const ASK = { ask: "Do most new parents find you through Instagram or word of mouth?" };
   const asked: string[] = [];
-  const both = () => (api.mail = (p) => (/second email|last email in the thread/.test(p) ? (asked.push(p), FOLLOW) : GOOD));
+  const both = () => (api.mail = (p) => (/second email/.test(p) ? (asked.push(p), ASK) : /last email in the thread/.test(p) ? (asked.push(p), FOLLOW) : GOOD));
   both();
   facts();
   W.rules.followUps = true;
@@ -1202,7 +1202,8 @@ test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new a
   const two = O.get(id);
   assert.deepEqual([two.state, two.touch, two.earlier?.length, two.subject], ["sent", 2, 1, `Re: ${first.subject}`], two.warning);
   assert.match(asked[0], /This is the second email/);
-  assert.match(asked[0], /Problem: /);
+  assert.match(asked[0], /Topic: /);
+  assert.doesNotMatch(asked[0], /The service: /); // day 3 still doesn't pitch
   assert.notEqual(two.touchAngle, first.pitch!.angle); // a new angle
   const raw = server.delivered.at(-1)!.raw;
   assert.match(raw, new RegExp(`In-Reply-To: ${first.messageId!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
@@ -1210,7 +1211,7 @@ test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new a
   // a stock follow-up phrase is refused and written again
   mock.timers.setTime(Date.parse(first.sentAt!) + 7 * 86400_000 + 60_000); // day 7
   let k = 0;
-  api.mail = (p) => (/last email in the thread/.test(p) ? (asked.push(p), k++ ? { ...FOLLOW, problem: "A booking request sent at night may wait for the morning.", line: "We can make short videos for Instagram.", ask: "Is it worth sending a couple of ideas, or better to leave it there?" } : { ...FOLLOW, ask: "Just following up, any thoughts?" }) : GOOD);
+  api.mail = (p) => (/last email in the thread/.test(p) ? (asked.push(p), k++ ? { problem: "A booking request sent at night may wait for the morning.", line: "We can make short videos for Instagram." } : { ...FOLLOW, line: "We can, just following up, post updates on Instagram." }) : GOOD);
   await go();
   assert.match(O.get(id).warning ?? "", /stock follow-up phrases/); // refused: tried again later, never sent
   assert.equal(O.get(id).touch, 2);
@@ -1219,9 +1220,9 @@ test("a matched offer gets two follow-ups, on day 3 and day 7, each from a new a
   const three = O.get(id);
   assert.deepEqual([three.state, three.touch, three.earlier?.length, three.threadIds?.length], ["sent", 3, 2, 2], three.warning);
   assert.match(asked.at(-1)!, /This is the last email in the thread/);
-  assert.match(three.sentText!, /better to leave it there\?/);
-  assert.match(two.sentText!, /I wrote a few days ago about posting for your business on Instagram and Facebook\. /);
-  assert.match(three.sentText!, /One last note about posting for your business on Instagram and Facebook\. /);
+  assert.match(asked.at(-1)!, /The service: /);
+  assert.match(two.sentText!, /Hi Thread Eyes team,\n\nDo most new parents find you through Instagram or word of mouth\?\n\n/); // one line: the new question
+  assert.match(three.sentText!, /Hi Thread Eyes team,\n\nA booking request sent at night may wait for the morning\. We can make short videos for Instagram\.\n\nWant me to share how it works\?\n\n/); // no result: the owner gave none
   // no fourth email
   mock.timers.setTime(Date.parse(first.sentAt!) + 14 * 86400_000);
   const m = server.delivered.length;
@@ -1258,7 +1259,7 @@ test("the opening is something their website has: never a missing feature, never
   };
   await refused("Lack Eyes", { fact: "Your website has no contact form.", quote: "We offer children's eye tests every Saturday." }, /never something it lacks/);
   await refused("Site Eyes", { fact: "Your website mentions children's eye tests every Saturday." }, /Don't start with “Your website”/);
-  await refused("Topaz Eyes", { line: "We can add a website chat that answers questions about hearing tests." }, /Don't mention hearing tests?: their website doesn't/);
+  await refused("Topaz Eyes", { ask: "Do parents ask about hearing tests online or by phone?" }, /Don't mention hearing tests?: their website doesn't/);
   write();
 });
 
@@ -1327,7 +1328,8 @@ test("an opening on their careers page beats every other signal: the email names
   assert.equal(r.w.pitch?.role, "Social Media Assistant");
   assert.match(r.w.pitch!.why, /careers page lists a Social Media Assistant opening, so the offer is to cover that work until they've hired/);
   assert.match(asked[0], /careers page lists a Social Media Assistant opening\. Open with it/);
-  assert.match(asked[0], /never suggest they don't hire/);
+  assert.match(asked[0], /Never suggest they don't hire/);
+  assert.doesNotMatch(asked[0], /The service: /); // the first email never names the offer
   assert.match(r.w.body!, /Saw the Social Media Assistant role on your careers page\./);
   write();
   await assert.rejects(A.prepare(O.get(id), true), /Open with the Social Media Assistant opening/); // an opening line that skips the role is refused
@@ -1456,4 +1458,62 @@ test("a company number without its leading zeros or its SC is still found on the
   const reg = (no: string) => ({ no, name: "Test Data Optometry Ltd", status: "active", type: "ltd", town: "Aberdeen" });
   assert.equal(U.decide({ name: "Test Data Optometry", city: "Aberdeen", company: "Company no. 738707" }, [reg("SC738707")])?.no, "SC738707");
   assert.equal(U.decide({ name: "Test Data Optometry", city: "Frome", company: "Company no. 2180315" }, [reg("02180315")])?.no, "02180315");
+});
+
+test("warm-up: with Settings → Limits → Warm up on social first above 0, a lead with social profiles gets no email until the days have passed", async () => {
+  mock.timers.setTime(Date.parse("2027-05-03T15:00:00Z")); // a Monday, after every earlier test's clock
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  O.saveOutreach({ dailyLimit: 200, autoLimit: 100, auto: true, autoWrite: true });
+  write();
+  facts();
+  sites["warm.example"] = page("Warm Eyes", '<a href="https://www.instagram.com/testdata.warm/">Instagram</a>');
+  const id = lead("Warm Eyes");
+  db.setSetting("limit:outreach.warmUpDays", "14");
+  const r = await A.prepare(O.get(id));
+  assert.ok("warm" in r && /instagram\.com/.test(r.warm.instagram ?? ""));
+  assert.ok("w" in (await A.prepare(O.get(id), true))); // the owner's own "Draft email" is never held for warm-up
+  await go();
+  const l = O.get(id);
+  assert.ok(l.warmUntil && Date.parse(l.warmUntil) - Date.now() >= 13 * 86400_000, JSON.stringify(l));
+  assert.deepEqual([l.state, l.body, l.readyAt], ["new", undefined, undefined]);
+  assert.match(l.warm?.instagram ?? "", /instagram\.com/);
+  mock.timers.setTime(Date.parse(l.warmUntil!) + 3600_000);
+  for (let i = 0; i < 6 && !O.get(id).body; i++) await go(11);
+  assert.ok(O.get(id).body, O.get(id).warning); // warmed up: written as usual, never warmed again
+  db.setSetting("limit:outreach.warmUpDays", "0");
+  O.saveOutreach({ auto: false });
+});
+
+test("A/B test: the first email takes turns between a question about them and an offer to send ideas, and Insights counts replies by style", async () => {
+  mock.timers.setTime(Date.parse("2027-05-24T15:00:00Z")); // a Monday, after every earlier test's clock
+  for (const l of O.all("new")) O.change(l.id, { skip: "Test data" });
+  O.saveOutreach({ dailyLimit: 200, autoLimit: 100, auto: true, autoWrite: true });
+  facts();
+  const OFFER = { ...GOOD, ask: "Want me to send over two ideas on weekend bookings for parents?" };
+  // style B: an offer to send ideas, never a call, a price or the service's name; the checker taking it for an offer doesn't hold it
+  W.rules.style = "offer";
+  let n = 0;
+  const asked: string[] = [];
+  api.mail = (p) => (asked.push(p), n++ ? OFFER : { ...OFFER, ask: "Want me to send a price for this?" });
+  api.facts = (p) => ({ sentences: [...p.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ n: Number(m[1]), aboutThem: /^Your/.test(m[2]) ? "yes" : "no", quote: /^Your/.test(m[2]) ? "We offer children's eye tests every Saturday." : "", offer: /^Want me/.test(m[2]) ? "yes" : "no", offered: "yes", haveIt: "no" })) });
+  const b = lead("Offer Eyes");
+  await go();
+  assert.match(O.get(b).warning ?? "", /not a call, demo, price or proposal/);
+  O.change(b, { autoAt: undefined });
+  await go(11);
+  const sent = O.get(b);
+  assert.equal(sent.state, "sent", sent.warning);
+  assert.equal(sent.style, "offer");
+  assert.match(sent.body!, /\n\nWant me to send over two ideas on weekend bookings for parents\?$/);
+  assert.match(asked[0], /style B/);
+  // the next lead with no style pinned gets the style used least
+  W.rules.style = undefined;
+  assert.equal(O.nextStyle(), (O.all().filter((l) => l.style === "offer").length < O.all().filter((l) => l.style === "ask").length) ? "offer" : "ask");
+  W.rules.style = "ask";
+  facts();
+  write();
+  const stats = O.pitchStats(O.all()).filter((p) => p.by === "style");
+  assert.ok(stats.some((p) => p.key === "offer" && p.sent >= 1));
+  assert.ok(stats.some((p) => p.key === "ask" && p.sent >= 1));
+  O.saveOutreach({ auto: false });
 });

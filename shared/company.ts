@@ -263,6 +263,9 @@ export interface Lead {
   versions?: LeadVersion[];     // every version of the first email the owner rewrote with a note, oldest first: Studio's own first
   rewriting?: { at: string; by: string; note: string }; // a rewrite with the owner's note is running
   rewriteError?: string;        // why the last rewrite with a note didn't give a new version
+  style?: FirstStyle;           // the A/B test of the first email's second line (owner, 14 Dec 2026)
+  warmUntil?: string;           // warm-up: no first email before this; the owner likes and comments on their posts meanwhile (owner, 14 Dec 2026)
+  warm?: { instagram?: string; facebook?: string; tiktok?: string }; // the profiles their website links to, to warm up on
 }
 /** One version of an email: Studio's own, or one rewritten with a note (who asked, when, and the note word for word). */
 export interface LeadVersion { at: string; by: string; note?: string; subject: string; body: string; unverified?: string[]; why?: string }
@@ -271,6 +274,8 @@ export interface Correction { kind: string; n: number; last: { note: string; at:
 
 /** Leads of this type get an e-book idea. Ticked in Outreach → Sending, Studio also finds them itself. */
 export const COACHES = "Business coach";
+/** The first email's second line: "ask", one easy question about how they work; "offer", an offer to send something useful on the topic. Used in turn: an A/B test. */
+export type FirstStyle = "ask" | "offer";
 export type Hook = "question" | "idea" | "local" | "customer";
 /** What a lead's website code shows, read with its pages. Absent fields: not seen on the pages Studio read. */
 export interface Signals {
@@ -301,7 +306,7 @@ export interface Signals {
 }
 export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "ebook";
 export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
-export interface PitchStat { by: "offer" | "angle" | "segment" | "email"; key: string; label: string; sent: number; replied: number }
+export interface PitchStat { by: "offer" | "angle" | "segment" | "email" | "style"; key: string; label: string; sent: number; replied: number }
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with
 export interface LeadDetail extends Lead { blocked?: string; text?: string; contentHash?: string }
 export interface OutreachSettings {

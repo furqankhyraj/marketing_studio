@@ -17,7 +17,7 @@ import { FINDER_TRADES, ONLINE_STORE, places, type Place } from "./lead-source.t
 import { keepBusiness, kept } from "./businesses.ts";
 import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, flat, zonesOf, type Checked, type Site } from "./lead-site.ts";
 import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
-import { bookIdea, composeBook, composeFollowUp, due, sampleLine, withFollowUp } from "./outreach-books.ts";
+import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { all, blocked, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
@@ -36,7 +36,7 @@ export const DROPPED = "Its email still read as machine-written after a rewrite,
 const TEXT = 20_000; // characters of their website an email is checked against
 
 // ---------- who can be next ----------
-writer.prepare = (l) => prepare(l, true); // the owner's "Draft email" gets the same website read, fact check and wording check
+writer.prepare = (l) => prepare(l, true) as Promise<Exclude<Awaited<ReturnType<typeof prepare>>, { warm: unknown }>>; // mine: never warmed up, so never { warm } // the owner's "Draft email" gets the same website read, fact check and wording check
 /** Once: the Finder also looks for agencies, web firms, accountants, HR firms and online stores (master, 8 Dec 2026). */
 function addFinderTrades() {
   if (db.getSetting("outreachAddedTrades")) return;
@@ -282,7 +282,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const last = all().filter((l) => l.autoAt).sort((a, b) => b.autoAt!.localeCompare(a.autoAt!))[0];
   const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
   const list = all("new")
-    .filter((l) => usable.is(l) && !l.readyAt && !parked(l) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
+    .filter((l) => usable.is(l) && !l.readyAt && !parked(l) && !(l.warmUntil && Date.parse(l.warmUntil) > now) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
     .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
   const b = booked();
   const tried = new Set<string>();
@@ -584,7 +584,7 @@ export function askedFor(p: Pitch, note: string): Pitch {
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
-export async function prepare(l: Lead, mine = false, note?: string): Promise<{ skip: string } | { w: Pick<Lead, "subject" | "body" | "hook" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean; unverified?: string[] }> {
+export async function prepare(l: Lead, mine = false, note?: string): Promise<{ skip: string } | { warm: NonNullable<Lead["warm"]> } | { w: Pick<Lead, "subject" | "body" | "hook" | "style" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean; unverified?: string[] }> {
   let site: Site | undefined;
   let why: string | undefined;
   if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
@@ -600,6 +600,9 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
     return { skip: unread(String(e?.message ?? e)) };
   }
   const text = site.text.slice(0, TEXT);
+  // warm-up first (owner, 14 Dec 2026): a lead with social profiles waits while the owner comments on their posts. Never for the owner's own request
+  const sig = site.signals;
+  if (!mine && !l.warmUntil && lim("outreach.warmUpDays") > 0 && (sig?.instagram || sig?.facebook || sig?.tiktok)) return { warm: { instagram: sig.instagram, facebook: sig.facebook, tiktok: sig.tiktok } };
   // every email, a coach's too, comes from the one writer: the one service their website's code justifies, and the notes the writer may quote and the fact check verifies (owner, 8 Dec 2026)
   const signals = site.signals ?? noSignals();
   const leads = all();
@@ -619,8 +622,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
     at("checking the facts");
     const r = judge(p, await check(lx, claims(p), page, mine), page, l.name);
     const w = { ...email(r.parts, l.name, page, l), signals, pitch, offer: pitch.idea ? l.offer : pitch.offer };
-    const sample = pitch.service === "ebook" ? sampleLine() : "";
-    if (sample) w.body = w.body.replace(`\n\n${r.parts.line}\n\n`, `\n\n${r.parts.line} ${sample}\n\n`); // the owner's sample, from Settings: ours, not checked against their website // the offer it was written with: an "E-book idea" stays only when the e-book was offered (an order is matched to it)
+    // the first email only asks (owner, 14 Dec 2026): the e-book sample from Settings goes in the answer once they reply, not here
     at("checking the wording");
     const tells = r.why ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => mine || !offWrite()); // the owner's own request isn't stopped by automatic writing being off
     const fault = r.why ?? (tells.length ? machineLike(tells) : undefined);
@@ -661,7 +663,7 @@ async function rewrite(id: string, note: string, by: string) {
   }
   const l = get(id);
   if (!l.rewriting || l.state !== "drafted") return void change(id, { rewriting: undefined }); // sent, skipped or changed meanwhile: the new version isn't used
-  if (!r || "skip" in r) return void change(id, { rewriting: undefined, rewriteError: error ?? `Couldn't rewrite it: ${r && "skip" in r ? r.skip : "unknown"}` });
+  if (!r || "skip" in r || "warm" in r) return void change(id, { rewriting: undefined, rewriteError: error ?? `Couldn't rewrite it: ${r && "skip" in r ? r.skip : "unknown"}` });
   const v: LeadVersion = { at: nowIso(), by, note, subject: r.w.subject ?? "", body: r.w.body ?? "", ...(r.unverified ? { unverified: r.unverified } : {}), ...(r.why ? { why: r.why } : {}) };
   const flag = r.unverified ? `Owner-supplied, not verified on site: “${r.unverified.join(" ")}”` : undefined;
   change(id, { ...r.w, versions: [...(l.versions ?? []), v].slice(-20), rewriting: undefined, edited: true, heldAt: l.heldAt ?? nowIso(), heldWhy: REWRITTEN, warning: [r.why, flag].filter(Boolean).join(". ") || undefined });
@@ -740,6 +742,7 @@ async function write(l: Lead, day: string) {
   if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
   const r = await prepare(l);
   if ("skip" in r) return void change(l.id, { skip: r.skip });
+  if ("warm" in r) return void change(l.id, { warmUntil: new Date(Date.now() + lim("outreach.warmUpDays") * 86400_000).toISOString(), warm: r.warm });
   failed = 0;
   if (r.machine) return void change(l.id, { skip: DROPPED }); // not held for the owner: the next lead gets written instead
   if (gaveUp.delete(l.id)) return; // it took too long and the next lead already had its turn
@@ -799,10 +802,10 @@ async function touchUp(l: Lead, now: number) {
   for (let n = 0, last: Parameters<typeof writeTouch>[5]; ; n++) {
     at(n ? "writing the follow-up again" : "writing the follow-up");
     const t = await writeTouch(l, l.pitch!, angle, touch, thread, last, page);
-    w = touchEmail(t, l.earlier?.[0]?.sentText ?? l.sentText!, l.subject ?? l.pitch!.offer, offerOf(l.pitch!.service).about, touch);
+    w = touchEmail(t, l.earlier?.[0]?.sentText ?? l.sentText!, l.subject ?? l.pitch!.offer, offerOf(l.pitch!.service).result, touch);
     if (why) break;
     at("checking the facts");
-    const bad = faults(touchClaims(t), await check(lx, touchClaims(t), page), page, l.name, [0, 1, 2]).find(Boolean);
+    const bad = faults(touchClaims(t), await check(lx, touchClaims(t), page), page, l.name, touch === 2 ? [] : [0, 1]).find(Boolean); // day 3's question is checked like the first email's; day 7 says only what we do
     at("checking the wording");
     const tells = bad ? [] : await aiTells(`Subject: ${w.subject}\n\n${w.body}`, `the owner of a ${l.trade} business`, NORMAL.first, () => !off());
     const no = bad ?? (tells.length ? machineLike(tells) : undefined);

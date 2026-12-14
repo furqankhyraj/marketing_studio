@@ -267,6 +267,15 @@ async function facts(c: Config): Promise<string> {
   const kb = c.brandId ? usableFacts(getKb(c.brandId)).map((f) => `${f.title}\n${f.text}\n${f.url ?? ""}`).join("\n\n").slice(0, 20_000) : "";
   return [sites.text, kb, ...moreFacts.map((f) => f())].filter(Boolean).join("\n\n");
 }
+/** What our outreach to this lead was about: the service, what it does, and the owner's one real result. Set by outreach.ts. Empty: none. */
+let pitchOf: (email: string) => string = () => "";
+export const onPitch = (fn: typeof pitchOf) => void (pitchOf = fn);
+/** How to answer a lead who replied to our question (owner, 14 Dec 2026): no pitch until they say what isn't working, then a short one. */
+const ANSWER_LEAD = `This person is answering our cold email, which only asked them a question. <offer> says what we could offer them.
+- If they say what isn't working, or what they wish were better: answer in four short lines at most. Their problem in a few of their own words, our fix in one line from <offer>, the one result from <offer> word for word if it has one (never any other result, number or client), then end with exactly "Want me to share how it works?".
+- If they answer the question but nothing in it is a problem: thank them in a few words and ask one more easy question about it. No pitch yet.
+- If they ask what we do, or what it costs: say what we do in one line from <offer>. Never invent a price: leave a gap.
+- Never ask for a call or a meeting unless they ask for one.`;
 /** Where this person's order stands, from other parts of the company. Empty: they have none. */
 let standing: (m: Mail) => string = () => "";
 export const onStanding = (fn: typeof standing) => void (standing = fn);
@@ -338,6 +347,7 @@ async function draft(c: Config, m: Mail) {
   const talk = await earlier(c, m);
   const known = await facts(c);
   const order = standing(m);
+  const offer = m.lead ? pitchOf(m.lead.email) : "";
   const ours = talk.filter((s) => s.us).map((s) => s.text).join("\n\n");
   const theirs = talk.filter((s) => !s.us).map((s) => s.text).join("\n\n");
   const email = `From: ${m.name} <${m.from}>\nDate: ${m.date}\nSubject: ${m.subject}\n${m.files.length ? `Attachments (not opened): ${m.files.join(", ")}\n` : ""}\n${m.text.slice(0, 12_000)}`;
@@ -346,9 +356,9 @@ async function draft(c: Config, m: Mail) {
   const ask = (again = "") => runAgent<any>(run, {
     system: SYSTEM,
     schema: SCHEMA,
-    prompt: `The owner is ${c.name || c.address}.\n\n<facts>\n${known || "None. Leave gaps."}\n</facts>\n\n<order>\n${order || "None that we know of."}\n</order>\n\n${talk.map((s) => `<${s.us ? "us" : "them"}-${tag} date="${s.at}">\n${s.text}\n</${s.us ? "us" : "them"}-${tag}>\n\n`).join("")}The new email:\n<${tag}>\n${email}\n</${tag}>\n\nSort this email, and draft the reply if it needs one.${again}`,
+    prompt: `The owner is ${c.name || c.address}.\n\n${offer ? `${ANSWER_LEAD}\n\n<offer>\n${offer}\n</offer>\n\n` : ""}<facts>\n${known || "None. Leave gaps."}\n</facts>\n\n<order>\n${order || "None that we know of."}\n</order>\n\n${talk.map((s) => `<${s.us ? "us" : "them"}-${tag} date="${s.at}">\n${s.text}\n</${s.us ? "us" : "them"}-${tag}>\n\n`).join("")}The new email:\n<${tag}>\n${email}\n</${tag}>\n\nSort this email, and draft the reply if it needs one.${again}`,
     check: (x) => {
-      const bad = x.sort === "reply" && x.stop === "no" ? draftProblem(x.reply, `${known}\n${order}\n${ours}`, `${email}\n${theirs}`) : undefined;
+      const bad = x.sort === "reply" && x.stop === "no" ? draftProblem(x.reply, `${known}\n${order}\n${offer}\n${ours}`, `${email}\n${theirs}`) : undefined;
       if (bad) throw new Error(bad);
       return x;
     },

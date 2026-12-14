@@ -7,7 +7,7 @@ import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { Button, Card, Field, Input, Select, Skeleton, Textarea, Toggle } from "./ui";
 
-type Offer = { service: string; offer: string; does: string; about: string; on: boolean; changed: boolean };
+type Offer = { service: string; offer: string; does: string; about: string; result?: string; on: boolean; changed: boolean };
 type Angle = { id: string; industry: string; services: string[]; idea: string };
 type View = { offers: Offer[]; angles: Angle[]; industries: string[]; fixedAngles: string[] };
 
@@ -65,6 +65,7 @@ export function OffersSettings() {
               <Field label="What it does" hint={`In an email: "${o.about}"`}><Textarea rows={2} value={o.does} onChange={(e) => editOffer(i, { does: e.target.value })} /></Field>
               <div className="flex items-center gap-2 pt-7 text-sm"><Toggle checked={o.on} onChange={(on) => editOffer(i, { on })} label={`Offer ${o.offer}`} />{o.on ? "On" : "Off"}</div>
               <Field label="How an email names it" className="sm:col-span-2"><Input value={o.about} onChange={(e) => editOffer(i, { about: e.target.value })} /></Field>
+              <Field label="One real result (optional)" hint="Said only after a lead replies, e.g. a client's outcome you can stand behind. Studio never makes one up: empty means no result is mentioned." className="sm:col-span-2"><Input value={o.result ?? ""} maxLength={200} onChange={(e) => editOffer(i, { result: e.target.value })} /></Field>
             </div>
           ))}
         </Card>
