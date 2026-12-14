@@ -9,7 +9,7 @@ import fs from "node:fs";
 export const SR = 44100;
 
 export type Keys = "rhodes" | "bell" | "pluck" | "piano" | "marimba" | "none";
-export type Drums = "none" | "lofi" | "pop" | "soft" | "focus" | "playful" | "brush" | "cinematic";
+export type Drums = "none" | "lofi" | "pop" | "soft" | "focus" | "playful" | "brush" | "cinematic" | "epic";
 
 export interface MoodDef {
   id: string;
@@ -101,6 +101,12 @@ export const MOODS: MoodDef[] = [
     energy: 1, bpm: 58, root: 52, minor: true, scale: HIJAZ, prog: [0, 0, 6, 0], barsPerChord: 2, sevenths: false, bars: 16,
     pad: 0.9, keys: "pluck", keysLevel: 0.18, keysPattern: "sparse", bass: "sustain", bassLevel: 0.35,
     drums: "none", drumsLevel: 0, swing: 0, brightness: 2800, reverb: 0.7,
+  },
+  {
+    id: "islamic-epic", name: "Islamic Epic", description: "Driving frame-drum and taiko pulse over a dark Hijaz drone, with booms every few bars. Action and suspense in long films: chases, battles, a crowd closing in.",
+    energy: 5, bpm: 96, root: 50, minor: true, scale: HIJAZ, prog: [0, 1, 0, 6], barsPerChord: 2, sevenths: false, bars: 16,
+    pad: 0.85, keys: "none", keysLevel: 0, keysPattern: "none", bass: "pulse8", bassLevel: 0.55,
+    drums: "epic", drumsLevel: 0.9, swing: 0, brightness: 3800, reverb: 0.45,
   },
 ];
 
@@ -516,6 +522,15 @@ export function renderMood(m: MoodDef): { L: Float32Array; R: Float32Array } {
           if (!intro) { K(0, 0.45); K(8, 0.3); }
           for (let s = 0; s < 16; s += 2) Sh(s, s % 4 ? 0.45 : 0.7);
           if (!intro) S(12, 0.22);
+          break;
+        case "epic":
+          // taiko-style ostinato: low hits on a 3+3+2 feel, a boom every 2 bars, a snare roll into each 4th bar
+          if (b % 2 === 0) dry.add(tb, 2.5, 0, 0.6 * dl, boom());
+          if (intro) { K(0, 0.8); K(8, 0.6); break; }
+          K(0); K(3, 0.7); K(6, 0.85); K(8, 0.9); K(11, 0.7); K(14, 0.8);
+          S(4, 0.45); S(12, 0.55);
+          for (let s = 0; s < 16; s += 2) H(s, s % 4 ? 0.35 : 0.6, 45);
+          if (b % 4 === 3) for (let s = 12; s < 16; s++) S(s, 0.3 + 0.12 * (s - 12));
           break;
         case "cinematic":
           if (b % 2 === 0) dry.add(tb, 2.5, 0, 0.55 * dl, boom());
