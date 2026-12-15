@@ -15,6 +15,7 @@ import { PostChat } from "./chat/PostChat";
 import { MusicPicker } from "./MusicPicker";
 import { ImagePostEditor } from "./ImagePostEditor";
 import { TikTokPostBox } from "./TikTokPostBox";
+import { channelRows, isBad, isDone, STATE_LABEL } from "../lib/channels";
 
 let stylesCache: Promise<StylesResponse> | null = null;
 const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" };
@@ -230,6 +231,10 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   const styleOptions = draft.type === "image" ? allStyles : allStyles.filter((s) => !s.supports?.length || s.supports.includes(draft.type as "reel" | "carousel" | "story"));
   const voiceover = !html ? (spec as ReelSpec).voiceover?.src : undefined;
   const canPublish = current.status !== "posted" && current.mediaUrls?.length > 0;
+  // a publish that failed on some platforms: publishing again sends only to those (the server skips the ones already done)
+  const rows = channelRows(current);
+  const retryNames = current.status === "failed" && rows.some((r) => isDone(r.state)) ? rows.filter((r) => !isDone(r.state)).map((r) => r.name).join(" + ") : "";
+  const doneNames = rows.filter((r) => isDone(r.state)).map((r) => r.name).join(" + ");
 
   return (
     <Drawer
@@ -287,10 +292,14 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
             icon={<Send className="size-4" />}
             loading={busy === "publish"}
             disabled={!canPublish}
-            title={canPublish ? "Publish to Instagram now" : "Render the post first"}
-            onClick={() => confirm("Publish this post to Instagram right now?") && run("publish", async () => { apply(await api.publish(current.id)); toast("success", "Publishing to Instagram…"); })}
+            title={canPublish ? (retryNames ? `Send again only to ${retryNames}` : "Publish now") : "Render the post first"}
+            onClick={() => confirm(retryNames ? `Send again only to ${retryNames}? ${doneNames} already has it and is skipped, so nothing posts twice.` : "Publish this post right now?") && run("publish", async () => {
+              const p = await api.publish(current.id);
+              apply(p);
+              toast(p.status === "failed" ? "error" : "success", p.status === "failed" ? "Still failing" : "Published", p.status === "failed" ? p.error : undefined);
+            })}
           >
-            Publish now
+            {retryNames ? `Retry ${retryNames}` : "Publish now"}
           </Button>
           <div className="flex-1" />
           <Button
@@ -391,6 +400,13 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
             {current.platforms && current.status !== "posted" && (
               <div>Goes to: {Object.entries(current.platforms).filter(([, on]) => on).map(([k]) => CHANNEL_NAME[k] ?? k).join(", ") || "nothing"}</div>
             )}
+            {rows.filter((r) => r.key === "instagram").map((r) => (
+              <div key={r.key} className={isBad(r.state) ? "rounded-lg bg-rose-50 p-2 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" : ""}>
+                Instagram: {STATE_LABEL[r.state]}
+                {r.url && <> · <a href={r.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-violet-600 dark:text-violet-300">open <ExternalLink className="size-3" /></a></>}
+                {r.error && <> · {r.error}</>}
+              </div>
+            ))}
             {Object.entries(current.channels ?? {}).map(([k, c]) => c && (
               <div key={k} className={c.status === "failed" || c.status === "skipped" ? "rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" : ""}>
                 {CHANNEL_NAME[k] ?? k}: {CHANNEL_STATUS[c.status] ?? c.status}
@@ -414,7 +430,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 toast("success", "Sent again");
               })}>Try YouTube / TikTok again</Button>
             )}
-            {current.error && <div className="rounded-lg bg-rose-50 p-2 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{current.error}</div>}
+            {current.error && !rows.some((r) => r.key === "instagram" && r.error === current.error) && <div className="rounded-lg bg-rose-50 p-2 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{current.error}</div>}
           </div>
           {(events.data?.length ?? 0) > 0 && (
             <div>

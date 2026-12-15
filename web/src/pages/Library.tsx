@@ -1,3 +1,4 @@
+import { ChannelChips } from "../components/ChannelChips";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { LayoutGrid, Search, Wand2 } from "lucide-react";
@@ -101,6 +102,7 @@ function LibraryInner({ brandId }: { brandId: string }) {
                   <StatusBadge status={p.status} />
                   <span className="text-xs capitalize text-zinc-500">{p.type}</span>
                 </div>
+                <ChannelChips post={p} />
                 <div className="text-xs text-zinc-500">{p.status === "posted" ? `Posted ${fmtDateTime(p.postedAt ?? p.scheduledAt)}` : fmtDateTime(p.scheduledAt)}</div>
               </div>
             </button>
