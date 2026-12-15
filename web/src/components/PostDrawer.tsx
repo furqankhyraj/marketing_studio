@@ -156,6 +156,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   const [busy, setBusy] = useState<string | null>(null);
   const [raw, setRaw] = useState<string | null>(null);
   const [tab, setTab] = useState<"chat" | "edit">("chat");
+  const [when, setWhen] = useState<string | undefined>(undefined); // Reschedule box (approved posts)
   const styles = useApi(loadStyles, []);
   // Action history: who did what to this post (dashboard, Claude via MCP, system), refreshed whenever the post changes.
   const events = useApi(() => (post ? api.postEvents(post.id) : Promise.resolve([] as PostEvent[])), [post?.id, current?.updatedAt]);
@@ -361,6 +362,21 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               })}>Post to Facebook Page</Button>
             )}
             {current.fbError && <div className="rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Facebook Page: {current.fbError}</div>}
+            {current.status === "approved" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span>Posts at</span>
+                <Input type="datetime-local" className="h-8 w-auto py-1 text-xs" value={toLocalInput(when ?? current.scheduledAt)} onChange={(e) => setWhen(fromLocalInput(e.target.value))} />
+                {when && when !== current.scheduledAt && (
+                  <Button size="sm" variant="secondary" loading={busy === "move"} onClick={() => run("move", async () => {
+                    if (Date.parse(when) < Date.now() + 60_000) throw new Error("Pick a time in the future");
+                    const p = await api.updatePost(current.id, { scheduledAt: when });
+                    apply(p);
+                    setWhen(undefined);
+                    toast("success", "Rescheduled", `Still approved; posts ${fmtDateTime(p.scheduledAt!)}`);
+                  })}>Reschedule</Button>
+                )}
+              </div>
+            )}
             {current.platforms && current.status !== "posted" && (
               <div>Goes to: {Object.entries(current.platforms).filter(([, on]) => on).map(([k]) => CHANNEL_NAME[k] ?? k).join(", ") || "nothing"}</div>
             )}

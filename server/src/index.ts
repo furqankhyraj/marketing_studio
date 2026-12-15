@@ -619,13 +619,15 @@ app.patch("/api/posts/:id", (req, res) => {
     }
     if (sched === null && x.scheduledAt) { x.scheduledAt = undefined; changed.push("scheduledAt"); }
     else if (sched && sched !== x.scheduledAt) { x.scheduledAt = sched; changed.push("scheduledAt"); }
-    // Approval is tied to the exact words, media and time that were approved: any edit after approval sends the post back to review.
-    if (wasApproved && changed.length) {
+    // Approval is tied to the exact words and media that were approved: any edit after approval sends the post back to
+    // review. Moving only the time (Calendar drag, Reschedule) keeps the approval: the owner chose the new time.
+    const onlyMoved = changed.length === 1 && changed[0] === "scheduledAt" && !!x.scheduledAt && Date.parse(x.scheduledAt) > Date.now();
+    if (wasApproved && changed.length && !onlyMoved) {
       if (x.status === "approved") x.status = "ready";
       delete x.approvedPending;
     }
   });
-  if (changed.length) db.logEvent({ postId: cur.id, brandId: cur.brandId, action: wasApproved ? "edited_after_approval" : "edited", detail: { fields: changed, ...(wasApproved ? { approvalReset: true } : {}) } });
+  if (changed.length) db.logEvent({ postId: cur.id, brandId: cur.brandId, action: wasApproved ? (out?.status === "approved" ? "rescheduled" : "edited_after_approval") : "edited", detail: { fields: changed, ...(wasApproved && out?.status !== "approved" ? { approvalReset: true } : {}), ...(changed.includes("scheduledAt") ? { scheduledAt: out?.scheduledAt } : {}) } });
   res.json(out);
 });
 // Post the first comment now on a post that is already on Instagram (new posts get it right after publishing)
