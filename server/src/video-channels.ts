@@ -15,7 +15,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type { Express, Request } from "express";
-import type { Brand, ChannelResult, Post, TikTokChannelSettings, TikTokPrivacy, VideoPlatform, YouTubeChannelSettings } from "../../shared/types.ts";
+import type { Brand, ChannelResult, Post, TikTokChannelSettings, TikTokPostChoice, TikTokPrivacy, VideoPlatform, YouTubeChannelSettings } from "../../shared/types.ts";
 import { HOSTED, SERVER_URL, WEB_URL, localPathForUrl, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { guardAccount } from "./core/account-guard.ts";
@@ -137,8 +137,9 @@ export function setChannelSettings(brandId: string, p: VideoPlatform, body: any)
   if (typeof body?.enabled === "boolean") next.enabled = body.enabled;
   if (body?.mode !== undefined) next.mode = body.mode;
   if (body?.privacyLevel !== undefined) next.privacyLevel = body.privacyLevel ?? undefined;
-  for (const k of ["allowComments", "allowDuet", "allowStitch", "yourBrand"] as const) if (typeof body?.[k] === "boolean") next[k] = body[k];
+  for (const k of ["allowComments", "allowDuet", "allowStitch", "yourBrand", "brandedContent"] as const) if (typeof body?.[k] === "boolean") next[k] = body[k];
   if (next.mode === "direct" && next.enabled && !next.privacyLevel) throw bad("For Direct Post, choose who can see the posts (privacyLevel) first");
+  if (next.brandedContent && next.privacyLevel === "SELF_ONLY") throw bad("Branded content can't be private (Only me) on TikTok");
   const b = db.updateBrand(brandId, (x) => void (x.videoChannels = { ...(x.videoChannels ?? {}), tiktok: next }))!;
   db.logEvent({ brandId, action: "tiktok_settings", detail: { enabled: next.enabled, mode: next.mode, privacyLevel: next.privacyLevel } });
   return b;
@@ -200,7 +201,7 @@ export function describeTargets(post: Post, platforms = post.platforms): string 
   if (platforms?.youtube) out.push(`${isLong(post) ? "YouTube" : "YouTube Shorts"} (${youtubeOf(b).privacy})`);
   if (platforms?.tiktok) {
     const t = tiktokOf(b);
-    out.push(t.mode === "direct" ? `TikTok (posted directly, ${t.privacyLevel ?? "no privacy chosen"})` : "TikTok (draft in the TikTok inbox)");
+    out.push(t.mode === "direct" ? (tiktokChoiceFor(post, t) ? `TikTok (posted directly, ${tiktokChoiceFor(post, t)!.privacyLevel})` : "TikTok (draft in the TikTok inbox: no privacy chosen)") : "TikTok (draft in the TikTok inbox)");
   }
   return out.join(", ");
 }
@@ -249,23 +250,77 @@ async function toTikTok(post: Post, b: Brand, file: string): Promise<Omit<Channe
   }
   const scopes = getTokens(b.id, "tiktok")?.scopes ?? [];
   if (!scopes.includes("video.publish")) return { status: "failed", error: "TikTok Direct Post needs the video.publish permission: connect TikTok again (the app needs Direct Post turned on)" };
-  if (!s.privacyLevel) return { status: "failed", error: "Choose who can see TikTok posts first (Video channels → TikTok)" };
+  // The owner's choices for this reel (its review screen), else the brand's TikTok settings, which the owner's
+  // approval of the reel agrees to. Without either the reel goes to the TikTok inbox as a draft.
+  const ch = tiktokChoiceFor(post, s);
+  if (!ch) {
+    const id = await ttPostVideo(token, file, { mode: "draft" });
+    return { status: "processing", id, privacy: "draft", error: "TikTok settings weren't chosen for this post, so it went to the TikTok inbox as a draft" };
+  }
   const c = await ttCreatorInfo(token); // TikTok wants this checked before every post
-  if (!c.privacyOptions.includes(s.privacyLevel))
-    return { status: "failed", error: `TikTok doesn't allow ${s.privacyLevel} for this account right now (allowed: ${c.privacyOptions.join(", ") || "none"}). Until TikTok audits the app, it can only post SELF_ONLY` };
+  if (!c.privacyOptions.includes(ch.privacyLevel))
+    return { status: "failed", error: `TikTok doesn't allow ${ch.privacyLevel} for this account right now (allowed: ${c.privacyOptions.join(", ") || "none"}). Until TikTok audits the app, it can only post SELF_ONLY` };
   if (c.maxDurationSec && info.durationSec > c.maxDurationSec) return { status: "skipped", error: `This account can post videos up to ${c.maxDurationSec} s; this one is ${Math.round(info.durationSec)} s` };
   const id = await ttPostVideo(token, file, {
     mode: "direct",
     info: {
       title: fullCaption(post),
-      privacyLevel: s.privacyLevel,
-      disableComment: !s.allowComments || c.commentDisabled,
-      disableDuet: !s.allowDuet || c.duetDisabled,
-      disableStitch: !s.allowStitch || c.stitchDisabled,
-      yourBrand: s.yourBrand,
+      privacyLevel: ch.privacyLevel,
+      disableComment: !ch.allowComments || c.commentDisabled,
+      disableDuet: !ch.allowDuet || c.duetDisabled,
+      disableStitch: !ch.allowStitch || c.stitchDisabled,
+      yourBrand: ch.yourBrand,
+      brandedContent: ch.brandedContent,
     },
   });
-  return { status: "processing", id, privacy: s.privacyLevel };
+  return { status: "processing", id, privacy: ch.privacyLevel };
+}
+
+/** The TikTok settings a reel posts with: its own, else the brand's (undefined when no privacy was chosen). */
+export function tiktokChoiceFor(post: Post, s: TikTokChannelSettings): TikTokPostChoice | undefined {
+  if (post.tiktok) return post.tiktok;
+  if (!s.privacyLevel) return undefined;
+  const branded = !!s.brandedContent && s.privacyLevel !== "SELF_ONLY";
+  return { privacyLevel: s.privacyLevel, allowComments: s.allowComments, allowDuet: s.allowDuet, allowStitch: s.allowStitch, yourBrand: s.yourBrand, brandedContent: branded, consentAt: nowIso() };
+}
+
+/** Why a per-post TikTok choice can't be used (TikTok content sharing guidelines), or undefined when it's fine. */
+export function tiktokChoiceProblem(body: any, privacyOptions?: TikTokPrivacy[]): string | undefined {
+  if (!body || typeof body !== "object") return "Send the TikTok settings";
+  if (!TT_PRIVACY.includes(body.privacyLevel)) return "Choose who can see this post on TikTok";
+  if (privacyOptions && !privacyOptions.includes(body.privacyLevel)) return `This TikTok account can't post as ${body.privacyLevel} right now`;
+  for (const k of ["allowComments", "allowDuet", "allowStitch", "yourBrand", "brandedContent"]) if (typeof body[k] !== "boolean") return `${k} must be true or false`;
+  if (body.commercial === true && !body.yourBrand && !body.brandedContent) return "You said this post promotes a brand: choose Your brand, Branded content or both";
+  if (body.brandedContent && body.privacyLevel === "SELF_ONLY") return "Branded content can't be private (Only me) on TikTok";
+  if (body.consent !== true) return "Agree to TikTok's terms for this post first";
+  return undefined;
+}
+
+/** Save the owner's TikTok choices for one post (from its review screen). null clears them. */
+export async function setTikTokChoice(postId: string, body: any): Promise<Post> {
+  const post = db.getPost(postId);
+  if (!post) throw httpErr(404, "Post not found");
+  if (post.status === "posted" || post.status === "publishing") throw httpErr(409, "This post has already gone out");
+  if (body === null || body?.clear === true) return db.updatePost(postId, (x: Post) => void delete x.tiktok)!;
+  const t = getTokens(post.brandId, "tiktok");
+  if (!t) throw httpErr(409, "Connect TikTok first");
+  if (!t.scopes.includes("video.publish")) throw httpErr(409, "This TikTok login can only send drafts");
+  const c = await ttCreatorInfo(await accessToken(post.brandId, "tiktok"));
+  const problem = tiktokChoiceProblem(body, c.privacyOptions);
+  if (problem) throw httpErr(400, problem);
+  const choice: TikTokPostChoice = {
+    privacyLevel: body.privacyLevel,
+    allowComments: body.allowComments && !c.commentDisabled,
+    allowDuet: body.allowDuet && !c.duetDisabled,
+    allowStitch: body.allowStitch && !c.stitchDisabled,
+    yourBrand: body.yourBrand,
+    brandedContent: body.brandedContent,
+    consentAt: nowIso(),
+    revision: post.revision,
+  };
+  const out = db.updatePost(postId, (x: Post) => void (x.tiktok = choice))!;
+  db.logEvent({ postId, brandId: post.brandId, action: "tiktok_choice", detail: { ...choice } });
+  return out;
 }
 
 /**
@@ -340,7 +395,7 @@ async function checkTikTok(postId: string, tries = 1): Promise<void> {
       const token = await accessToken(post.brandId, "tiktok");
       const s = await ttStatus(token, r.id);
       if (s.status === "FAILED") return void record(post, "tiktok", { ...r, status: "failed", error: `TikTok: ${s.failReason ?? "the post failed"}` });
-      if (s.status === "SEND_TO_USER_INBOX") return void record(post, "tiktok", { ...r, status: "draft", error: undefined });
+      if (s.status === "SEND_TO_USER_INBOX") return void record(post, "tiktok", { ...r, status: "draft" }); // keeps the note on why it went to the inbox
       if (s.status === "PUBLISH_COMPLETE") {
         const username = (await ttCreatorInfo(token).catch(() => undefined))?.username;
         const pid = s.publicPostIds[0];
@@ -422,6 +477,10 @@ export function registerVideoChannelRoutes(app: Express) {
     const b = brandOr404(String(r.params.id));
     setChannelSettings(b.id, platformOf(r.params.platform), r.body ?? {});
     res.json(channelsView(b.id));
+  });
+  app.put("/api/posts/:id/tiktok", async (r, res) => {
+    dashboardOnly(r); // the owner's own consent, on the review screen
+    res.json(await setTikTokChoice(String(r.params.id), r.body ?? null));
   });
   app.get("/api/brands/:id/video-channels/tiktok/creator", async (r, res) => res.json(await tiktokCreator(brandOr404(String(r.params.id)).id)));
 

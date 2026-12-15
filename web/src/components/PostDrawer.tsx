@@ -3,6 +3,7 @@ import { AudioCheck } from "./AudioCheck";
 import { ArrowDown, ArrowUp, BookOpen, Braces, Check, ExternalLink, Images, MessageCircle, Plus, RefreshCw, Send, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { api, request, type StylesResponse } from "../lib/api";
 import { cx, fmtDateTime, fromLocalInput, mediaUrl, relTime, toLocalInput } from "../lib/format";
+import type { TikTokChannelSettings } from "../lib/types";
 import type { Asset, CarouselSlide, CarouselSpec, ClipReelSpec, HtmlReelSpec, ImageSpec, MediaRef, PhotoSpec, Post, PostEvent, ReelSpec, Scene, VideoAsIsSpec } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
@@ -13,6 +14,7 @@ import { Badge, Button, Card, ChipInput, Drawer, Field, Input, Segmented, Select
 import { PostChat } from "./chat/PostChat";
 import { MusicPicker } from "./MusicPicker";
 import { ImagePostEditor } from "./ImagePostEditor";
+import { TikTokPostBox } from "./TikTokPostBox";
 
 let stylesCache: Promise<StylesResponse> | null = null;
 const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" };
@@ -161,6 +163,9 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   // Action history: who did what to this post (dashboard, Claude via MCP, system), refreshed whenever the post changes.
   const events = useApi(() => (post ? api.postEvents(post.id) : Promise.resolve([] as PostEvent[])), [post?.id, current?.updatedAt]);
   const assets = useApi(() => (post ? api.assets(post.brandId) : Promise.resolve([])), [post?.brandId]);
+  // TikTok Direct Post wants its settings picked on each post's review screen
+  type ChannelsView = { tiktok: { connected: boolean; account: { directPostAllowed: boolean } | null; settings: TikTokChannelSettings } };
+  const videoChannels = useApi(() => (post && post.type === "reel" ? request<ChannelsView>("GET", `/api/brands/${post.brandId}/video-channels`) : Promise.resolve(null)), [post?.brandId, post?.type]);
   // looks this brand already used in other reels (the owner never wants a format twice)
   type UsedLooks = { styles: Record<string, number>; openers: Record<string, number> };
   const usedLooks = useApi<UsedLooks>(
@@ -377,6 +382,12 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 )}
               </div>
             )}
+            {(() => {
+              const tt = videoChannels.data?.tiktok;
+              const goes = current.platforms ? !!current.platforms.tiktok : !!tt?.settings.enabled;
+              const show = current.type === "reel" && goes && tt?.connected && tt.settings.mode === "direct" && tt.account?.directPostAllowed && !["posted", "publishing"].includes(current.status);
+              return show ? <TikTokPostBox post={current} brand={tt.settings} onSaved={apply} /> : null;
+            })()}
             {current.platforms && current.status !== "posted" && (
               <div>Goes to: {Object.entries(current.platforms).filter(([, on]) => on).map(([k]) => CHANNEL_NAME[k] ?? k).join(", ") || "nothing"}</div>
             )}

@@ -1922,6 +1922,7 @@ export interface TikTokChannelSettings {
   allowDuet: boolean;
   allowStitch: boolean;
   yourBrand: boolean;           // commercial content: promoting your own business (brand_organic_toggle)
+  brandedContent?: boolean;     // commercial content: paid partnership (brand_content_toggle); never with SELF_ONLY
   accountId?: string;           // open_id (set by the connect flow)
   accountName?: string;
   scopes?: string[];            // scopes granted at connect time
@@ -1967,4 +1968,17 @@ export interface Post {
   /** Which channels this post goes to, chosen when it was approved or published (undefined = the brand's defaults). */
   platforms?: Partial<Record<"instagram" | VideoPlatform, boolean>>;
   channels?: Partial<Record<VideoPlatform, ChannelResult>>;
+  /** TikTok Direct Post choices the owner made for this post on its review screen (TikTok wants them per post, no defaults). */
+  tiktok?: TikTokPostChoice;
+}
+/** Per-post TikTok Direct Post settings (TikTok content sharing guidelines). */
+export interface TikTokPostChoice {
+  privacyLevel: TikTokPrivacy;  // picked by hand from creator_info's options
+  allowComments: boolean;
+  allowDuet: boolean;
+  allowStitch: boolean;
+  yourBrand: boolean;           // commercial content: promoting your own business ("Promotional content" label)
+  brandedContent: boolean;      // commercial content: paid partnership ("Paid partnership" label); never SELF_ONLY
+  consentAt: string;            // when the owner agreed (Music Usage / Branded Content Policy) for this post
+  revision?: number;            // post revision it was chosen for
 }

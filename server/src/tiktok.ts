@@ -173,6 +173,7 @@ export interface DirectPostInfo {
   disableDuet: boolean;
   disableStitch: boolean;
   yourBrand: boolean;
+  brandedContent?: boolean;
   isAigc?: boolean;
 }
 
@@ -215,7 +216,7 @@ export async function ttPostVideo(token: string, file: string, o: { mode: "draft
             disable_duet: o.info.disableDuet,
             disable_stitch: o.info.disableStitch,
             brand_organic_toggle: o.info.yourBrand,
-            brand_content_toggle: false,
+            brand_content_toggle: !!o.info.brandedContent,
             ...(o.info.isAigc !== undefined ? { is_aigc: o.info.isAigc } : {}),
           },
           source_info,

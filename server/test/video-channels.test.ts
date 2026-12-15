@@ -271,6 +271,36 @@ test("Direct Post with a privacy level TikTok doesn't allow fails with the reaso
   await assert.rejects(ig.publishPost(reel("none").id), /Instagram is not connected/);
 });
 
+test("TikTok: a reel's own settings win over the brand's; no privacy anywhere → inbox draft; branded content posts with its label", async () => {
+  brand("ttown", { tt: true });
+  db.updateBrand("ttown", (x) => void (x.videoChannels!.tiktok!.mode = "direct")); // an older brand saved without a privacy
+  const draft = await ig.publishPost(reel("ttown", { platforms: { instagram: false, tiktok: true } }).id);
+  assert.equal(draft.channels?.tiktok?.status, "draft");
+  assert.match(draft.channels!.tiktok!.error!, /no privacy|weren't chosen/);
+  ttPrivacyOptions = ["PUBLIC_TO_EVERYONE", "SELF_ONLY"];
+  vc.setChannelSettings("ttown", "tiktok", { privacyLevel: "SELF_ONLY" });
+  const p = reel("ttown", { platforms: { instagram: false, tiktok: true } });
+  db.updatePost(p.id, (x: Post) => void (x.tiktok = { privacyLevel: "PUBLIC_TO_EVERYONE", allowComments: true, allowDuet: false, allowStitch: false, yourBrand: false, brandedContent: true, consentAt: new Date().toISOString() }));
+  calls.length = 0;
+  const out = await ig.publishPost(p.id);
+  assert.equal(out.channels?.tiktok?.status, "posted", out.channels?.tiktok?.error);
+  const init = calls.find((c) => c.url.endsWith("/v2/post/publish/video/init/"))!;
+  assert.equal(init.body.post_info.privacy_level, "PUBLIC_TO_EVERYONE");
+  assert.equal(init.body.post_info.brand_content_toggle, true);
+  assert.equal(init.body.post_info.disable_comment, false);
+});
+
+test("TikTok per-post choice follows the sharing guidelines", () => {
+  const ok = { privacyLevel: "PUBLIC_TO_EVERYONE", allowComments: false, allowDuet: false, allowStitch: false, yourBrand: false, brandedContent: false, consent: true };
+  assert.equal(vc.tiktokChoiceProblem(ok, ["PUBLIC_TO_EVERYONE"]), undefined);
+  assert.match(vc.tiktokChoiceProblem({ ...ok, privacyLevel: undefined })!, /Choose who can see/);
+  assert.match(vc.tiktokChoiceProblem(ok, ["SELF_ONLY"])!, /can't post as/);
+  assert.match(vc.tiktokChoiceProblem({ ...ok, commercial: true })!, /Your brand, Branded content/);
+  assert.match(vc.tiktokChoiceProblem({ ...ok, privacyLevel: "SELF_ONLY", brandedContent: true })!, /can't be private/);
+  assert.match(vc.tiktokChoiceProblem({ ...ok, consent: false })!, /Agree/);
+  assert.throws(() => vc.setChannelSettings("ttown", "tiktok", { privacyLevel: "SELF_ONLY", brandedContent: true }), /can't be private/);
+});
+
 test("an expired access token is refreshed (and saved) before the upload", async () => {
   brand("ref", { yt: true });
   vc.saveTokens("ref", "youtube", { accessToken: "ya29.old", expiresAt: new Date(Date.now() - 1000).toISOString(), refreshToken: "1//refresh-test", scopes: yt.YT_SCOPES });

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Clapperboard, LogOut } from "lucide-react";
-import type { TikTokChannelSettings, TikTokPrivacy, YouTubeChannelSettings } from "../lib/types";
+import type { TikTokChannelSettings, YouTubeChannelSettings } from "../lib/types";
+import { labelFor, PRIVACY_LABEL, type TikTokCreator } from "../components/TikTokPostBox";
 import { request } from "../lib/api";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
@@ -20,14 +21,7 @@ interface View {
   youtube: Channel<YouTubeChannelSettings>;
   tiktok: Channel<TikTokChannelSettings>;
 }
-type Creator = { directPostAllowed: false } | { directPostAllowed: true; nickname: string; username: string; privacyOptions: TikTokPrivacy[]; commentDisabled: boolean; duetDisabled: boolean; stitchDisabled: boolean; maxDurationSec?: number };
-
-const PRIVACY_LABEL: Record<TikTokPrivacy, string> = {
-  PUBLIC_TO_EVERYONE: "Everyone",
-  MUTUAL_FOLLOW_FRIENDS: "Friends (followers you follow back)",
-  FOLLOWER_OF_CREATOR: "Followers",
-  SELF_ONLY: "Only me",
-};
+type Creator = TikTokCreator;
 
 function NotSetUp({ c, name }: { c: Channel<unknown>; name: string }) {
   return (
@@ -45,6 +39,7 @@ function Inner({ brandId }: { brandId: string }) {
   const [v, setV] = useState<View | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [creator, setCreator] = useState<Creator | null>(null);
+  const [discloseOn, setDisclose] = useState(false); // the "Disclose post content" switch, open with nothing picked yet
   const base = `/api/brands/${brandId}/video-channels`;
   const load = () => request<View>("GET", base).then(setV).catch((e) => fail(e, "Couldn't load the channels"));
   useEffect(() => { void load(); }, [brandId]);
@@ -85,6 +80,7 @@ function Inner({ brandId }: { brandId: string }) {
   const tt = v.tiktok;
   const ys = yt.settings;
   const ts = tt.settings;
+  const disclose = discloseOn || ts.yourBrand || !!ts.brandedContent;
 
   return (
     <div className="space-y-6">
@@ -170,7 +166,7 @@ function Inner({ brandId }: { brandId: string }) {
                     <Field label="Who can see these posts" hint="TikTok only allows 'Only me' until it has audited the Studio app.">
                       <Select value={ts.privacyLevel ?? ""} disabled={busy !== null} onChange={(e) => save("tiktok", { privacyLevel: e.target.value || null })}>
                         <option value="">Choose…</option>
-                        {creator.privacyOptions.map((o) => <option key={o} value={o}>{PRIVACY_LABEL[o]}</option>)}
+                        {creator.privacyOptions.map((o) => <option key={o} value={o} disabled={o === "SELF_ONLY" && !!ts.brandedContent}>{PRIVACY_LABEL[o]}{o === "SELF_ONLY" && ts.brandedContent ? " (not for branded content)" : ""}</option>)}
                       </Select>
                     </Field>
                     <div className="space-y-2 text-sm">
@@ -180,14 +176,34 @@ function Inner({ brandId }: { brandId: string }) {
                           {label}{off ? " (turned off in the TikTok account)" : ""}
                         </label>
                       ))}
-                      <label className="flex items-center gap-2">
-                        <input type="checkbox" checked={ts.yourBrand} disabled={busy !== null} onChange={(e) => save("tiktok", { yourBrand: e.target.checked })} />
-                        These videos promote my own business ("Your brand" label)
-                      </label>
+                    </div>
+                    <div className="space-y-1.5 rounded-lg border border-zinc-200 p-2 text-sm dark:border-zinc-700">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-medium">Disclose post content</div>
+                          <div className="text-xs text-zinc-500">Turn on if these videos promote yourself, a third party, or both.</div>
+                        </div>
+                        <Toggle checked={disclose} disabled={busy !== null} label="Disclose post content" onChange={(x) => { setDisclose(x); if (!x && (ts.yourBrand || ts.brandedContent)) save("tiktok", { yourBrand: false, brandedContent: false }); }} />
+                      </div>
+                      {disclose && (
+                        <>
+                          <label className="flex items-start gap-2" title="The video will be labelled 'Promotional content'.">
+                            <input type="checkbox" className="mt-1" checked={ts.yourBrand} disabled={busy !== null} onChange={(e) => save("tiktok", { yourBrand: e.target.checked })} />
+                            <span><b>Your brand</b><br /><span className="text-xs text-zinc-500">You are promoting yourself or your own business.</span></span>
+                          </label>
+                          <label className={`flex items-start gap-2 ${ts.privacyLevel === "SELF_ONLY" ? "opacity-50" : ""}`} title={ts.privacyLevel === "SELF_ONLY" ? "Branded content can't be private (Only me)" : "The video will be labelled 'Paid partnership'."}>
+                            <input type="checkbox" className="mt-1" checked={!!ts.brandedContent} disabled={busy !== null || ts.privacyLevel === "SELF_ONLY"} onChange={(e) => save("tiktok", { brandedContent: e.target.checked })} />
+                            <span><b>Branded content</b><br /><span className="text-xs text-zinc-500">You are promoting another brand or a third party.{ts.privacyLevel === "SELF_ONLY" ? " Not with Only me." : ""}</span></span>
+                          </label>
+                          {labelFor({ commercial: true, yourBrand: ts.yourBrand, brandedContent: !!ts.brandedContent })
+                            ? <p className="text-xs text-zinc-600 dark:text-zinc-300">Videos will be labelled "{labelFor({ commercial: true, yourBrand: ts.yourBrand, brandedContent: !!ts.brandedContent })}".</p>
+                            : <p className="text-xs text-amber-700 dark:text-amber-300">Choose Your brand, Branded content or both.</p>}
+                        </>
+                      )}
                     </div>
                     {creator.maxDurationSec ? <p className="text-xs text-zinc-500">This account can post videos up to {creator.maxDurationSec} seconds.</p> : null}
                     <p className="text-xs text-zinc-500">
-                      By posting, you agree to TikTok's <a className="underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>. Videos can take a few minutes to show on the profile.
+                      Each reel you approve posts to TikTok with these settings, its caption and hashtags; you can change them for one reel on that reel's screen. By approving a reel for TikTok, you agree to TikTok's {ts.brandedContent ? <><a className="underline" href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> and </> : null}<a className="underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>. Videos can take a few minutes to show on the profile.
                     </p>
                   </>
                 )
