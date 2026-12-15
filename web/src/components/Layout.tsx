@@ -265,6 +265,57 @@ function BrandSwitcher() {
   );
 }
 
+const PKT = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+/** "15 Dec, 10:12 am PKT" (Pakistan time, GMT+5) */
+export const pkt = (iso?: string) => (iso && !Number.isNaN(Date.parse(iso)) ? `${PKT.format(new Date(iso))} PKT` : undefined);
+const REPO_URL = "https://github.com/furqankhyraj/marketing_studio/commit/";
+
+/** Sidebar footer: the commit this Studio server actually runs (baked into the image at build time), when it was
+ *  deployed, and the commit each render PC runs, so a silent rollback or a stale worker shows at a glance. */
+export function VersionInfo() {
+  const [h, setH] = useState<Awaited<ReturnType<typeof api.health>>>();
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.health().then((r) => alive && setH(r), () => undefined);
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  const b = h?.build;
+  if (!b) return null;
+  const live = b.commit?.slice(0, 7);
+  const deployed = pkt(b.builtAt ?? b.startedAt);
+  return (
+    <div className="space-y-1 border-t border-zinc-200 px-2 pt-3 text-[11px] leading-snug text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+      <div title={b.commit ? `Live commit ${b.commit}${b.startedAt ? `, running since ${pkt(b.startedAt)}` : ""}` : undefined}>
+        <span className="font-medium text-zinc-600 dark:text-zinc-300">Live</span>{" "}
+        {live ? (
+          <a href={REPO_URL + b.commit} target="_blank" rel="noreferrer" className="font-mono hover:underline">
+            {live}
+          </a>
+        ) : (
+          <span>unknown commit</span>
+        )}
+        {deployed && <> · {b.builtAt ? "deployed" : "up since"} {deployed}</>}
+      </div>
+      {h.workers?.map((w) => {
+        const c = w.commit?.slice(0, 7);
+        const behind = !!(c && live && c !== live);
+        return (
+          <div key={w.name} title={`${w.name}, last seen ${pkt(w.lastSeenAt)}`} className={cx("truncate", behind && "text-amber-600 dark:text-amber-400")}>
+            <span className="font-medium">Render PC</span> <span className="font-mono">{c ?? "?"}</span>
+            {behind ? " · not on live commit" : c ? " · in sync" : ""}
+          </div>
+        );
+      })}
+      {h.workers?.length === 0 && <div className="text-amber-600 dark:text-amber-400">Render PC not connected (15 min)</div>}
+    </div>
+  );
+}
+
 function ServerBanner() {
   const { error, refresh } = useBrands();
   const [down, setDown] = useState(false);
@@ -328,6 +379,7 @@ export function Layout() {
         <div className="mt-7 flex-1 overflow-y-auto">
           <SideNav />
         </div>
+        <VersionInfo />
       </aside>
 
       {/* Mobile drawer */}
@@ -342,6 +394,9 @@ export function Layout() {
               </button>
             </div>
             <SideNav onNavigate={() => setDrawer(false)} />
+            <div className="mt-auto pt-4">
+              <VersionInfo />
+            </div>
           </div>
         </div>
       )}

@@ -102,11 +102,39 @@ export function coverUrlOf(postId: string, v: unknown): string | undefined {
   }
 }
 
+// Render workers seen polling this server (in memory; they poll every few seconds), so the dashboard can show which
+// commit each render PC runs next to the server's own.
+const seenWorkers = new Map<string, { commit?: string; lastSeenAt: number }>();
+function noteWorker(id: string, commit: string) {
+  const host = id.replace(/-\d+$/, "") || "worker"; // WORKER_ID is hostname-pid: one row per machine
+  const c = commit.trim().toLowerCase();
+  seenWorkers.set(host, { commit: /^[0-9a-f]{7,40}$/.test(c) ? c : undefined, lastSeenAt: Date.now() });
+}
+/** Workers that polled in the last 15 minutes, most recent first. */
+export function workersSeen() {
+  const since = Date.now() - 15 * 60_000;
+  return [...seenWorkers.entries()]
+    .filter(([, w]) => w.lastSeenAt >= since)
+    .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt)
+    .map(([name, w]) => ({ name, commit: w.commit, lastSeenAt: new Date(w.lastSeenAt).toISOString() }));
+}
+
+/** Which code this process runs: the commit baked into the image (hosted) or the git checkout's HEAD (local), when it was built, and since when it runs. */
+const STARTED_AT = new Date().toISOString();
+export function buildInfo() {
+  let builtAt: string | undefined;
+  try {
+    builtAt = fs.readFileSync(path.join(REPO, ".build-time"), "utf8").trim() || undefined; // written by the Dockerfile
+  } catch {}
+  return { commit: serverCommit() || localCommit() || undefined, builtAt, startedAt: STARTED_AT };
+}
+
 export function registerWorkerRoutes(app: Express) {
   if (!HOSTED) return;
   const worker = (req: Request) => String(req.body?.worker ?? req.query.worker ?? "").slice(0, 80) || "worker";
 
   app.post("/api/worker/claim", (req, res) => {
+    noteWorker(worker(req), String(req.body?.commit ?? ""));
     const caps = req.body?.capabilities;
     if (caps && typeof caps === "object") {
       const json = JSON.stringify({ styles: caps.styles, captionStyles: caps.captionStyles, htmlTemplates: caps.htmlTemplates, voices: caps.voices });

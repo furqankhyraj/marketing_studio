@@ -108,7 +108,13 @@ export type Insights = {
 
 export const api = {
   testLlm: () => request<{ ok: boolean; mode: "api" | "subscription" | null; ms?: number; sample?: unknown; message?: string }>("POST", "/api/settings/test-llm", {}),
-  health: () => request<{ ok: boolean; version: string }>("GET", "/api/health"),
+  health: () =>
+    request<{
+      ok: boolean;
+      version: string;
+      build?: { commit?: string; builtAt?: string; startedAt?: string };
+      workers?: { name: string; commit?: string; lastSeenAt: string }[];
+    }>("GET", "/api/health"),
   settings: () => request<SettingsX>("GET", "/api/settings"),
   updateSettings: (b: SettingsPatch) => request<SettingsX>("PATCH", "/api/settings", b),
   styles: () => request<StylesResponse>("GET", "/api/styles"),

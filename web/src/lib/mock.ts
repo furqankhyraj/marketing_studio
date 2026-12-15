@@ -107,7 +107,7 @@ export async function mockHandle(method: string, path: string, body: any): Promi
   const touch = <T extends { updatedAt?: string }>(o: T) => { o.updatedAt = new Date().toISOString(); return o; };
 
   switch (key) {
-    case "GET /health": return { ok: true, version: "mock" };
+    case "GET /health": return { ok: true, version: "mock", build: { commit: "1e79a70c0ffee", builtAt: new Date(Date.now() - 3 * 3600_000).toISOString(), startedAt: new Date(Date.now() - 3 * 3600_000).toISOString() }, workers: [{ name: "Furqans-MacBook", commit: "1e79a70c0ffee", lastSeenAt: new Date().toISOString() }] };
     case "GET /settings": return settings;
     case "PATCH /settings": {
       const b = { ...body };

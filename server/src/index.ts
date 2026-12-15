@@ -23,7 +23,7 @@ import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
 import { registerUserSettingsRoutes, saveOwnerSecret } from "./core/user-settings.ts";
 import { registerLimitRoutes } from "./core/limits.ts";
 import { registerCatalogRoutes } from "./company/catalog.ts";
-import { registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps } from "./remote-render.ts";
+import { buildInfo, registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps, workersSeen } from "./remote-render.ts";
 import * as db from "./db.ts";
 import { usedLooks } from "./reel-craft.ts";
 import { createRebrandPost, translateLines } from "./rebrand.ts";
@@ -103,7 +103,7 @@ const p = (req: Request, k: string) => String(req.params[k]);
 app.get("/api/health", (req, res) => {
   // hosted: strangers only learn that the server is up
   if (HOSTED && !principalOf(req)) return void res.json({ ok: true });
-  res.json({ ok: true, version: VERSION, role: ROLE, render: queueState(), ...(HOSTED ? {} : { renderWorker: renderWorkerState() }) });
+  res.json({ ok: true, version: VERSION, role: ROLE, render: queueState(), build: buildInfo(), ...(HOSTED ? { workers: workersSeen() } : { renderWorker: renderWorkerState() }) });
 });
 
 // Studio's own Claude: OK, limited (with the reset time when Claude said it) or an error, from real calls; the owner can
