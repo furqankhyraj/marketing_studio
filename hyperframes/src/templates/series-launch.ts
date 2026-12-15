@@ -98,6 +98,8 @@ function panelHtml(ctx: Ctx, s: TimedScene, p: ScenePanel): string {
         })
         .join("")}</div>`;
     }
+    default: // panels of other templates (highlighter): show the headline
+      return plainHtml(s);
   }
 }
 

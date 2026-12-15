@@ -161,9 +161,14 @@ export interface SceneSfx {
  *  - "counter": a number counts from `from` to `to` (prefix/suffix e.g. "Rs ", " din"); `stamp` lands on it at the end
  *  - "feed":    a phone feed scrolls past fast and the brand's post stays ("follow" beat)
  *  - "comment": a comment box types the keyword, a DM toast confirms, items list what the DM holds
+ * Highlighter template (a marker pen on a paper page) also reads:
+ *  - "page":    a scripture / book page: `title` in a cartouche, items = lines ("text|ref"); every `mark` word gets highlighted
+ *  - "counter": the number counts up while items ("text|ref") stack in as quote cards, each with its `mark` word highlighted
+ *  - "names":   a list (items "name|tag"); the *accented* item gets highlighted, the others grey out with their tag stamped
+ *  - "date":    a tear-off calendar: label = month, pages flip from `from` to `to` and the last date gets circled
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;
@@ -171,6 +176,8 @@ export interface ScenePanel {
   prefix?: string;
   suffix?: string;
   stamp?: string;               // counter: word stamped on the number ("FREE")
+  title?: string;               // page: the heading in the cartouche (e.g. a surah name)
+  mark?: string;                // page / counter: the word the marker highlights (Arabic matched without vowel marks)
 }
 
 /** A recurring series the reel belongs to (shown as a top bar "NAME · DAY N" and "Next · Day N+1" at the end). */
