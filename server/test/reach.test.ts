@@ -47,6 +47,12 @@ test("shortsTitle: keyword first unless it's already in the first 40 characters;
 test("parseSuggest and parseTrendsRss", () => {
   assert.deepEqual(kb.parseSuggest('["nazar",["nazar ki dua","Nazar Ki Dua","nazar utarne ka tarika","ab"]]'), ["nazar ki dua", "nazar utarne ka tarika"]);
   assert.deepEqual(kb.parseSuggest("not json"), []);
+  assert.deepEqual(kb.parseSuggest('["shia",["shia azan","shikadai","shia namaz"]]', "shia"), ["shia azan", "shia namaz"]);
+  assert.deepEqual(kb.parseSuggest('["duas",["duas for kids","duasol injection","dua song"]]', "duas"), ["duas for kids", "dua song"]);
+  assert.deepEqual(kb.parseSuggest('["x",["islamic calendar 2002","islamic calendar 2027","islamic calendar now"]]', "islamic calendar", 2026), ["islamic calendar 2027", "islamic calendar now"]);
+  assert.deepEqual(kb.parseSuggest('["x",["azkar subha","ziarat e ashura","azkaar"]]', "azkaar"), ["azkar subha", "azkaar"]);
+  assert.deepEqual(kb.parseSuggest('["x",["ziarat e ashura","ziyarat arbaeen"]]', "ziyarat"), ["ziarat e ashura", "ziyarat arbaeen"]);
+  assert.equal(kb.humanize("Dua & Ziyarat fazilat"), "dua ziyarat fazilat");
   const rss = `<rss><channel><item><title>Pakistan vs <![CDATA[South Africa]]></title><ht:approx_traffic>200K+</ht:approx_traffic></item><item><title>13 Rajab &amp; more</title></item></channel></rss>`;
   assert.deepEqual(kb.parseTrendsRss(rss), [{ title: "Pakistan vs South Africa", traffic: "200K+" }, { title: "13 Rajab & more" }]);
   assert.equal(kb.phraseTag("nazar ki dua"), "nazarkidua");

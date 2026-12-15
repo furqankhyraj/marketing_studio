@@ -58,7 +58,7 @@ export function setBankSettings(brandId: string, body: any): Brand {
 
 // ---------- pure helpers ----------
 /** "nazarKiDua" / "nazar_ki_dua" → "nazar ki dua"; Urdu stays as it is. */
-export const humanize = (k: string) => String(k ?? "").replace(/^#+/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+export const humanize = (k: string) => String(k ?? "").replace(/^#+/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-&/,.:;|+]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Up to 6 search starts: the owner's seeds, then content pillars, then brand keywords. */
 export function seedsFor(b: Brand, extra: string[] = []): string[] {
@@ -73,12 +73,34 @@ export function seedsFor(b: Brand, extra: string[] = []): string[] {
   return out;
 }
 
-/** Google autocomplete JSON: ["seed", ["a", "b", ...], ...] → ["a", "b"] (lowercased, deduped, ≤ 10). */
-export function parseSuggest(body: string): string[] {
+/** Another Roman Urdu spelling of the same word ("azkar"/"azkaar", "ziarat"/"ziyarat"): 1 letter off, 2 for long words. */
+function near(a: string, b: string): boolean {
+  if (b.length < 5 || Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length] <= (b.length >= 8 ? 2 : 1);
+}
+
+/**
+ * Google autocomplete JSON: ["seed", ["a", "b", ...], ...] → ["a", "b"] (lowercased, deduped, ≤ 10). With a seed, a
+ * suggestion must keep the seed's first word as a word, or another spelling of it ("shia" drops "shikadai", "duas" keeps
+ * "dua song" but drops "duasol injection", "azkaar" keeps "azkar subha"), and one about a past year ("islamic calendar 2002") is dropped.
+ */
+export function parseSuggest(body: string, seed = "", year = new Date().getFullYear()): string[] {
   try {
     const j = JSON.parse(body);
     const list = Array.isArray(j) && Array.isArray(j[1]) ? j[1] : [];
-    return [...new Set(list.map((s: unknown) => String(Array.isArray(s) ? s[0] : s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().toLowerCase()).filter((s: string) => s.length >= 3 && s.length <= 80))].slice(0, 10) as string[];
+    const first = humanize(seed).split(" ")[0] ?? "";
+    const stem = first.length > 3 ? first.replace(/s$/, "") : first;
+    const keeps = (p: string) => {
+      if ((p.match(/\b(19|20)\d{2}\b/g) ?? []).some((y) => Number(y) < year)) return false;
+      return !stem || p.split(" ").some((w) => w === first || w === stem || near(w, first));
+    };
+    return [...new Set(list.map((s: unknown) => String(Array.isArray(s) ? s[0] : s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().toLowerCase()).filter((s: string) => s.length >= 3 && s.length <= 80 && keeps(s)))].slice(0, 10) as string[];
   } catch {
     return [];
   }
@@ -129,7 +151,7 @@ export async function runKeywordBank(brandId: string): Promise<KeywordBank> {
     const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&ie=utf-8&oe=utf-8&hl=${hl}&gl=${s.country}&q=${encodeURIComponent(seed)}`;
     try {
       const r = await politeGet(url, { patient: true, maxBytes: 64 * 1024, maxWaitMs: 60_000 });
-      searches.push({ seed, phrases: parseSuggest(r.body) });
+      searches.push({ seed, phrases: parseSuggest(r.body, seed) });
     } catch (e: any) {
       searches.push({ seed, phrases: [], error: String(e?.message ?? e).slice(0, 200) });
     }
