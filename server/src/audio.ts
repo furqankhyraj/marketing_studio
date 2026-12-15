@@ -7,7 +7,9 @@
 //   3. rendererSpec()      — Remotion gets the spec WITHOUT voice/music (the renderer outputs a silent track).
 //   4. masterRender()      — after rendering: keep the silent render as reel.raw.mp4, then mix voice + music
 //                            (music ducked under the voice, faded in/out), loudness-normalize to -14 LUFS /
-//                            -1.5 dBTP (two-pass loudnorm), AAC 192k 48 kHz, video stream copied. There is
+//                            -1.5 dBTP (two-pass loudnorm), AAC 192k 48 kHz, video stream copied. The encoded file
+//                            is measured; if AAC pushed peaks over the limit it is encoded once more with a lower
+//                            limiter ceiling (correctedCeiling). There is
 //                            always an audio track (silence if nothing else).
 //   remixPost()            — re-runs step 4 on the kept raw render (music change without a full re-render).
 import path from "node:path";
@@ -188,7 +190,9 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
     const si = idx++;
     inputs.push("-i", inp.sfx.path);
     // effects sit under the voice (which is levelled to STEM_LUFS); the bed is synthesized at a fixed level
-    g.push(`[${si}:a]${FMT},volume=-5dB,apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[sfx]`);
+    // the 16 kHz low-pass takes off the very top of the clicks: inaudible on a phone, but it is what the AAC encoder
+    // turns into peaks above the limiter's ceiling
+    g.push(`[${si}:a]${FMT},lowpass=f=16000,volume=-5dB,apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[sfx]`);
     mix.push("[sfx]");
   }
 
@@ -205,6 +209,23 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
   const body = mix.length > 1 ? `${mix.join("")}amix=inputs=${mix.length}:normalize=0:duration=longest,` : `${mix[0]}`;
   g.push(`${body}apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[mix]`);
   return { inputs, graph: g.join(";") };
+}
+
+/** Peak limiter ceiling (linear, about -2 dBFS) of the first mastering pass. */
+export const LIMITER_CEILING = 0.79;
+/** Re-encode when the encoded file's true peak is above this (the sound check warns above -1 dBTP). */
+export const TP_RECHECK = -1.2;
+
+/**
+ * Encode, measure, correct: the limiter works on samples before the AAC encode, and the encoder can push sharp
+ * transients (bead clicks, chimes) a few dB past it. When the encoded file peaks above TP_RECHECK, the second pass
+ * lowers the limiter ceiling by the overshoot plus a margin. Only the peaks come down, so the loudness barely moves.
+ * Returns undefined when no second pass is needed.
+ */
+export function correctedCeiling(ceiling: number, truePeak: number | undefined): number | undefined {
+  if (truePeak === undefined || !Number.isFinite(truePeak) || truePeak <= TP_RECHECK) return undefined;
+  const cutDb = truePeak - TARGET_TP + 0.5;
+  return Math.max(0.25, ceiling * Math.pow(10, -cutDb / 20));
 }
 
 /** Mix + master. Writes inp.outPath (video copied). Returns the measured output loudness. */
@@ -227,11 +248,20 @@ export async function masterAudio(inp: MasterInput): Promise<{ lufs?: number; tr
       // pass 2: linear normalization with the measured values (silent mixes are just encoded), then a peak limiter at
       // about -2 dBFS: linear loudnorm can't hold the true-peak target by itself and AAC adds overshoot, which left
       // reels sitting right on the -1 dBTP limit of the sound check
-      const norm =
+      const norm = (ceiling: number) =>
         m && m.I > -60
-          ? `[mix]loudnorm=${target}:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,alimiter=limit=0.79:attack=3:release=60:level=disabled[aout]`
+          ? `[mix]loudnorm=${target}:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,alimiter=limit=${ceiling.toFixed(4)}:attack=3:release=60:level=disabled[aout]`
           : `[mix]anull[aout]`;
-      await run(FFMPEG, ["-hide_banner", "-loglevel", "error", ...built.inputs, "-filter_complex", `${built.graph};${norm}`, ...outArgs]);
+      await run(FFMPEG, ["-hide_banner", "-loglevel", "error", ...built.inputs, "-filter_complex", `${built.graph};${norm(LIMITER_CEILING)}`, ...outArgs]);
+      // pass 3 (only when needed): the encoder pushed peaks past the ceiling; encode again with a lower one
+      if (m && m.I > -60) {
+        const first = await measureLoudness(tmp).catch(() => undefined);
+        const lower = correctedCeiling(LIMITER_CEILING, first?.TP);
+        if (lower !== undefined) {
+          console.log(`[audio] ${path.basename(path.dirname(inp.outPath))}: encoded peak ${first!.TP.toFixed(1)} dBTP, encoding again with the limiter at ${(20 * Math.log10(lower)).toFixed(1)} dBFS`);
+          await run(FFMPEG, ["-hide_banner", "-loglevel", "error", ...built.inputs, "-filter_complex", `${built.graph};${norm(lower)}`, ...outArgs]);
+        }
+      }
     }
     fs.renameSync(tmp, inp.outPath);
   } finally {
