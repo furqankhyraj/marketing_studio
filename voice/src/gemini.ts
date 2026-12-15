@@ -1,5 +1,6 @@
-// Gemini voice-over (Google AI Studio key): natural, directable narration in Urdu and English. The text is sent
-// with a short delivery note ("warm, heartfelt, brisk reel pace") so the read fits devotional and emotional reels.
+// Gemini voice-over (Google AI Studio key): natural narration in Urdu and English. Older (2.x) models get a short
+// delivery note ("warm, heartfelt, brisk reel pace") in front of the text; 3.x models read the text verbatim, so they
+// get the line alone.
 // Returns mono Float32 samples at 24 kHz. This is Studio's only voice engine: errors are thrown, never papered over.
 import { geminiKey } from "./config.ts";
 export { geminiKey };
@@ -47,6 +48,9 @@ export function geminiUnavailableReason(): string {
   return "";
 }
 
+/** Models that speak everything in the text field (no stage directions in the transcript). */
+export const speaksPrompt = (model: string) => /^gemini-(?:[3-9]|\d{2,})\./.test(model);
+
 const DELIVERY: Record<string, string> = {
   ur: "Read this in natural Pakistani Urdu, warm and heartfelt, like a reminder to a friend, at a natural brisk pace for a short reel, with only brief pauses between lines:",
   ar: "Recite this Arabic dhikr in classical Arabic (fusha), not in an Urdu or Persian accent: pronounce every letter and every harakah exactly as written, with correct Arabic sounds (ع ح ق ض ظ), calm, clear and reverent:",
@@ -57,13 +61,15 @@ export async function geminiSamples(text: string, opts: { voice?: string; lang: 
   const key = geminiKey();
   if (!key) throw new Error("No Gemini API key");
   const name = (opts.voice && isGeminiVoice(opts.voice) ? opts.voice.slice(7) : "") || DEFAULT_GEMINI_VOICE;
-  const body = {
-    contents: [{ parts: [{ text: `${DELIVERY[opts.lang]}\n${text}` }] }],
+  // Gemini 3.x TTS reads the whole text field as a verbatim transcript: a delivery note in front of the line is
+  // spoken aloud (15 Dec 2026: "Read this warmly…" came out in an English reel). Only older models get the note.
+  const bodyFor = (model: string) => ({
+    contents: [{ parts: [{ text: speaksPrompt(model) ? text : `${DELIVERY[opts.lang]}\n${text}` }] }],
     generationConfig: {
       responseModalities: ["AUDIO"],
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } },
     },
-  };
+  });
   const cacheKey = `${name}|${opts.lang}|${text}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit.slice();
@@ -79,7 +85,7 @@ export async function geminiSamples(text: string, opts: { voice?: string; lang: 
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify(body),
+      body: JSON.stringify(bodyFor(model)),
       signal: AbortSignal.timeout(90_000),
     });
     if (res.status === 404) {
