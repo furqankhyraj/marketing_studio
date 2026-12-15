@@ -287,10 +287,11 @@ export function VersionInfo() {
   const b = h?.build;
   if (!b) return null;
   const live = b.commit?.slice(0, 7);
-  const deployed = pkt(b.builtAt ?? b.startedAt);
+  // the time this server started on this build = when the deploy went live (the image build can finish 20+ min earlier)
+  const deployed = pkt(b.startedAt ?? b.builtAt);
   return (
     <div className="space-y-1 border-t border-zinc-200 px-2 pt-3 text-[11px] leading-snug text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-      <div title={b.commit ? `Live commit ${b.commit}${b.startedAt ? `, running since ${pkt(b.startedAt)}` : ""}` : undefined}>
+      <div title={b.commit ? `Live commit ${b.commit}${b.builtAt ? `, image built ${pkt(b.builtAt)}` : ""}` : undefined}>
         <span className="font-medium text-zinc-600 dark:text-zinc-300">Live</span>{" "}
         {live ? (
           <a href={REPO_URL + b.commit} target="_blank" rel="noreferrer" className="font-mono hover:underline">
@@ -299,7 +300,7 @@ export function VersionInfo() {
         ) : (
           <span>unknown commit</span>
         )}
-        {deployed && <> · {b.builtAt ? "deployed" : "up since"} {deployed}</>}
+        {deployed && <> · deployed {deployed}</>}
       </div>
       {h.workers?.map((w) => {
         const c = w.commit?.slice(0, 7);

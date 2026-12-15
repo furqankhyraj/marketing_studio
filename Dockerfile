@@ -41,7 +41,7 @@ COPY --chown=node:node --from=build /app/web/dist ./web/dist
 # The commit this image was built from (Coolify passes SOURCE_COMMIT), so Studio can tell which ideas are live. Last, so it doesn't undo the cache.
 ARG SOURCE_COMMIT=
 ENV STUDIO_COMMIT=${SOURCE_COMMIT}
-# When this image was built (shown in the sidebar as the deploy time). It uses SOURCE_COMMIT, so every new commit rebuilds this step.
+# When this image was built (sidebar tooltip; the deploy time shown is when the server started on it). It uses SOURCE_COMMIT, so every new commit rebuilds this step.
 RUN echo "build ${SOURCE_COMMIT}" && date -u +%Y-%m-%dT%H:%M:%SZ > /app/.build-time
 VOLUME /data
 EXPOSE 4300
