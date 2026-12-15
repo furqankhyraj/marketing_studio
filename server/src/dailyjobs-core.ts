@@ -89,9 +89,17 @@ export function parseHm(s: string | undefined, fallback: string): { h: number; m
 }
 
 /** YYYY-MM-DD of an instant in tz. */
+// a date only changes on a quarter hour in any time zone, and formatting one is slow: asked for every lead on the Outreach page
+const dates = new Map<string, string>();
 export function localDate(at: Date, tz: string): string {
+  const key = `${tz}|${Math.floor(at.getTime() / 900_000)}`;
+  const known = dates.get(key);
+  if (known) return known;
   const p = tzParts(at, tz);
-  return `${p.y}-${String(p.mo).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+  const date = `${p.y}-${String(p.mo).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+  if (dates.size > 20_000) dates.clear();
+  dates.set(key, date);
+  return date;
 }
 export function addDays(date: string, n: number): string {
   const [y, m, d] = date.split("-").map(Number);

@@ -16,7 +16,7 @@ import { CHECK_MODEL, EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { FINDER_TRADES, ONLINE_STORE, places, type Place } from "./lead-source.ts";
 import { keepBusiness, kept } from "./businesses.ts";
 import { businessKeys, CHATTY, companyOnSite, genericName, fitsTrade, mailDomain, wrongTrade, mentions, officeHours, ownDomain, readSite, faults, flat, zonesOf, type Checked, type Site } from "./lead-site.ts";
-import { barred, mailSettings, noEmailList, wroteBefore } from "./mailbox.ts";
+import { barred, mailSettings, noEmailList, wroteBefore, withNoEmail } from "./mailbox.ts";
 import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./outreach-books.ts";
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
@@ -83,6 +83,7 @@ export function rewriteOldStyle(): number {
   return n;
 }
 rewriteOldStyle();
+export const NOT_THEIRS = "The website doesn't mention this business's name, so it may belong to someone else";
 /** Once (owner, 15 Dec 2026: no approvals): emails Studio held for the owner go back into the automatic flow. A failed check goes to
  *  "Rewriting"; a UK business the register didn't confirm, a site that says no sales emails or isn't theirs, is dropped; a French one is
  *  booked like any other. Bank and fintech emails, the owner's own drafts, rewrites and edits stay where they are. */
@@ -288,8 +289,10 @@ function parked(l: Lead): boolean {
 let left: { at: number; n: number } | undefined;
 export function leadsLeft(fresh = false): number {
   if (!fresh && left && Date.now() - left.at < 30_000) return left.n;
-  const done = contacted();
-  const n = all("new").filter((l) => usable.is(l) && !l.readyAt && !businessKeys(l).some((k) => done.has(k))).length;
+  const n = db.reading(() => withNoEmail(() => {
+    const done = contacted();
+    return all("new").filter((l) => usable.is(l) && !l.readyAt && !businessKeys(l).some((k) => done.has(k))).length;
+  }));
   left = { at: Date.now(), n };
   return n;
 }
@@ -801,7 +804,6 @@ async function write(l: Lead, day: string) {
 }
 const fixTries = () => lim("outreach.fixTries");
 export const NO_SALES = "Their website says no sales emails";
-export const NOT_THEIRS = "The website doesn't mention this business's name, so it may belong to someone else";
 export const gaveUpFixing = (n: number, why: string) => `${n ? `Studio wrote its email again ${n === 1 ? "once" : `${n} times`} and it` : "Its email"} still didn't pass the checks, so Studio moved on to the next lead. Last: ${why.slice(0, 200)}`;
 /** Into "Rewriting": written again on its own on a later turn, or dropped once its tries are used. Never held for the owner. */
 export function toFix(l: Lead, why: string, failed: { fact?: string; ask?: string; angle?: string } = {}) {

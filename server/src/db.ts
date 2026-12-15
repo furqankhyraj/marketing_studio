@@ -85,10 +85,25 @@ function rawSetting(key: string): string | undefined {
 /** A setting's value. The company's Claude token and API key are stored sealed and come back opened, so every reader
  *  gets the real value without knowing they are encrypted. */
 export function getSetting(key: string): string | undefined {
-  return SEALED_SETTINGS.has(key) ? settingValue(key) : rawSetting(key);
+  if (SEALED_SETTINGS.has(key)) return settingValue(key);
+  if (!memo) return rawSetting(key);
+  if (!memo.has(key)) memo.set(key, rawSetting(key));
+  return memo.get(key);
+}
+let memo: Map<string, string | undefined> | undefined;
+/** For work that asks the same setting once per lead: each is read from the database once while `fn` runs. `fn` must not be async. */
+export function reading<T>(fn: () => T): T {
+  if (memo) return fn();
+  memo = new Map();
+  try {
+    return fn();
+  } finally {
+    memo = undefined;
+  }
 }
 export function setSetting(key: string, value: string | undefined | null) {
   if (key === "timezone") tz = undefined;
+  memo?.delete(key);
   if (value === undefined || value === null || value === "") db.prepare("DELETE FROM settings WHERE key = ?").run(key);
   else {
     if (SEALED_SETTINGS.has(key) && !value.startsWith(SEALED)) value = SEALED + seal(value);

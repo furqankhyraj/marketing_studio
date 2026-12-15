@@ -21,7 +21,7 @@ import { officeHours, zonesOf } from "./lead-site.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books.ts";
 import { complains, draftProblem, GAP, ownWords, refuses } from "./mail-text.ts";
-import { barAddress, barred, mailSettings, onAutoReply, onNewMail, onPitch, openReplies, sendFirst } from "./mailbox.ts";
+import { barAddress, barred, mailSettings, onAutoReply, onNewMail, onPitch, openReplies, sendFirst, withNoEmail } from "./mailbox.ts";
 import { httpErr, paused, say, today, WaitError } from "./store.ts";
 import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes in Settings → Limits
 
@@ -338,7 +338,8 @@ export function importLeads(csv: string): { added: number; duplicates: number; n
 }
 
 // ---------- the list ----------
-export function leads(q: any): OutreachView {
+export const leads = (q: any): OutreachView => db.reading(() => withNoEmail(() => leadsNow(q))); // the page asks about every lead: settings and the no-email list are read once
+function leadsNow(q: any): OutreachView {
   const every = all().map((l) => ({ ...l, state: state(l), blocked: stopped(l) }));
   const words = String(q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const today = dayOf(new Date().toISOString());
