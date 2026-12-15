@@ -853,12 +853,12 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
             <div className="space-y-2">{[...new Set([COACHES, ...trades])].map((t) => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 shrink-0" checked={autoTrades.includes(t)} onChange={(e) => setAutoTrades(e.target.checked ? [...autoTrades, t] : autoTrades.filter((x) => x !== t))} />{t === COACHES ? `${t}: Studio finds them, suggests an e-book and follows up once` : t}</label>)}</div>
           </Field>
         )}
-        {(auto || autoWrite) && (
+        {(
           <Field label="Emails written a day, per country" hint="Leave all empty for the US and UK with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total. In Europe Studio only writes to a general address like info@, and French emails wait for you. Poland gets one email in Polish and English that only asks permission, with no follow-up; only a yes gets the pitch. Canada leaves out Quebec (French only). Germany, the Netherlands, Spain, Italy and other countries that need consent first aren't listed.">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{SEND_COUNTRIES.map((c) => <label key={c} className="flex items-center justify-between gap-2 text-sm">{COUNTRY_NAMES[c]}<Input type="number" min={0} className="w-20" value={countries[c] ?? ""} onChange={(e) => setCountries({ ...countries, [c]: e.target.value })} aria-label={`Emails a day for ${c}`} /></label>)}</div>
           </Field>
         )}
-        {(auto || autoWrite) && <Field label="US states only" hint="Two-letter codes, e.g. TX, CA, NY. Leave empty for every state."><Input value={usStates} onChange={(e) => setUsStates(e.target.value)} aria-label="US states only" /></Field>}
+        {<Field label="US states only" hint="Two-letter codes, e.g. TX, CA, NY. Leave empty for every state."><Input value={usStates} onChange={(e) => setUsStates(e.target.value)} aria-label="US states only" /></Field>}
         <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. If you leave this empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
         <Field label="E-book prices" hint="For replies to people who ask. If you leave this empty, you'll fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
         <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>
