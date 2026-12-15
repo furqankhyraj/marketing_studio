@@ -234,6 +234,19 @@ test("the team: the researcher's own stories are used, the reviewer sends work b
   assert.deepEqual([p.card!.headline, p.altText], ["Paper is over", "Second"]);
   assert.deepEqual(p.pictures!.map((x) => x.card.headline), ["Paper is over", card.headline], "the other good picture can be swapped in, and back");
 
+  // a picture that doesn't show the post's subject is never used, even if it was picked; if none does, they're drawn again
+  answers = [{ ...words, cards: [card, { layout: "object", headline: "Paper is over", object: "receipt", altText: "Second" }] }];
+  research.leads = [lead(10), lead(11)];
+  reviews = [{ best: "2", offTopic: ["2"], reaction: "", wrong: [], weak: [], checked: "" }];
+  const q = await L.createDraft("t1", { origin: "manual" });
+  assert.deepEqual([q.card!.headline, q.pictures?.length ?? 0], [card.headline, 0], "and it is not offered as a swap");
+  answers = [{ ...words, cards: [card] }];
+  research.leads = [lead(12), lead(13)];
+  reviews = [{ best: "1", offTopic: ["1"], wrong: [], weak: [], checked: "" }, { best: "1", wrong: [], weak: [], checked: "" }];
+  const before = prompts.length;
+  await L.createDraft("t1", { origin: "manual" });
+  assert.ok(prompts.slice(before).some((x) => /None of the pictures shows this post's subject/.test(x)), "off-topic pictures are sent back");
+
   // a post the reviewer still finds untrue is never shown; style gets one rewrite
   reviews = Array.from({ length: 3 }, () => ({ wrong: ["Not in the source"], weak: [], checked: "" }));
   research.leads = [lead(3), lead(4)];

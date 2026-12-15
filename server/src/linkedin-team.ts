@@ -113,7 +113,7 @@ export function checkPlan(raw: any, sources: SourceText[], mustMention = false):
 }
 
 // ---------- reviewer ----------
-export interface Verdict { best: number; misleading: number[]; reaction: string; wrong: string[]; weak: string[]; checked: string }
+export interface Verdict { best: number; misleading: number[]; offTopic: number[]; reaction: string; wrong: string[]; weak: string[]; checked: string }
 export function reviewJob(o: { post: WrittenPost; tags: string[]; topic: LinkedInTopic; audience: string; sources: SourceText[]; images: Buffer[]; extra?: string }): AgentJob<Verdict> {
   const notes = (v: string[]) => v.map((x) => clip(x, 300)).filter(Boolean).slice(0, 5);
   const cited = new Set(o.post.evidence.map((e) => e.sourceId));
@@ -121,7 +121,7 @@ export function reviewJob(o: { post: WrittenPost; tags: string[]; topic: LinkedI
   return {
     system: `You review a LinkedIn post before its author sees it. You didn't write it. The author rejected earlier posts for being long, lecturing and plain.
 Put in "wrong" anything that isn't true to the sources: a claim, figure, name or comparison they don't support, an accusation told as fact, or a picture that misleads.
-Look at every picture first. In "best", put the number of the one most likely to stop a thumb: the problem is clear in one second, there's a little wit or shock in it, and the object fits the meaning. A drawn document with a joke in it beats a plain number when both are clear. In "misleading", put the numbers of pictures that state something false. Everything after this is about the post and the best picture only: never ask for changes to the others.
+Look at every picture first, without the post. For each, ask: from this picture alone, would a reader name this post's subject (the TOPIC and the story, e.g. "an FCC upgrade", "unowned AI agents")? In "offTopic", put the numbers of pictures that fail: a generic form, joke or object that could sit on any post, or one that points to a different subject. In "best", put the number of the one most likely to stop a thumb among those that pass: the subject and the problem are clear in one second and the object fits the meaning. In "misleading", put the numbers of pictures that state something false. Everything after this is about the post and the best picture only: never ask for changes to the others.
 Then write "reaction": what a busy founder really thinks in the second they see the picture and the first line, before reading on. If that is "of course", "so what?" or "I don't get it", it is weak: name the stronger fact from the sources to open with, or the clearer words for the picture. Don't be polite.
 Put in "weak" only what would make a busy reader scroll past: a first line that isn't surprising or isn't clear on its own, jargon, a lecturing tone, an ending that says nothing useful, a forced product mention, hashtags that don't fit, a picture that is hard to read on a phone, has text covered or cut off, or whose idea isn't clear in one second.
 For each, say exactly what to change, in one sentence. Don't ask for matters of taste: if the post is good, return both lists empty.
@@ -135,7 +135,7 @@ Hand in with save_work.${o.extra ?? ""}`,
       `SOURCES:\n${o.sources.filter((s) => cited.has(s.id)).map((s) => `<source id="${s.id}" kind="${s.kind}" title="${s.title.replace(/"/g, "'")}">\n${s.text}\n</source>`).join("\n\n")}`,
     ].join("\n\n"),
     images: o.images.map((jpeg, i) => ({ label: `Picture ${i + 1}`, jpeg })),
-    schema: obj({ best: { type: "string", enum: o.images.map((_, i) => String(i + 1)) }, misleading: list({ type: "string", enum: o.images.map((_, i) => String(i + 1)) }), reaction: str("What a busy founder thinks at first sight"), wrong: list(str("What isn't true to the sources, and the correction")), weak: list(str("What to change and how")), checked: str("What you checked, in one sentence") }),
-    check: (w) => ({ best: Math.min(o.images.length, Math.max(1, Number(w.best) || 1)) - 1, misleading: (w.misleading ?? []).map((x: unknown) => Number(x) - 1), reaction: clip(w.reaction, 300), wrong: notes(w.wrong), weak: notes(w.weak), checked: clip(w.checked, 300) }),
+    schema: obj({ best: { type: "string", enum: o.images.map((_, i) => String(i + 1)) }, misleading: list({ type: "string", enum: o.images.map((_, i) => String(i + 1)) }), offTopic: list({ type: "string", enum: o.images.map((_, i) => String(i + 1)) }), reaction: str("What a busy founder thinks at first sight"), wrong: list(str("What isn't true to the sources, and the correction")), weak: list(str("What to change and how")), checked: str("What you checked, in one sentence") }),
+    check: (w) => ({ best: Math.min(o.images.length, Math.max(1, Number(w.best) || 1)) - 1, misleading: (w.misleading ?? []).map((x: unknown) => Number(x) - 1), offTopic: (w.offTopic ?? []).map((x: unknown) => Number(x) - 1), reaction: clip(w.reaction, 300), wrong: notes(w.wrong), weak: notes(w.weak), checked: clip(w.checked, 300) }),
   };
 }

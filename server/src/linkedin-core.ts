@@ -126,7 +126,7 @@ THIS POST IS FOR THE COMPANY PAGE OF ${company}, not for a person's profile. Whe
 - Figures may come from site sources too, but never from examples, sample data or screenshots.
 - The readers know their own field, so its everyday words are fine.
 - A plan's sourceId may be a site source.
-- Never the same picture layout as the last post: "paper" isn't required here, and fewer than 3 pictures are fine when a layout needs figures or a quote you don't have.
+- Never the same picture layout as the last post, and fewer than 3 pictures are fine when a layout needs figures or a quote you don't have.
 - If the post comes from a guide or article on the company's site, its full https address may stand alone on the last line.${rules ? `\n- The owner's rules, which always win. Breaking one is a mistake, not a matter of style:\n${rules}` : ""}`;
 
 // ---------- sources ----------
@@ -178,7 +178,7 @@ The post: 40 to 70 words in total.
 - Compare exactly what the source compares (a raise isn't pay, a survey answer isn't behaviour). No abbreviation or term a shop owner wouldn't know.
 - Short lines with blank lines between them. Plain spoken English, as if telling a colleague. No lists, no advice series, no "My position", "In my view" or "Here's why". No em dashes, no emoji, no markdown, no @mentions, no "It's not X, it's Y", no buzzwords. No hashtags: they are added afterwards.
 
-The picture has to stop someone scrolling on a phone. Give 3 really different pictures in "cards", each with its own layout; the best one is chosen after they are drawn. One of them is "paper". One follows the PLAN's picture idea. The object must show the problem itself (never a pile of cash for someone who wasn't paid). Layouts:
+The picture has to stop someone scrolling on a phone. Give 3 really different pictures in "cards", each with its own layout; the best one is chosen after they are drawn. One follows the PLAN's picture idea. Each picture must show this post's own subject (its product, system, document or figure), so a reader who sees only the picture knows what the post is about: never a generic form or object that could sit on any post. The object must show the problem itself (never a pile of cash for someone who wasn't paid). Layouts:
 - The picture's words must make a complete thought at first sight: "59% of small firms are owed money late", never "73% collections unlock cash". Leave out the survey's name.
 - "number": one giant figure (number, up to 7 characters, with its unit: "$4.2M" for $4.2 million) a headline of 3 to 8 words that finishes the sentence, and an object (required).
 - "object": a headline of 3 to 7 words over a large 3D object (required).

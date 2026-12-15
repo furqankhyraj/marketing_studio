@@ -285,8 +285,17 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
       if (problems.length && rewrites) throw httpErr(502, `The reviewer found mistakes and couldn't check the correction: ${why}`);
       return { ...done, unreviewed: why };
     }
+    // a picture that doesn't show the post's subject is never used; if none does, the pictures are drawn again
+    const fits = (i: number) => !v.misleading.includes(i) && !(v.offTopic ?? []).includes(i);
+    if (!fits(v.best)) v = { ...v, best: images.findIndex((_, i) => fits(i)) };
+    if (v.best < 0) {
+      problems = [...v.wrong, "None of the pictures shows this post's subject: a reader who sees only the picture must know what the post is about. Draw new pictures of the post's own subject.", ...v.weak];
+      last = { ...(last as object), cards: [] };
+      rewrites++;
+      continue;
+    }
     done.review = v;
-    if (images.length > 1) others = r.post.pictures.map((p, i) => ({ ...p, image: images[i] })).filter((_, i) => i !== v.best && !v.misleading.includes(i));
+    if (images.length > 1) others = r.post.pictures.map((p, i) => ({ ...p, image: images[i] })).filter((_, i) => i !== v.best && fits(i));
     done.others = others;
     done.image = images[v.best];
     done.post = { ...r.post, ...r.post.pictures[v.best] };
