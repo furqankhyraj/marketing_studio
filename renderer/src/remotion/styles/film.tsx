@@ -17,9 +17,32 @@ const INK = "#F4EEE2";
 
 const fontOf = (t: string) => (isUrdu(t) ? (isRecitation(t) ? FONTS.arabic : FONTS.urdu) : FONTS.serif);
 
+// camera moves for footage: a slow push, pull or drift on every shot, so even a slowed-down clip never looks still
+const MOVES = ["in", "pan-left", "out", "pan-right"] as const;
+
+/** A short camera shake (decaying) at each impact / boom cue of the scene: hits land on the picture as well as the sound. */
+function shakeAt(cues: SceneProps["scene"]["sfx"], frame: number, fps: number, dur: number): { x: number; y: number; flash: number } {
+  let x = 0;
+  let y = 0;
+  let flash = 0;
+  for (const c of cues ?? []) {
+    if (c.kind !== "impact" && c.kind !== "boom") continue;
+    const at = Math.round(((c.at ?? 0) < 0 ? dur / fps + (c.at ?? 0) : c.at ?? 0) * fps);
+    const t = frame - at;
+    const len = Math.round(fps * 0.4);
+    if (t < 0 || t > len) continue;
+    const k = (1 - t / len) * Math.min(1, c.gain ?? 1) * (c.kind === "boom" ? 14 : 9);
+    x += Math.sin(t * 2.7 + at) * k;
+    y += Math.cos(t * 3.3 + at) * k * 0.6;
+    if (c.kind === "boom") flash = Math.max(flash, (1 - t / len) * 0.18 * Math.min(1, c.gain ?? 1));
+  }
+  return { x, y, flash };
+}
+
 const FilmScene: React.FC<SceneProps> = ({ scene, index, dur }) => {
   const frame = useCurrentFrame();
-  const { width: W, height: H } = useVideoConfig();
+  const { width: W, height: H, fps } = useVideoConfig();
+  const shake = shakeAt(scene.sfx, frame, fps, dur);
   const L = useLayout();
   const wide = W > H;
   // 2.39:1 bars on a 16:9 frame; thinner bars on a vertical frame.
@@ -36,8 +59,11 @@ const FilmScene: React.FC<SceneProps> = ({ scene, index, dur }) => {
   return (
     <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
       {card ? null : (
-        <MediaFill media={scene.media} dur={dur} kenBurns={scene.media?.kind === "video" ? "none" : index % 2 ? "out" : "in"} strength={0.08} filter="saturate(0.92) contrast(1.06)" />
+        <AbsoluteFill style={{ transform: shake.x || shake.y ? `translate(${shake.x.toFixed(1)}px, ${shake.y.toFixed(1)}px) scale(1.03)` : undefined }}>
+          <MediaFill media={scene.media} dur={dur} kenBurns={MOVES[index % MOVES.length]} strength={scene.media?.kind === "video" ? 0.07 : 0.1} filter="saturate(0.92) contrast(1.06)" />
+        </AbsoluteFill>
       )}
+      {shake.flash ? <AbsoluteFill style={{ background: "#fff6e0", opacity: shake.flash }} /> : null}
       {card ? null : <AbsoluteFill style={{ background: "linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.55) 100%)" }} />}
       <Vignette strength={card ? 0.3 : 0.5} />
       <Grain opacity={0.12} seed={index + 7} />

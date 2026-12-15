@@ -117,6 +117,8 @@ export interface MediaRef {
   kind: "image" | "video";
   frame?: "phone";              // show the whole image inside a phone frame (app screenshots) instead of cropping it to fill
   durationSec?: number;         // video: the clip's own length; a longer scene plays it slower (down to 0.4x) instead of freezing
+  startSec?: number;            // video: start this many seconds into the clip (one clip can give two different shots)
+  mirror?: boolean;             // flip left-right (a reused clip reads as a new angle)
 }
 
 /** A paper cut-out object on an Explainer scene (a photo of the thing, white border, tape). */

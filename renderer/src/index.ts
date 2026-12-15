@@ -125,9 +125,10 @@ async function checkMedia(m: MediaRef | undefined): Promise<MediaRef | undefined
     // Keep (or measure) the clip's length: the renderer slows / loops a short clip so it never freezes on its last frame.
     const known = Number(m.durationSec);
     const durationSec = known > 0 ? known : await clipSeconds(m.src);
-    return { src: m.src, kind, ...(durationSec ? { durationSec } : {}) };
+    const startSec = Number(m.startSec) > 0 ? Number(m.startSec) : 0;
+    return { src: m.src, kind, ...(durationSec ? { durationSec } : {}), ...(startSec && (!durationSec || startSec < durationSec - 0.5) ? { startSec } : {}), ...(m.mirror ? { mirror: true } : {}) };
   }
-  return { src: m.src, kind, ...(m.frame === "phone" ? { frame: "phone" as const } : {}) };
+  return { src: m.src, kind, ...(m.frame === "phone" ? { frame: "phone" as const } : {}), ...(m.mirror ? { mirror: true } : {}) };
 }
 
 async function clipSeconds(src: string): Promise<number | undefined> {

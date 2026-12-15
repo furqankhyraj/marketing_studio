@@ -28,7 +28,9 @@ export const MediaFill: React.FC<{
   if (!media?.src || failed) return <>{fallback}</>;
   // A clip shorter than its scene plays slower (slow motion) so it never freezes on its last frame.
   // Past 0.3x it would still run out: then it plays at 0.4x and loops with a crossfade (see loopPlan).
-  const plan = media.kind === "video" ? loopPlan(media.durationSec, dur, fps) : null;
+  const start = media.kind === "video" && media.startSec && media.startSec > 0 ? media.startSec : 0;
+  const plan = media.kind === "video" ? loopPlan(media.durationSec ? Math.max(0.5, media.durationSec - start) : undefined, dur, fps) : null;
+  const startFrom = start ? Math.round(start * fps) : undefined;
   const rate = plan ? plan.rate : 1;
 
   const t = interpolate(frame, [0, Math.max(1, dur)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -48,6 +50,7 @@ export const MediaFill: React.FC<{
     height: "100%",
     objectFit: "cover",
     filter,
+    ...(media.mirror ? { transform: "scaleX(-1)" } : {}),
     ...style,
   };
 
@@ -78,13 +81,14 @@ export const MediaFill: React.FC<{
         {media.kind === "video" && plan && plan.segments > 1 ? (
           Array.from({ length: plan.segments }, (_, i) => (
             <Sequence key={i} from={i * (plan.segFrames - plan.xfade)} durationInFrames={plan.segFrames} layout="none">
-              <LoopSegment src={media.src} rate={rate} fadeIn={i > 0 ? plan.xfade : 0} style={common} onError={() => setFailed(true)} />
+              <LoopSegment src={media.src} startFrom={startFrom} rate={rate} fadeIn={i > 0 ? plan.xfade : 0} style={common} onError={() => setFailed(true)} />
             </Sequence>
           ))
         ) : media.kind === "video" ? (
           <OffthreadVideo
             src={media.src}
             muted
+            startFrom={startFrom}
             playbackRate={rate}
             style={common}
             onError={() => setFailed(true)}
@@ -103,12 +107,12 @@ export const MediaFill: React.FC<{
   );
 };
 
-const LoopSegment: React.FC<{ src: string; rate: number; fadeIn: number; style: React.CSSProperties; onError: () => void }> = ({ src, rate, fadeIn, style, onError }) => {
+const LoopSegment: React.FC<{ src: string; startFrom?: number; rate: number; fadeIn: number; style: React.CSSProperties; onError: () => void }> = ({ src, startFrom, rate, fadeIn, style, onError }) => {
   const frame = useCurrentFrame();
   const opacity = fadeIn > 0 ? interpolate(frame, [0, fadeIn], [0, 1], { extrapolateRight: "clamp" }) : 1;
   return (
     <AbsoluteFill style={{ opacity }}>
-      <OffthreadVideo src={src} muted playbackRate={rate} style={style} onError={onError} />
+      <OffthreadVideo src={src} muted startFrom={startFrom} playbackRate={rate} style={style} onError={onError} />
     </AbsoluteFill>
   );
 };
