@@ -33,6 +33,9 @@ const OPT_OUT = 'This is a business offer. If you\'d rather not hear from me, re
 const ADDRESS = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
 
 db.db.exec("CREATE TABLE IF NOT EXISTS company_leads (id TEXT PRIMARY KEY, state TEXT NOT NULL, data TEXT NOT NULL)");
+// the send loop asks for these every 10 seconds: without an index each question reads every lead (18,000 on 15 Dec 2026) and blocks the server
+db.db.exec("CREATE INDEX IF NOT EXISTS idx_leads_state ON company_leads(state)");
+for (const f of ["readyAt", "triedAt"]) db.db.exec(`CREATE INDEX IF NOT EXISTS idx_leads_${f} ON company_leads(json_extract(data, '$.${f}')) WHERE json_extract(data, '$.${f}') IS NOT NULL`);
 // what a lead's answer is drafted from: the service our emails were about, and the owner's one real result (Settings → Offers)
 onPitch((email) => {
   const r = db.db.prepare("SELECT data FROM company_leads WHERE lower(json_extract(data, '$.email')) = ? ORDER BY rowid DESC LIMIT 1").get(email.toLowerCase()) as any;
@@ -74,7 +77,7 @@ export function sortStages() {
 export const all = (state?: LeadState): Lead[] => (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
 /** Leads where a field is set (and, with since, at or after it): filtered by SQLite, so the rest aren't read in. */
 export const having = (field: "readyAt" | "triedAt", state?: LeadState, since?: string): Lead[] =>
-  (db.db.prepare(`SELECT data FROM company_leads WHERE json_extract(data, '$.${field}') ${since ? ">= ?" : "IS NOT NULL"} ${state ? "AND state = ?" : ""} ORDER BY rowid`).all(...[since, state].filter((x) => x !== undefined)) as any[]).map((r) => JSON.parse(r.data));
+  (db.db.prepare(`SELECT data FROM company_leads WHERE json_extract(data, '$.${field}') ${since ? ">= ?" : "IS NOT NULL"} ${state ? "AND +state = ?" : ""} ORDER BY +rowid`).all(...[since, state].filter((x) => x !== undefined)) as any[]).map((r) => JSON.parse(r.data));
 export function get(id: string): Lead {
   const r = db.db.prepare("SELECT data FROM company_leads WHERE id = ?").get(id) as any;
   if (!r) throw httpErr(404, "Lead not found");
@@ -660,14 +663,15 @@ registerApprovalSource({
 });
 
 // ---------- sending ----------
-const tried = () => all().filter((l) => l.triedAt);
-const sentToday = () => tried().filter((l) => localDate(new Date(l.triedAt!), db.timezone()) === today()).length;
+const tried = () => having("triedAt");
+const sentToday = (list = tried()) => list.filter((l) => localDate(new Date(l.triedAt!), db.timezone()) === today()).length;
 let sending = false;
 let nextTry = 0;
 /** Is it time for another email? */
 export function myTurn(now: number): boolean {
-  const last = Math.max(0, ...tried().map((l) => Date.parse(l.triedAt!)));
-  return !sending && now >= nextTry && now - last >= gap && sentToday() < outreachSettings().dailyLimit;
+  const list = tried();
+  const last = Math.max(0, ...list.map((l) => Date.parse(l.triedAt!)));
+  return !sending && now >= nextTry && now - last >= gap && sentToday(list) < outreachSettings().dailyLimit;
 }
 /** `auto`: the lead that just passed the automatic check. Any other automatic one was interrupted, so the owner decides. */
 export async function sendNext(now: number, auto?: { id: string; stop: () => string | undefined }) {
