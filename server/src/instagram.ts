@@ -438,9 +438,13 @@ async function createVideoContainer(
       } catch {
         /* text */
       }
-      throw new IgError(`Video upload failed (HTTP ${up.status}): ${msg}`);
+      const why = `Video upload failed (HTTP ${up.status}): ${msg}`;
+      // Instagram's upload host sometimes refuses a file it would take by URL: let Instagram fetch it from the public link instead
+      if (!s.publicBaseUrl) throw new IgError(why);
+      warnings.push(`${why}; sent the video by its public link instead`);
+    } else {
+      return c.id as string;
     }
-    return c.id as string;
   }
   if (!s.publicBaseUrl) throw new IgError("Rendered video file not found locally and no publicBaseUrl is set");
   const c = await createContainer(igUserId, ctx, {
