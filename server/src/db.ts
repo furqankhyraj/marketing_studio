@@ -11,6 +11,7 @@ import type { Brand, Asset, Audit, Post, Automation, CommentLog, Settings, PostE
 
 export const db = new DatabaseSync(DB_PATH);
 db.exec(`
+PRAGMA busy_timeout = 5000; -- during a deploy the old and new container share this file: wait for the lock, don't fail
 PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS brands (id TEXT PRIMARY KEY, data TEXT NOT NULL, ig_token TEXT, ig_token_expires TEXT, ig_username TEXT, created_at TEXT);

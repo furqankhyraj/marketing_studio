@@ -24,6 +24,7 @@ import { brandGraph } from "./instagram.ts";
 import { facebookPageOf, pageToken } from "./fbpage.ts";
 import { addDays, atLocal, localDate, parseHm, weekdayOf } from "./dailyjobs-core.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { workerMode } from "./cloud-config.ts";
 
 const G = `https://graph.facebook.com/${IG_API_VERSION}`;
 export const HASHTAG_WEEKLY_LIMIT = 30;
@@ -296,7 +297,8 @@ export function trendDue(t: TrendSettings, now: Date, lastReportAt?: string): bo
 
 let busy = false;
 export async function trendsTick(now = new Date()) {
-  if (busy) return;
+  // the render PC has no Instagram login and its database never reaches Studio: the hosted Studio writes the reports
+  if (busy || workerMode()) return;
   busy = true;
   try {
     for (const b of db.listBrands()) {
