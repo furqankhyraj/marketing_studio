@@ -8,7 +8,7 @@ import { isImageSpec, normalizeImageSpec } from "./imagepost.ts";
 import { nowIso } from "./config.ts";
 import { savePost , listAssets } from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
-import { capHashtags, composeCaption } from "./hashtags.ts";
+import { capHashtags, composeCaption, keywordLine, normSeo, type Seo } from "./hashtags.ts";
 
 export type AnySpec = ReelSpec | CarouselSpec | HtmlReelSpec | ImageSpec | PhotoSpec | VideoAsIsSpec | LongVideoSpec;
 export { isImageSpec, isPhotoSpec };
@@ -151,6 +151,7 @@ export function newPost(input: {
   hashtags?: string[];
   spec: AnySpec;
   scheduledAt?: string;
+  seo?: Seo;
 }): Post {
   const now = nowIso();
   const p: Post = {
@@ -162,6 +163,7 @@ export function newPost(input: {
     hook: input.hook?.trim() || hookOf(input.spec),
     caption: input.caption ?? "",
     hashtags: capHashtags(input.hashtags ?? []),
+    ...(normSeo(input.seo) ? { seo: normSeo(input.seo) } : {}),
     spec: input.spec,
     scheduledAt: input.scheduledAt,
     mediaUrls: [],
@@ -177,5 +179,6 @@ export function newPost(input: {
 export function fullCaption(p: Post): string {
   const credit = (p.spec as { music?: { credit?: string } })?.music?.credit?.trim();
   const caption = credit && !(p.caption ?? "").includes(credit) ? `${(p.caption ?? "").trimEnd()}\n\nMusic: ${credit}` : p.caption ?? "";
-  return composeCaption(caption, p.hashtags ?? []);
+  const kw = keywordLine(caption, p.seo); // search words the caption doesn't say yet (e.g. Roman Urdu under an Urdu caption)
+  return composeCaption(kw ? `${caption.trimEnd()}\n\n${kw}` : caption, p.hashtags ?? []);
 }

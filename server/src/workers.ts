@@ -174,8 +174,8 @@ export function startWorkers() {
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands
   void import("./dailyjobs.ts").then((m) => m.startDailyJobs()); // daily feed drafts + pre-approved recurring series
   void import("./growth.ts").then((m) => m.startCoverWatcher()); // reel covers on a local Studio (was started while registering routes)
-  // weekly trend report + daily growth & plan email + format lab research (each brand's own day/time; checked every 10 minutes)
+  // weekly trend report + keyword bank + daily growth & plan email + format lab research (each brand's own day/time; checked every 10 minutes)
   startJob({ name: "reports", label: "Brands: trend report, daily email and format lab", everyMs: 10 * 60_000, firstMs: 60_000 }, () =>
-    Promise.all([import("./trends.ts"), import("./digest-email.ts"), import("./formats.ts")]).then(([t, d, f]) => Promise.all([t.trendsTick(), d.digestTick(), f.formatsTick()])),
+    Promise.all([import("./trends.ts"), import("./digest-email.ts"), import("./formats.ts"), import("./keyword-bank.ts")]).then(([t, d, f, k]) => Promise.all([t.trendsTick(), d.digestTick(), f.formatsTick(), k.keywordBankTick()])),
   );
 }

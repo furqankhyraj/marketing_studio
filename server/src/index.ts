@@ -33,6 +33,7 @@ import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./
 import { runAudit } from "./audit.ts";
 import { planPosts } from "./planner.ts";
 import { newPost, normalizeSpec } from "./posts.ts";
+import { normSeo } from "./hashtags.ts";
 import { enqueueRender, resumeRenderQueue, queueState, configureVoice } from "./render.ts";
 import { advanceLongVideos, deleteChapters, isLongSpec, registerLongVideoRoutes } from "./longvideo.ts";
 import { requestChange } from "./change.ts";
@@ -531,6 +532,7 @@ app.post("/api/brands/:id/html-reel-from-template", async (req, res) => {
     hashtags: Array.isArray(body.hashtags) ? body.hashtags : [],
     spec,
     scheduledAt: validIso(body.scheduledAt),
+    seo: normSeo(body.seo),
   });
   res.status(201).json(body.render === false ? post : enqueueRender(post.id));
 });
@@ -602,6 +604,10 @@ app.patch("/api/posts/:id", (req, res) => {
       x.firstComment = body.firstComment.trim().slice(0, 2200) || undefined;
       x.firstCommentId = undefined; // a new text can be posted again
       changed.push("firstComment");
+    }
+    if (body.seo !== undefined) {
+      const seo = body.seo === null ? undefined : normSeo(body.seo);
+      if (!same(seo, x.seo)) { if (seo) x.seo = seo; else delete x.seo; changed.push("seo"); }
     }
     if (Array.isArray(body.hashtags)) {
       const tags = body.hashtags.map((h: any) => String(h).replace(/^#/, "").replace(/\s+/g, ""));
@@ -880,6 +886,18 @@ app.patch("/api/brands/:id/trends", async (req, res) => {
   res.json({ settings: t.trendsOf(t.setTrends(brandOr404(p(req, "id")).id, req.body ?? {})) });
 });
 app.post("/api/brands/:id/trends/run", async (req, res) => res.json(await (await import("./trends.ts")).runTrendReport(brandOr404(p(req, "id")).id)));
+
+// ---------- keyword bank (weekly search phrases + trending searches per brand, no AI) ----------
+app.get("/api/brands/:id/keyword-bank", async (req, res) => {
+  const k = await import("./keyword-bank.ts");
+  const b = brandOr404(p(req, "id"));
+  res.json({ settings: k.bankSettings(b), latest: k.latestBank(b.id) ?? null });
+});
+app.patch("/api/brands/:id/keyword-bank", async (req, res) => {
+  const k = await import("./keyword-bank.ts");
+  res.json({ settings: k.bankSettings(k.setBankSettings(brandOr404(p(req, "id")).id, req.body ?? {})) });
+});
+app.post("/api/brands/:id/keyword-bank/run", async (req, res) => res.json(await (await import("./keyword-bank.ts")).runKeywordBank(brandOr404(p(req, "id")).id)));
 
 // ---------- format lab (trending reel formats, researched on a schedule) ----------
 app.get("/api/brands/:id/formats", async (req, res) => {

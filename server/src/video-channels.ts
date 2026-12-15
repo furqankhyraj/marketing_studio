@@ -23,6 +23,7 @@ import { probeMp4 } from "./mp4probe.ts";
 import { fullCaption } from "./posts.ts";
 import { seal, unseal } from "./vault.ts";
 import { isLongSpec, longDescription } from "./longvideo.ts";
+import { shortsTitle } from "./hashtags.ts";
 import { shortProblems, ytLongUrl, ytAuthUrl, ytChannel, ytDescription, ytExchangeCode, ytRefresh, ytTags, ytTitle, ytUpload, ytWatchUrl, type OAuthApp, type TokenSet } from "./youtube.ts";
 import { TT_PRIVACY, ttAuthUrl, ttCreatorInfo, ttExchangeCode, ttPostVideo, ttRefresh, ttRevoke, ttScopes, ttStatus, ttUser, ttVideoUrl, type TtApp, type TtTokens } from "./tiktok.ts";
 
@@ -224,7 +225,7 @@ async function toYouTube(post: Post, b: Brand, file: string, publishAt?: string)
   const token = await accessToken(b.id, "youtube");
   const tags = long && isLongSpec(post.spec) ? [...(post.spec.tags ?? []), ...post.hashtags] : post.hashtags;
   const id = await ytUpload(token, file, {
-    title: long ? ytTitle({ title: post.title, hook: post.title }) : ytTitle(post),
+    title: long ? ytTitle({ title: post.seo?.ytTitle || post.title, hook: post.seo?.ytTitle || post.title }) : ytTitle({ hook: shortsTitle(post) }),
     description: ytDescription(long ? longDescription(post) : fullCaption(post)),
     tags: ytTags(tags),
     categoryId: s.categoryId,

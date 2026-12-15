@@ -93,7 +93,7 @@ export type Voice = { id: string; name: string; gender: string; accent: string }
 export type StockResult = { id: string; kind: "video" | "image"; url: string; previewUrl: string; width: number; height: number; credit: string; source: "pexels" | "pixabay" };
 export type HtmlTemplate = { id: string; name: string; description: string; tags: string[] };
 export type StylesResponse = { styles: StyleMeta[]; captionStyles: CaptionStyleMeta[]; htmlTemplates?: HtmlTemplate[] };
-export type PostPatch = Partial<Pick<Post, "title" | "hook" | "caption" | "firstComment" | "hashtags" | "spec" | "scheduledAt">>;
+export type PostPatch = Partial<Pick<Post, "title" | "hook" | "caption" | "firstComment" | "hashtags" | "spec" | "scheduledAt">> & { seo?: Post["seo"] | null };
 export type AutomationInput = { keyword: string; replyText: string; dmText: string; link?: string; postId?: string; enabled?: boolean };
 export type Occasion = { id: string; name: string; date: string; angle: string; approx?: boolean };
 export type AutopilotPlanItem = { type: "reel" | "carousel" | "image" | "story"; slot: string; pillar?: string; occasion?: { name: string; date: string } };
@@ -159,6 +159,9 @@ export const api = {
   deletePost: (id: string) => request<{ ok: true }>("DELETE", `/api/posts/${id}`),
   rejectPost: (id: string, body: { reasons: string[]; note?: string }) => request<{ ok: true }>("POST", `/api/posts/${id}/reject`, body),
   rejections: (brandId: string) => request<import("./types").RejectionSummary>("GET", `/api/brands/${brandId}/rejections`),
+  keywordBank: (brandId: string) => request<KeywordBankState>("GET", `/api/brands/${brandId}/keyword-bank`),
+  setKeywordBank: (brandId: string, body: { enabled?: boolean; country?: string; seeds?: string[] }) => request<{ settings: KeywordBankState["settings"] }>("PATCH", `/api/brands/${brandId}/keyword-bank`, body),
+  runKeywordBank: (brandId: string) => request<KeywordBank>("POST", `/api/brands/${brandId}/keyword-bank/run`),
   postEvents: (id: string) => request<PostEvent[]>("GET", `/api/posts/${id}/events`),
   render: (id: string) => request<Post>("POST", `/api/posts/${id}/render`),
   /** Translate & rebrand: a draft post over a library video (its lines, paint-out boxes and end card are edited in the post). */
@@ -204,3 +207,16 @@ export const api = {
   autopilotDigest: (brandId?: string) => request<AutopilotDigest>("GET", `/api/autopilot/digest${q({ brandId })}`),
   occasions: (brandId?: string, days = 60) => request<Occasion[]>("GET", `/api/occasions${q({ brandId, days: String(days) })}`),
 };
+
+export interface KeywordBank {
+  id: string;
+  createdAt: string;
+  country: string;
+  searches: { seed: string; phrases: string[]; error?: string }[];
+  trending: { title: string; traffic?: string }[];
+  notes: string[];
+}
+export interface KeywordBankState {
+  settings: { enabled: boolean; country: string; seeds: string[] };
+  latest: KeywordBank | null;
+}

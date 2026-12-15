@@ -189,3 +189,54 @@ export function keywordFirstCaption(opts: { hook: string; keyword: string; body?
 }
 
 const capFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ---------- search words per post (no AI) ----------
+// Instagram, TikTok and YouTube search read the caption/title words; hashtags only label the topic. In Pakistan most
+// people type searches in Roman Urdu or English, so an Urdu-script caption alone is hard to find.
+export interface Seo { keyword?: string; alt?: string[]; ytTitle?: string }
+
+const oneLine = (s: unknown, max: number) => String(s ?? "").replace(/[<>#\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Clean a post's search words from the API or a writer: one line each, keyword ≤ 60, alt ≤ 3, title ≤ 100. */
+export function normSeo(raw: unknown): Seo | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const keyword = oneLine(r.keyword, 60);
+  const alt: string[] = [];
+  for (const a of Array.isArray(r.alt) ? r.alt : []) {
+    const t = oneLine(a, 60);
+    if (t && fold(t) !== fold(keyword) && !alt.some((x) => fold(x) === fold(t))) alt.push(t);
+    if (alt.length >= 3) break;
+  }
+  const ytTitle = oneLine(r.ytTitle, 100);
+  const out: Seo = { ...(keyword ? { keyword } : {}), ...(alt.length ? { alt } : {}), ...(ytTitle ? { ytTitle } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** "nazar ki dua · evil eye protection": the post's search words the caption doesn't already say. "" when none. */
+export function keywordLine(caption: string, seo: Seo | undefined): string {
+  const have = fold(caption ?? "");
+  const words = [seo?.keyword, ...(seo?.alt ?? [])].map((w) => oneLine(w, 60)).filter((w): w is string => !!w);
+  const out: string[] = [];
+  for (const w of words) if (!have.includes(fold(w)) && !out.some((o) => fold(o) === fold(w))) out.push(w);
+  return out.join(" · ");
+}
+
+/**
+ * YouTube Shorts title: the owner's ytTitle, else the hook. When the main keyword isn't in the first 40 characters
+ * (what a phone shows), it goes first: "Nazar ki dua | نظر لگ جائے تو". At most 100 characters.
+ */
+export function shortsTitle(o: { hook?: string; title?: string; seo?: Seo }): string {
+  const base = oneLine(o.seo?.ytTitle || o.hook || o.title, 100) || "Short";
+  const kw = oneLine(o.seo?.keyword, 60);
+  if (o.seo?.ytTitle || !kw || fold(base.slice(0, 40)).includes(fold(kw))) return base;
+  const t = `${capFirst(kw)} | ${base}`;
+  if (t.length <= 100) return t;
+  const cut = t.slice(0, 99);
+  return (cut.lastIndexOf(" ") > 60 ? cut.slice(0, cut.lastIndexOf(" ")) : cut).trim() + "…";
+}
+
+/** Writer instruction for the "seo" field and the hashtag mix (same AI run as the post, no extra call). */
+export const SEO_RULE = `"seo": {"keyword": string (2-5 words people really type into Instagram/TikTok/YouTube search for this post's topic, in the script they type it: for an Urdu or Roman Urdu brand use Roman Urdu, e.g. "nazar ki dua"; never the brand name), "alt": string[] (1-3 other ways people search the same thing: English, Urdu script, another common spelling)}.
+Hashtags: specific to this post's topic first, then the niche; no filler (fyp, viral, explore, reels, trending). For an Urdu or Roman Urdu brand mix scripts: at least one Roman Urdu tag (e.g. nazarkidua) and one English tag (e.g. evileyeprotection); an Urdu-script tag only if it is a common one. If input.keywordBank is given, use a tag or phrase from it only when it is about this post's topic.`;

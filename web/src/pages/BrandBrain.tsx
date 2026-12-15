@@ -11,6 +11,7 @@ import { AssetThumb, Dropzone, NeedBrand, StockDialog, validateFiles } from "../
 import { RejectionsCard } from "../components/RejectionsCard";
 import { Badge, Button, Card, ChipInput, Field, Input, PageHeader, Progress, SectionTitle, Select, Skeleton, Textarea } from "../components/ui";
 import { VoiceProfileCard } from "../components/VoiceProfileCard";
+import { KeywordBankCard } from "../components/KeywordBankCard";
 
 // Brand language → narration voice + captions (server/src/language.ts mirrors this normalisation).
 const LANGUAGES = [
@@ -365,6 +366,8 @@ function BrainEditor({ brandId }: { brandId: string }) {
       </div>
 
       {brand.brain && <VoiceProfileCard brandId={brandId} videos={(assetsQ.data ?? []).filter((a) => a.kind === "video")} />}
+
+      {brand.brain && <KeywordBankCard brandId={brandId} />}
 
       <RejectionsCard brandId={brandId} />
 

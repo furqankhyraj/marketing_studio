@@ -63,7 +63,7 @@ export async function createImagePost(brandId: string, body: any) {
     const own = brandPhotos(brandId);
     const spec = imageSpecFromIdea(idea, brand, brain, offset, styles, idea.usePhoto || idea.image.design === "product" ? own[offset % Math.max(1, own.length)] : undefined);
     if (typeof body?.style === "string" && styles.some((s) => s.id === body.style)) spec.style = body.style;
-    post = newPost({ brandId, type: "image", title: idea.title, hook: idea.hook, caption: idea.caption, hashtags: idea.hashtags, spec, scheduledAt });
+    post = newPost({ brandId, type: "image", title: idea.title, hook: idea.hook, caption: idea.caption, hashtags: idea.hashtags, spec, scheduledAt, seo: idea.seo });
   }
   return body?.render === false ? post : enqueueRender(post.id) ?? post;
 }

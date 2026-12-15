@@ -11,13 +11,14 @@ import { nextSlots, takenSlots } from "./schedule.ts";
 import { newPost, type AnySpec } from "./posts.ts";
 import { enqueueRender, configureVoice } from "./render.ts";
 import { brandLanguage, languageGuide } from "./language.ts";
-import { capHashtags, heuristicHashtags, keywordFirstCaption, shortTopic, smartLower } from "./hashtags.ts";
+import { capHashtags, heuristicHashtags, keywordFirstCaption, normSeo, SEO_RULE, shortTopic, smartLower, type Seo } from "./hashtags.ts";
 import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "./imagepost.ts";
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
 import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional, usedLooks } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
+import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 
 export interface Idea {
   type: PostType;
@@ -30,6 +31,7 @@ export interface Idea {
   scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string; stickers?: { query?: string; label?: string }[] }[];
   slides?: { headline: string; body?: string }[];
   cta?: { text: string; keyword?: string };
+  seo?: Seo;
   image?: ImageIdea["image"]; // type "image" (imagepost.ts)
   usePhoto?: boolean;
 }
@@ -110,7 +112,9 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
               "voiceoverText": string (a short spoken line, <= 12 words; "" on a scene the pictures and music carry), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll of the thing being shown),
               "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (for a story, history or explanation, whatever the style: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
  "slides": [ {"headline": string, "body"?: string} ],
- "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)} } ] }
+ "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)},
+ "seo": {"keyword": string, "alt": string[]} } ] }
+${SEO_RULE}
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
 ${DHIKR_VISUAL_RULE}
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
@@ -132,6 +136,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     styles: styles.filter((s) => !recipe.styles.length || recipe.styles.includes(s.id)).map((s) => ({ id: s.id, description: s.description, supports: s.supports })),
     captionStyles: recipe.captionStyle !== "auto" ? [recipe.captionStyle] : captionStyles.map((c) => c.id),
     existingTitles: existing,
+    ...(bankForPrompt(latestBank(brand.id)) ? { keywordBank: bankForPrompt(latestBank(brand.id)) } : {}),
     ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
   const guide = languageGuide(brandLanguage(brand)); // Urdu brands: Urdu-script narration (+ Roman Urdu on screen if chosen)
@@ -146,6 +151,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
       hook: String(p.hook ?? p.title ?? ""),
       caption: String(p.caption ?? ""),
       hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : hashtagsFor(brain, String(p.title ?? "")),
+      seo: normSeo(p.seo),
     }));
 }
 
@@ -385,7 +391,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   }
   if (counts.image) {
     const imgs = await planImageIdeas(brand, brain, counts.image, offset + final.length, { existingTitles: [...seen], pillar: opts.pillar, occasion: opts.occasion });
-    final.push(...imgs.map((x): Idea => ({ type: "image", title: x.title, hook: x.hook, caption: x.caption, hashtags: x.hashtags, image: x.image, usePhoto: x.usePhoto })));
+    final.push(...imgs.map((x): Idea => ({ type: "image", title: x.title, hook: x.hook, caption: x.caption, hashtags: x.hashtags, image: x.image, usePhoto: x.usePhoto, seo: x.seo })));
   }
 
   const from = opts.startDate && !isNaN(Date.parse(opts.startDate)) ? new Date(opts.startDate) : new Date();
@@ -406,6 +412,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
       hashtags: idea.hashtags,
       spec,
       scheduledAt: slots[k],
+      seo: idea.seo,
     });
     if (opts.extra) p = savePost({ ...p, ...opts.extra });
     posts.push(p);

@@ -887,13 +887,21 @@ export function registerTools(server: McpServer) {
     {
       title: "Update post",
       description:
-        "Edit a post's title, hook, caption, hashtags, schedule, or full spec (pass the complete spec object from get_post, modified). Set rerender=true to re-render after a spec change. Editing an APPROVED post sends it back to 'ready' (needs the user's approval again): approval is tied to the exact words, media and time that were approved.",
+        "Edit a post's title, hook, caption, hashtags, search words (seo), schedule, or full spec (pass the complete spec object from get_post, modified). Set rerender=true to re-render after a spec change. Editing an APPROVED post sends it back to 'ready' (needs the user's approval again): approval is tied to the exact words, media and time that were approved.",
       inputSchema: {
         postId,
         title: z.string().optional(),
         hook: z.string().optional(),
         caption: z.string().optional(),
         hashtags: hashtags.optional(),
+        seo: z
+          .object({
+            keyword: z.string().max(60).optional().describe("Main search phrase as people type it (Urdu brands: Roman Urdu, e.g. 'nazar ki dua')."),
+            alt: z.array(z.string().max(60)).max(3).optional().describe("Other ways people search it (English, Urdu script)."),
+            ytTitle: z.string().max(100).optional().describe("YouTube Shorts title, if the hook isn't a good one."),
+          })
+          .optional()
+          .describe("Search words: any the caption doesn't say are added on their own line above the hashtags; the keyword leads the YouTube Shorts title. See get_keyword_bank."),
         scheduledAt: isoDate.optional(),
         spec: z.record(z.string(), z.unknown()).optional().describe("Complete replacement ReelSpec / CarouselSpec / HtmlReelSpec."),
         rerender: z.boolean().optional().describe("Queue a re-render after updating (default: true if spec changed)."),

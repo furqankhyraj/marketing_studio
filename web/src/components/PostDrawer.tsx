@@ -176,7 +176,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
   const dirty = useMemo(() => {
     if (!draft || !current) return false;
-    const pick = (p: Post) => JSON.stringify([p.title, p.hook, p.caption, p.firstComment ?? "", p.hashtags, p.spec, p.scheduledAt ?? null]);
+    const pick = (p: Post) => JSON.stringify([p.title, p.hook, p.caption, p.firstComment ?? "", p.hashtags, p.seo ?? null, p.spec, p.scheduledAt ?? null]);
     return pick(draft) !== pick(current);
   }, [draft, current]);
 
@@ -208,7 +208,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   };
   const save = async () => {
     const p = await api.updatePost(current.id, {
-      title: draft.title, hook: draft.hook, caption: draft.caption, firstComment: draft.firstComment ?? "", hashtags: draft.hashtags, spec: draft.spec, scheduledAt: draft.scheduledAt,
+      title: draft.title, hook: draft.hook, caption: draft.caption, firstComment: draft.firstComment ?? "", hashtags: draft.hashtags, seo: draft.seo ?? null, spec: draft.spec, scheduledAt: draft.scheduledAt,
     });
     apply(p);
     return p;
@@ -387,7 +387,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 {c.error && <> · {c.error}</>}
                 {/* TikTok's inbox (draft) upload takes no caption: the creator pastes it when posting from the app */}
                 {k === "tiktok" && c.status === "draft" && (
-                  <> · <button type="button" className="font-medium text-violet-600 dark:text-violet-300" onClick={() => navigator.clipboard?.writeText([current.caption.trim(), current.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ")].filter(Boolean).join("\n\n")).then(() => toast("success", "TikTok caption copied", "Paste it when you post the draft in the TikTok app."))}>copy caption + hashtags</button></>
+                  <> · <button type="button" className="font-medium text-violet-600 dark:text-violet-300" onClick={() => navigator.clipboard?.writeText([current.caption.trim(), [current.seo?.keyword, ...(current.seo?.alt ?? [])].filter((w) => w && !current.caption.toLowerCase().includes(w.toLowerCase())).join(" · "), current.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ")].filter(Boolean).join("\n\n")).then(() => toast("success", "TikTok caption copied", "Paste it when you post the draft in the TikTok app."))}>copy caption + hashtags</button></>
                 )}
               </div>
             ))}
@@ -476,6 +476,15 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
           </Field>
           <Field label="Hashtags" hint={`${draft.hashtags.length}/5 · Instagram allows max 5 · use specific niche keywords`}>
             <ChipInput hashtag value={draft.hashtags} onChange={(h) => setDraft({ ...draft, hashtags: h.slice(0, 5) })} placeholder="handmadejewelry, etsyfinds" />
+          </Field>
+          <Field label="Search words" hint="What people type to find this post. Words the caption doesn't say yet go on one line above the hashtags; the first one leads the YouTube Shorts title. Urdu posts: add the Roman Urdu way, e.g. nazar ki dua.">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Input dir="auto" value={draft.seo?.keyword ?? ""} maxLength={60} placeholder="Main search phrase" onChange={(e) => setDraft({ ...draft, seo: { ...draft.seo, keyword: e.target.value } })} />
+              <Input dir="auto" value={draft.seo?.ytTitle ?? ""} maxLength={100} placeholder="YouTube title (optional)" onChange={(e) => setDraft({ ...draft, seo: { ...draft.seo, ytTitle: e.target.value } })} />
+            </div>
+            <div className="mt-2">
+              <ChipInput value={draft.seo?.alt ?? []} onChange={(v) => setDraft({ ...draft, seo: { ...draft.seo, alt: v.slice(0, 3) } })} placeholder="Other ways people search it (English, Urdu)" />
+            </div>
           </Field>
           <GrowthPanel post={current} onChanged={apply} dirty={dirty} />
 

@@ -7,7 +7,8 @@ import { askJson, llmAvailable } from "./llm.ts";
 import { loadRenderer } from "./engines.ts";
 import { fileUrlFor } from "./config.ts";
 import { brandLanguage, languageGuide } from "./language.ts";
-import { brandKind, capHashtags, heuristicHashtags, keywordFirstCaption, shortTopic, smartLower, type BrandKind } from "./hashtags.ts";
+import { bankForPrompt, latestBank } from "./keyword-bank.ts";
+import { brandKind, capHashtags, heuristicHashtags, keywordFirstCaption, normSeo, SEO_RULE, shortTopic, smartLower, type BrandKind, type Seo } from "./hashtags.ts";
 import { ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 
 export const IMAGE_DESIGNS: ImageDesign[] = ["quote", "tip", "product", "offer", "testimonial", "question", "before-after", "fact"];
@@ -120,6 +121,7 @@ export interface ImageIdea {
   hashtags: string[];
   image: Partial<ImageSpec> & { design: ImageDesign; headline: string };
   usePhoto?: boolean;
+  seo?: Seo;
 }
 
 /** Heuristic rotation (no testimonials: we never invent reviews). */
@@ -260,7 +262,7 @@ const IMAGE_SYSTEM = `You design single-image Instagram FEED posts (one 1080x135
 Designs: ${IMAGE_DESIGNS.map((d) => `"${d}" = ${IMAGE_DESIGN_INFO[d]}`).join("; ")}.
 Return JSON {"posts":[{"design": one of the designs, "title": string (internal), "hook": string (= headline idea, <= 12 words),
  "caption": string (search-first: line 1 contains the main keyword; 1-3 short value lines; last line one CTA; no hashtags),
- "hashtags": string[] (3-5, no #, specific niche keywords, MAX 5),
+ "hashtags": string[] (3-5, no #, specific niche keywords, MAX 5), "seo": {"keyword": string, "alt": string[]},
  "eyebrow"?: string (<= 3 words), "headline": string (<= 12 words; quotes <= 22 words), "body"?: string (<= 22 words),
  "bullets"?: string[] (tip only, 2-4 items, <= 7 words each), "author"?: string, "price"?: string, "oldPrice"?: string,
  "badge"?: string (<= 2 words, e.g. "NEW", "20% OFF"), "cta"?: string (<= 7 words),
@@ -268,7 +270,8 @@ Return JSON {"posts":[{"design": one of the designs, "title": string (internal),
 Rules: vary designs (do not repeat a design unless asked for more than 4 posts); prefer tip, question, quote, product, fact.
 NEVER invent testimonials, reviews, customer names, prices, discounts or statistics: only use "testimonial", "price", "oldPrice" or a discount badge if
 the input contains them (input.facts). Facts must be true and general. Respect claimsToAvoid and the brand voice. Never repeat existingTitles.
-If input.pillar is given, every post is about that content pillar. If input.occasion is given, make the post timely for it (greeting or offer) without inventing discounts.`;
+If input.pillar is given, every post is about that content pillar. If input.occasion is given, make the post timely for it (greeting or offer) without inventing discounts.
+${SEO_RULE}`;
 
 export async function llmImageIdeas(
   brand: Brand,
@@ -286,6 +289,7 @@ export async function llmImageIdeas(
     occasion: ctx.occasion,
     topic: ctx.topic,
     facts: ctx.facts,
+    keywordBank: bankForPrompt(latestBank(brand.id)),
   };
   const system = ownVoiceForPrompt(brain) ? `${IMAGE_SYSTEM}\n${OWN_VOICE_RULE}` : IMAGE_SYSTEM;
   const out = await askJson<{ posts: any[] }>(guide ? `${system}\n${guide.replace(/"voiceoverText"/g, '"headline"')}` : system, JSON.stringify(input), 6000);
@@ -301,6 +305,7 @@ export async function llmImageIdeas(
         caption: String(p.caption ?? ""),
         hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : heuristicHashtags(brain, String(p.title ?? p.headline)),
         usePhoto: !!p.usePhoto,
+        seo: normSeo(p.seo),
         image: {
           design,
           headline: String(p.headline),

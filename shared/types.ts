@@ -379,6 +379,13 @@ export type PostStatus =
   | "posted"
   | "failed";
 
+/** What people type to find a post, per platform. Words only: Studio adds them to the published text, no AI run. */
+export interface PostSeo {
+  keyword?: string;             // the main search phrase, as people type it (Urdu brands: Roman Urdu, e.g. "nazar ki dua")
+  alt?: string[];               // up to 3 other ways people search the same thing (English, Urdu script, another spelling)
+  ytTitle?: string;             // YouTube Shorts title, when the hook doesn't make a good one
+}
+
 export interface Post {
   id: ID;
   brandId: ID;
@@ -784,6 +791,7 @@ export interface Post {
   coverThumbOffsetMs?: number;  // fallback cover frame (thumb_offset) when no public cover URL; default 1000
   trial?: TrialReelOptions;     // reels only: publish as a trial reel (trial_params)
   collaborators?: string[];     // up to 3 IG usernames (reels, feed images, carousels; not stories)
+  seo?: PostSeo;                // search words for this post (caption keyword line, YouTube title)
   audioName?: string;           // reels: rename the original audio (once). undefined = "<Brand> original audio", "" = don't send
   hookVariants?: HookVariant[]; // last generated hook A/B variants
   publishWarnings?: string[];   // optional params Instagram rejected on the last publish (retried without them)

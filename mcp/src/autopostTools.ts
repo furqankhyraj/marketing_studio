@@ -573,6 +573,27 @@ export function registerAutopostTools(server: McpServer) {
   );
 
   server.registerTool(
+    "get_keyword_bank",
+    {
+      title: "Keyword bank (what people search)",
+      description:
+        "The brand's weekly keyword bank (or refresh it now with run:true): YouTube search suggestions for its content pillars and keywords in its country, and today's trending searches there (Google Trends). Use a phrase as a post's seo.keyword, in the caption or as a hashtag only when it is about that post. No AI run.",
+      inputSchema: { brandId, run: z.boolean().optional() },
+    },
+    safe(async ({ brandId, run }) => {
+      const r: any = run ? await post<any>(`/brands/${enc(brandId)}/keyword-bank/run`, {}, 300_000) : (await get<any>(`/brands/${enc(brandId)}/keyword-bank`)).latest;
+      if (!r) return ok("No keyword bank yet: run it with run:true.", null);
+      const lines = [
+        `Keyword bank ${r.createdAt.slice(0, 10)} (${r.country})`,
+        ...r.searches.map((x: any) => `- ${x.seed}: ${x.phrases.join(" | ") || x.error || "nothing"}`),
+        r.trending.length ? `Trending now: ${r.trending.map((t: any) => t.title).join(" | ")}` : "",
+        ...r.notes.map((n: string) => `! ${n}`),
+      ].filter(Boolean);
+      return ok(lines.join("\n"), r);
+    }),
+  );
+
+  server.registerTool(
     "trend_report",
     {
       title: "Weekly trend report",
