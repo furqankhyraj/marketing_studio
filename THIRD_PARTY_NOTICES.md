@@ -38,3 +38,8 @@ SOFTWARE.
 - Used in: `renderer/src/remotion/fonts/Lateef-Medium.ttf`, `Lateef-Bold.ttf` (Urdu and Arabic text in renders)
 - License: SIL Open Font License 1.1 (https://openfontlicense.org)
 
+
+## Natural Earth
+
+`renderer/src/remotion/lib/region-map.ts` holds land outlines derived from Natural Earth 1:50m land
+(https://www.naturalearthdata.com). Natural Earth data is in the public domain.

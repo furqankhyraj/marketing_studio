@@ -45,7 +45,7 @@ export const STYLE_LIST: StyleMeta[] = [
   {
     id: "film",
     name: "Film",
-    description: "A cinematic short film for long YouTube videos: full-bleed AI or real footage in widescreen bars, film grain and almost no text (a quiet place or date line, the source in the bottom bar). Scenes without footage become title cards.",
+    description: "A cinematic short film for long YouTube videos: full-bleed AI or real footage in widescreen bars, film grain and almost no text (a quiet place or date line, the source in the bottom bar). Scenes without footage become title cards, or code-drawn info shots when they set a panel: map (a route between places), timeline, counter or compare (bars).",
     tags: ["film", "storytelling", "cinematic", "history", "islamic", "urdu", "long-video", "dark"],
     supports: ["reel", "story"],
   },

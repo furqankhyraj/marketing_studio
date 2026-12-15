@@ -140,7 +140,7 @@ export interface Scene {
   stickers?: Sticker[];         // Explainer (vox) style: 1-3 objects shown as paper cut-out stickers that pop in
   counter?: string;             // repetition counter shown under the text, e.g. "6 / 10" (dhikr "say it with me" reels)
   backdrop?: "storm-calm";      // animated backdrop that tells the meaning (noor): a boat on a stormy sea that calms scene by scene
-  panel?: ScenePanel;           // series-launch (HyperFrames): the graphic this scene shows instead of a plain headline
+  panel?: ScenePanel;           // series-launch / highlighter (HyperFrames) or film info shot: the graphic this scene shows instead of a plain headline
   sfx?: SceneSfx[];             // film sound design: cues placed in this scene (replace the default whoosh on its cut)
 }
 
@@ -168,9 +168,16 @@ export interface SceneSfx {
  *  - "counter": the number counts up while items ("text|ref") stack in as quote cards, each with its `mark` word highlighted
  *  - "names":   a list (items "name|tag"); the *accented* item gets highlighted, the others grey out with their tag stamped
  *  - "date":    a tear-off calendar: label = month, pages flip from `from` to `to` and the last date gets circled
+ * Film style (long YouTube films, Remotion) draws these as info shots on a scene with no media (no image credits, no people):
+ *  - "map":      a route over the Middle East to Pakistan (lon 20-80 E, lat 5-45 N); items = places in order, each
+ *                "Name|lat,lon" or a known name (Makkah, Madinah, Karbala, Najaf, Kufa, Baghdad, Damascus, Jerusalem,
+ *                Mashhad, Qom, Taif, Khaybar, Badr, Uhud, Cairo, Karachi, Lahore… also in Urdu); *Name* = the highlighted stop
+ *  - "timeline": items "year|event" (max 6) appear along a line, right to left for Urdu; *year* = the one that matters
+ *  - "counter":  a big gold number counts `from` → `to` (prefix / suffix, e.g. " سال"); label above, `stamp` lands at the end
+ *  - "compare":  items "label|number" become bars sized to the largest; suffix after each number (" km"); *label* stands out
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;
