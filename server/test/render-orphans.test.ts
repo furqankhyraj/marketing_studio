@@ -48,3 +48,20 @@ test("an orphaned 'rendering' post is re-queued on the second sweep; queued and 
   assert.equal(claimRemote("w1")?.id, queued.id);
   assert.equal(claimRemote("w1")?.id, orphan.id);
 });
+
+test("a job whose lease was lost (server restart, slow upload) stays with the worker that is still rendering it", async () => {
+  const { remoteProgress, remoteComplete, remoteTouch } = await import("../src/render.ts");
+  const lost = reel("Lost lease");
+  db.updatePost(lost.id, (x) => {
+    x.status = "rendering"; // as after a restart: the post says rendering, the new process has no lease for it
+  });
+  enqueueRender(lost.id); // boot re-queues it
+  assert.equal(remoteProgress(lost.id, "mac-1", 0.5), true, "the worker that still renders it keeps it");
+  assert.ok(!queueState().queued.includes(lost.id), "taken out of the queue so no one renders it twice");
+  assert.equal(remoteProgress(lost.id, "mac-2", 0.5), false, "another worker can't take it");
+  remoteTouch(lost.id, "worker"); // an older worker's upload (no worker name) only renews
+  assert.equal(remoteComplete(lost.id, "mac-1", { revision: 0, mediaUrls: ["/files/renders/x.mp4"] }).ok, true);
+
+  const gone = reel("Not rendering");
+  assert.equal(remoteProgress(gone.id, "mac-1", 0.5), false, "a post that isn't rendering is never adopted");
+});

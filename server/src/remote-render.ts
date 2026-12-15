@@ -18,7 +18,7 @@ import type { AudioReview, Brand, Post } from "../../shared/types.ts";
 import { DATA_DIR, HOSTED, SERVER_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { cloudConfig } from "./cloud-config.ts";
-import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, remoteProgress } from "./render.ts";
+import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, remoteProgress, remoteTouch } from "./render.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
 import { startJob } from "./core/jobs.ts";
@@ -144,7 +144,9 @@ export function registerWorkerRoutes(app: Express) {
     const abs = safeJoin(DATA_DIR, rel);
     // checked again after resolving, so "renders/<id>/../<other>/" can't write into another post's folder
     if (!abs.startsWith(path.resolve(DATA_DIR, "renders", id) + path.sep)) throw httpErr(400, "Files of a job go under its own render folder");
+    remoteTouch(id, worker(req));
     const size = await receiveFile(req, abs);
+    remoteTouch(id, worker(req)); // a big part over a slow line can take a while: count the job alive when it lands
     res.json({ ok: true, size });
   });
 
@@ -263,7 +265,7 @@ async function upload(cfg: { url: string; token: string }, postId: string, rel: 
   // in parts, so no single request outlives a reverse proxy's read timeout
   const blob = await fs.openAsBlob(abs);
   const parts = Math.max(1, Math.ceil(blob.size / UPLOAD_PART));
-  const target = `${cfg.url}/api/worker/jobs/${encodeURIComponent(postId)}/file?path=${encodeURIComponent(decodeURIComponent(rel))}&parts=${parts}`;
+  const target = `${cfg.url}/api/worker/jobs/${encodeURIComponent(postId)}/file?path=${encodeURIComponent(decodeURIComponent(rel))}&parts=${parts}&worker=${encodeURIComponent(WORKER_ID)}`;
   for (let i = 0; i < parts; i++) {
     const body = blob.slice(i * UPLOAD_PART, (i + 1) * UPLOAD_PART);
     let lastErr = "";

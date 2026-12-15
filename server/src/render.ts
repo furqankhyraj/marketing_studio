@@ -95,12 +95,37 @@ export function claimRemote(worker: string, canRender: (p: Post) => boolean = ()
   }
   return undefined;
 }
-const holds = (id: string, worker: string) => leases.get(id)?.worker === worker;
+/**
+ * Does `worker` hold this job? Also renews its lease. A job whose lease was lost while the worker was still on it (a
+ * redeploy restarted this server, or a slow upload outlived LEASE_MS and the job went back to the queue) is given back
+ * to that worker as long as no other worker took it meanwhile: the render it is about to deliver is not thrown away
+ * and done again from the start.
+ */
+function holds(id: string, worker: string): boolean {
+  const l = leases.get(id);
+  if (l) {
+    if (l.worker !== worker) return false;
+    l.at = Date.now();
+    return true;
+  }
+  if (!worker || worker === "worker" || getPost(id)?.status !== "rendering") return false;
+  const i = queue.indexOf(id);
+  if (i >= 0) queue.splice(i, 1);
+  leases.set(id, { worker, at: Date.now(), since: Date.now() });
+  console.log(`[render] ${id}: still being rendered by ${worker} after its lease was lost: kept with it`);
+  return true;
+}
+/** A file of a job arrived from the render PC: the job is alive, keep its lease (older workers send no worker name). */
+export function remoteTouch(id: string, worker: string): void {
+  workerSeenAt = Date.now();
+  const l = leases.get(id);
+  if (l && (worker === "worker" || l.worker === worker)) l.at = Date.now();
+  else if (!l) holds(id, worker);
+}
 /** Progress from the render PC. false = the job is no longer its to finish (deleted, taken back). */
 export function remoteProgress(id: string, worker: string, p: number): boolean {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return false;
-  leases.get(id)!.at = Date.now();
   progress(id, Math.min(0.99, p));
   return true;
 }
