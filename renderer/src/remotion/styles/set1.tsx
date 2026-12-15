@@ -43,26 +43,27 @@ const CinematicScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
       <Vignette strength={0.6} />
       <Grain opacity={0.16} seed={index + 3} />
       <AbsoluteFill style={{ justifyContent: "flex-end", padding: `0 ${L.side}px ${L.isReel ? L.safeBottom + 10 : 200}px` }}>
-        {isUrdu(scene.headline) ? null : (
+        {!scene.headline.trim() || isUrdu(scene.headline) ? null : (
           <FadeUp delay={6}>
             <div style={{ fontFamily: FONTS.sans, fontWeight: 600, fontSize: 28, letterSpacing: 10, color: gold, textTransform: "uppercase", marginBottom: 26, textAlign: "center" }}>
               Chapter {pad2(index + 1)}
             </div>
           </FadeUp>
         )}
-        <WordReveal
+        {/* an empty headline leaves the picture clear: no chapter label, no text, no gold rule */}
+        {scene.headline.trim() ? <WordReveal
           text={scene.headline}
           kind="blur"
           delay={10}
           stagger={5}
           style={{ fontFamily: FONTS.serif, fontStyle: "italic", fontWeight: 400, fontSize: size, lineHeight: 1.12, color: "#f6f1e7", textShadow: "0 6px 30px rgba(0,0,0,0.6)" }}
-        />
+        /> : null}
         {scene.subtext ? (
           <FadeUp delay={26}>
             <div style={{ marginTop: 34, fontFamily: FONTS.sans, fontSize: isUrdu(scene.subtext) ? 48 : 38, lineHeight: 1.4, color: "rgba(246,241,231,0.85)", textAlign: "center", ...urduStyle(scene.subtext) }}>{scene.subtext}</div>
           </FadeUp>
         ) : null}
-        <div style={{ margin: "38px auto 0", width: interpolate(frame, [14, 50], [0, 180], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), height: 3, background: gold }} />
+        {scene.headline.trim() ? <div style={{ margin: "38px auto 0", width: interpolate(frame, [14, 50], [0, 180], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), height: 3, background: gold }} /> : null}
       </AbsoluteFill>
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: barH, background: "#000" }} />
       <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: barH, background: "#000" }} />
