@@ -290,3 +290,22 @@ test("the same channel saved on two brands is refused (account guard)", async ()
   const p = reel("g2", { platforms: { instagram: false, youtube: true } });
   await assert.rejects(ig.publishPost(p.id), /also saved for Test brand g1/);
 });
+
+test("YouTube scheduled upload: private + publishAt now, link known; at publish time it counts as posted without a second upload", async () => {
+  brand("ytsched", { yt: true });
+  const at = new Date(Date.now() + 2 * 86400_000).toISOString();
+  const p = reel("ytsched", { platforms: { instagram: false, youtube: true, tiktok: false }, scheduledAt: at });
+  const up = await vc.scheduleOnYouTube(p.id);
+  const y = up.channels!.youtube!;
+  assert.deepEqual([y.status, y.url, y.publishAt], ["scheduled", "https://www.youtube.com/shorts/ytVID123", at]);
+  const start = calls.find((c) => c.url.includes("/upload/youtube/v3/videos?"))!;
+  assert.deepEqual([start.body.status.privacyStatus, start.body.status.publishAt], ["private", at]);
+  await assert.rejects(vc.scheduleOnYouTube(p.id), /Already uploaded/);
+  calls = [];
+  const out = await ig.publishPost(p.id);
+  assert.equal(out.status, "posted");
+  assert.equal(out.channels?.youtube?.status, "posted");
+  assert.ok(!calls.some((c) => c.url.includes("youtube/v3/videos?")), "no second upload");
+  const late = reel("ytsched", { platforms: { instagram: false, youtube: true, tiktok: false }, scheduledAt: new Date(Date.now() + 60_000).toISOString() });
+  await assert.rejects(vc.scheduleOnYouTube(late.id), /at least 10 minutes/);
+});

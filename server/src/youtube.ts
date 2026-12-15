@@ -167,6 +167,8 @@ export interface YtUploadMeta {
   privacy: "public" | "unlisted" | "private";
   madeForKids: boolean;
   syntheticMedia?: boolean;
+  /** Scheduled publishing: upload as private now and YouTube makes it public at this ISO time (status.publishAt). */
+  publishAt?: string;
 }
 
 /** Resumable upload of one local MP4. Returns the new video id. */
@@ -174,7 +176,8 @@ export async function ytUpload(accessToken: string, file: string, meta: YtUpload
   const size = fs.statSync(file).size;
   const body = {
     snippet: { title: meta.title, description: meta.description, ...(meta.tags.length ? { tags: meta.tags } : {}), ...(meta.categoryId ? { categoryId: meta.categoryId } : {}) },
-    status: { privacyStatus: meta.privacy, selfDeclaredMadeForKids: meta.madeForKids, ...(meta.syntheticMedia !== undefined ? { containsSyntheticMedia: meta.syntheticMedia } : {}) },
+    // status.publishAt "can only be set if the privacy status of the video is private" (Video resource docs)
+    status: { privacyStatus: meta.publishAt ? "private" : meta.privacy, ...(meta.publishAt ? { publishAt: meta.publishAt } : {}), selfDeclaredMadeForKids: meta.madeForKids, ...(meta.syntheticMedia !== undefined ? { containsSyntheticMedia: meta.syntheticMedia } : {}) },
   };
   const q = new URLSearchParams({ uploadType: "resumable", part: "snippet,status", ...(o.notifySubscribers === false ? { notifySubscribers: "false" } : {}) });
   let start: Response;

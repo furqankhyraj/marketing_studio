@@ -16,7 +16,7 @@ import { ImagePostEditor } from "./ImagePostEditor";
 
 let stylesCache: Promise<StylesResponse> | null = null;
 const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" };
-const CHANNEL_STATUS: Record<string, string> = { posted: "posted", draft: "in the TikTok inbox: finish it in the app", processing: "processing", failed: "failed", skipped: "skipped" };
+const CHANNEL_STATUS: Record<string, string> = { posted: "posted", draft: "in the TikTok inbox: finish it in the app", processing: "processing", failed: "failed", skipped: "skipped", scheduled: "uploaded, goes public by itself at the scheduled time" };
 
 export function loadStyles() {
   if (!stylesCache) stylesCache = api.styles().catch((e) => { stylesCache = null; throw e; });
@@ -375,6 +375,12 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
                 )}
               </div>
             ))}
+            {current.status === "approved" && current.platforms?.youtube && !current.channels?.youtube && current.scheduledAt && Date.parse(current.scheduledAt) > Date.now() + 10 * 60_000 && (
+              <Button size="sm" variant="secondary" loading={busy === "ytsched"} onClick={() => confirm("Upload this video to YouTube now as private? YouTube makes it public by itself at the scheduled time, and you get its link right away. After this, the video and the time can't be changed here.") && run("ytsched", async () => {
+                apply(await request<Post>("POST", `/api/posts/${current.id}/youtube/schedule`));
+                toast("success", "Uploaded to YouTube", "It goes public at the scheduled time. The link is under Goes to.");
+              })}>Upload to YouTube now, public at the scheduled time</Button>
+            )}
             {current.status === "posted" && Object.values(current.channels ?? {}).some((c) => c && (c.status === "failed" || c.status === "skipped")) && (
               <Button size="sm" variant="secondary" loading={busy === "channels"} onClick={() => confirm("Send this post again to the YouTube / TikTok channels that failed?") && run("channels", async () => {
                 apply(await request<Post>("POST", `/api/posts/${current.id}/channels/retry`));

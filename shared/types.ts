@@ -1921,8 +1921,9 @@ export interface Brand {
 
 /** One platform's result for a post. */
 export interface ChannelResult {
-  status: "posted" | "draft" | "processing" | "failed" | "skipped";
+  status: "posted" | "draft" | "processing" | "failed" | "skipped" | "scheduled"; // scheduled: uploaded private to YouTube, goes public by itself at publishAt
   id?: string;                  // YouTube video id / TikTok publish_id
+  publishAt?: string;           // YouTube scheduled upload: when YouTube makes it public
   postId?: string;              // TikTok public post id, once it is public
   url?: string;
   privacy?: string;

@@ -213,9 +213,9 @@ function record(post: Post, p: VideoPlatform, r: Omit<ChannelResult, "at">): Cha
   return res;
 }
 
-const done = (r: ChannelResult | undefined) => !!r && ["posted", "draft", "processing"].includes(r.status);
+const done = (r: ChannelResult | undefined) => !!r && ["posted", "draft", "processing", "scheduled"].includes(r.status);
 
-async function toYouTube(post: Post, b: Brand, file: string): Promise<Omit<ChannelResult, "at">> {
+async function toYouTube(post: Post, b: Brand, file: string, publishAt?: string): Promise<Omit<ChannelResult, "at">> {
   const s = youtubeOf(b);
   const long = isLong(post);
   const problems = long ? [] : shortProblems(probeMp4(file));
@@ -230,8 +230,10 @@ async function toYouTube(post: Post, b: Brand, file: string): Promise<Omit<Chann
     categoryId: s.categoryId,
     privacy: s.privacy,
     madeForKids: s.madeForKids,
+    publishAt,
   });
-  return { status: "posted", id, url: long ? ytLongUrl(id) : ytWatchUrl(id), privacy: s.privacy };
+  const url = long ? ytLongUrl(id) : ytWatchUrl(id);
+  return publishAt ? { status: "scheduled", id, url, privacy: "private until publishAt", publishAt } : { status: "posted", id, url, privacy: s.privacy };
 }
 
 async function toTikTok(post: Post, b: Brand, file: string): Promise<Omit<ChannelResult, "at">> {
@@ -277,7 +279,13 @@ export async function publishToChannels(postId: string): Promise<Partial<Record<
   if (!b) return out;
   const t = targetsOf(post);
   for (const p of PLATFORMS) {
-    if (!t[p] || done(post.channels?.[p])) continue;
+    const prev = post.channels?.[p];
+    // uploaded ahead of time as a YouTube scheduled video: it goes public by itself, so now it counts as posted
+    if (t[p] && prev?.status === "scheduled") {
+      out[p] = record(post, p, { ...prev, status: "posted", privacy: youtubeOf(b).privacy });
+      continue;
+    }
+    if (!t[p] || done(prev)) continue;
     try {
       const file = post.mediaUrls[0] ? localPathForUrl(post.mediaUrls[0].split("?")[0]) : undefined;
       if (!file || !fs.existsSync(file)) {
@@ -293,6 +301,32 @@ export async function publishToChannels(postId: string): Promise<Partial<Record<
   const latest = db.getPost(postId)?.channels ?? {};
   for (const p of PLATFORMS) if (out[p]) out[p] = latest[p] ?? out[p];
   return out;
+}
+
+/**
+ * Upload an approved, scheduled post to YouTube now as a private video that YouTube makes public at the post's
+ * scheduled time, so its link is known in advance (for comment replies, DMs, other posts). When the post publishes
+ * at that time, the YouTube part is already done. YouTube can't move the time later from here (that needs the
+ * full "youtube" scope), so changing the post's time afterwards doesn't change it on YouTube.
+ */
+export async function scheduleOnYouTube(postId: string): Promise<Post> {
+  const post = db.getPost(postId);
+  if (!post) throw httpErr(404, "Post not found");
+  const b = db.getBrand(post.brandId);
+  if (!b) throw httpErr(404, "Brand not found");
+  if (post.status !== "approved") throw httpErr(409, "Approve the post with a date first");
+  if (!post.scheduledAt || Date.parse(post.scheduledAt) < Date.now() + 10 * 60_000) throw httpErr(409, "The post needs a scheduled time at least 10 minutes from now");
+  if (!targetsOf(post).youtube) throw httpErr(409, "This post doesn't go to YouTube");
+  const prev = post.channels?.youtube;
+  if (done(prev)) throw httpErr(409, prev?.status === "scheduled" ? "Already uploaded to YouTube" : "Already on YouTube");
+  const file = post.mediaUrls[0] ? localPathForUrl(post.mediaUrls[0].split("?")[0]) : undefined;
+  if (!file || !fs.existsSync(file)) throw httpErr(409, "The rendered video isn't on the server");
+  try {
+    record(post, "youtube", await toYouTube(post, b, file, new Date(post.scheduledAt).toISOString()));
+  } catch (e: any) {
+    throw httpErr(502, `YouTube: ${e?.message ?? e}`);
+  }
+  return db.getPost(postId)!;
 }
 
 /** Follow a TikTok publish until it lands in the inbox, goes live or fails. */

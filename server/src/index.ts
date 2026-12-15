@@ -16,7 +16,7 @@ import fs from "node:fs";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 import { nanoid } from "nanoid";
-import type { Asset, Automation, Brand, PostType } from "../../shared/types.ts";
+import type { Asset, Automation, Brand, Post, PostType } from "../../shared/types.ts";
 import { VERSION, PORT, UPLOADS_DIR, RENDERS_DIR, DATA_DIR, ROOT_DIR, WEB_URL, HOSTED, ROLE, fileUrlFor, localPathForUrl, nowIso } from "./config.ts";
 import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBaseUrl, principalOf } from "./hosted.ts";
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
@@ -590,6 +590,7 @@ app.patch("/api/posts/:id", (req, res) => {
     }
   }
   const sched = body.scheduledAt === null ? null : validIso(body.scheduledAt);
+  ytScheduledGuard(cur, { spec: body.spec !== undefined, sched });
   const changed: string[] = [];
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const wasApproved = cur.status === "approved" || (cur as any).approvedPending === true;
@@ -690,6 +691,7 @@ app.post("/api/posts/:id/audio-review", async (req, res) => {
 app.post("/api/posts/:id/approve", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (["posted", "publishing"].includes(x.status)) throw new HttpError(409, `Post is already ${x.status}`);
+  ytScheduledGuard(x, { sched: validIso(req.body?.scheduledAt) });
   if (x.companyTaskId) throw new HttpError(403, "This post was made by the agent team. Approve it in Company → Approvals"); // there the approval covers the exact version
   if (x.status === "failed") throw new HttpError(409, `This post failed to render${x.error ? `: ${x.error}` : ""}. Fix it and render again before approving`);
   // the audio check must pass first (while it renders, the approval waits and finish() applies the same check)
@@ -738,6 +740,24 @@ app.post("/api/posts/:id/publish", async (req, res) => {
   } catch (e: any) {
     throw new HttpError(400, e.message);
   }
+});
+/** A post already uploaded to YouTube as a scheduled (private until its time) video can't change its video or time
+ *  here: YouTube would keep the old one. */
+function ytScheduledGuard(x: Post, c: { spec?: boolean; sched?: string | null }) {
+  const yt = x.channels?.youtube;
+  if (yt?.status !== "scheduled") return;
+  const moved = c.sched !== undefined && (c.sched === null || Date.parse(c.sched) !== Date.parse(x.scheduledAt ?? ""));
+  if (c.spec || moved) throw new HttpError(409, `This video is already uploaded to YouTube and goes public there at ${yt.publishAt}. Delete it in YouTube Studio first, then remove the upload here, or keep the video and time as they are`);
+}
+// upload an approved, scheduled post to YouTube now; YouTube makes it public at the post's time (the link is known now)
+app.post("/api/posts/:id/youtube/schedule", async (req, res) => res.json(await vc.scheduleOnYouTube(postOr404(p(req, "id")).id)));
+// forget a scheduled YouTube upload (after deleting the video in YouTube Studio), so the post can change again
+app.delete("/api/posts/:id/youtube/schedule", (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (x.channels?.youtube?.status !== "scheduled") throw new HttpError(409, "No scheduled YouTube upload on this post");
+  const out = db.updatePost(x.id, (y) => void delete y.channels!.youtube);
+  db.logEvent({ postId: x.id, brandId: x.brandId, action: "youtube_schedule_removed", detail: { id: x.channels.youtube.id } });
+  res.json(out);
 });
 // send a published post again to the YouTube / TikTok channels it was approved for and that failed (or were skipped)
 app.post("/api/posts/:id/channels/retry", async (req, res) => {
