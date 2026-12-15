@@ -57,8 +57,8 @@ export function setBankSettings(brandId: string, body: any): Brand {
 }
 
 // ---------- pure helpers ----------
-/** "nazarKiDua" / "nazar_ki_dua" → "nazar ki dua"; Urdu stays as it is. */
-export const humanize = (k: string) => String(k ?? "").replace(/^#+/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-&/,.:;|+]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+/** "nazarKiDua" / "nazar_ki_dua" → "nazar ki dua", "aivideo" → "ai video"; Urdu stays as it is. */
+export const humanize = (k: string) => String(k ?? "").replace(/^#+/, "").replace(/^ai(?=[a-z]{3,}$)/i, "ai ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-&/,.:;|+]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Up to 6 search starts: the owner's seeds, then content pillars, then brand keywords. */
 export function seedsFor(b: Brand, extra: string[] = []): string[] {

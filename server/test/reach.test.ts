@@ -57,6 +57,9 @@ test("parseSuggest and parseTrendsRss", () => {
   assert.deepEqual(kb.parseTrendsRss(rss), [{ title: "Pakistan vs South Africa", traffic: "200K+" }, { title: "13 Rajab & more" }]);
   assert.equal(kb.phraseTag("nazar ki dua"), "nazarkidua");
   assert.equal(kb.humanize("nazarKiDua"), "nazar ki dua");
+  assert.equal(kb.humanize("aivideo"), "ai video");
+  assert.equal(kb.humanize("aid"), "aid");
+  assert.deepEqual(kb.parseSuggest('["x",["aids gay","ai ads generator"]]', "ai ads"), ["ai ads generator"]);
 });
 
 let brandId = "";
