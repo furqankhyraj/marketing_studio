@@ -139,38 +139,66 @@ test("a checked email goes out by itself; drafts that were waiting still need th
   assert.equal(server.delivered.length, 1);
 });
 
-test("an email with an unproved claim, or a website that can't be read, waits for the owner", async () => {
-  const held = async (name: string, why: RegExp, x: object = {}) => {
+test("an email that fails a check goes to Rewriting, never to the owner: written again on its own with the owner's instructions, then dropped after its tries", async () => {
+  const sent = server.delivered.length;
+  const fixing = async (name: string, why: RegExp, x: object = {}) => {
     const id = lead(name, x);
     await go();
     const l = O.get(id);
-    assert.equal(l.state, "drafted", `${name}: ${JSON.stringify(l)}`);
-    assert.match(l.warning!, why);
-    assert.ok(l.heldAt && l.body && (await pendingApprovals()).some((a) => a.id === id));
-    assert.equal(l.heldWhy, l.warning); // the reason is kept apart from the warning
+    assert.deepEqual([l.state, l.stage, l.heldAt, l.readyAt], ["new", "fixing", undefined, undefined], `${name}: ${JSON.stringify(l)}`);
+    assert.match(l.fix!.why, why);
+    assert.equal(l.fix!.tries, 0);
+    assert.ok(!(await pendingApprovals()).some((a) => a.id === id)); // nothing waits for the owner (owner, 15 Dec 2026)
+    O.change(id, { skip: "Test data", fix: undefined }); // out of the way of the next one
     return id;
   };
   facts({ quote: "We open on Sundays too" }, 1);
-  const bravo = await held("Bravo Eyes", /isn't on their website/);
-  O.changeLead(bravo, { subject: "Test data", body: "Test data" }); // the owner rewrites it: the warning goes, the reason stays
-  assert.deepEqual([O.get(bravo).warning, /isn't on their website/.test(O.get(bravo).heldWhy!)], [undefined, true]);
+  await fixing("Bravo Eyes", /isn't on their website/);
   facts({ aboutThem: "no", quote: "" }, 1); // the checker may not wave through a sentence that starts with "Your"
-  await held("Charlie Eyes", /isn't on their website/);
-  facts({ offer: "yes" }, 2); // the first email only asks: a question that pitches waits (owner, 14 Dec 2026)
-  await held("Delta Eyes", /pitches a service/);
-  facts({ aboutThem: "yes", quote: "" }, 2); // a question that assumes something their website doesn't show
-  await held("Echo Eyes", /isn't on their website/);
+  await fixing("Charlie Eyes", /isn't on their website/);
+  facts({ offer: "yes" }, 2); // the first email only asks: a question that pitches is written again
+  await fixing("Delta Eyes", /pitches a service/);
+  facts({ aboutThem: "yes", quote: "" }, 2); // a question states nothing, so it needs no passage on their website (61 good emails held on 15 Dec 2026)
+  const echo = lead("Echo Eyes");
+  await go();
+  assert.ok(O.get(echo).readyAt || O.get(echo).state === "sent", JSON.stringify(O.get(echo)));
+  O.change(echo, { skip: "Test data" });
+  // written again on its own, with the owner's instructions and another opening, then booked like any other
+  facts({ quote: "We open on Sundays too" }, 1);
+  const re = lead("Rewrite Eyes");
+  await go();
+  assert.equal(O.get(re).stage, "fixing");
+  O.saveOutreach({ fixNote: "Test data: open with the Saturday eye tests" });
+  facts();
+  write({ fact: "Saw you run children's eye tests on Saturdays." });
+  const n = api.requests.length;
+  await go(4); // not yet: a few minutes after the last try
+  assert.equal(O.get(re).stage, "fixing");
+  await go();
+  const prompts = JSON.stringify(api.requests.slice(n));
+  assert.match(prompts, /Test data: open with the Saturday eye tests/);
+  assert.match(prompts, /Your last version was refused/);
+  assert.ok(O.get(re).readyAt || O.get(re).state === "sent", JSON.stringify(O.get(re)));
+  assert.equal(O.get(re).fix, undefined);
+  O.change(re, { skip: "Test data" });
+  write();
+  // still failing after its tries (Settings → Limits, 2 by default): dropped, and the next lead gets its turn
+  facts({ quote: "We open on Sundays too" }, 1);
+  const stuck = lead("Stuck Eyes");
+  for (let i = 0; i < 3; i++) await go();
+  assert.equal(O.get(stuck).stage, "dropped", JSON.stringify(O.get(stuck)));
+  assert.match(O.get(stuck).skip!, /wrote its email again 2 times and it still didn't pass/);
   facts();
   write({ quote: "We open on Sundays too" }); // the writer may not make up its proof
-  const n = api.requests.length;
+  const m = api.requests.length;
   const id = lead("Busy Eyes");
   await go();
   assert.match(O.get(id).warning!, /isn't on their website word for word/);
-  assert.equal(api.requests.length, n + 1); // refused before the fact check
+  assert.equal(api.requests.length, m + 1); // refused before the fact check
   O.change(id, { skip: "Test data", tries: 0 });
   mock.timers.tick(11 * 60_000);
   write();
-  // a website that can't be read: never written, from the old offer or anything else (master, 8 Dec 2026)
+  // a website that can't be read, or that isn't theirs, or says no sales emails: never written, and never held (master, 8 Dec 2026)
   const skipped = async (name: string, why: RegExp) => {
     const id = lead(name);
     await go();
@@ -185,8 +213,8 @@ test("an email with an unproved claim, or a website that can't be read, waits fo
   await skipped("Golf Eyes", /couldn't be read: the site blocked Studio/);
   assert.ok(!visited.includes("golf.example"));
   sites["hotel.example"] = page("Another Shop");
-  await held("Hotel Eyes", /doesn't mention/);
-  assert.equal(server.delivered.length, 1);
+  await skipped("Hotel Eyes", /doesn't mention/);
+  assert.ok(server.delivered.length >= sent);
 });
 
 test("UK businesses are only written to once the register confirms them; office hours are the lead's own", async () => {
@@ -230,8 +258,7 @@ test("never twice to one business, nor to anyone written to before or who opted 
   sites["november.example"] = page("November Eyes", "No unsolicited sales emails please.");
   const november = lead("November Eyes");
   await go();
-  assert.deepEqual([O.get(november).state, O.get(november).skip], ["drafted", undefined]); // held for the owner to decide
-  assert.match(O.get(november).heldWhy!, /no sales emails/);
+  assert.deepEqual([O.get(november).state, O.get(november).heldAt, O.get(november).skip], ["new", undefined, "Their website says no sales emails"]); // left alone, not held (owner, 15 Dec 2026)
   assert.equal(server.delivered.length, n);
 });
 
@@ -320,7 +347,7 @@ test("bounces and complaints bar the address and tell the owner without stopping
   const v = O.leads({});
   assert.deepEqual(v.replies.map((r) => r.name), ["Papa Eyes"]);
   assert.equal(v.days.reduce((n, d) => n + d.replies, 0), 2);
-  assert.ok(v.days.some((d) => d.held) && v.days.some((d) => d.sent));
+  assert.ok(v.days.some((d) => d.sent));
 });
 
 test("research completes known leads and adds similar businesses from open data, only with what their own site says, with sending switched off too", async () => {
@@ -478,7 +505,8 @@ test("the first email is two lines, a fact and an easy question, with no pitch; 
   const robot = lead("Gale Eyes");
   await go();
   api.mail = asked;
-  assert.deepEqual([O.get(robot).state, O.get(robot).heldAt, O.get(robot).skip], ["new", undefined, A.DROPPED]); // never in the owner's approvals
+  assert.deepEqual([O.get(robot).state, O.get(robot).heldAt, O.get(robot).stage], ["new", undefined, "fixing"]); // never in the owner's approvals: written again later
+  O.change(robot, { skip: "Test data", fix: undefined });
   assert.equal(tries, 2); // the first version and one rewrite
   api.human = undefined;
   write({ offer: "Free glasses" }); // the writer can't choose the service: the signals did (outreach-match.ts)
@@ -531,13 +559,13 @@ test("the owner picks countries, a number a day for each, and US states", () => 
   assert.equal(O.countryQuota("UK"), 0);
   const id = lead("Quota Eyes", { region: "OH" });
   assert.ok(!O.usable.is(O.get(id))); // Ohio isn't chosen: not written to
-  // Europe: only countries that allow a first business email, only at a general address, in their own office hours; French ones wait for the owner
+  // Europe: only countries that allow a first business email, only at a general address, in their own office hours
   assert.throws(() => O.saveOutreach({ countries: { DE: 5 } }), /can't send to DE/);
   assert.deepEqual(O.saveOutreach({ countries: { US: 40, IE: 10, FR: 5 } }).countries, { US: 40, IE: 10, FR: 5 });
   assert.ok(O.generalAddress("info@sample.ie") && O.generalAddress("Contact@sample.fr") && !O.generalAddress("mary@sample.ie"));
   assert.match(O.blocked({ ...O.get(id), country: "IE", email: "mary@sample.ie" })!, /general company address/);
   assert.equal(O.blocked({ ...O.get(id), country: "IE", email: "info@sample.ie" }), undefined);
-  assert.match(O.blocked({ ...O.get(id), country: "FR", email: "contact@sample.fr" })!, /French/);
+  assert.equal(O.blocked({ ...O.get(id), country: "FR", email: "contact@sample.fr" }), undefined); // written in French and sent like the others (owner, 15 Dec 2026)
   assert.match(O.blocked({ ...O.get(id), country: "DE", email: "info@sample.de" })!, /consent/);
   assert.deepEqual(S.zonesOf({ country: "FI" }), ["Europe/Helsinki"]);
   // Canada, Australia, New Zealand: their own zones; Quebec, or a province not known, isn't written to
@@ -584,24 +612,26 @@ test("an email that fails the check is written again with the reason, once; wait
   assert.match(asked[1], /Refused: “Your children's eye tests run every Saturday\.” isn't on their website/);
   assert.match(O.get(id).sentText!, /\n\nHi Zebra Eyes and Co team,\n\nYour children's/); // whatever name the writer used
 
-  sites["yeti.example"] = page("Yeti Vision");
+  sites["yeti.example"] = page("Yeti Eyes");
   const held = lead("Yeti Eyes", { website: "https://yeti.example", email: "info@yeti.example" });
   check(99);
   await go();
-  assert.equal(O.get(held).state, "drafted");
+  assert.deepEqual([O.get(held).state, O.get(held).stage], ["new", "fixing"]); // not held: Studio writes it again itself
   assert.equal(asked.length, 2);
   const edited = lead("Edited Eyes");
   O.changeLead(edited, { subject: "Test data", body: "Test data" });
+  const waiting = lead("Waitingtoo Eyes", { state: "drafted", subject: "Test data", body: "Test data", heldAt: new Date().toISOString(), heldWhy: "Test data" });
   const n = O.redoDrafts();
   assert.ok(n >= 1);
   assert.equal(O.get(edited).state, "drafted"); // the owner's own words stay
-  assert.deepEqual([O.get(held).state, O.get(held).body, O.get(held).heldAt, O.get(held).heldWhy], ["new", undefined, undefined, undefined]);
+  assert.deepEqual([O.get(waiting).state, O.get(waiting).body, O.get(waiting).heldAt, O.get(waiting).heldWhy], ["new", undefined, undefined, undefined]);
   for (const l of O.all("new")) if (l.id !== held) O.change(l.id, { skip: "Test data" });
   mock.timers.setTime(Date.parse("2026-12-22T15:00:00Z"));
   check(0);
   await go();
-  assert.equal(O.get(held).state, "sent", O.get(held).warning);
-  assert.match(O.get(held).sentText!, /\n\nHello,\n\nYour children's/); // their website has another name
+  assert.equal(O.get(held).state, "sent", JSON.stringify(O.get(held)));
+  assert.equal(O.get(held).fix, undefined);
+  assert.match(O.get(held).sentText!, /\n\nHi Yeti Eyes team,\n\nYour children's/);
 });
 
 test("an answer to our outreach goes out by itself when every check passes, and waits for the owner otherwise", async () => {
@@ -710,7 +740,34 @@ test("the owner's rule: anything to or about banks, fintech, Finastra or T24 wai
   await go();
   assert.equal(server.delivered.length, n);
   assert.match(O.get(id).warning!, /check it yourself/);
+  // its own section, where the owner reads it and sends it (owner, 15 Dec 2026)
+  const card = O.leads({}).fintech.find((u) => u.id === id)!;
+  assert.deepEqual([card.email, card.state], ["info@wxfirstbank.example", "drafted"]);
+  assert.match(card.why, /bank or fintech/);
+  assert.ok(!O.leads({}).ukManual.some((u) => u.id === id));
   O.saveOutreach({ auto: false });
+});
+
+test("once: emails held for the owner go back into the automatic flow; bank or fintech, the owner's own and edited ones stay", async () => {
+  const held = (name: string, why: string, x: object = {}) => lead(name, { state: "drafted", subject: "Test data", body: "Hello,\n\nTest data: a fact.\n\nTest data: a question?", heldAt: new Date().toISOString(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}`, ...x });
+  const fact = held("Mgfact Eyes", "“Test data: a fact.” isn't on their website");
+  const pitchy = held("Mgpitch Eyes", "“Test data?” offers something that isn't on your list for this lead");
+  const uk = held("Mguk Eyes", "For UK Manual Review and Send. Test data", { country: "UK", region: undefined, ukCheck: { at: new Date().toISOString(), ok: false, why: "Test data: not on the register" } });
+  const nosales = held("Mgnosales Eyes", "Their website says no sales emails");
+  const bank = held("Mgbank Eyes", "It's going to a bank or fintech, so you check it yourself", { email: "info@mgbank.example" });
+  const mine = held("Mgmine Eyes", "You held it so you could read it first");
+  const edited = held("Mgedited Eyes", "“Test data: a fact.” isn't on their website", { edited: true });
+  db.setSetting("outreachHeldToFix", "");
+  assert.equal(A.heldToFix(), 4);
+  assert.equal(A.heldToFix(), 0); // once
+  for (const id of [fact, pitchy]) {
+    const l = O.get(id);
+    assert.deepEqual([l.state, l.stage, l.body, l.heldAt, l.fix?.tries, l.fix?.fact], ["new", "fixing", undefined, undefined, 0, "Test data: a fact."], JSON.stringify(l));
+  }
+  assert.match(O.get(uk).skip!, /sole trader, who must agree before a business email \(PECR\)/);
+  assert.equal(O.get(nosales).skip, A.NO_SALES);
+  for (const id of [bank, mine, edited]) assert.equal(O.get(id).state, "drafted");
+  for (const id of [fact, pitchy, uk, nosales, bank, mine, edited]) O.change(id, { skip: "Test data" });
 });
 
 test("sessions send email through Studio: from the owner's mailbox, checked, logged, and bank or fintech email only with the owner's yes", async () => {
@@ -932,45 +989,20 @@ test("UK leads are checked on Companies House's free bulk file when there's no A
   mock.timers.setTime(t0);
 });
 
-test("UK Manual Review and Send: a UK business the register didn't confirm is written and checked, never sent by Studio, and goes out when the owner sends it", async () => {
+test("a UK business the register didn't confirm may be a sole trader, who must agree first (PECR): Studio never writes to it, and nothing waits for the owner", async () => {
   const U = await import("../src/company/uk-register.ts");
-  const Ap = await import("../src/approvals.ts");
-  // a lead skipped before 8 Dec 2026 comes back for the owner, once
-  const old = lead("Oldskip Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false }, skip: "Not on the UK company register as an active company. UK sole traders and partnerships aren't emailed without their yes" });
-  assert.equal(U.unskip(), 1);
-  assert.deepEqual([O.get(old).skip, O.get(old).ukCheck?.why], [undefined, U.NOT_COMPANY]);
-  assert.ok(!U.waiting().some((l) => l.id === old)); // not checked on the register again
-  O.change(old, { skip: "Test data: done" });
   on({ autoLimit: 20 });
   const sent = server.delivered.length;
-  const id = lead("Solemanual Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false, why: U.NOT_COMPANY } });
-  assert.ok(A.forOwner(O.get(id)) && O.blocked(O.get(id)) && !O.stopped(O.get(id)));
   const checks = api.requests.length;
-  for (let i = 0; i < 12 && O.get(id).state === "new" && !O.get(id).skip; i++) await go();
+  const id = lead("Solemanual Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false, why: U.NOT_COMPANY } });
+  assert.ok(O.blocked(O.get(id)) && !O.usable.is(O.get(id)));
+  for (let i = 0; i < 4; i++) await go();
   const l = O.get(id);
-  assert.equal(l.state, "drafted", JSON.stringify(l));
-  assert.match(l.heldWhy!, /^Not sent automatically\. For UK Manual Review and Send\. The UK company register doesn't show it/);
-  assert.ok(api.requests.slice(checks).some((r) => /did not write it/.test(r.system))); // the fact check ran on it
-  const card = O.leads({}).ukManual.find((u) => u.id === id)!;
-  assert.deepEqual([card.name, card.email, card.website, card.why, card.warning], ["Solemanual Eyes", "info@solemanual.example", "https://solemanual.example", U.NOT_COMPANY, undefined]);
-  assert.match(card.text, /To: info@solemanual\.example[\s\S]*1 Test Street/);
-  for (let i = 0; i < 3; i++) await go(); // Studio never sends it by itself
-  assert.equal(server.delivered.filter((d) => d.to === "info@solemanual.example").length, 0);
-  // the owner changes it, then sends it: it goes out once, logged as theirs
-  O.changeLead(id, { subject: "Test data: edited", body: "Test data: the owner's words" });
-  await Ap.approve("outreach", id, O.leads({}).ukManual.find((u) => u.id === id)!.contentHash, "owner");
-  for (let i = 0; i < 3; i++) await go();
-  assert.equal(server.delivered.filter((d) => d.to === "info@solemanual.example").length, 1);
-  assert.equal(server.delivered.length, sent + 1);
-  assert.deepEqual([O.get(id).state, O.get(id).log!.at(-1)!.by], ["sent", "You"]);
-  assert.ok(events().some((e) => e.text === "Sent the email you approved to Solemanual Eyes"));
+  assert.deepEqual([l.state, l.autoAt, l.body, l.heldAt], ["new", undefined, undefined, undefined], JSON.stringify(l));
+  assert.equal(api.requests.length, checks); // no Claude run spent on it
+  assert.equal(server.delivered.length, sent);
   assert.ok(!O.leads({}).ukManual.some((u) => u.id === id));
-  // skipped by the owner: never written again
-  const skip = lead("Skipmanual Eyes", { country: "UK", region: undefined, city: "Testford", company: "", ukCheck: { at: new Date().toISOString(), ok: false, why: U.NOT_CHECKED } });
-  for (let i = 0; i < 12 && O.get(skip).state === "new" && !O.get(skip).skip; i++) await go();
-  assert.equal(O.get(skip).state, "drafted");
-  await Ap.reject("outreach", skip, "owner");
-  assert.deepEqual([O.get(skip).state, O.get(skip).skip], ["new", "You didn't want the email"]);
+  O.change(id, { skip: "Test data" });
   O.saveOutreach({ auto: false });
 });
 
@@ -1418,10 +1450,10 @@ test("when today's tries are used up, the Writer keeps writing and books the ema
   setLimits({ "outreach.writePerDay": null }, "test");
 });
 
-test("at night, emails Studio can book are written first; UK Manual Review takes turns with them, up to its own daily number", async () => {
+test("at night, only emails Studio can book are written: an unconfirmed UK business gets no turn", async () => {
   mock.timers.setTime(Date.parse("2027-04-14T01:00:00Z")); // a Wednesday: 2 at night in London, 9 in the evening in Ohio
   O.saveOutreach({ dailyLimit: 200, autoLimit: 100, auto: true, autoWrite: true });
-  lead("Xerus Eyes", { country: "UK", region: undefined, company: "Xerus Eyes Ltd", ukCheck: { at: new Date().toISOString(), ok: false, why: "Test data" } });
+  const xerus = lead("Xerus Eyes", { country: "UK", region: undefined, company: "Xerus Eyes Ltd", ukCheck: { at: new Date().toISOString(), ok: false, why: "Test data" } });
   lead("Yak Eyes");
   lead("Zebu Eyes");
   write();
@@ -1429,7 +1461,8 @@ test("at night, emails Studio can book are written first; UK Manual Review takes
   const since = new Date().toISOString();
   for (let i = 0; i < 3; i++) await go(2);
   const order = O.all().filter((x) => x.autoAt && x.autoAt >= since).sort((a, b) => a.autoAt!.localeCompare(b.autoAt!)).map((x) => x.forDay?.startsWith("owner:") ? "manual" : "booked");
-  assert.deepEqual(order.slice(0, 3), ["booked", "manual", "booked"], JSON.stringify(order));
+  assert.ok(!order.includes("manual") && order.length >= 2, JSON.stringify(order));
+  assert.equal(O.get(xerus).autoAt, undefined);
 });
 
 test("when the owner raises the day's lead number after it was reached, the Finder carries on the same day", async () => {

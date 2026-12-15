@@ -16,6 +16,7 @@ import * as db from "../db.ts";
 import { llmMode } from "../llm.ts";
 import { EMAIL_RUN_MS, runAgent } from "./agent.ts";
 import { sha } from "./guard.ts";
+import { ownerOnly } from "./owner-only.ts";
 import { officeHours, zonesOf } from "./lead-site.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { bookIdea, composeBook, dropFollowUp, followUps } from "./outreach-books.ts";
@@ -63,13 +64,14 @@ export function stageOf(l: Lead): Stage {
   if (l.state === "sent") return "sent";
   if (l.state === "out" || (l.email && barred(l.email)) || (l.state === "new" && l.skip)) return "dropped";
   if (l.state === "drafted") return "held";
+  if (l.state === "new" && l.fix && !l.readyAt) return "fixing";
   if (l.state === "approved" || l.state === "sending" || (l.readyAt && l.sendAt)) return "booked";
   if (l.readyAt) return "written";
   return usable.is(l) ? "checked" : "found";
 }
 const stageBy = (s: Stage, l: Lead): StageBy =>
-  s === "found" ? "Finder" : s === "checked" ? "Checker" : s === "written" ? "Writer" : s === "booked" || s === "sent" ? (l.state !== "new" && !l.auto ? "You" : "Scheduler") : s === "replied" ? "Mailbox" : s === "held" ? (l.heldAt ? "Writer" : "You") : l.autoAt ? "Writer" : "Checker";
-const stageWhy = (s: Stage, l: Lead): string | undefined => (s === "dropped" ? l.skip ?? (l.email && barred(l.email) ? "Asked not to be emailed" : undefined) : s === "held" ? l.heldWhy : s === "found" ? l.warning : undefined);
+  s === "found" ? "Finder" : s === "checked" ? "Checker" : s === "written" ? "Writer" : s === "booked" || s === "sent" ? (l.state !== "new" && !l.auto ? "You" : "Scheduler") : s === "replied" ? "Mailbox" : s === "held" ? (l.heldAt ? "Writer" : "You") : s === "fixing" ? "Writer" : l.autoAt ? "Writer" : "Checker";
+const stageWhy = (s: Stage, l: Lead): string | undefined => (s === "dropped" ? l.skip ?? (l.email && barred(l.email) ? "Asked not to be emailed" : undefined) : s === "held" ? l.heldWhy : s === "fixing" ? l.fix?.why : s === "found" ? l.warning : undefined);
 /** Once, after a restart: leads saved before stages existed get theirs (outreach-auto.ts calls it once its checks are set). */
 export function sortStages() {
   for (const l of all()) if (!l.stage) save({ ...l, stage: stageOf(l), log: [{ at: nowIso(), stage: stageOf(l), by: stageBy(stageOf(l), l), why: "Sorted into this stage when stages were added" }] });
@@ -156,6 +158,7 @@ export function saveOutreach(b: any): OutreachSettings {
     }
     s.countries = c;
   }
+  if (typeof b.fixNote === "string") s.fixNote = b.fixNote.replace(/\s+/g, " ").trim().slice(0, 1000) || undefined;
   if (Array.isArray(b.usStates)) s.usStates = [...new Set<string>(b.usStates.map((x: unknown) => String(x).trim().toUpperCase()))].filter((x) => /^[A-Z]{2}$/.test(x));
   if (Array.isArray(b.autoTrades)) s.autoTrades = [...new Set<string>(b.autoTrades.map(String))].filter((t) => t === COACHES || FINDER_TRADES.includes(t) || all().some((l) => l.trade === t));
   const was = s.auto;
@@ -236,7 +239,6 @@ export const generalAddress = (email: string) => /^(?:info|contact|contacto|cont
 export function ownerRule(l: Lead): string | undefined {
   if (ukManual(l)) return `For ${UK_MANUAL}. ${l.ukCheck!.why ?? "The UK company register didn't confirm it as an active company"}`;
   if (!(SEND_COUNTRIES as readonly string[]).includes(l.country)) return "Studio doesn't send to this country on its own: it needs consent before a business email there, or Studio doesn't know its rules yet.";
-  if (l.country === "FR" && !l.follow) return "First emails in French wait for you to read them, until you're happy with how Studio writes French";
 }
 /** UK leads the register didn't confirm: written and checked like the others, then only the owner sends them (owner, 8 Dec 2026). */
 export const UK_MANUAL = "UK Manual Review and Send";
@@ -362,20 +364,27 @@ export function leads(q: any): OutreachView {
     leads: match.sort((a, b) => (q.stage === "booked" ? soonest(a.sendAt, b.sendAt) : q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(Math.max(0, Number(q.offset) || 0), Math.max(0, Number(q.offset) || 0) + Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
     total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: { ...leadsToday(), found: every.filter((l) => onDay(l, "found", today)).length }, // one definition: leads added today that can be written to
     goal: pipeline.goal?.() ?? { goal: lim("outreach.sendGoal"), sent: 0, booked: 0, ahead: [], sendCap: 0, leadsLeft: 0, refillBelow: lim("finder.refillBelow") },
-    ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), fintech: forFintech(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
+}
+/** Why a bank or fintech email waits for the owner, or undefined: the one kind Studio never sends itself (owner-only.ts). */
+export const fintechWhy = (l: Lead) => ownerOnly({ to: l.email, trade: l.trade, texts: [l.subject, l.body, l.name, l.website, l.offer] });
+/** Bank and fintech emails, written and checked, for the owner to read and send: their own section (owner, 15 Dec 2026). */
+function forFintech(every: Lead[]): UkManual[] {
+  return every.filter((l) => !ukManual(l) && (l.state === "drafted" || l.state === "approved" || l.state === "sending") && !!l.body && !!fintechWhy(l)).sort((a, b) => (a.heldAt ?? a.at).localeCompare(b.heldAt ?? b.at)).map((l) => review(l, fintechWhy(l)!));
 }
 function forUkManual(every: Lead[]): UkManual[] {
   return every
     .filter((l) => ukManual(l) && !l.follow && (l.state === "drafted" || l.state === "approved" || l.state === "sending"))
     .sort((a, b) => (a.heldAt ?? a.at).localeCompare(b.heldAt ?? b.at))
-    .map((l) => ({ id: l.id, name: l.name, email: l.email, website: l.website, why: l.ukCheck?.why ?? "", subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning, versions: l.versions, rewriting: l.rewriting, rewriteError: l.rewriteError }));
+    .map((l) => review(l, l.ukCheck?.why ?? ""));
 }
+const review = (l: Lead, why: string): UkManual => ({ id: l.id, name: l.name, email: l.email, website: l.website, why, subject: l.subject ?? "", body: l.body ?? "", text: shown(l), contentHash: hash(l), state: l.state, warning: l.warning?.includes(UK_MANUAL) ? undefined : l.warning, versions: l.versions, rewriting: l.rewriting, rewriteError: l.rewriteError });
 /** Set by outreach-auto.ts: how the Finder, Checker, Writer and Scheduler are doing. */
 export const pipeline: { health?: () => AgentHealth[]; goal?: () => OutreachGoal } = {};
 /** Booked emails by send time, soonest first; one without a send time yet (approved, waiting its turn) last. */
 const soonest = (a?: string, b?: string) => (a === b ? 0 : !a ? 1 : !b ? -1 : a < b ? -1 : 1);
-const BOARD: Stage[] = ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"];
+const BOARD: Stage[] = ["found", "checked", "written", "fixing", "booked", "sent", "replied", "held", "dropped"];
 /** The board, the parts' health and the reply stats, kept for up to 5 seconds while no lead changes: the page asks every 10 seconds (8 Dec 2026). */
 let stats: { key: string; at: number; v: Pick<OutreachView, "board" | "health" | "hooks" | "pitches" | "corrections"> } | undefined;
 function pageStats(every: Lead[], today: string, onDay: (l: Lead, what: string, day: string) => boolean) {
@@ -392,7 +401,7 @@ function board(every: Lead[], today: string, onDay: (l: Lead, what: string, day:
     const top = list.sort((a, b) => (stage === "booked" ? soonest(a.sendAt, b.sendAt) : at(b).localeCompare(at(a)))).slice(0, 3);
     return {
       stage, n: list.length,
-      top: top.map((l) => ({ id: l.id, name: l.name, place: [l.city, l.region ?? (l.country === "US" ? "" : l.country)].filter(Boolean).join(", "), at: stage === "booked" ? l.sendAt : stage === "sent" ? at(l) : undefined, note: stage === "held" ? (ukManual(l) ? "UK manual" : l.heldWhy?.replace(/^Not sent automatically\. /, "").slice(0, 80)) : stage === "dropped" ? (l.skip ?? l.log?.at(-1)?.why)?.slice(0, 80) : undefined })),
+      top: top.map((l) => ({ id: l.id, name: l.name, place: [l.city, l.region ?? (l.country === "US" ? "" : l.country)].filter(Boolean).join(", "), at: stage === "booked" ? l.sendAt : stage === "sent" ? at(l) : undefined, note: stage === "held" ? (ukManual(l) ? "UK manual" : l.heldWhy?.replace(/^Not sent automatically\. /, "").slice(0, 80)) : stage === "fixing" ? l.fix?.why.slice(0, 80) : stage === "dropped" ? (l.skip ?? l.log?.at(-1)?.why)?.slice(0, 80) : undefined })),
     };
   });
 }

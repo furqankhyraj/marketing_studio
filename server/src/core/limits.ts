@@ -40,6 +40,7 @@ export const LIMITS: LimitDef[] = [
   L("Outreach", "outreach.followUp1Days", "First follow-up after", "Days after the first email before the first follow-up, if they haven't replied.", "days", 3, 1),
   L("Outreach", "outreach.followUp2Days", "Second follow-up after", "Days after the first email before the second (and last) follow-up.", "days", 7, 1),
   L("Outreach", "outreach.rewrites", "Rewrites after a failed check", "When the fact check or the auditor rejects an email, Studio writes it again this many times before moving on.", "times", 1),
+  L("Outreach", "outreach.fixTries", "Automatic rewrites from another angle", "An email that still fails the fact check or the wording check goes to Rewriting instead of waiting for you. Studio writes it again this many times, a few minutes apart, from another angle and with your rewrite instructions (Outreach → Sending), then moves on to the next lead. 0 drops it at once.", "times", 2),
   L("Outreach", "outreach.writeMinutes", "Time to write one email", "If writing takes longer than this, Studio gives up and moves on to the next lead.", "minutes", 20, 1),
   L("Outreach", "outreach.staleDays", "Rewrite unsent emails after", "An email still unsent after this many days is rewritten using the lead's website as it is now.", "days", 4, 1),
   L("Outreach", "outreach.planAheadHours", "Book send times up to", "How far ahead send times are booked.", "hours", 72, 1),

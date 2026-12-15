@@ -6,7 +6,7 @@ import { promises as dnsp } from "node:dns";
 import fs from "node:fs";
 import os from "node:os";
 import { nanoid } from "nanoid";
-import { COACHES, type AgentHealth, type CompanyRun, type OutreachGoal, type Lead, type LeadVersion, type Pitch, type Service } from "../../../shared/company.ts";
+import { COACHES, FIX_NOTE, type AgentHealth, type CompanyRun, type OutreachGoal, type Lead, type LeadVersion, type Pitch, type Service } from "../../../shared/company.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
 import { alertOwner } from "../approvals.ts";
@@ -21,10 +21,11 @@ import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./out
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { CONSENT_FIRST } from "../../../shared/company.ts";
-import { all, blocked, consentEmail, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
+import { all, blocked, consentEmail, fintechWhy, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
+import { nextHook, nextStyle } from "./outreach.ts";
 import { ebookPitch, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
 import { angles, offerOf } from "./catalog.ts";
 import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
@@ -82,6 +83,29 @@ export function rewriteOldStyle(): number {
   return n;
 }
 rewriteOldStyle();
+/** Once (owner, 15 Dec 2026: no approvals): emails Studio held for the owner go back into the automatic flow. A failed check goes to
+ *  "Rewriting"; a UK business the register didn't confirm, a site that says no sales emails or isn't theirs, is dropped; a French one is
+ *  booked like any other. Bank and fintech emails, the owner's own drafts, rewrites and edits stay where they are. */
+export function heldToFix(): number {
+  if (db.getSetting("outreachHeldToFix")) return 0;
+  let n = 0;
+  const clear = Object.fromEntries(["hook", "subject", "body", "warning", "heldAt", "heldWhy", "autoAt", "proof", "auto", "approved", "readyAt", "sendAt", "forDay", "versions"].map((k) => [k, undefined]));
+  for (const l of all("drafted")) {
+    const why = (l.heldWhy ?? "").replace(/^Not sent automatically\. /, "");
+    if (!l.heldAt || !why || l.edited || l.follow || l.rewriting || l.want || l.versions?.length || fintechWhy(l)) continue;
+    const skip = ukManual(l) ? `${l.ukCheck?.why ?? "The UK company register didn't confirm it as an active company"}. It may be a sole trader, who must agree before a business email (PECR), so Studio leaves it` : /no sales emails/i.test(why) ? NO_SALES : /mention this business's name/.test(why) ? NOT_THEIRS : undefined;
+    if (skip) put({ ...l, ...clear, state: "new", skip });
+    else if (heldType(why) === "a claim failed the fact check" || /machine|wording|offers something|isn't on (?:their website|your list)|wasn't checked/i.test(why)) put({ ...l, ...clear, state: "new", tries: 0, fix: { at: new Date(0).toISOString(), why, tries: 0, fact: l.body?.split("\n\n")[1], angle: l.pitch?.angle } });
+    else if (/French/.test(why)) put({ ...l, ...clear, state: "new", tries: 0 });
+    else if (heldType(why) === "sending stopped before it went" && l.body && l.subject) put({ ...l, heldAt: undefined, heldWhy: undefined, warning: undefined, approved: undefined, auto: undefined, sendAt: undefined, state: "new", readyAt: nowIso() }); // booked again
+    else continue;
+    n++;
+  }
+  db.setSetting("outreachHeldToFix", nowIso());
+  if (n) say(undefined, WHO, `${n === 1 ? "1 held email goes" : `${n} held emails go`} back to the automatic flow: Studio rewrites the ones that failed a check and drops the ones it may not send`, "info", "/company/outreach");
+  return n;
+}
+heldToFix();
 // what the lead itself says comes first: the settings and the no-email list are database questions, asked for 18,000 leads
 usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!l.email && !(l.country === "UK" && !l.ukCheck?.ok) && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && outreachSettings().autoTrades.includes(l.trade) && !blocked(l) && !barred(l.email) && countryWanted(l);
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
@@ -298,8 +322,8 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const turn = (l: Lead) => Number(!!last && !bookIdea(l) !== !bookIdea(last)); // e-book ideas and the rest take turns
   const room = new Map<string, boolean>();
   const list = all("new")
-    .filter((l) => usable.is(l) && countryRoom(l.country, room) && !l.readyAt && !parked(l) && !(l.warmUntil && Date.parse(l.warmUntil) > now) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && !(l.autoAt && dayOf(l.autoAt) === today()) && !businessKeys(l).some((k) => done.has(k)))
-    .sort((a, b) => turn(b) - turn(a) || b.score - a.score);
+    .filter((l) => usable.is(l) && countryRoom(l.country, room) && !l.readyAt && !parked(l) && !(l.warmUntil && Date.parse(l.warmUntil) > now) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && (!(l.autoAt && dayOf(l.autoAt) === today()) || fixDue(l, now)) && !businessKeys(l).some((k) => done.has(k)))
+    .sort((a, b) => Number(!!b.fix) - Number(!!a.fix) || turn(b) - turn(a) || b.score - a.score); // emails being written again first: they were already picked once
   const b = booked();
   const tried = new Set<string>();
   let later: { l: Lead; day: string } | undefined;
@@ -314,17 +338,12 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
     if (t - now < SOON_MS) return { l, day: dayAt(t) }; // a lead whose office is open soon goes first: tomorrow's leads don't take tonight's turns
     later ??= { l, day: dayAt(t) };
   }
-  // the leads only the owner sends to come after the ones Studio can book (master, 9 Dec 2026: Manual Review took every turn at night).
-  // UK ones the register didn't confirm take turns with bookable ones up to their own daily number; the rest only when nothing else is to write
-  const owner = `owner:${today()}`;
-  const mine = triesFor(owner) < writePerDay() ? all("new").filter((x) => forOwner(x) && !(x.autoAt && dayOf(x.autoAt) === today()) && !businessKeys(x).some((k) => done.has(k))).sort((a, b) => Number(ukManual(b)) - Number(ukManual(a)) || b.score - a.score)[0] : undefined;
-  const writtenNow = all().filter((x) => x.autoAt && dayOf(x.autoAt) === today());
-  const manualToday = writtenNow.filter((x) => x.forDay === owner && x.country === "UK").length;
-  const bookableToday = writtenNow.filter((x) => !x.forDay?.startsWith("owner:") && (x.readyAt || x.triedAt)).length; // written ones only: a lead dropped before writing doesn't earn Manual Review a turn
-  const turnForManual = !!mine && ukManual(mine) && manualToday < lim("outreach.ukManualPerDay") && manualToday < bookableToday; // a bookable one first, then they take turns
-  if (mine && (!later || turnForManual)) return { l: mine, day: owner };
+  // Nothing is written only for the owner to send any more (owner, 15 Dec 2026: "pura system automate chahyeh"): UK businesses the register
+  // didn't confirm may be sole traders, who need consent first under PECR, and a lead the owner's settings rule out is left alone
   return later;
 }
+/** A lead in "Rewriting" gets its next try a few minutes after the last one, the same day too. */
+const fixDue = (l: Lead, now: number) => !!l.fix && now - Date.parse(l.fix.at) >= 5 * 60_000;
 /** Sends the ready email whose time has come. Needs no Claude. */
 async function sendDue(now: number) {
   const l = readyLeads().filter((x) => x.sendAt && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
@@ -600,7 +619,7 @@ export function askedFor(p: Pitch, note: string): Pitch {
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
-export async function prepare(l: Lead, mine = false, note?: string): Promise<{ skip: string } | { warm: NonNullable<Lead["warm"]> } | { w: Pick<Lead, "subject" | "body" | "hook" | "style" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean; unverified?: string[] }> {
+export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["fix"]): Promise<{ skip: string } | { warm: NonNullable<Lead["warm"]> } | { w: Pick<Lead, "subject" | "body" | "hook" | "style" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean; unverified?: string[]; failed?: { fact: string; ask: string; angle: string } }> {
   let site: Site | undefined;
   let why: string | undefined;
   if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
@@ -608,8 +627,9 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
     at("reading their website");
     site = await readSite(l.website);
     if (wrongTrade(site.text, l.trade)) return { skip: `Its website isn't about a ${l.trade} business, so it may belong to someone else` };
-    if (site.noSales) why = "Their website says no sales emails"; // the owner decides (owner, 7 Dec 2026)
-    else if (!mentions(site.text, l.name)) why = "The website doesn't mention this business's name";
+    // the owner's own request still shows them why; an automatic one leaves the lead alone rather than hold it (owner, 15 Dec 2026: no approvals)
+    if (site.noSales) { if (!mine) return { skip: NO_SALES }; why = NO_SALES; }
+    else if (!mentions(site.text, l.name)) { if (!mine) return { skip: NOT_THEIRS }; why = NOT_THEIRS; }
     else if (!fitsTrade(site.text, l.trade)) return { skip: `Too little of their website could be read to tell it's a ${l.trade} business` };
   } catch (e: any) {
     // nothing true can be written without their website: never an email from the old offer instead (master, 8 Dec 2026)
@@ -623,6 +643,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
   const signals = site.signals ?? noSignals();
   const leads = all();
   const used = usedToday(leads, today());
+  if (fix?.angle) used.angles.set(fix.angle, 1_000); // written again: another angle than the one that failed, where the website allows one
   const idea = bookIdea(l);
   const found = (signals.hiring?.service && match(l, signals, site.chat, used)) || (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used); // an opening on their careers page comes first
   const pitch = note && found ? askedFor(found, note) : found;
@@ -631,10 +652,13 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
   const page = withNote(own, note); // checked with the owner's note too: what only the note says is marked below
   const taken = openingsToday(leads, today());
   const lx = { ...l, offer: pitch.offer };
+  const fixRules = fix ? outreachSettings().fixNote || FIX_NOTE : undefined;
   let first: string | undefined;
-  for (let n = 0, last: Parameters<typeof writeParts>[3]; ; n++) {
-    at(n ? "writing the email again" : "writing the email");
-    const p = await writeParts(lx, own, pitch, last, taken, note);
+  // written again after a failed check: the writer sees what was refused, with a new subject style
+  const before: Parameters<typeof writeParts>[3] = fix ? { fact: fix.fact ?? "", ask: fix.ask ?? "", quote: "", subject: "", offer: pitch.offer, hook: nextHook(l, true), style: l.style ?? rules.style ?? nextStyle(), why: fix.why } : undefined;
+  for (let n = 0, last = before; ; n++) {
+    at(n || fix ? "writing the email again" : "writing the email");
+    const p = await writeParts(lx, own, pitch, last, taken, note, fixRules);
     at("checking the facts");
     const r = judge(p, await check(lx, claims(p), page, mine), page, l.name);
     const w = { ...email(r.parts, l.name, page, l), signals, pitch, offer: pitch.idea ? l.offer : pitch.offer };
@@ -646,7 +670,7 @@ export async function prepare(l: Lead, mine = false, note?: string): Promise<{ s
     const unverified = note ? ownersOnly(r.parts, own, note) : undefined;
     if (!fault) return { w, first, why, unverified }; // why: a reason found on their website for the owner to decide (no sales emails, another name)
     // what the check or the auditor found goes back to the writer, word for word; the bar stays the same
-    if (n >= rewrites()) return { w, why: fault, first, machine: !r.why, unverified };
+    if (n >= rewrites()) return { w, why: fault, first, machine: !r.why, unverified, failed: { fact: p.fact, ask: p.ask, angle: pitch.angle } };
     last = { ...p, why: fault };
   }
 }
@@ -757,20 +781,34 @@ async function write(l: Lead, day: string) {
   at("checking their mail server");
   if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
   if ((CONSENT_FIRST as readonly string[]).includes(l.country)) return consentAsk(l);
-  const r = await prepare(l);
-  if ("skip" in r) return void change(l.id, { skip: r.skip });
+  const r = await prepare(l, false, undefined, l.fix);
+  if ("skip" in r) return void change(l.id, { skip: r.skip, fix: undefined });
   if ("warm" in r) return void change(l.id, { warmUntil: new Date(Date.now() + lim("outreach.warmUpDays") * 86400_000).toISOString(), warm: r.warm });
   failed = 0;
-  if (r.machine) return void change(l.id, { skip: DROPPED }); // not held for the owner: the next lead gets written instead
   if (gaveUp.delete(l.id)) return; // it took too long and the next lead already had its turn
+  // failed the fact check or the wording check: not held for the owner. Studio writes it again on its own, from another angle, with the
+  // owner's rewrite instructions; after outreach.fixTries it moves on to the next lead (owner, 15 Dec 2026)
+  if (r.failed && r.why) return void toFix(get(l.id), r.why, r.failed);
   const fresh = get(l.id);
   // the owner did something with this lead meanwhile, or switched it all off: leave it
   const mine = forOwnerWhy(fresh);
   if (fresh.state !== "new" || fresh.want || fresh.skip || fresh.email !== l.email || fresh.name !== l.name || stopped(fresh) || (blocked(fresh) && !mine) || offWrite()) return;
-  const next = { ...fresh, ...r.w, warning: undefined };
+  const next = { ...fresh, ...r.w, warning: undefined, fix: undefined };
+  // only bank and fintech emails wait for the owner, in their own section (owner, 15 Dec 2026)
   const why = r.why ?? mine ?? ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return void put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
   put({ ...next, readyAt: nowIso() });
+}
+const fixTries = () => lim("outreach.fixTries");
+export const NO_SALES = "Their website says no sales emails";
+export const NOT_THEIRS = "The website doesn't mention this business's name, so it may belong to someone else";
+export const gaveUpFixing = (n: number, why: string) => `${n ? `Studio wrote its email again ${n === 1 ? "once" : `${n} times`} and it` : "Its email"} still didn't pass the checks, so Studio moved on to the next lead. Last: ${why.slice(0, 200)}`;
+/** Into "Rewriting": written again on its own on a later turn, or dropped once its tries are used. Never held for the owner. */
+export function toFix(l: Lead, why: string, failed: { fact?: string; ask?: string; angle?: string } = {}) {
+  const tries = l.fix ? l.fix.tries + 1 : 0;
+  if (tries >= fixTries()) return void change(l.id, { fix: undefined, skip: gaveUpFixing(tries, why) });
+  picks.delete(l.id); // its tries are counted here, not as a lead that keeps failing to finish
+  change(l.id, { fix: { at: nowIso(), why, tries, ...failed }, warning: undefined });
 }
 /** Poland: the fixed permission email, no Claude run. Their website is still read: a site that says no sales emails, or isn't theirs, is left alone. */
 async function consentAsk(l: Lead) {

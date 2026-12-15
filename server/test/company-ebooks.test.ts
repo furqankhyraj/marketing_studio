@@ -84,9 +84,8 @@ test("a new list waits for the owner's approval even when automatic sending is o
   assert.deepEqual(O.outreachSettings().autoTrades, []);
   for (let i = 0; i < 3; i++) await later();
   assert.equal(server.delivered.length, 0);
-  // a trade not on the automatic list: written and held for the owner (owner, 7 Dec 2026)
-  assert.equal(of("Coach Sample").state, "drafted", of("Coach Sample").warning);
-  assert.ok(of("Coach Sample").heldAt);
+  // a trade not on the automatic list: left alone, nothing written for the owner to approve (owner, 15 Dec 2026)
+  assert.deepEqual([of("Coach Sample").state, of("Coach Sample").body, of("Coach Sample").heldAt], ["new", undefined, undefined]);
   O.saveOutreach({ auto: false, autoTrades: [] });
   for (const n of ["Coach Sample", "Plain Sample"]) O.change(of(n).id, { state: "new", ...Object.fromEntries(["heldAt", "heldWhy", "warning", "subject", "body", "hook", "proof", "autoAt", "forDay", "skip", "pitch", "signals"].map((k) => [k, undefined])) }); // as it was, for the tests below
 });
@@ -205,9 +204,10 @@ test("a ticked type is automatic: coaches are found, written to and followed up 
   sites["third.example"] = sites["coach.example"];
   O.importLeads(CSV("Third Coaching", "E-book idea: The Calm Week", "Business coach"));
   sites["third.example"] = `${sites["coach.example"]}<p>Third Coaching</p>`;
-  for (let i = 0; i < 6 && of("Third Coaching").state === "new"; i++) await run();
-  assert.equal(of("Third Coaching").state, "drafted");
-  assert.match(of("Third Coaching").warning!, /Not sent automatically\. “Your work helps.*isn't on their website/);
+  for (let i = 0; i < 6 && !of("Third Coaching").fix; i++) await run();
+  // not held: Studio writes it again itself (owner, 15 Dec 2026)
+  assert.deepEqual([of("Third Coaching").state, of("Third Coaching").stage], ["new", "fixing"]);
+  assert.match(of("Third Coaching").fix!.why, /“Your work helps.*isn't on their website/);
   assert.ok(searches >= 2); // once a day
   O.saveOutreach({ auto: false, autoTrades: [] });
   E.deleteEbook(E.sampleBook()!.id);

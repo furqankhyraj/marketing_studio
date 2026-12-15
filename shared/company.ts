@@ -199,8 +199,8 @@ export interface Mail {
 }
 /** A business we may write to. approved = waits for its turn to be sent; out = on the do-not-email list. */
 export type LeadState = "new" | "drafted" | "approved" | "sending" | "sent" | "replied" | "out";
-/** Outreach in stages. found: a business with an email, not yet ready to write to. checked: passed every check before writing. written: its email is written and checked. booked: it has a send time. held: waiting for the owner. dropped: Studio won't email it, with the reason. */
-export type Stage = "found" | "checked" | "written" | "booked" | "sent" | "replied" | "held" | "dropped";
+/** Outreach in stages. found: a business with an email, not yet ready to write to. checked: passed every check before writing. written: its email is written and checked. booked: it has a send time. fixing: its email failed a check and Studio is writing it again on its own, with the owner's rewrite instructions. held: waiting for the owner. dropped: Studio won't email it, with the reason. */
+export type Stage = "found" | "checked" | "written" | "booked" | "sent" | "replied" | "fixing" | "held" | "dropped";
 /** Which part of outreach moved the lead. */
 export type StageBy = "Finder" | "Checker" | "Writer" | "Scheduler" | "Mailbox" | "You";
 export interface StageStep { at: string; stage: Stage; by: StageBy; why?: string }
@@ -267,7 +267,10 @@ export interface Lead {
   style?: FirstStyle;           // the A/B test of the first email's second line (owner, 14 Dec 2026)
   warmUntil?: string;           // warm-up: no first email before this; the owner likes and comments on their posts meanwhile (owner, 14 Dec 2026)
   warm?: { instagram?: string; facebook?: string; tiktok?: string }; // the profiles their website links to, to warm up on
+  fix?: LeadFix;                // its email failed a check: Studio writes it again on its own, from another angle (owner, 15 Dec 2026: no approvals)
 }
+/** A first email that failed the fact check or the wording check, waiting to be written again by Studio itself. */
+export interface LeadFix { at: string; why: string; tries: number; fact?: string; ask?: string; angle?: string }
 /** One version of an email: Studio's own, or one rewritten with a note (who asked, when, and the note word for word). */
 export interface LeadVersion { at: string; by: string; note?: string; subject: string; body: string; unverified?: string[]; why?: string }
 /** A kind of note the owner keeps giving the writer, counted across leads. Shown, never turned into a rule on its own. */
@@ -343,7 +346,10 @@ export interface OutreachSettings {
   stopped?: string;             // why it switched itself off
   countries?: Record<string, number>; // first emails to write a day per country, e.g. { US: 40, UK: 40 }. Empty: every country Studio can send to, no split (owner, 14 Dec 2026)
   usStates?: string[];          // US leads only from these states (two-letter codes). Empty: every state
+  fixNote?: string;             // rewrite instructions: how Studio writes again an email that failed a check. Empty: FIX_NOTE
 }
+/** The rewrite instructions Studio uses until the owner writes their own (Outreach → Sending). */
+export const FIX_NOTE = "Write it again from a different angle: open with another plain fact that is copied almost word for word from their website (a service, treatment or page they name), never something you had to guess. Keep the second line an easy question about how they work today, with no pitch and nothing assumed. Short, simple words, like one person writing to another.";
 /** One page of an e-book. `text` is plain text: "- " a list, "1. " steps, "[ ] " a box to tick, "### " a small heading, "> " a coloured box, ___ a line to write on, **bold**, [1] a source. */
 export interface EbookPage {
   title: string;
@@ -433,6 +439,7 @@ export interface OutreachView {
   sentToday: number;
   problem?: string;             // why nothing can be sent
   ukManual: UkManual[];         // UK emails the register didn't confirm, written and checked, for the owner to read and send
+  fintech: UkManual[];          // bank and fintech emails, written and checked, for the owner to read and send (owner, 15 Dec 2026)
   board: BoardColumn[];         // the pipeline board: each stage, its count and its newest leads
   health: AgentHealth[];        // how each part is doing, with its recent items and errors
   corrections: Correction[];    // what the owner keeps correcting in rewrites, most often first

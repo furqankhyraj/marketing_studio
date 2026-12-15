@@ -82,7 +82,7 @@ const names = (s: string, pitch: Pitch) => [pitch.offer, offerOf(pitch.service).
 export const OWNER_NOTE = "THE AGENCY OWNER'S NOTE (from the owner, not from their website):";
 export const withNote = (site: string, note?: string) => (note ? `${site}\n\n${OWNER_NOTE}\n${note}` : site);
 /** `note`: the owner's own words on what to change (owner, 8 Dec 2026). A fact it gives may be used: the email is then marked as relying on it. */
-export async function writeParts(l: Lead, page: string, pitch: Pitch, last?: Parts & { why: string }, taken = new Set<string>(), note?: string): Promise<Parts> {
+export async function writeParts(l: Lead, page: string, pitch: Pitch, last?: Parts & { why: string }, taken = new Set<string>(), note?: string, fixRules?: string): Promise<Parts> {
   const site = withNote(page, note);
   const hook = last?.hook ?? nextHook(l, true);
   const style: FirstStyle = last?.style ?? l.style ?? rules.style ?? nextStyle(); // a lead keeps its style when it is written again
@@ -91,7 +91,7 @@ export async function writeParts(l: Lead, page: string, pitch: Pitch, last?: Par
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 }; // only counts the cost
   const w = await runAgent<Omit<Parts, "hook" | "offer">>(run, {
     system: SYSTEM, schema: SCHEMA, runMs: EMAIL_RUN_MS,
-    prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\n${where(l)}\nTopic: the area behind this idea, never the idea itself said back to them: ${angleIdea(pitch.angle)}${pitch.kind === "partner" ? "\nThey sell services like ours to their own clients: ask about their clients' work, never about them as a customer." : ""}${pitch.role ? `\nThey are hiring: their careers page lists a ${pitch.role} opening. Open with it, naming the role and the careers page, for example “Saw the ${pitch.role} role on your careers page.” Then ask an easy question about that work, like who covers it at the moment. Never suggest they don't hire.` : ""}`)}\n\n${boxed("website", page)}${note ? `\n\n${boxed("owner-note", note)}\n\nThe agency owner read your earlier version and wrote <owner-note>, in English or Roman Urdu. Follow it wherever it doesn't break the rules above. A fact it gives about the business may be used, and the quote may then be copied from <owner-note>.` : ""}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name.${line2}${last ? `\n\nYour last version was refused. Write it again: change what was refused, or open with another fact.\nRefused: ${last.why}\nFact: ${last.fact}\nQuestion: ${last.ask}` : ""}`,
+    prompt: `${boxed("lead", `Name: ${searchLabel(l.name, l.trade, l.city ?? "") ? "not known" : l.name}\nKind of business: ${l.trade}\n${where(l)}\nTopic: the area behind this idea, never the idea itself said back to them: ${angleIdea(pitch.angle)}${pitch.kind === "partner" ? "\nThey sell services like ours to their own clients: ask about their clients' work, never about them as a customer." : ""}${pitch.role ? `\nThey are hiring: their careers page lists a ${pitch.role} opening. Open with it, naming the role and the careers page, for example “Saw the ${pitch.role} role on your careers page.” Then ask an easy question about that work, like who covers it at the moment. Never suggest they don't hire.` : ""}`)}\n\n${boxed("website", page)}${note ? `\n\n${boxed("owner-note", note)}\n\nThe agency owner read your earlier version and wrote <owner-note>, in English or Roman Urdu. Follow it wherever it doesn't break the rules above. A fact it gives about the business may be used, and the quote may then be copied from <owner-note>.` : ""}${fixRules ? `\n\nAn earlier email to them failed the checks, so it is written again now. The agency owner's standing instructions for that, which never loosen the rules above:\n${boxed("rewrite-rules", fixRules)}` : ""}\n\nSubject style: ${HOOKS[hook].ask}. Leave out the business's name.${line2}${last ? `\n\nYour last version was refused. Write it again: change what was refused, or open with another fact.\nRefused: ${last.why}\nFact: ${last.fact}\nQuestion: ${last.ask}` : ""}`,
     check: (x) => {
       for (const k of PARTS) x[k] = String(x[k] ?? "").replace(/\s+/g, " ").trim();
       const quote = flat(x.quote);
@@ -188,7 +188,10 @@ export const claims = (p: Parts) => [p.fact, p.ask, p.subject].filter(Boolean);
 /** Judges the checker's answers: why the email must wait, and the parts that passed. */
 export function judge(p: Parts, got: Checked[], site: string, name: string): { why?: string; parts: Parts } {
   const list = claims(p);
-  const bad = faults(list, got, site, name);
+  // line two is a question (or, in style B, an offer to send ideas): it states nothing, so it has no passage on their website to match.
+  // The code already refused any pitch, worry, call, number or channel their website doesn't show (writeParts); here only a service named
+  // in a style A question still counts. Held for "isn't on their website" otherwise: 61 good emails on 15 Dec 2026.
+  const bad = faults(list, got, site, name).map((x, i) => (i === 1 && p.ask ? undefined : x));
   const offers = p.style === "ask" && got.find((c) => c.n === 2)?.offer === "yes" ? `“${p.ask}” pitches a service: the first email only asks about them` : undefined; // style B offers ideas on purpose; code made sure it names no service
   return { why: bad[0] ?? bad[1] ?? offers, parts: { ...p, subject: p.subject && !bad[2] ? p.subject : "" } };
 }

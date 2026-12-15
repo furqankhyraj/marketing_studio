@@ -30,7 +30,7 @@ const dropped = lead("dropped", { skip: "Mail server takes no email" }, "Checker
 test("the board counts each stage and shows the latest leads in it", () => {
   const v = O.leads({});
   const col = (s: string) => v.board.find((c) => c.stage === s)!;
-  assert.deepEqual(v.board.map((c) => c.stage), ["found", "checked", "written", "booked", "sent", "replied", "held", "dropped"]);
+  assert.deepEqual(v.board.map((c) => c.stage), ["found", "checked", "written", "fixing", "booked", "sent", "replied", "held", "dropped"]);
   assert.equal(col("found").n, 4);
   assert.equal(col("found").top.length, 3);
   assert.equal(col("written").top[0].id, written);

@@ -9,7 +9,7 @@ import { cx, fmtDateTime, relTime, type Tone } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useToast } from "../state/toast";
 import { MarketData } from "./MarketData";
-import { COACHES, COUNTRY_NAMES, type JobPost, type LinkedInPerson, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
+import { COACHES, COUNTRY_NAMES, FIX_NOTE, type JobPost, type LinkedInPerson, SEND_COUNTRIES, type AgentHealth, type BoardColumn, type Correction, type Lead, type LeadDetail, type LeadVersion, type LeadState, type OutreachSettings, type OutreachView, type Signals, type Stage, type StageBy, type UkManual } from "../../../shared/company.ts";
 
 const API = "/api/company/outreach";
 const STATE: Record<LeadState, { label: string; tone: Tone }> = {
@@ -21,8 +21,8 @@ const STATE: Record<LeadState, { label: string; tone: Tone }> = {
   replied: { label: "Replied", tone: "green" },
   out: { label: "Opted out", tone: "red" },
 };
-const STAGE: Record<Stage, string> = { found: "Found", checked: "Checked", written: "Written", booked: "Booked", sent: "Sent", replied: "Replied", held: "Held", dropped: "Dropped" };
-const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written: "violet", booked: "violet", sent: "blue", replied: "green", held: "amber", dropped: "red" };
+const STAGE: Record<Stage, string> = { found: "Found", checked: "Checked", written: "Written", fixing: "Rewriting", booked: "Booked", sent: "Sent", replied: "Replied", held: "Held", dropped: "Dropped" };
+const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written: "violet", fixing: "sky", booked: "violet", sent: "blue", replied: "green", held: "amber", dropped: "red" };
 const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
 const WHAT: Record<string, string> = { found: "were found as new leads", usable: "were found that day and are still fine to email", written: "had an email written that day", dropped: "were dropped by the Writer that day", booked: "had an email written and booked that day", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
 /** The page's tabs, kept in ?view= so a tab survives a reload and can be linked to. */
@@ -117,7 +117,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
   const filter = params.get("stage") ? (params.get("stage") === "sent" ? "Sent today" : STAGE[params.get("stage") as Stage])
     : params.get("day") ? `${dayName(params.get("day")!)}: ${{ found: "new leads", sent: "emailed", held: "held for you", replies: "replies", sales: "sales" }[params.get("what") ?? "found"]}`
     : params.get("agent") ? `Handled by ${BY[params.get("agent") as StageBy]} in the last 24 hours` : "";
-  const inbox = v.replies.length + v.ukManual.length + (v.corrections?.length ?? 0);
+  const inbox = v.replies.length + v.ukManual.length + (v.fintech?.length ?? 0) + (v.corrections?.length ?? 0);
   const tabs: { id: View; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "pipeline", label: "Pipeline" },
@@ -220,6 +220,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
               </Card>
             </section>
           )}
+          {!!v.fintech?.length && <UkManualSection list={v.fintech} changed={refresh} title="Fintech: review and send" why="Why" about="Emails to or about banks and fintech never go out on their own. Each one passed the fact check and the human-feel check. Read it, change it if you like, then send it or skip it." />}
           {!!v.ukManual.length && <UkManualSection list={v.ukManual} changed={refresh} />}
           {!!v.corrections?.length && <Corrections list={v.corrections} open={open} />}
           {!inbox && <EmptyState icon={<Users className="size-6" />} title="Nothing waiting for you">Replies, emails to check by hand and corrections show up here.</EmptyState>}
@@ -386,7 +387,7 @@ function Flow() {
     <details className="mt-8">
       <summary className="cursor-pointer font-serif text-lg font-semibold">How a lead moves</summary>
       <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200 bg-[#fffdf9] p-3 dark:border-zinc-800">
-        <svg viewBox="0 0 1100 400" className="block h-auto w-full min-w-[860px]" role="img" aria-label="Finder, then Checker, then Writer, then Scheduler. Dropped leads below each part. Held and UK manual emails go to the Scheduler once you press Send.">
+        <svg viewBox="0 0 1100 400" className="block h-auto w-full min-w-[860px]" role="img" aria-label="Finder, then Checker, then Writer, then Scheduler. Dropped leads below each part. An email that fails a check is rewritten by Studio and booked, or dropped. Bank and fintech emails go to the Scheduler once you press Send.">
           <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a8378" /></marker></defs>
           <g fontSize="14">
             {box(10, "Finder", ["Finds businesses in map data,", "keeps those with an email", "on their own website"])}
@@ -396,8 +397,8 @@ function Flow() {
           </g>
           <g stroke="#8a8378" strokeWidth="1.5" fill="none" markerEnd="url(#ar)">
             <path d="M252,72 L286,72" /><path d="M532,72 L566,72" /><path d="M812,72 L846,72" />
-            <path d="M130,126 L130,166" /><path d="M370,126 L370,166" /><path d="M490,126 L490,258" /><path d="M640,126 L640,166" /><path d="M790,126 L790,258" /><path d="M970,126 L970,166" />
-            <path d="M445,356 L445,382 L1076,382 L1076,128" />
+            <path d="M130,126 L130,166" /><path d="M370,126 L370,166" /><path d="M600,126 L600,258" /><path d="M640,126 L640,166" /><path d="M790,126 L790,258" /><path d="M970,126 L970,166" />
+            <path d="M495,356 L495,382 L1076,382 L1076,128" />
           </g>
           <path d="M755,356 L755,382" stroke="#8a8378" strokeWidth="1.5" fill="none" />
           <g fontSize="12.5">
@@ -405,11 +406,11 @@ function Flow() {
             {end(296, 170, 160, 52, "drop", ["Dropped", "opted out, mail bounces"])}
             {end(592, 170, 180, 70, "drop", ["Dropped", "nothing on their site", "for your services"])}
             {end(890, 170, 160, 52, "drop", ["Dropped", "came back undelivered"])}
-            {end(330, 262, 230, 94, "uk", ["UK Manual Review and Send", "The register didn't confirm it.", "Written and checked, then it", "waits for you."])}
-            {end(640, 262, 230, 94, "held", ["Held for you", "Failed the fact check, a bank", "or fintech, or a trade not on", "your list."])}
+            {end(380, 262, 230, 94, "uk", ["Rewriting", "Failed a check: Studio writes", "it again from another angle,", "then books it or drops it."])}
+            {end(640, 262, 230, 94, "held", ["Fintech: you send", "Banks and fintech wait for", "you in their own section", "in the Inbox."])}
           </g>
           <g fontSize="12" fill="#8a8378">
-            <text x="498" y="196">UK, not on</text><text x="498" y="212">the register</text>
+            <text x="608" y="196">failed</text><text x="608" y="212">a check</text>
             <text x="798" y="252">held</text>
             <text x="890" y="376">you press Send</text>
           </g>
@@ -483,16 +484,16 @@ function Days({ v, show }: { v: OutreachView; show: (f: Record<string, string>) 
   );
 }
 /** UK businesses the company register didn't confirm: Studio wrote and checked the email, the owner reads it and sends it (owner, 8 Dec 2026). */
-function UkManualSection({ list, changed }: { list: UkManual[]; changed: () => Promise<void> }) {
+function UkManualSection({ list, changed, title = "UK Manual Review and Send", why = "Register", about = "The UK company register didn't confirm these businesses, so Studio won't send to them on its own. Each email passed the fact check and the human-feel check. Read it, change it if you like, then send it or skip it." }: { list: UkManual[]; changed: () => Promise<void>; title?: string; why?: string; about?: string }) {
   return (
     <section>
-      <H2>UK Manual Review and Send</H2>
-      <p className="mt-1 text-sm text-zinc-500">The UK company register didn't confirm these businesses, so Studio won't send to them on its own. Each email passed the fact check and the human-feel check. Read it, change it if you like, then send it or skip it.</p>
-      <div className="mt-2 space-y-3">{list.map((u) => <UkCard key={u.id} u={u} changed={changed} />)}</div>
+      <H2>{title}</H2>
+      <p className="mt-1 text-sm text-zinc-500">{about}</p>
+      <div className="mt-2 space-y-3">{list.map((u) => <UkCard key={u.id} u={u} changed={changed} why={why} />)}</div>
     </section>
   );
 }
-function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
+function UkCard({ u, changed, why = "Register" }: { u: UkManual; changed: () => Promise<void>; why?: string }) {
   const { toast, fail } = useToast();
   const [edit, setEdit] = useState<{ subject: string; body: string }>();
   const [busy, setBusy] = useState("");
@@ -520,7 +521,7 @@ function UkCard({ u, changed }: { u: UkManual; changed: () => Promise<void> }) {
         </div>
         {queued && <Badge tone="violet">{u.state === "sending" ? "Sending" : "Goes out in its turn"}</Badge>}
       </div>
-      <p><span className="text-zinc-500">Register: </span>{u.why}</p>
+      <p><span className="text-zinc-500">{why}: </span>{u.why}</p>
       {u.warning && <Note>{u.warning}</Note>}
       {edit ? (
         <div className="space-y-3">
@@ -781,6 +782,7 @@ function Timeline({ l, sending }: { l: LeadDetail; sending: boolean }) {
   const next = l.stage === "found" ? "The Checker checks it next."
     : l.stage === "checked" ? "The Writer writes its email next."
     : l.stage === "written" && sending ? "The Scheduler books it into their office hours."
+    : l.stage === "fixing" ? "Studio writes it again on its own, from another angle, with your rewrite instructions. If it still fails, Studio moves on to the next lead."
     : l.stage === "held" ? "Waits for you: send it, change it or skip it."
     : l.stage === "sent" ? "Studio watches your mailbox for their reply." : undefined;
   return (
@@ -815,11 +817,12 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
   const [sample, setSample] = useState(s.sample);
   const [prices, setPrices] = useState(s.prices);
   const [payment, setPayment] = useState(s.payment ?? "");
+  const [fixNote, setFixNote] = useState(s.fixNote ?? FIX_NOTE);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, countries: Object.fromEntries(Object.entries(countries).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])), usStates: usStates.split(/[\s,]+/).filter(Boolean), sample, prices, payment, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
+      await request("PUT", `${API}/settings`, { address, dailyLimit: limit, autoLimit, autoTrades, countries: Object.fromEntries(Object.entries(countries).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])), usStates: usStates.split(/[\s,]+/).filter(Boolean), sample, prices, payment, fixNote: fixNote.trim() === FIX_NOTE ? "" : fixNote, ...(auto !== was ? { auto } : {}), ...(autoWrite !== wroteWas ? { autoWrite } : {}) });
       toast("success", "Saved");
       await saved();
       onClose();
@@ -843,7 +846,7 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-sm font-medium">Send automatically: {auto ? "on" : "off"}</p>
-            <p className="mt-1 text-sm text-zinc-500">Written emails go out in the business's office hours without asking you. Anything Studio isn't sure about, and every bank or fintech email, still waits for your approval.</p>
+            <p className="mt-1 text-sm text-zinc-500">Written emails go out in the business's office hours without asking you. An email that fails a check is rewritten by Studio itself (Rewriting). Only bank or fintech emails wait for you, in the Inbox.</p>
           </div>
           <Toggle checked={auto} onChange={setAuto} label="Send automatically" />
         </div>
@@ -854,11 +857,12 @@ function Sending({ s, trades, onClose, saved }: { s: OutreachSettings; trades: s
           </Field>
         )}
         {(
-          <Field label="Emails written a day, per country" hint="Leave all empty for the US and UK with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total. In Europe Studio only writes to a general address like info@, and French emails wait for you. Poland gets one email in Polish and English that only asks permission, with no follow-up; only a yes gets the pitch. Canada leaves out Quebec (French only). Germany, the Netherlands, Spain, Italy and other countries that need consent first aren't listed.">
+          <Field label="Emails written a day, per country" hint="Leave all empty for the US and UK with no split. With a number, Studio finds and writes only that many a day for that country; an empty country gets none. Settings → Limits still caps the total. In Europe Studio only writes to a general address like info@, and writes to France in French. Poland gets one email in Polish and English that only asks permission, with no follow-up; only a yes gets the pitch. Canada leaves out Quebec (French only). Germany, the Netherlands, Spain, Italy and other countries that need consent first aren't listed.">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{SEND_COUNTRIES.map((c) => <label key={c} className="flex items-center justify-between gap-2 text-sm">{COUNTRY_NAMES[c]}<Input type="number" min={0} className="w-20" value={countries[c] ?? ""} onChange={(e) => setCountries({ ...countries, [c]: e.target.value })} aria-label={`Emails a day for ${c}`} /></label>)}</div>
           </Field>
         )}
         {<Field label="US states only" hint="Two-letter codes, e.g. TX, CA, NY. Leave empty for every state."><Input value={usStates} onChange={(e) => setUsStates(e.target.value)} aria-label="US states only" /></Field>}
+        <Field label="Rewrite instructions" hint="When an email fails the fact check or the wording check, Studio writes it again on its own with these instructions, from another angle (Settings → Limits → Automatic rewrites from another angle). They never loosen the checks."><Textarea dir="auto" value={fixNote} maxLength={1000} onChange={(e) => setFixNote(e.target.value)} aria-label="Rewrite instructions" /></Field>
         <Field label="Your sample e-book" hint="One sentence for emails that suggest an e-book. If you leave this empty, Studio uses the sample it made"><Input value={sample} maxLength={300} onChange={(e) => setSample(e.target.value)} aria-label="Your sample e-book" /></Field>
         <Field label="E-book prices" hint="For replies to people who ask. If you leave this empty, you'll fill the price in yourself"><Input value={prices} maxLength={300} onChange={(e) => setPrices(e.target.value)} aria-label="E-book prices" /></Field>
         <Field label="Your bank transfer details" hint="Studio puts these in its replies to clients who order, word for word. If you leave this empty, you'll add them yourself."><Textarea dir="auto" value={payment} maxLength={600} onChange={(e) => setPayment(e.target.value)} aria-label="Your bank transfer details" /></Field>
