@@ -45,7 +45,8 @@ ENV STUDIO_COMMIT=${SOURCE_COMMIT}
 RUN echo "build ${SOURCE_COMMIT}" && date -u +%Y-%m-%dT%H:%M:%SZ > /app/.build-time
 VOLUME /data
 EXPOSE 4300
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+# Roomy on purpose: a deploy builds on this 2-core server, and a slow start or a busy second must not fail it and roll it back.
+HEALTHCHECK --interval=30s --timeout=15s --start-period=120s --retries=4 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4300)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 WORKDIR /app/server
 CMD ["node", "--import", "tsx", "src/index.ts"]
