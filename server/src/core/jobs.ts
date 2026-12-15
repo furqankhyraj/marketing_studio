@@ -43,6 +43,22 @@ export function jobNote(text: string) {
   const notes = current.getStore();
   if (notes && !notes.includes(text) && notes.length < 20) notes.push(text);
 }
+// ---- what is the server busy with? Named in the log when it stops answering, so a slowdown points at its cause.
+const active = new Set<string>(); // jobs running now
+let sinceBeat = new Set<string>(); // jobs that ran at any time since the last heartbeat
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+/** A heartbeat every second. When it comes late, the server could answer nobody meanwhile: say for how long and what ran. */
+export function watchStalls(everyMs = 1000, warnMs = 2000): () => void {
+  let last = Date.now();
+  const t = setInterval(() => {
+    const late = Date.now() - last - everyMs;
+    if (late > warnMs) console.warn(`[slow] Studio could not answer anyone for ${secs(late)}. Jobs running then: ${[...sinceBeat].join(", ") || "none (a page request or start-up work)"}`);
+    sinceBeat = new Set(active);
+    last = Date.now();
+  }, everyMs);
+  t.unref?.();
+  return () => clearInterval(t);
+}
 const iso = () => new Date().toISOString();
 const msg = (e: unknown) => String((e as { message?: string })?.message ?? e).slice(0, 500);
 
@@ -57,6 +73,9 @@ export function track(opts: Omit<JobOptions, "firstMs" | "keepAlive">, fn: () =>
     st.runs++;
     st.lastStartAt = iso();
     const notes: string[] = [];
+    const began = Date.now();
+    active.add(opts.name);
+    sinceBeat.add(opts.name);
     try {
       await current.run(notes, fn);
       st.lastOkAt = iso();
@@ -66,6 +85,8 @@ export function track(opts: Omit<JobOptions, "firstMs" | "keepAlive">, fn: () =>
       st.lastErrorAt = iso();
       console.warn(`[${tag}]`, msg(e));
     } finally {
+      active.delete(opts.name);
+      if (Date.now() - began > 10_000) console.log(`[job] ${opts.name} (${opts.label}) took ${secs(Date.now() - began)}`);
       st.running = false;
       st.lastEndAt = iso();
       st.notes = notes.length ? notes : undefined;

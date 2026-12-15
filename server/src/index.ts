@@ -59,6 +59,15 @@ app.use(ownershipGuard); // hosted: every brand / post / job id a request names 
 registerAccountRoutes(app, HOSTED); // /api/me, personal tokens, and the owner's team page
 for (const k of db.sealCompanySecrets()) console.log(`[settings] the company ${k} is now stored encrypted`); // once, for keys saved before this
 registerUserSettingsRoutes(app); // /api/me/settings: each login's own Claude token, keys and defaults
+// a request that took long is named in the log (path only: no query, no body)
+app.use("/api", (req, res, next) => {
+  const began = Date.now();
+  res.on("finish", () => {
+    const ms = Date.now() - began;
+    if (ms > 3000) console.warn(`[slow] ${req.method} ${req.baseUrl}${req.path} took ${(ms / 1000).toFixed(1)} s (${res.statusCode})`);
+  });
+  next();
+});
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
 app.use((req, _res, next) => {
   const actor = String(req.header("x-actor") ?? "").trim().slice(0, 40) || "api";

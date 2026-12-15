@@ -82,7 +82,8 @@ export function rewriteOldStyle(): number {
   return n;
 }
 rewriteOldStyle();
-usable.is = (l) => l.state === "new" && outreachSettings().autoTrades.includes(l.trade) && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && !blocked(l) && !!l.email && !barred(l.email) && !(l.country === "UK" && !l.ukCheck?.ok) && countryWanted(l);
+// what the lead itself says comes first: the settings and the no-email list are database questions, asked for 18,000 leads
+usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!l.email && !(l.country === "UK" && !l.ukCheck?.ok) && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && outreachSettings().autoTrades.includes(l.trade) && !blocked(l) && !barred(l.email) && countryWanted(l);
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
 const forOwnerWhy = (l: Lead): string | undefined => ownerRule(l) ?? (outreachSettings().autoTrades.includes(l.trade) ? undefined : `${l.trade} isn't on your list of trades for automatic emails`);

@@ -290,7 +290,10 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
   const id = job.post.id;
   const base = job.base.replace(/\/$/, "");
   const jobPath = `/api/worker/jobs/${encodeURIComponent(id)}`;
-  console.log(`[render-worker] job ${id} (${job.post.type}) from ${cfg.url}`);
+  console.log(`[render-worker] job ${id} (${job.post.type}${job.brand?.name ? `, ${job.brand.name}` : ""}) from ${cfg.url}`); // the VPS updater reads "job … from" as busy: other lines must not start "job … from"
+  const began = Date.now();
+  const took = () => `${((Date.now() - began) / 60_000).toFixed(1)} min`;
+  let percent = 0;
   try {
     // 1. bring the media the post refers to onto this machine, and point the post at the local copies
     const raw = JSON.stringify({ post: job.post, brand: job.brand });
@@ -316,6 +319,10 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
       if (!cur) throw new Error("the post disappeared from this machine during the render");
       if (cur.status !== "rendering") break;
       const p = cur.renderProgress ?? 0;
+      if (Math.floor(p * 10) > Math.floor(percent / 10)) {
+        percent = Math.floor(p * 10) * 10;
+        console.log(`[render-worker] progress ${id}: ${percent}% after ${took()}`);
+      }
       // report changes, and at least every 30 s so a long quiet step (first-run model downloads) keeps the lease
       if (p !== last || Date.now() - sentAt > 30_000) {
         last = p;
@@ -330,13 +337,14 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
       for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
       const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
       await call(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
-      console.log(`[render-worker] job ${id} preview frames delivered`);
+      console.log(`[render-worker] job ${id} preview frames delivered (${took()})`);
       return;
     }
     if (done.status === "failed" || !done.mediaUrls?.length) throw new Error(done.error || "render produced no media");
 
     // 3. the branded reel cover: the hosted Studio has no renderer, so it is made here with the render. A cover that
     //    fails doesn't fail the job: the post goes back without one and Instagram uses a frame of the video.
+    console.log(`[render-worker] progress ${id}: video ready after ${took()}, making the cover and uploading`);
     const coverUrl = await coverFor(done);
 
     // 4. upload what the finished post points at, then hand the post back with the server's addresses. An older
@@ -345,9 +353,9 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
     for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
     const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
     const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
-    console.log(`[render-worker] job ${id} ${r.requeued ? "was edited meanwhile: it will render again" : "delivered"}`);
+    console.log(`[render-worker] job ${id} ${r.requeued ? "was edited meanwhile: it will render again" : "delivered"} (${took()})`);
   } catch (e: any) {
-    console.warn(`[render-worker] job ${id} failed: ${e?.message ?? e}`);
+    console.warn(`[render-worker] job ${id} failed after ${took()} at ${percent}%: ${e?.message ?? e}`);
     await call(cfg, "POST", `${jobPath}/fail`, { worker: WORKER_ID, error: String(e?.message ?? e) }).catch(() => undefined);
   }
 }

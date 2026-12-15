@@ -74,7 +74,41 @@ const stageWhy = (s: Stage, l: Lead): string | undefined => (s === "dropped" ? l
 export function sortStages() {
   for (const l of all()) if (!l.stage) save({ ...l, stage: stageOf(l), log: [{ at: nowIso(), stage: stageOf(l), by: stageBy(stageOf(l), l), why: "Sorted into this stage when stages were added" }] });
 }
-export const all = (state?: LeadState): Lead[] => (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
+// Every scan used to read and parse every lead from disk: at 18,000 leads that blocked the server for seconds, many times a minute.
+// The parsed leads stay in memory. Triggers note each row that is written, on any path, and only those are read again.
+db.db.exec(`CREATE TEMP TABLE lead_changes (id TEXT);
+CREATE TEMP TRIGGER lead_added AFTER INSERT ON main.company_leads BEGIN INSERT INTO lead_changes VALUES (new.id); END;
+CREATE TEMP TRIGGER lead_changed AFTER UPDATE ON main.company_leads BEGIN INSERT INTO lead_changes VALUES (new.id); END;
+CREATE TEMP TRIGGER lead_removed AFTER DELETE ON main.company_leads BEGIN INSERT INTO lead_changes VALUES (old.id); END;`);
+type Row = { id: string; state: string; data: string };
+let cache: Map<string, { state: string; lead: Lead }> | undefined;
+let cacheVersion = 0;
+const entry = (r: Row) => ({ state: r.state, lead: JSON.parse(r.data) as Lead });
+function cached() {
+  const version = (db.db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version; // changes when another process wrote (the old container during a deploy)
+  const changed = db.db.prepare("SELECT DISTINCT id FROM lead_changes").all() as { id: string }[];
+  if (!cache || version !== cacheVersion) {
+    cache = new Map((db.db.prepare("SELECT id, state, data FROM company_leads ORDER BY rowid").all() as Row[]).map((r) => [r.id, entry(r)]));
+    cacheVersion = version;
+  } else if (changed.length) {
+    const one = db.db.prepare("SELECT id, state, data FROM company_leads WHERE id = ?");
+    for (const { id } of changed) {
+      const r = one.get(id) as Row | undefined;
+      if (r) cache.set(id, entry(r));
+      else cache.delete(id);
+    }
+  }
+  if (changed.length) db.db.exec("DELETE FROM lead_changes");
+  return cache;
+}
+/** Every lead (or those in one state), oldest first. Each caller gets its own copies: change a lead with change() or put(). */
+export const all = (state?: LeadState): Lead[] => {
+  // inside a transaction nothing is remembered: it may still be rolled back
+  if (db.db.isTransaction) return (db.db.prepare(`SELECT data FROM company_leads ${state ? "WHERE state = ?" : ""} ORDER BY rowid`).all(...(state ? [state] : [])) as any[]).map((r) => JSON.parse(r.data));
+  const out: Lead[] = [];
+  for (const e of cached().values()) if (!state || e.state === state) out.push({ ...e.lead });
+  return out;
+};
 /** Leads where a field is set (and, with since, at or after it): filtered by SQLite, so the rest aren't read in. */
 export const having = (field: "readyAt" | "triedAt", state?: LeadState, since?: string): Lead[] =>
   (db.db.prepare(`SELECT data FROM company_leads WHERE json_extract(data, '$.${field}') ${since ? ">= ?" : "IS NOT NULL"} ${state ? "AND +state = ?" : ""} ORDER BY +rowid`).all(...[since, state].filter((x) => x !== undefined)) as any[]).map((r) => JSON.parse(r.data));

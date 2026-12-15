@@ -4,7 +4,7 @@ import type { Automation } from "../../shared/types.ts";
 import { nowIso } from "./config.ts";
 import { listPosts, getSettings, getBrand, listBrands, listAutomations, hasComment, saveComment, getIgCreds, updatePost } from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
-import { startJob } from "./core/jobs.ts";
+import { startJob, watchStalls } from "./core/jobs.ts";
 import { publishPost, refreshTokens, listRecentMedia, listMediaComments, replyToComment, privateReply, igUsername, publishingQuota } from "./instagram.ts";
 import { enforceFeedDeadlines, holdSeriesPost, verifySeriesPost } from "./dailyjobs.ts";
 import { engageActive, engageComment } from "./engage.ts";
@@ -160,6 +160,7 @@ async function pollBrand(brandId: string, autos: Automation[]) {
 }
 
 export function startWorkers() {
+  watchStalls();
   startJob({ name: "scheduler", label: "Instagram: publish approved posts", everyMs: 60_000, firstMs: 5_000, skipsOnRenderPc: true, keepAlive: true }, schedulerTick);
   startJob({ name: "comments", label: "Instagram: read new comments", everyMs: 120_000, firstMs: 15_000, skipsOnRenderPc: true, keepAlive: true }, commentPollTick);
   startJob({ name: "video-refresh", label: "YouTube / TikTok: refresh login tokens", everyMs: 12 * 3600_000, firstMs: 60_000, skipsOnRenderPc: true, keepAlive: true }, refreshVideoLogins);

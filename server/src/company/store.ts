@@ -102,6 +102,7 @@ export function updateTask(id: string, fn: (t: CompanyTask) => void): CompanyTas
 /** link: where in the portal to see what it is about, like "/company/outreach?lead=…". */
 export function say(taskId: string | undefined, actor: string, text: string, kind: CompanyEvent["kind"] = "info", link?: string) {
   sql.prepare("INSERT INTO company_events(task_id, at, actor, text, kind, link) VALUES(?, ?, ?, ?, ?, ?)").run(taskId ?? null, nowIso(), actor, text.slice(0, 2000), kind, link ?? null);
+  console.log(`[activity] ${actor}: ${text.slice(0, 200).replace(/[^\s@<>]+@[^\s@<>]+/g, "<email>")}`); // the same line the Activity page shows
 }
 export function events(taskId?: string, limit = 60): CompanyEvent[] {
   const rows = taskId ? sql.prepare("SELECT * FROM company_events WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(taskId, limit) : sql.prepare("SELECT * FROM company_events ORDER BY id DESC LIMIT ?").all(limit);

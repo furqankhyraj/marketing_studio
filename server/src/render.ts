@@ -57,7 +57,8 @@ export function queueState() {
 }
 
 // ---- hosted mode: this server does not render. Jobs wait here until the render PC claims them (remote-render.ts).
-const leases = new Map<string, { worker: string; at: number }>();
+const leases = new Map<string, { worker: string; at: number; since: number }>();
+const took = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
 const LEASE_MS = 120_000; // a claimed job with no progress report for this long goes back to the queue
 let workerSeenAt = 0;
 export const workerOnline = () => Date.now() - workerSeenAt < 45_000;
@@ -88,7 +89,8 @@ export function claimRemote(worker: string, canRender: (p: Post) => boolean = ()
       continue;
     }
     queue.splice(i, 1);
-    leases.set(id, { worker, at: Date.now() });
+    leases.set(id, { worker, at: Date.now(), since: Date.now() });
+    console.log(`[render] ${id}: given to the render worker (${p.type}, brand ${p.brandId}), ${queue.length} more waiting`);
     return p;
   }
   return undefined;
@@ -105,6 +107,7 @@ export function remoteProgress(id: string, worker: string, p: number): boolean {
 export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string; audioReview?: AudioReview; previewUrls?: string[] }): { ok: boolean; requeued?: boolean } {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return { ok: false };
+  console.log(`[render] ${id}: result received after ${took(leases.get(id)!.since)}`);
   leases.delete(id);
   const cur = getPost(id);
   if (!cur) return { ok: false };
@@ -132,6 +135,7 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
 export function remoteFail(id: string, worker: string, error: string): boolean {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return false;
+  console.warn(`[render] ${id}: failed after ${took(leases.get(id)!.since)}: ${error.slice(0, 300)}`);
   leases.delete(id);
   if (rerun.delete(id)) return void enqueueRender(id), true;
   updatePost(id, (x) => {
