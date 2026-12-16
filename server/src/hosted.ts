@@ -13,6 +13,7 @@ import express from "express";
 import { HOSTED, ROOT_DIR, SERVER_URL } from "./config.ts";
 import { db, getSetting, setSetting, userStore } from "./db.ts";
 import { ensureOwner, getUser, listUsers, scopeOf, userForToken, verifyLogin, type User } from "./accounts.ts";
+import { homePage, iconTags, privacyPage, site, termsPage } from "./site-pages.ts";
 
 const env = (k: string) => (process.env[k] ?? "").trim();
 const PASSWORD = env("STUDIO_PASSWORD");
@@ -117,22 +118,23 @@ function recordFail(key: string) {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** Where to go after signing in: a page of this dashboard only (links in emails open on a signed-out phone). */
 export const safeNext = (v: unknown): string => (typeof v === "string" && v.length < 500 && /^\/(?![/\\])[\w\-./?=&%~]*$/.test(v) && !/^\/(api|mcp|files|log(in|out))(\W|$)/.test(v) ? v : "/");
-const loginPage = (msg = "", login = "", next = "/") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Studio"><meta name="theme-color" content="#7c3aed">
-<title>Social MCP Studio</title><style>
+const loginPage = (msg = "", login = "", next = "/") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><link rel="manifest" href="/manifest.webmanifest">${iconTags}<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Studio"><meta name="theme-color" content="#7c3aed">
+<title>Sign in | ${esc(site().app)}</title><style>
 :root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#0e1116;color:#f4f6fa}
 form{width:min(360px,calc(100vw - 32px));background:#171b22;border:1px solid #2a303b;border-radius:16px;padding:28px;box-sizing:border-box}
 h1{font-size:20px;margin:0 0 4px}p{margin:0 0 20px;color:#9aa4b2;font-size:14px}label{display:block;font-size:13px;color:#9aa4b2;margin:14px 0 6px}
 input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid #2a303b;background:#0e1116;color:inherit;font:inherit}
 input:focus{outline:2px solid #25d366;outline-offset:1px}button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:10px;background:#25d366;color:#0e1116;font:inherit;font-weight:700;cursor:pointer}
-.err{margin:14px 0 0;color:#ff8a80;font-size:14px}</style></head><body>
-<form method="post" action="/login"><input type="hidden" name="next" value="${esc(next)}"><h1>Social MCP Studio</h1><p>Sign in to your workspace.</p>
+.err{margin:14px 0 0;color:#ff8a80;font-size:14px}.logo{display:flex;align-items:center;gap:10px;margin:0 0 14px}.logo img{width:44px;height:44px;border-radius:11px}
+.links{margin:16px 0 0;text-align:center;font-size:13px;color:#9aa4b2}.links a{color:#c4b5fd}</style></head><body>
+<form method="post" action="/login"><input type="hidden" name="next" value="${esc(next)}"><div class="logo"><img src="/icons/icon-192.png" alt="${esc(site().app)} app icon" width="44" height="44"><h1>${esc(site().app)}</h1></div><p>Sign in to your workspace.</p>
 <label for="l">Sign-in name</label><input id="l" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(login)}" ${login ? "" : "autofocus "}required>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" ${login ? "autofocus " : ""}required>
-<button type="submit">Sign in</button>${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ""}</form></body></html>`;
+<button type="submit">Sign in</button>${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ""}<p class="links"><a href="/">Home</a> · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a></p></form></body></html>`;
 
 /** Paths anyone may reach. Media stays public (Instagram downloads it); the OAuth callback carries its own state check. */
 const isPublic = (req: Request) =>
-  req.path === "/api/health" || req.path === "/login" || req.path === "/logout" || req.path === "/api/instagram/callback" || req.path.startsWith("/api/shopify/webhooks/") || req.path === "/api/meta/webhook" || req.path.startsWith("/files/") || req.path === "/favicon.ico" || req.path === "/robots.txt" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/");
+  req.path === "/api/health" || req.path === "/login" || req.path === "/logout" || req.path === "/api/instagram/callback" || req.path.startsWith("/api/shopify/webhooks/") || req.path === "/api/meta/webhook" || req.path.startsWith("/files/") || req.path === "/favicon.ico" || req.path === "/favicon.svg" || req.path === "/privacy" || req.path === "/terms" || req.path === "/robots.txt" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/");
 
 /** Mount before every route. */
 export function installAuth(app: Express) {
@@ -145,7 +147,15 @@ export function installAuth(app: Express) {
     res.setHeader("Referrer-Policy", "same-origin");
     next();
   });
-  app.get("/robots.txt", (_req, res) => void res.type("text/plain").send("User-agent: *\nDisallow: /\n"));
+  // the public site: homepage for signed-out visitors, policies, the rest stays out of search engines
+  app.get("/robots.txt", (_req, res) => void res.type("text/plain").send("User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /icons/\nDisallow: /\n"));
+  app.get("/", (req, res, next) => {
+    if (callerOf(req)?.kind === "session") return next(); // signed in: the dashboard
+    res.setHeader("Cache-Control", "no-cache");
+    res.type("html").send(homePage());
+  });
+  app.get("/privacy", (_req, res) => void res.setHeader("Cache-Control", "no-cache").type("html").send(privacyPage()));
+  app.get("/terms", (_req, res) => void res.setHeader("Cache-Control", "no-cache").type("html").send(termsPage()));
   app.get("/login", (req, res) => {
     const next = safeNext(req.query.next);
     if (callerOf(req)?.kind === "session") return res.redirect(next);
