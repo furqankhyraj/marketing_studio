@@ -45,8 +45,15 @@ export const STYLE_LIST: StyleMeta[] = [
   {
     id: "film",
     name: "Film",
-    description: "A cinematic short film for long YouTube videos: full-bleed AI or real footage in widescreen bars, film grain and almost no text (a quiet place or date line, the source in the bottom bar). Scenes without footage become title cards, or code-drawn info shots when they set a panel: map (a route between places), timeline, counter or compare (bars).",
+    description: "A cinematic short film for long YouTube videos: full-bleed AI or real footage in widescreen bars, film grain and almost no text (a quiet place or date line, the source in the bottom bar). Scenes without footage become title cards, or code-drawn info shots when they set a panel: map (a route between places), timeline, counter or compare (bars), and the Property Plan shots (cityroute, explode, floorplan, tower, area, walk).",
     tags: ["film", "storytelling", "cinematic", "history", "islamic", "urdu", "long-video", "dark"],
+    supports: ["reel", "story"],
+  },
+  {
+    id: "estate",
+    name: "Property Plan",
+    description: "Property and construction reels drawn in code (no image credits): a route through an isometric 3D city, a house's floors pulled apart, a floor plan that draws itself and turns blueprint blue, one building rising out of the city in the brand colour, a big floor-area count with the plan outlines, and a walk from a landmark to a photo card of the place. Scenes without a panel show their photo or clip full-bleed; heavy sans headline top-left.",
+    tags: ["real-estate", "property", "construction", "builder", "house", "home", "architecture", "interior", "plot", "map", "3d", "explainer"],
     supports: ["reel", "story"],
   },
   {

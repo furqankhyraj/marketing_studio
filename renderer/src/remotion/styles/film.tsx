@@ -8,6 +8,7 @@ import type { StyleDef, SceneProps } from "./types.ts";
 import { STYLE_META } from "./meta.ts";
 import { MediaFill } from "../components/Media.tsx";
 import { FilmPanel, isFilmPanel } from "../components/FilmPanels.tsx";
+import { EstatePanel, isEstatePanel } from "../components/EstatePanels.tsx";
 import { Grain, Vignette } from "../components/Brand.tsx";
 import { FONTS } from "../lib/fonts.ts";
 import { fitText, isRecitation, isUrdu, urduStyle } from "../lib/text.ts";
@@ -52,7 +53,8 @@ const FilmScene: React.FC<SceneProps> = ({ scene, index, dur }) => {
   const text = scene.headline ?? "";
   const ur = isUrdu(text);
   const info = !scene.media && isFilmPanel(scene.panel) ? scene.panel : undefined;
-  const card = !scene.media && !info;
+  const estate = isEstatePanel(scene.panel) ? scene.panel : undefined; // property shots (walk uses the media as its photo card)
+  const card = !scene.media && !info && !estate;
   const inA = interpolate(frame, [8, 22], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const outA = interpolate(frame, [dur - 14, dur - 4], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const a = inA * outA;
@@ -62,17 +64,18 @@ const FilmScene: React.FC<SceneProps> = ({ scene, index, dur }) => {
   return (
     <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
       {info ? <FilmPanel panel={info} dur={dur} /> : null}
-      {card || info ? null : (
+      {estate ? <EstatePanel panel={estate} dur={dur} accent={GOLD} media={scene.media} /> : null}
+      {card || info || estate ? null : (
         <AbsoluteFill style={{ transform: shake.x || shake.y ? `translate(${shake.x.toFixed(1)}px, ${shake.y.toFixed(1)}px) scale(1.03)` : undefined }}>
           <MediaFill media={scene.media} dur={dur} kenBurns={MOVES[index % MOVES.length]} strength={scene.media?.kind === "video" ? 0.07 : 0.1} filter="saturate(0.92) contrast(1.06)" />
         </AbsoluteFill>
       )}
       {shake.flash ? <AbsoluteFill style={{ background: "#fff6e0", opacity: shake.flash }} /> : null}
-      {card || info ? null : <AbsoluteFill style={{ background: "linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.55) 100%)" }} />}
+      {card || info || estate ? null : <AbsoluteFill style={{ background: "linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.55) 100%)" }} />}
       <Vignette strength={card ? 0.3 : 0.5} />
       <Grain opacity={0.12} seed={index + 7} />
       {text ? (
-        <AbsoluteFill style={{ justifyContent: card ? "center" : info ? "flex-start" : "flex-end", alignItems: "center", padding: info ? `${bar + H * 0.035}px ${L.side}px 0` : `0 ${L.side}px ${card ? 0 : bar + H * 0.045}px` }}>
+        <AbsoluteFill style={{ justifyContent: card ? "center" : info || estate ? "flex-start" : "flex-end", alignItems: "center", padding: info || estate ? `${bar + H * 0.035}px ${L.side}px 0` : `0 ${L.side}px ${card ? 0 : bar + H * 0.045}px` }}>
           <div
             style={{
               fontFamily: fontOf(text),

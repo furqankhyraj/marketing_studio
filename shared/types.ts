@@ -175,9 +175,17 @@ export interface SceneSfx {
  *  - "timeline": items "year|event" (max 6) appear along a line, right to left for Urdu; *year* = the one that matters
  *  - "counter":  a big gold number counts `from` → `to` (prefix / suffix, e.g. " سال"); label above, `stamp` lands at the end
  *  - "compare":  items "label|number" become bars sized to the largest; suffix after each number (" km"); *label* stands out
+ * Property Plan style ("estate", also drawn by film) — property / construction shots, all code-drawn, brand accent colour:
+ *  - "cityroute": an isometric 3D city; a route draws along the streets and a pin drops. items = [start, end] names (or just [end])
+ *  - "explode":   a house's floors as isometric slabs that lift apart; items "Ground|Living, kitchen" (1-3, items[0] = the lowest floor)
+ *  - "floorplan": wall lines draw on paper, the sheet turns blueprint blue, room names appear; items = room names (2-7),
+ *                 title = sheet heading ("Level 1 · Living"), label = dimension under the plan ("12 m × 9 m")
+ *  - "tower":     the middle building of a city rises in the accent colour; title = its tag ("Plot 24"); items "68 m²|Living area" stat cards (max 3)
+ *  - "area":      a big number counts from → to with suffix (" m²", " gaz"); label above; items = level names whose outlines draw; stamp = small line below ("2 LEVELS")
+ *  - "walk":      a dark street map, a route walks from items[0] (a landmark) to the place, which pops up as a photo card (scene media); last item = its caption
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;
