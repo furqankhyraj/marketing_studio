@@ -183,9 +183,14 @@ export interface SceneSfx {
  *  - "tower":     the middle building of a city rises in the accent colour; title = its tag ("Plot 24"); items "68 m²|Living area" stat cards (max 3)
  *  - "area":      a big number counts from → to with suffix (" m²", " gaz"); label above; items = level names whose outlines draw; stamp = small line below ("2 LEVELS")
  *  - "walk":      a dark street map, a route walks from items[0] (a landmark) to the place, which pops up as a photo card (scene media); last item = its caption
+ * "Made with code" shots (estate style; creator / course reels):
+ *  - "prompt":    a chat box; title = the prompt that types in, label = the app name ("Claude"), stamp = keyword chip that pops at the end ("Comment ANIMATION")
+ *  - "dm":        a phone; items "them|text" / "me|text" arrive one by one (typing dots first); title = the sender's name
+ *  - any estate panel can set code: true (its drawing code types in, then the shot opens out of it) and codeOut: true
+ *    (the code takes the screen back at the scene's end, so a reel that opens with code loops seamlessly)
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;
@@ -195,6 +200,8 @@ export interface ScenePanel {
   stamp?: string;               // counter: word stamped on the number ("FREE")
   title?: string;               // page: the heading in the cartouche (e.g. a surah name)
   mark?: string;                // page / counter: the word the marker highlights (Arabic matched without vowel marks)
+  code?: boolean;               // estate: the shot's drawing code types in first, then the shot opens out of it
+  codeOut?: boolean;            // estate: the code covers the shot again at the scene's end (loop back to a code opener)
 }
 
 /** A recurring series the reel belongs to (shown as a top bar "NAME · DAY N" and "Next · Day N+1" at the end). */

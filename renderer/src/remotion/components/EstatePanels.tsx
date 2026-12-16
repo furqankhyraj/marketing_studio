@@ -8,6 +8,12 @@ import { Img, useCurrentFrame, useVideoConfig } from "remotion";
 import type { MediaRef, ScenePanel } from "../../../../shared/types.ts";
 import { FONTS } from "../lib/fonts.ts";
 import { isUrdu, urduStyle } from "../lib/text.ts";
+import { luminance } from "../lib/color.ts";
+
+/** Text that reads on the accent (dark ink on a yellow, white on a deep blue). */
+const onAccent = (accent: string) => (luminance(accent) > 0.4 ? "#141822" : "#fff");
+/** A pale accent (yellow) gets a dark backing when it is text on the light city. */
+const paleAccent = (accent: string) => luminance(accent) > 0.4;
 
 export const ESTATE_PANEL_KINDS = ["cityroute", "explode", "floorplan", "tower", "area", "walk"] as const;
 export type EstatePanelKind = (typeof ESTATE_PANEL_KINDS)[number];
@@ -222,7 +228,7 @@ const CityRoutePanel: React.FC<{ panel: ScenePanel; dur: number; accent: string 
         <Pin at={end} s={u * 0.7} color="#E5484D" drop={pinT} />
       </svg>
       {startName ? <Chip x={ground[0][0]} y={ground[0][1] - u * 0.5} text={startName} bg="#fff" fg="#1B2230" size={fs} a={(frame - t0) / (fps * 0.6)} /> : null}
-      {endName ? <Chip x={end[0]} y={end[1] - u * 1.6} text={endName} bg={accent} fg="#fff" size={fs * 1.1} a={pinT - 0.4} /> : null}
+      {endName ? <Chip x={end[0]} y={end[1] - u * 1.6} text={endName} bg={accent} fg={onAccent(accent)} size={fs * 1.1} a={pinT - 0.4} /> : null}
     </div>
   );
 };
@@ -259,7 +265,7 @@ const TowerPanel: React.FC<{ panel: ScenePanel; dur: number; accent: string }> =
         ))}
       </svg>
       {tag ? (
-        <div style={{ position: "absolute", left: topPt[0], top: topPt[1] - fs * 0.8, transform: `translate(-50%,-100%) translateY(${(1 - easeOut(rise)) * 30}px)`, opacity: clamp01(rise * 1.5 - 0.3), fontFamily: fontOf(tag, FONTS.heavy), fontWeight: 900, fontSize: fs * 1.5, color: accent, textShadow: "0 2px 0 rgba(0,0,0,0.12)", whiteSpace: "nowrap", ...urduStyle(tag, 1.3) }}>
+        <div style={{ position: "absolute", left: topPt[0], top: topPt[1] - fs * 0.8, transform: `translate(-50%,-100%) translateY(${(1 - easeOut(rise)) * 30}px)`, opacity: clamp01(rise * 1.5 - 0.3), fontFamily: fontOf(tag, FONTS.heavy), fontWeight: 900, fontSize: fs * 1.5, color: accent, textShadow: "0 2px 0 rgba(0,0,0,0.12)", whiteSpace: "nowrap", ...(paleAccent(accent) ? { background: "rgba(20,24,32,0.9)", padding: `${fs * 0.2}px ${fs * 0.6}px`, borderRadius: fs * 0.4 } : {}), ...urduStyle(tag, 1.3) }}>
           {tag}
         </div>
       ) : null}
