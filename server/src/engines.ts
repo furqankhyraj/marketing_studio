@@ -63,6 +63,7 @@ export interface VoiceModule {
   transcribeHeard?(audioFile: string, opts?: { lang?: string }): Promise<{ text: string; startMs: number; endMs: number }[]>;
   /** CLAP zero-shot tags per label group, averaged over a few windows of the part the reel uses (audio reviewer). */
   tagAudio?(file: string, groups: Record<string, string[]>, opts?: { usedSec?: number; durationSec?: number }): Promise<Record<string, { label: string; score: number }[]>>;
+  imagesSafety?(images: string[], threshold?: number): Promise<({ ok: boolean; unsafeScore: number; top: string } | null)[]>;
   searchStock(query: string, opts: { kind: "video" | "image"; orientation?: "portrait"; perPage?: number }): Promise<StockItem[]>;
   downloadStock(url: string, outFile: string): Promise<string>;
 }
@@ -171,6 +172,7 @@ export const loadVoice = async (): Promise<VoiceModule> => {
     transcribeWords: (audioFile, opts) => callWorker("transcribeWords", [audioFile, opts ?? {}]),
     transcribeHeard: (audioFile, opts) => callWorker("transcribeHeard", [audioFile, opts ?? {}]),
     tagAudio: (file, groups, opts) => callOnce("tagAudio", [file, groups, opts ?? {}]),
+    imagesSafety: (images, threshold) => callOnce("imagesSafety", [images, threshold]),
   };
 };
 

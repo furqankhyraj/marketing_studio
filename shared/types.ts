@@ -1149,6 +1149,8 @@ export interface Brand {
 export interface Asset {
   source?: string;              // "etsy" for imported listing photos
   etsyListingId?: string;
+  noReels?: boolean;            // the owner keeps this picture out of reels and posts
+  safety?: { ok: boolean; unsafeScore: number; top: string; checkedAt: string }; // family-safe check (image-safety.ts)
 }
 export interface Post {
   etsyListingId?: string;       // made from this Etsy listing

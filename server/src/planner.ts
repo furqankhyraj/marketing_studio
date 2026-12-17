@@ -19,6 +19,7 @@ import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, t
 import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional, usedLooks } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
+import { usableAsset } from "./image-safety.ts";
 
 export interface Idea {
   type: PostType;
@@ -194,7 +195,7 @@ interface MediaPool {
 }
 async function mediaPool(brand: Brand, brain: BrandBrain): Promise<MediaPool> {
   const own = listAssets(brand.id)
-    .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName))
+    .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName) && usableAsset(a))
     .map((a) => ({ src: a.url, kind: a.kind as "image" | "video" }));
   let i = Math.floor(Math.random() * Math.max(1, own.length));
   if (own.length) {

@@ -143,6 +143,8 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
   }
   if (r.previewUrls?.length) return finishPreview(id, r.previewUrls), { ok: true };
   if (r.spec) updatePost(id, (x) => void (x.spec = r.spec));
+  const verdicts = (r.spec as any)?.mediaSafety;
+  if (verdicts && typeof verdicts === "object") import("./image-safety.ts").then((m) => m.rememberVerdicts(cur.brandId, verdicts)).catch(() => undefined);
   // the worker's audio check for this render (an older worker sends none: the reel then can't be approved until rendered again)
   updatePost(id, (x) => {
     if (r.audioReview && r.audioReview.revision === x.revision) x.audioReview = r.audioReview;
@@ -329,11 +331,21 @@ async function renderOne(id: string) {
   if (!post) return;
   const outDir = path.join(RENDERS_DIR, post.id, `r${post.revision}`);
   fs.mkdirSync(outDir, { recursive: true });
-  const spec = post.spec as any;
+  let spec = post.spec as any;
   // Arabic brands: stamp the language on the post so the renderer uses Naskh (not the Urdu Lateef) for Arabic script.
   if (spec && typeof spec === "object" && !spec.language && brandLanguage(getBrand(post.brandId)) === "ar") {
     spec.language = "ar";
     updatePost(id, (x) => void (x.spec.language = "ar"));
+  }
+
+  // family-safe pictures only: failing pictures are swapped for others of the same post (image-safety.ts)
+  if (spec && typeof spec === "object" && !isLongSpec(spec) && !post.previewOnly) {
+    const { guardSpecPictures } = await import("./image-safety.ts");
+    const safe = await guardSpecPictures(post.brandId, spec);
+    if (safe !== spec) {
+      spec = safe;
+      updatePost(id, (x) => void (x.spec = safe));
+    }
   }
 
   if (isLongSpec(spec)) {

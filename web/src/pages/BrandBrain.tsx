@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { AlertTriangle, Brain, Check, ImagePlus, Languages, Loader2, RefreshCw, Save, Send, Trash2 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, request } from "../lib/api";
 import { cx, fmtBytes } from "../lib/format";
 import type { Asset, Brand, BrandBrain, BrandColors } from "../lib/types";
 import { useApi } from "../lib/useApi";
@@ -208,6 +208,14 @@ function BrainEditor({ brandId }: { brandId: string }) {
       toast("success", "Rebrand draft added to Approve", "Open it to translate the lines, paint out handles and set the end card, then Re-render.");
     } catch (e) { fail(e, "Couldn't start the rebrand"); } finally { setPosting(null); }
   };
+  const toggleReels = async (a: Asset) => {
+    const x = a as Asset & { noReels?: boolean };
+    try {
+      const upd = await request<Asset>("PATCH", `/api/assets/${a.id}`, { noReels: !x.noReels });
+      assetsQ.setData((assetsQ.data ?? []).map((y) => (y.id === a.id ? upd : y)));
+      toast("success", x.noReels ? "Can be used in reels again" : "Kept out of reels and posts");
+    } catch (e) { fail(e, "Couldn't change it"); }
+  };
   const removeAsset = async (a: Asset) => {
     if (!confirm(`Delete ${a.originalName}?`)) return;
     try { await api.deleteAsset(a.id); assetsQ.setData((assetsQ.data ?? []).filter((x) => x.id !== a.id)); } catch (e) { fail(e, "Couldn't delete"); }
@@ -397,6 +405,19 @@ function BrainEditor({ brandId }: { brandId: string }) {
                   <div className="truncate">{a.originalName}</div>
                   <div className="opacity-70">{a.kind} · {fmtBytes(a.size)}</div>
                 </div>
+                {a.kind === "image" && (() => {
+                  const x = a as Asset & { noReels?: boolean; safety?: { ok: boolean; top: string } };
+                  const out = x.noReels || x.safety?.ok === false;
+                  return (
+                    <button
+                      onClick={() => toggleReels(a)}
+                      className={`absolute bottom-9 left-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-white ${out ? "bg-red-600/90" : "bg-black/55 opacity-100 sm:opacity-0 sm:group-hover:opacity-100"}`}
+                      title={x.safety?.ok === false && !x.noReels ? `Kept out automatically: failed the family-safe check (${x.safety.top})` : x.noReels ? "Kept out of reels and posts. Click to allow it again." : "Keep this picture out of reels and posts"}
+                    >
+                      {out ? "Not in reels" : "Hide from reels"}
+                    </button>
+                  );
+                })()}
                 {(a.kind === "image" || a.kind === "video") && (
                   <button
                     onClick={() => postAsIs(a)}

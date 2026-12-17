@@ -453,6 +453,15 @@ app.post("/api/brands/:id/assets/from-stock", async (req, res) => {
   const finalPath = saved && fs.existsSync(saved) ? saved : dest;
   res.status(201).json(assetFromFile(b.id, finalPath, path.basename(finalPath)));
 });
+// keep a picture out of reels and posts (or allow it again); allowing it by hand also clears a failed automatic check
+app.patch("/api/assets/:id", (req, res) => {
+  const a = db.getAsset(p(req, "id"));
+  if (!a) throw notFound("Asset");
+  if (typeof req.body?.noReels !== "boolean") throw bad("noReels (true or false) is required");
+  const next = { ...a, noReels: req.body.noReels || undefined } as typeof a;
+  if (!req.body.noReels && next.safety?.ok === false) next.safety = { ...next.safety, ok: true };
+  res.json(db.saveAsset(next));
+});
 app.delete("/api/assets/:id", (req, res) => {
   const a = db.getAsset(p(req, "id"));
   if (!a) throw notFound("Asset");

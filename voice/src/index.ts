@@ -333,3 +333,4 @@ export async function transcribeHeard(audioFile: string, opts: { lang?: string }
 }
 
 export { tagAudio, CLAP_MODEL } from "./clap.ts";
+export { imagesSafety, CLIP_MODEL } from "./clip.ts";

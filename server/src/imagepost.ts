@@ -355,7 +355,7 @@ export async function planImageIdeas(
 /** Brand photos (non-logo image assets), used by product/offer designs. */
 export function brandPhotos(brandId: string): MediaRef[] {
   return listAssets(brandId)
-    .filter((a) => a.kind === "image" && !/logo/i.test(a.originalName))
+    .filter((a) => a.kind === "image" && !/logo/i.test(a.originalName) && !a.noReels && a.safety?.ok !== false) // family-safe (image-safety.ts)
     .map((a) => ({ src: a.url, kind: "image" as const }));
 }
 
