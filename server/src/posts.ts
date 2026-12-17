@@ -176,6 +176,23 @@ export function newPost(input: {
 }
 
 /** Caption as published: max 5 hashtags in total (inline + list), max 2200 chars. */
+/**
+ * The caption TikTok gets: TikTok search weighs the opening words most and shows only the first line before "more",
+ * so when the caption's first line doesn't already say the post's search keyword, the keyword leads on its own line.
+ * The rest is fullCaption (other search words above the hashtags, up to 5 tags).
+ */
+export function tiktokCaption(p: Post): string {
+  const full = fullCaption(p);
+  const kw = (p.seo?.keyword ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!kw) return full;
+  const fold = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
+  const first = full.split("\n").find((l) => l.trim()) ?? "";
+  if (fold(first).includes(fold(kw))) return full;
+  // drop the keyword from the search-words line further down so it isn't said twice
+  const body = full.split("\n").map((l) => (l.includes(" · ") || fold(l) === fold(kw) ? l.split(" · ").filter((w) => fold(w) !== fold(kw)).join(" · ") : l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return `${kw.charAt(0).toLocaleUpperCase()}${kw.slice(1)}\n${body}`;
+}
+
 export function fullCaption(p: Post): string {
   const credit = (p.spec as { music?: { credit?: string } })?.music?.credit?.trim();
   const caption = credit && !(p.caption ?? "").includes(credit) ? `${(p.caption ?? "").trimEnd()}\n\nMusic: ${credit}` : p.caption ?? "";

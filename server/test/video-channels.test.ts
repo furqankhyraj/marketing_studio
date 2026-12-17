@@ -261,6 +261,19 @@ test("a brand with only YouTube + TikTok (no Instagram) publishes to those; Dire
   assert.equal(init.body.post_info.title, "Say it 33 times.\n\n#azkaar #tasbih");
 });
 
+test("TikTok caption leads with the search keyword when the first line doesn't say it; cover frame is sent", async () => {
+  brand("ttseo", { tt: true });
+  vc.setChannelSettings("ttseo", "tiktok", { mode: "direct", privacyLevel: "SELF_ONLY" });
+  const p = reel("ttseo", { platforms: { instagram: false, youtube: false, tiktok: true }, seo: { keyword: "subah ki tasbih", alt: ["morning dhikr"] }, coverThumbOffsetMs: 2500 } as Partial<Post>);
+  calls = [];
+  await ig.publishPost(p.id);
+  const init = calls.find((c) => c.url.endsWith("/v2/post/publish/video/init/"))!;
+  assert.equal(init.body.post_info.title, "Subah ki tasbih\nSay it 33 times.\n\nmorning dhikr\n\n#azkaar #tasbih");
+  assert.ok(init.body.post_info.video_cover_timestamp_ms >= 0);
+  const { tiktokCaption } = await import("../src/posts.ts");
+  assert.equal(tiktokCaption({ ...p, caption: "Subah ki tasbih: say it 33 times." } as Post).split("\n")[0], "Subah ki tasbih: say it 33 times.", "keyword already up front: unchanged");
+});
+
 test("Direct Post with a privacy level TikTok doesn't allow fails with the reason; nothing connected → error", async () => {
   brand("priv", { tt: true });
   vc.setChannelSettings("priv", "tiktok", { mode: "direct", privacyLevel: "PUBLIC_TO_EVERYONE" });

@@ -175,6 +175,8 @@ export interface DirectPostInfo {
   yourBrand: boolean;
   brandedContent?: boolean;
   isAigc?: boolean;
+  /** Frame used as the cover, in ms (TikTok uses the first frame, often blank, when unset). */
+  coverMs?: number;
 }
 
 async function putChunks(uploadUrl: string, file: string, size: number, plan: { chunkSize: number; count: number }) {
@@ -218,6 +220,7 @@ export async function ttPostVideo(token: string, file: string, o: { mode: "draft
             brand_organic_toggle: o.info.yourBrand,
             brand_content_toggle: !!o.info.brandedContent,
             ...(o.info.isAigc !== undefined ? { is_aigc: o.info.isAigc } : {}),
+            ...(o.info.coverMs !== undefined ? { video_cover_timestamp_ms: Math.max(0, Math.round(o.info.coverMs)) } : {}),
           },
           source_info,
         })

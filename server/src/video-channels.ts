@@ -20,7 +20,8 @@ import { HOSTED, SERVER_URL, WEB_URL, localPathForUrl, nowIso } from "./config.t
 import * as db from "./db.ts";
 import { guardAccount } from "./core/account-guard.ts";
 import { probeMp4 } from "./mp4probe.ts";
-import { fullCaption } from "./posts.ts";
+import { fullCaption, tiktokCaption } from "./posts.ts";
+import { DEFAULT_THUMB_OFFSET_MS } from "./igparams.ts";
 import { seal, unseal } from "./vault.ts";
 import { isLongSpec, longDescription } from "./longvideo.ts";
 import { shortsTitle } from "./hashtags.ts";
@@ -264,13 +265,15 @@ async function toTikTok(post: Post, b: Brand, file: string): Promise<Omit<Channe
   const id = await ttPostVideo(token, file, {
     mode: "direct",
     info: {
-      title: fullCaption(post),
+      title: tiktokCaption(post),
       privacyLevel: ch.privacyLevel,
       disableComment: !ch.allowComments || c.commentDisabled,
       disableDuet: !ch.allowDuet || c.duetDisabled,
       disableStitch: !ch.allowStitch || c.stitchDisabled,
       yourBrand: ch.yourBrand,
       brandedContent: ch.brandedContent,
+      // the reel's chosen cover frame (same as Instagram's thumb_offset), never past the end of the video
+      coverMs: Math.min(post.coverThumbOffsetMs ?? DEFAULT_THUMB_OFFSET_MS, Math.max(0, info.durationSec * 1000 - 100)),
     },
   });
   return { status: "processing", id, privacy: ch.privacyLevel };
