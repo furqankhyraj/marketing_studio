@@ -83,3 +83,56 @@ test("a mood with no tracks still yields no crash", async () => {
   makeReel("lonely");
   assert.ok(await autoMusicFor(db.getPost("lonely")!));
 });
+
+test("scenes get a sound that fits what they say, never the same one twice in a row", async () => {
+  const { contentCue } = await import("../src/sfx.ts");
+  assert.equal(contentCue({ headline: "Pehli kamai: Rs 50,000" }), "cash");
+  assert.equal(contentCue({ headline: "Comments mein likho AI" }), "notify");
+  assert.equal(contentCue({ headline: "Ye prompt copy karo" }), "typing");
+  assert.equal(contentCue({ headline: "Subah ka sukoon" }), undefined);
+  const ev = sfxEventsFor({ scenes: [{ durationSec: 2, headline: "Income 1 lakh" }, { durationSec: 2, headline: "Paisa kahan se?" }, { durationSec: 2, headline: "100 comments" }] } as any);
+  const cues = ev.filter((e) => ["cash", "notify"].includes(e.kind)).map((e) => e.kind);
+  assert.deepEqual(cues, ["cash", "notify"]);
+});
+
+test("real recordings replace the synthesized sounds; without them the stand-ins still play", () => {
+  const spec = { sfxPack: 3, scenes: [{ durationSec: 2, headline: "Rs 5000 kamao" }, { durationSec: 2 }] } as any;
+  const events = sfxEventsFor(spec);
+  const rec = new Float32Array(4410).fill(0.5);
+  const withRec = renderSfx(events, 5, 3, { cash: rec, whoosh: rec, swipe: rec, pop: rec, sparkle: rec, click: rec }).L;
+  const synth = renderSfx(events, 5, 3).L;
+  assert.ok(synth.some((x) => Math.abs(x) > 0.01), "stand-in sounds play");
+  let diff = 0;
+  for (let i = 0; i < synth.length; i++) diff += Math.abs(synth[i] - withRec[i]);
+  assert.ok(diff > 1, "recordings are used when present");
+});
+
+test("Real music brands get a recorded track with its credit, a different one from their last reels", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: any) => {
+    const url = String(u);
+    if (url.includes("api.openverse.org")) {
+      return new Response(JSON.stringify({ results: [1, 2, 3].map((i) => ({ id: `t${i}`, title: `Song ${i}`, creator: `Artist ${i}`, license: "by", license_version: "4.0", url: `https://example.test/s${i}.mp3`, duration: 120000, source: "jamendo" })) }));
+    }
+    return new Response(new Uint8Array(80_000));
+  }) as any;
+  try {
+    db.saveBrand({ id: "brand-real", name: "Creator (test)", description: "AI creator income tips", reelRecipe: { realMusic: true }, createdAt: new Date().toISOString() } as any);
+    const picks: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const at = new Date(Date.UTC(2026, 11, 2) + i * 3600_000).toISOString();
+      db.savePost({ id: `real${i}`, brandId: "brand-real", type: "reel", status: "ready", title: "Launch sale energy", hook: "", caption: "", hashtags: [], mediaUrls: [], revision: 1, changeRequests: [], createdAt: at, updatedAt: at, spec: { scenes: [] } } as any);
+      await attachAutoMusic(`real${i}`);
+      const m = (db.getPost(`real${i}`)!.spec as any).music;
+      assert.match(m.trackId, /^library:ov-t\d\.mp3$/);
+      assert.match(m.credit, /^"Song \d" by Artist \d \(CC BY 4\.0\) via Jamendo$/);
+      picks.push(m.trackId);
+    }
+    assert.equal(new Set(picks).size, 3);
+    // brands without Real music never get the recorded tracks
+    const other = await autoMusicFor(db.getPost("r0")!);
+    assert.ok(!other!.trackId!.startsWith("library:ov-"));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

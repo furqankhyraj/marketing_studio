@@ -428,7 +428,7 @@ export async function mixInputsFor(post: Post, rawPath: string, videoPath: strin
       const D = (await probeMedia(rawPath)).durationSec;
       const file = path.join(path.dirname(videoPath), "sfx.wav");
       const { writeSfxWav } = await import("./sfx.ts");
-      if (D > 0 && writeSfxWav(reel, D, file)) sfx = { path: file };
+      if (D > 0 && (await writeSfxWav(reel, D, file))) sfx = { path: file };
     } catch (e: any) {
       console.warn("[audio] sound effects skipped:", e?.message ?? e);
     }

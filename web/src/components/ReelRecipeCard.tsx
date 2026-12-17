@@ -98,6 +98,7 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
         <Switch label="Hook punch" hint="Headline on screen at once, zoom punch + flash" checked={r.hookPunch} onChange={(v) => set("hookPunch", v)} />
         <Switch label="Progress bar" hint="A bar that fills as the reel plays" checked={r.progressBar} onChange={(v) => set("progressBar", v)} />
         <Switch label="Jump-cut zooms" hint="A quick zoom on every cut" checked={r.punchZooms} onChange={(v) => set("punchZooms", v)} />
+        <Switch label="Real music" hint="Recorded tracks (CC BY / CC0, credit added to the caption) instead of Studio-made music" checked={!!r.realMusic} onChange={(v) => set("realMusic", v)} />
       </div>
 
       <Field label="Formats to rotate" hint="None selected = all of them">

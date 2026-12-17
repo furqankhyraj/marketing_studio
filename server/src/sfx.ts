@@ -7,6 +7,7 @@ import fs from "node:fs";
 import type { ReelSpec, SceneSfxKind } from "../../shared/types.ts";
 import { beadPlan, openerTimeline } from "../../shared/opener.ts";
 import { SR, encodeWavStereo } from "./musicgen.ts";
+import type { SfxSamples } from "./sfx-library.ts";
 
 export type SfxKind = SceneSfxKind;
 export interface SfxEvent {
@@ -55,7 +56,7 @@ export function sfxPack(n: number | undefined): SfxPack {
   const r = noise(k * 2654435761 + 99);
   const u = () => (r() + 1) / 2; // 0..1
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(u() * xs.length) % xs.length];
-  const transition = pick(["whoosh", "whoosh", "whoosh", "pop", "click", "chime", "none"] as const);
+  const transition = pick(["whoosh", "whoosh", "swipe", "swipe", "whoosh", "none"] as const);
   return {
     whooshLen: 0.28 + u() * 0.4,
     whooshLo: 250 + u() * 600,
@@ -73,8 +74,8 @@ export function sfxPack(n: number | undefined): SfxPack {
     impactF: 30 + u() * 18,
     riserTop: 900 + u() * 1000,
     transition,
-    transitionGain: transition === "whoosh" ? 0.8 + u() * 0.4 : transition === "chime" ? 0.45 : transition === "pop" ? 0.7 : 0.9,
-    endCard: pick(["pop", "pop", "chime", "click"] as const),
+    transitionGain: 0.75 + u() * 0.35,
+    endCard: pick(["pop", "sparkle", "pop", "click"] as const),
   };
 }
 
@@ -89,7 +90,22 @@ function noise(seed: number) {
 }
 
 /** Each voice returns mono samples plus the offset (in samples) of its key moment. */
+const STAND_IN: Partial<Record<SfxKind, SfxKind>> = { swipe: "whoosh", notify: "pop", cash: "chime", shutter: "click", sparkle: "chime" };
+
 function synth(kind: SfxKind, seed: number, lenMs = 0, P: SfxPack = PACK0): { buf: Float32Array; anchor: number } {
+  if (STAND_IN[kind]) return synth(STAND_IN[kind]!, seed, lenMs, P);
+  if (kind === "typing") {
+    // no recording: key ticks for lenMs
+    const len = Math.round((SR * Math.max(200, lenMs || 1200)) / 1000) + Math.round(SR * 0.06);
+    const buf = new Float32Array(len);
+    const r = noise(seed + 5);
+    for (let t = 0; t < len - SR * 0.06; t += Math.round(SR * (0.06 + ((r() + 1) / 2) * 0.05))) {
+      const tk = synth("tick", seed + t, 0, P).buf;
+      const g = 0.5 + ((r() + 1) / 2) * 0.3;
+      for (let i = 0; i < tk.length && t + i < len; i++) buf[t + i] += tk[i] * g;
+    }
+    return { buf, anchor: 0 };
+  }
   const n = noise(seed + 17);
   if (kind === "heartbeat") {
     // lub-dub: two low thumps
@@ -244,7 +260,24 @@ function synth(kind: SfxKind, seed: number, lenMs = 0, P: SfxPack = PACK0): { bu
   return { buf, anchor: len };
 }
 
-const BASE_GAIN: Record<SfxKind, number> = { whoosh: 0.3, pop: 0.42, tick: 0.2, impact: 0.85, riser: 0.3, drip: 0.34, click: 0.5, chime: 0.4, blip: 0.16, heartbeat: 0.75, drone: 0.3, wind: 0.28, boom: 0.85 };
+const BASE_GAIN: Record<SfxKind, number> = { whoosh: 0.3, pop: 0.42, tick: 0.2, impact: 0.85, riser: 0.3, drip: 0.34, click: 0.5, chime: 0.4, blip: 0.16, heartbeat: 0.75, drone: 0.3, wind: 0.28, boom: 0.85, swipe: 0.3, typing: 0.35, notify: 0.4, cash: 0.4, shutter: 0.45, sparkle: 0.35 };
+/** Levels for real recordings (peak-normalised to 0.9): under the voice, never over it. */
+const SAMPLE_GAIN: Partial<Record<SfxKind, number>> = { whoosh: 0.32, swipe: 0.32, pop: 0.3, click: 0.3, tick: 0.22, typing: 0.22, notify: 0.32, cash: 0.34, shutter: 0.34, sparkle: 0.26, chime: 0.28, impact: 0.42, boom: 0.42, riser: 0.26, blip: 0.16 };
+
+/** On-screen words that call for a matching sound when the scene lands (first match wins; scenes with their own cues are left alone). */
+const CONTENT_CUES: [SfxKind, RegExp][] = [
+  ["cash", /(\$|₹|\b(rs\.?|pkr|usd|dollars?|rupees?|rupay|rupa[iy]|paisa|paise|paisay|paison|income|earn\w*|kamai|kamao|kamaye|kamata|salary|tankhwah|payments?|paid|profit|munafa|sales?|orders?|clients?)\b|\d+\s?k\b)/i],
+  ["notify", /\b(comments?|dms?|messages?|inbox|notifications?|followers?|likes?|views?|reply|replies)\b/i],
+  ["typing", /\b(prompt|type|typing|likho|likhein|likhen|chatgpt|gemini|search)\b/i],
+  ["shutter", /\b(photos?|camera|pictures?|tasveer|shoot|selfie|thumbnail|poster)\b/i],
+  ["impact", /\b(shock\w*|warning|galti|mistakes?|stop|ruk\w*|never|kabhi nahi|sach)\b|!{2,}/i],
+  ["sparkle", /\b(magic|jadoo|jadu|result|ready|tayyar|done|ho gaya|wow|secret|raaz)\b/i],
+];
+export function contentCue(sc: { headline?: string; subtext?: string; bullets?: string[]; captionText?: string; voiceoverText?: string }): SfxKind | undefined {
+  const text = [sc.headline, sc.subtext, ...(sc.bullets ?? []), sc.captionText, sc.voiceoverText].filter(Boolean).join(" ");
+  if (!text) return undefined;
+  return CONTENT_CUES.find(([, re]) => re.test(text))?.[0];
+}
 
 /** Where the sounds go, from the (voice-stretched) spec. */
 export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
@@ -288,13 +321,13 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
     ev.push({ atMs: tl.impactAt * 1000, kind: "chime" }); // quiet: the writing is the show
     ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.4 });
   } else if (tl && spec.opener?.kind === "message") {
-    ev.push({ atMs: (tl.textAt + 0.1) * 1000, kind: "pop", gain: 1.1 });
+    ev.push({ atMs: (tl.textAt + 0.1) * 1000, kind: "notify", gain: 1.1 });
     if (spec.opener.reveal) ev.push({ atMs: (tl.textAt + 1.0) * 1000, kind: "pop", gain: 0.8 });
     ev.push({ atMs: tl.impactAt * 1000, kind: "click", gain: 0.8 });
     ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.6 });
   } else if (tl && spec.opener?.kind === "prompt") {
     // keys while the prompt types, the Enter click, then the result lands
-    for (let t = 0.2; t < tl.textAt - 0.05; t += 0.075) ev.push({ atMs: t * 1000, kind: "tick", gain: 0.5 + ((t * 37) % 1) * 0.3, pan: ((t * 53) % 1) * 0.4 - 0.2 });
+    if (tl.textAt > 0.4) ev.push({ atMs: 200, kind: "typing", lenMs: (tl.textAt - 0.25) * 1000 });
     ev.push({ atMs: tl.textAt * 1000, kind: "click", gain: 1.1 });
     ev.push({ atMs: tl.impactAt * 1000, kind: "riser", lenMs: Math.max(150, (tl.impactAt - tl.textAt) * 1000), gain: 0.5 });
     ev.push({ atMs: tl.impactAt * 1000, kind: "impact", gain: 0.6 });
@@ -308,7 +341,7 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
     ev.push({ atMs: tl.impactAt * 1000, kind: "impact", gain: 0.8 }); // the stamp
     ev.push({ atMs: open * 1000, kind: "whoosh" });
   } else if (tl && spec.opener?.kind === "comment") {
-    ev.push({ atMs: (tl.textAt + 0.08) * 1000, kind: "pop", gain: 1.1 });
+    ev.push({ atMs: (tl.textAt + 0.08) * 1000, kind: "notify", gain: 1.1 });
     ev.push({ atMs: tl.impactAt * 1000, kind: "whoosh", gain: 0.9 });
     ev.push({ atMs: open * 1000, kind: "whoosh", gain: 0.5 });
   } else if (tl && spec.opener?.kind === "loading") {
@@ -321,10 +354,17 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
     ev.push({ atMs: open * 1000, kind: "whoosh" });
   }
   let t = open;
+  let lastCue: SfxKind | undefined;
   spec.scenes.forEach((sc, i) => {
     const d = Math.max(0.5, Number(sc.durationSec) || 3);
     if (Array.isArray(sc.sfx) && sc.sfx.length) ev.push(...sceneCues(sc.sfx, t, d));
-    else if (i > 0 && P.transition !== "none") ev.push({ atMs: t * 1000, kind: P.transition, gain: P.transitionGain, pan: i % 2 ? 0.25 : -0.25 });
+    else {
+      if (i > 0 && P.transition !== "none") ev.push({ atMs: t * 1000, kind: P.transition, gain: P.transitionGain, pan: i % 2 ? 0.25 : -0.25 });
+      // a sound that fits what the scene says (money → till, comments → notification…), not twice in a row
+      const cue = contentCue(sc as any);
+      if (cue && cue !== lastCue && d >= 1.2) ev.push({ atMs: (t + Math.min(0.35, d / 4)) * 1000, kind: cue, gain: 0.9 });
+      lastCue = cue;
+    }
     t += d;
   });
   if (!spec.endCardOff) ev.push({ atMs: t * 1000 + 120, kind: P.endCard }); // end card lands
@@ -355,14 +395,15 @@ export function sceneCues(cues: NonNullable<ReelSpec["scenes"][number]["sfx"]>, 
   return ev;
 }
 
-export function renderSfx(events: SfxEvent[], durationSec: number, pack?: number): { L: Float32Array; R: Float32Array } {
+export function renderSfx(events: SfxEvent[], durationSec: number, pack?: number, samples: SfxSamples = {}): { L: Float32Array; R: Float32Array } {
   const P = sfxPack(pack);
   const N = Math.max(1, Math.round(durationSec * SR));
   const L = new Float32Array(N);
   const R = new Float32Array(N);
   events.forEach((e, k) => {
-    const { buf, anchor } = synth(e.kind, k * 7919 + 13 + Math.max(0, Math.floor(Number(pack) || 0)) * 104729, e.lenMs, P);
-    const g = BASE_GAIN[e.kind] * (e.gain ?? 1);
+    const rec = samples[e.kind];
+    const { buf, anchor } = rec ? fromRecording(e.kind, rec, e.lenMs) : synth(e.kind, k * 7919 + 13 + Math.max(0, Math.floor(Number(pack) || 0)) * 104729, e.lenMs, P);
+    const g = (rec ? (SAMPLE_GAIN[e.kind] ?? 0.3) : BASE_GAIN[e.kind]) * (e.gain ?? 1);
     const pan = Math.max(-1, Math.min(1, e.pan ?? 0));
     const gl = g * Math.sqrt((1 - pan) / 2) * Math.SQRT2;
     const gr = g * Math.sqrt((1 + pan) / 2) * Math.SQRT2;
@@ -381,11 +422,36 @@ export function renderSfx(events: SfxEvent[], durationSec: number, pack?: number
   return { L, R };
 }
 
-/** Write the sound-effects bed for a reel. Returns false when the reel has none. */
-export function writeSfxWav(spec: ReelSpec, durationSec: number, file: string): boolean {
+/** A recording placed like a synthesized voice: risers end on their time, whooshes peak on it, typing runs lenMs. */
+function fromRecording(kind: SfxKind, rec: Float32Array, lenMs?: number): { buf: Float32Array; anchor: number } {
+  let buf = rec;
+  if ((kind === "typing" || kind === "riser") && lenMs) {
+    const n = Math.round((SR * lenMs) / 1000);
+    if (kind === "typing") {
+      buf = new Float32Array(n); // loop the keys for as long as the prompt types
+      for (let i = 0; i < n; i++) buf[i] = rec[i % rec.length] * Math.min(1, (n - i) / (SR * 0.05));
+    } else if (n < rec.length) buf = rec.slice(rec.length - n);
+  }
+  if (kind === "riser") return { buf, anchor: buf.length };
+  if (kind === "whoosh" || kind === "swipe") {
+    let peak = 0;
+    let at = 0;
+    for (let i = 0; i < buf.length; i += 64) if (Math.abs(buf[i]) > peak) (peak = Math.abs(buf[i])), (at = i);
+    return { buf, anchor: at };
+  }
+  return { buf, anchor: 0 };
+}
+
+/** Write the sound-effects bed for a reel, with real recordings where the render machine has them. Returns false when the reel has none. */
+export async function writeSfxWav(spec: ReelSpec, durationSec: number, file: string): Promise<boolean> {
   const events = sfxEventsFor(spec);
   if (!events.length) return false;
-  const { L, R } = renderSfx(events, durationSec, spec.sfxPack);
+  let samples: SfxSamples = {};
+  if ((spec as any).sfxReal !== false) {
+    const { samplesFor } = await import("./sfx-library.ts");
+    samples = await samplesFor(events.map((e) => e.kind), Math.max(0, Math.floor(Number(spec.sfxPack) || 0))).catch(() => ({}));
+  }
+  const { L, R } = renderSfx(events, durationSec, spec.sfxPack, samples);
   fs.writeFileSync(file, encodeWavStereo(L, R));
   return true;
 }

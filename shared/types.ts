@@ -145,7 +145,8 @@ export interface Scene {
 }
 
 /** Synthesized sound kinds a scene can cue (server/src/sfx.ts). drone/wind are beds that last `len` seconds (default: to the scene's end). */
-export type SceneSfxKind = "whoosh" | "pop" | "tick" | "impact" | "riser" | "drip" | "click" | "chime" | "blip" | "heartbeat" | "drone" | "wind" | "boom";
+export type SceneSfxKind = "whoosh" | "pop" | "tick" | "impact" | "riser" | "drip" | "click" | "chime" | "blip" | "heartbeat" | "drone" | "wind" | "boom"
+  | "swipe" | "typing" | "notify" | "cash" | "shutter" | "sparkle"; // real recordings (sfx-library.ts), synthesized stand-ins when offline
 export interface SceneSfx {
   kind: SceneSfxKind;
   at?: number;                  // seconds from the scene's start (negative = from its end); riser/boom/impact land here. Default 0

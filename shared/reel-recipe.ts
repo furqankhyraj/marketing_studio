@@ -26,6 +26,7 @@ export interface ReelRecipe {
   styles: string[];             // visual style ids allowed; empty = pick ones that fit the brand
   captionStyle: string;         // caption style id, or "auto" (bold word-by-word styles)
   cta?: { text: string; keyword?: string }; // the end-card ask; empty = from the brand brain
+  realMusic?: boolean;          // auto-music uses real recorded tracks (CC BY / CC0 from Openverse, credited in the caption) instead of Studio-made beds
 }
 
 export const REEL_FORMATS: { id: ReelFormat; name: string; description: string }[] = [
@@ -83,6 +84,7 @@ export function normalizeReelRecipe(v: unknown): ReelRecipe {
     formats: strs(x.formats).filter((f) => FORMATS.has(f)) as ReelFormat[],
     styles: strs(x.styles),
     captionStyle: typeof x.captionStyle === "string" && x.captionStyle.trim() ? x.captionStyle.trim() : "auto",
+    ...(x.realMusic === true ? { realMusic: true } : {}),
     ...(ctaText ? { cta: { text: ctaText, ...(kw ? { keyword: kw } : {}) } } : {}),
   };
 }

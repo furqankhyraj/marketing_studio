@@ -348,12 +348,83 @@ export function pickFresh<T>(options: T[], keyOf: (o: T) => string, recentKeys: 
   return [...options].sort((a, b) => (lastUse.get(keyOf(b)) ?? 0) - (lastUse.get(keyOf(a)) ?? 0))[0];
 }
 
+// ---------------------------------------------------------------- real recorded music (Openverse)
+// Brands with Reel recipe → "Real music" get recorded tracks: Openverse (Jamendo, Freesound, ccMixter…), only
+// CC0 and CC BY, which allow commercial use; CC BY needs the credit, which publishing adds to the caption
+// ("Music: …", posts.ts). One search per mood is cached; only the track that gets picked is downloaded.
+const OV_QUERIES: Record<string, string> = {
+  upbeat: "upbeat energetic", inspiring: "inspiring corporate", lofi: "lofi chill", cinematic: "cinematic epic",
+  calm: "calm ambient", playful: "happy ukulele", elegant: "elegant piano",
+};
+interface OvHit { id: string; title: string; creator?: string; license: string; licenseVersion?: string; url: string; landing?: string; source?: string; filetype?: string }
+async function openverseHits(mood: string): Promise<OvHit[]> {
+  const q = OV_QUERIES[mood];
+  if (!q) return [];
+  const cache = path.join(LIBRARY_DIR, `openverse-${mood}.json`);
+  try {
+    const st = fs.statSync(cache);
+    if (Date.now() - st.mtimeMs < 7 * 86400_000) return JSON.parse(fs.readFileSync(cache, "utf8"));
+  } catch {
+    /* search */
+  }
+  const u = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&category=music&license=by,cc0&page_size=40&mature=false`;
+  const res = await fetch(u, { signal: AbortSignal.timeout(20_000), headers: { "user-agent": "social-mcp-studio (reel music)" } });
+  if (!res.ok) throw new Error(`Openverse ${res.status}`);
+  const j = (await res.json()) as { results?: any[] };
+  const hits: OvHit[] = (j.results ?? [])
+    .filter((r) => ["by", "cc0"].includes(r.license) && r.url && (typeof r.duration !== "number" || (r.duration >= 45_000 && r.duration <= 360_000)))
+    .map((r) => ({ id: String(r.id), title: String(r.title ?? "Untitled"), creator: r.creator, license: r.license, licenseVersion: r.license_version, url: r.url, landing: r.foreign_landing_url, source: r.source, filetype: r.filetype }));
+  fs.writeFileSync(cache, JSON.stringify(hits));
+  return hits;
+}
+const ovFile = (h: { id: string }) => `ov-${h.id.replace(/[^a-z0-9-]/gi, "")}.mp3`;
+function ovCredit(h: OvHit): string | undefined {
+  if (h.license === "cc0") return undefined;
+  return `"${h.title}" by ${h.creator || "unknown artist"} (CC BY ${h.licenseVersion || "4.0"})${h.source ? ` via ${h.source[0].toUpperCase()}${h.source.slice(1)}` : ""}`;
+}
+
+/** A recorded track for the mood that the brand's last videos didn't use; downloads it into the library. */
+async function realMusicFor(post: Post, mood: string, recent: string[], rejected: Set<string>): Promise<MusicRef | undefined> {
+  const hits = (await openverseHits(mood)).filter((h) => !rejected.has(`library:${ovFile(h)}`));
+  const tried = new Set<string>();
+  for (let k = 0; k < 4; k++) {
+    const h = pickFresh(hits.filter((x) => !tried.has(x.id)), (x) => `library:${ovFile(x)}`, recent, post.id);
+    if (!h) return undefined;
+    tried.add(h.id);
+    const file = path.join(LIBRARY_DIR, ovFile(h));
+    try {
+      if (!fs.existsSync(file)) {
+        const a = await fetch(h.url, { signal: AbortSignal.timeout(60_000), redirect: "follow" });
+        if (!a.ok) throw new Error(`HTTP ${a.status}`);
+        const buf = Buffer.from(await a.arrayBuffer());
+        if (buf.length < 50_000 || buf.length > 25_000_000) throw new Error("not a usable audio file");
+        fs.writeFileSync(file, buf);
+        const credit = ovCredit(h);
+        fs.writeFileSync(file.replace(/\.mp3$/, ".json"), JSON.stringify({ name: h.title, mood, license: h.license === "cc0" ? "CC0" : `CC BY ${h.licenseVersion || "4.0"}`, sourceUrl: h.landing, ...(credit ? { credit } : {}) }, null, 1));
+      }
+      const credit = ovCredit(h);
+      return { src: `${SERVER_URL}/files/music/library/${encodeURIComponent(ovFile(h))}`, trackId: `library:${ovFile(h)}`, auto: true, ...(credit ? { credit } : {}) };
+    } catch (e: any) {
+      console.warn(`[music] Openverse track ${h.id} skipped: ${e?.message ?? e}`);
+    }
+  }
+  return undefined;
+}
+
 /** A track for the post's mood (built-in takes + library tracks tagged with that mood), not used by the brand lately. */
 export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
   const brand = db.getBrand(post.brandId);
   const mood = pickMood(brand, post);
   const rejected = rejectedTrackIds(post.brandId); // tracks the owner rejected for this brand's music: never picked again
-  const all: MusicTrack[] = [...builtinTracks(musicTakes()), ...(await libraryTracks())].filter((t) => !rejected.has(t.id) && !isRetiredMusic({ trackId: t.id, src: t.url }));
+  if ((brand as any)?.reelRecipe?.realMusic && OV_QUERIES[mood]) {
+    const recentReal = recentBrandVideos(post).map((p) => (p.spec as any)?.music?.trackId || "").filter(Boolean);
+    const real = await realMusicFor(post, mood, recentReal, rejected).catch((e) => {
+      console.warn("[music] real music unavailable, using Studio music:", e?.message ?? e);
+      return undefined;
+    });
+    if (real) return real;
+  }
+  const all: MusicTrack[] = [...builtinTracks(musicTakes()), ...(await libraryTracks())].filter((t) => !rejected.has(t.id) && !isRetiredMusic({ trackId: t.id, src: t.url }) && !t.id.startsWith("library:ov-")); // recorded Openverse tracks only for brands that chose Real music
   let candidates = all.filter((t) => t.mood === mood);
   if (!candidates.length && rejected.size) candidates = all; // every track of that mood was rejected: any other one
   const recent = recentBrandVideos(post)
