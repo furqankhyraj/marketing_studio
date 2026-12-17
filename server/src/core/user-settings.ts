@@ -68,8 +68,9 @@ export function userValue(userId: string, key: string): string | undefined {
 }
 // The owner has one Claude token (and one API key) for everything: Outreach, the agent team, their brands and the status
 // test (owner, 10 Dec 2026: "there are no different claude session token"). It stays sealed in their settings; company
-// reads use it before the plain company setting.
-const SHARED = ["claudeOauthToken", "anthropicApiKey"] as const;
+// reads use it before the plain company setting. The Apify token too: it is saved in My settings, but research jobs,
+// LinkedIn people and job posts run in the background or as the company, where only the owner's value can be found.
+const SHARED = ["claudeOauthToken", "anthropicApiKey", "apifyToken"] as const;
 const ownerId = () => db.getSetting("ownerUserId") || undefined;
 db.setOwnerValueResolver((key) => {
   const o = ownerId();

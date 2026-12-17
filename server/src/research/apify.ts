@@ -2,7 +2,7 @@
 // TikTok Ad Library, Instagram profiles, Google search) with the owner's Apify token and returns dataset items.
 // All actors are pay-per-result; a full six-competitor run is about $1. No token → every call throws ApifyError
 // and the pipeline falls back to what it can do without (site scraping + LLM).
-import { getSetting } from "../db.ts";
+import { secrets } from "../db.ts";
 
 export class ApifyError extends Error {
   constructor(message: string, public status = 500) {
@@ -21,7 +21,8 @@ export const ACTORS = {
 /** Rough per-item prices (USD) for the cost estimate shown before a run. */
 export const PRICES = { metaAd: 0.00075, googleAd: 0.002 + 0.002, tiktokAd: 0.0005, igProfile: 0.0026, serpPage: 0.0045 };
 
-export const apifyToken = (): string | undefined => getSetting("apifyToken") || process.env.APIFY_TOKEN || undefined;
+// Same lookup as Settings' "set" badge: the user's own token (My settings), else the owner's, else the plain setting.
+export const apifyToken = (): string | undefined => secrets.apify();
 export const apifyAvailable = () => !!apifyToken();
 
 const BASE = "https://api.apify.com/v2";

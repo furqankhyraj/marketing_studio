@@ -105,6 +105,19 @@ test("the Studio owner has one token for everything: kept sealed as theirs, it i
   assert.equal(db.companyView(() => db.secrets.claudeOauth()), COMPANY);
 });
 
+test("an Apify token saved in My settings is the one research uses, also in background and company jobs", async () => {
+  delete process.env.APIFY_TOKEN;
+  const { apifyAvailable, apifyToken } = await import("../src/research/apify.ts");
+  const APIFY = `apify_api_${"x".repeat(30)}TEST`;
+  U.updateFor(OWNER.id, { apifyToken: APIFY });
+  assert.equal(db.userStore.run(OWNER as any, apifyToken), APIFY); // the Research page, as the owner
+  assert.equal(apifyToken(), APIFY); // a background job with nobody signed in
+  assert.equal(db.companyView(apifyToken), APIFY); // LinkedIn people / job posts
+  assert.equal(db.userStore.run(OWNER as any, () => db.getSettings().apifyTokenSet), true);
+  assert.equal(apifyAvailable(), true);
+  U.updateFor(OWNER.id, { apifyToken: "" });
+});
+
 test("only the dashboard can change personal settings, and bad input is refused without echoing it", async () => {
   assert.equal((await call("member", "PATCH", { voice: "x" }, "token")).status, 403);
   const bad = await call("member", "PATCH", { claudeOauthToken: "not-a-token-TSTZ" });

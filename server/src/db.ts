@@ -170,7 +170,7 @@ export const secrets = {
   pixabay: () => mineOr("pixabayApiKey") || process.env.PIXABAY_API_KEY || undefined,
   gemini: () => jobGeminiKey || mineOr("geminiApiKey") || process.env.GEMINI_API_KEY || undefined, // Google AI Studio key: the only voice-over
   etsy: () => mineOr("etsyApiKey") || process.env.ETSY_API_KEY || undefined,
-  apify: () => mineOr("apifyToken") || process.env.APIFY_TOKEN || undefined,
+  apify: () => sharedOr("apifyToken") || process.env.APIFY_TOKEN || undefined, // personal, else the owner's (background jobs, company pages)
   claudeOauth: () => sharedOr("claudeOauthToken") || process.env.CLAUDE_CODE_OAUTH_TOKEN || undefined, // `claude setup-token` (Claude Pro/Max subscription)
 };
 /** The owner's time zone. Read often (every date Studio works out), so it is kept until the setting changes. */
