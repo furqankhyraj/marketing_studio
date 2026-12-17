@@ -554,3 +554,23 @@ export function registerVideoChannelRoutes(app: Express) {
     });
   }
 }
+
+/** YouTube numbers for the daily email: the channel's subscribers and total views, and views/likes/comments per video
+ *  (youtube.readonly, 1 quota unit per call, up to 50 videos per call). */
+export async function youtubeStats(brandId: string, videoIds: string[] = []): Promise<{ subscribers?: number; views?: number; videos: Record<string, { views: number; likes: number; comments: number }> }> {
+  const token = await accessToken(brandId, "youtube");
+  const get = async (url: string) => {
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error(`YouTube ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return r.json() as Promise<any>;
+  };
+  const ch = (await get("https://www.googleapis.com/youtube/v3/channels?part=statistics&mine=true"))?.items?.[0]?.statistics ?? {};
+  const videos: Record<string, { views: number; likes: number; comments: number }> = {};
+  const ids = [...new Set(videoIds.filter(Boolean))].slice(0, 50);
+  if (ids.length) {
+    for (const v of (await get(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${ids.map(encodeURIComponent).join(",")}`))?.items ?? []) {
+      videos[v.id] = { views: Number(v.statistics?.viewCount) || 0, likes: Number(v.statistics?.likeCount) || 0, comments: Number(v.statistics?.commentCount) || 0 };
+    }
+  }
+  return { subscribers: ch.hiddenSubscriberCount ? undefined : Number(ch.subscriberCount) || 0, views: Number(ch.viewCount) || 0, videos };
+}

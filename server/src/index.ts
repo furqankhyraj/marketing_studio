@@ -933,6 +933,15 @@ app.patch("/api/brands/:id/daily-email", async (req, res) => {
   const m = await import("./digest-email.ts");
   res.json({ settings: m.dailyEmailOf(m.setDailyEmail(brandOr404(p(req, "id")).id, req.body ?? {})) });
 });
+// every brand whose daily email is on, as the one combined email they get when they share an inbox
+app.get("/api/daily-email/preview", async (req, res) => {
+  const m = await import("./digest-email.ts");
+  const ids = db.listBrands().filter((b) => m.dailyEmailOf(b).enabled).map((b) => b.id);
+  if (!ids.length) throw bad("Turn on the daily email for a brand first");
+  const r = m.renderCombined(await m.gatherCombined(ids));
+  if (req.query.format === "json") return res.json(r);
+  res.type("html").send(r.html);
+});
 app.get("/api/brands/:id/daily-email/preview", async (req, res) => {
   const m = await import("./digest-email.ts");
   const r = m.renderDigest(await m.gatherDigest(brandOr404(p(req, "id")).id));

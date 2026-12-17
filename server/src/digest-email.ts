@@ -20,7 +20,7 @@ import { HIJRI_MONTHS_EN, hijriOf, upcomingOccasions, type Occasion } from "./hi
 import { listReports, pageTotals, saveReport } from "./trends.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
 import { missingChecks } from "./digest-missing.ts";
-import { isConnected } from "./video-channels.ts";
+import { isConnected, youtubeStats } from "./video-channels.ts";
 import { labOf } from "./formats.ts";
 import { autopilotOf } from "./autopilot.ts";
 import { workerOnline } from "./render.ts";
@@ -98,7 +98,7 @@ export async function sendMail(to: string[], subject: string, html: string, text
 }
 
 // ---------- gathering ----------
-interface Snapshot { id?: string; createdAt?: string; date: string; igFollowers?: number; fbFollowers?: number }
+interface Snapshot { id?: string; createdAt?: string; date: string; igFollowers?: number; fbFollowers?: number; ytSubscribers?: number }
 const snapshotOn = (brandId: string, date: string) => listReports<Snapshot>(brandId, "snapshot", 60).find((s) => s.date === date);
 
 async function gjson(url: string): Promise<any> {
@@ -112,8 +112,8 @@ const q = (o: Record<string, string | number>) => new URLSearchParams(Object.ent
 export interface DigestData {
   brand: string;
   date: string;
-  followers: { ig?: number; igYesterday?: number; ig7d?: number; fb?: number; fbYesterday?: number; fb7d?: number };
-  postedToday: { title: string; type: string; permalink?: string; fb: boolean; reach?: number; likes?: number; comments?: number; saved?: number; shares?: number }[];
+  followers: { ig?: number; igYesterday?: number; ig7d?: number; fb?: number; fbYesterday?: number; fb7d?: number; yt?: number; ytYesterday?: number; yt7d?: number; ytViews?: number };
+  postedToday: { title: string; type: string; permalink?: string; fb: boolean; reach?: number; likes?: number; comments?: number; saved?: number; shares?: number; yt?: { url?: string; views: number; likes: number; comments: number } }[];
   engagement: { comments: number; thanks: number; quizDms: number; queue: number; autoAnswers?: number; autoDrafts?: number };
   approvals: { label: string; count: number }[];
   plan: { date: string; items: string[] }[];
@@ -150,16 +150,30 @@ export async function gatherDigest(brandId: string, now = new Date()): Promise<D
       warnings.push(`Facebook Page numbers unavailable: ${e?.message ?? e}`);
     }
   }
+  // YouTube: subscribers and channel views, plus views on the videos posted today
+  const posts = db.listPosts({ brandId });
+  const postedToday = posts.filter((x) => x.status === "posted" && x.postedAt && Date.parse(x.postedAt) >= dayStart);
+  let yt: Awaited<ReturnType<typeof youtubeStats>> | undefined;
+  if (isConnected(brandId, "youtube")) {
+    try {
+      yt = await youtubeStats(brandId, postedToday.map((p) => p.channels?.youtube?.id ?? "").filter(Boolean));
+      d.followers.yt = yt.subscribers;
+      d.followers.ytViews = yt.views;
+    } catch (e: any) {
+      warnings.push(`YouTube numbers unavailable: ${e?.message ?? e}`);
+    }
+  }
   const snap = snapshotOn(brandId, today);
-  saveReport(brandId, "snapshot", { ...(snap ?? {}), date: today, igFollowers: d.followers.ig ?? snap?.igFollowers, fbFollowers: d.followers.fb ?? snap?.fbFollowers, createdAt: snap?.createdAt ?? nowIso() });
+  saveReport(brandId, "snapshot", { ...(snap ?? {}), date: today, igFollowers: d.followers.ig ?? snap?.igFollowers, fbFollowers: d.followers.fb ?? snap?.fbFollowers, ytSubscribers: d.followers.yt ?? snap?.ytSubscribers, createdAt: snap?.createdAt ?? nowIso() });
   const y = snapshotOn(brandId, addDays(today, -1));
   const w = snapshotOn(brandId, addDays(today, -7));
-  Object.assign(d.followers, { igYesterday: y?.igFollowers, ig7d: w?.igFollowers, fbYesterday: y?.fbFollowers, fb7d: w?.fbFollowers });
+  Object.assign(d.followers, { igYesterday: y?.igFollowers, ig7d: w?.igFollowers, fbYesterday: y?.fbFollowers, fb7d: w?.fbFollowers, ytYesterday: y?.ytSubscribers, yt7d: w?.ytSubscribers });
 
   // today's posts
-  const posts = db.listPosts({ brandId });
-  for (const p of posts.filter((x) => x.status === "posted" && x.postedAt && Date.parse(x.postedAt) >= dayStart)) {
+  for (const p of postedToday) {
     const row: DigestData["postedToday"][number] = { title: p.title, type: p.type, permalink: p.igPermalink, fb: !!p.fbPostId };
+    const ytId = p.channels?.youtube?.id;
+    if (ytId && yt?.videos[ytId]) row.yt = { url: p.channels?.youtube?.url, ...yt.videos[ytId] };
     if (g && p.igMediaId) {
       try {
         const r = await gjson(`${g.base}/${p.igMediaId}/insights?${q({ metric: "reach,likes,comments,saved,shares", ...g.query })}`);
@@ -256,31 +270,78 @@ export async function gatherDigest(brandId: string, now = new Date()): Promise<D
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const delta = (now?: number, then?: number) => (now === undefined || then === undefined ? "n/a" : `${now - then >= 0 ? "+" : ""}${now - then}`);
 
-export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: string; html: string; text: string } {
-  const subject = `${d.brand} growth & plan: ${d.date}`;
-  const row = (cells: unknown[]) => `<tr>${cells.map((c) => `<td style="padding:4px 8px;border-bottom:1px solid #eee">${c}</td>`).join("")}</tr>`;
-  const sec = (title: string, body: string) => `<h2 style="font-size:16px;margin:24px 0 8px">${esc(title)}</h2>${body}`;
+// Email-safe visual layout: tables and inline styles only (Gmail, Outlook and phone mail all render them), no images or
+// scripts, small enough that Gmail never clips it (over ~100 KB).
+const C = { ink: "#111827", muted: "#6b7280", line: "#e5e7eb", soft: "#f9fafb", good: "#15803d", goodBg: "#dcfce7", warn: "#b45309", warnBg: "#fef3c7", bad: "#b91c1c", badBg: "#fee2e2", brand: "#4f46e5" };
+const FONT = "-apple-system,Segoe UI,Roboto,Arial,sans-serif";
+function trend(now?: number, then?: number): string {
+  if (now === undefined || then === undefined) return `<span style="color:${C.muted}">n/a</span>`;
+  const d = now - then;
+  if (d === 0) return `<span style="color:${C.muted}">0</span>`;
+  return `<span style="color:${d > 0 ? C.good : C.bad};font-weight:600">${d > 0 ? "&#9650; +" : "&#9660; "}${d}</span>`;
+}
+const fmt = (n?: number) => (n === undefined ? "n/a" : n.toLocaleString("en-US"));
+function pill(ok: boolean, label: string): string {
+  return `<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${ok ? C.goodBg : C.warnBg};color:${ok ? C.good : C.warn}">${esc(label)}</span>`;
+}
+function tile(label: string, value: string, sub: string): string {
+  return `<td style="padding:6px" width="25%" valign="top"><div style="border:1px solid ${C.line};border-radius:10px;padding:10px 12px;background:#fff"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:${C.muted}">${label}</div><div style="font-size:22px;font-weight:700;color:${C.ink};margin:2px 0">${value}</div><div style="font-size:12px">${sub}</div></div></td>`;
+}
+
+/** One brand's block: status, number tiles, what's missing, today's posts, the next 7 days. */
+export function brandBlockHtml(d: DigestData, baseUrl = SERVER_URL): string {
   const f = d.followers;
-  const html = [
-    `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#111;max-width:640px;margin:0 auto;line-height:1.45">`,
-    `<h1 style="font-size:20px;margin:0 0 4px">${esc(d.brand)}: growth &amp; plan</h1><div style="color:#666">${esc(d.date)}</div>`,
-    d.missing.length ? sec("What's missing", `<ul>${d.missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`) : sec("What's missing", "<p>Nothing: the brand is running on its own.</p>"),
-    sec("Growth", `<table style="border-collapse:collapse">${row(["", "Today", "vs yesterday", "vs 7 days"])}${row(["Instagram followers", f.ig ?? "n/a", delta(f.ig, f.igYesterday), delta(f.ig, f.ig7d)])}${f.fb !== undefined || f.fbYesterday !== undefined ? row(["Facebook Page followers", f.fb ?? "n/a", delta(f.fb, f.fbYesterday), delta(f.fb, f.fb7d)]) : ""}</table>`),
-    sec(
-      "Posted today",
-      d.postedToday.length
-        ? `<table style="border-collapse:collapse">${row(["Post", "Reach", "Likes", "Comments", "Saves", "Shares", "Facebook"])}${d.postedToday.map((p) => row([p.permalink ? `<a href="${esc(p.permalink)}">${esc(p.title)}</a>` : esc(p.title), p.reach ?? "–", p.likes ?? "–", p.comments ?? "–", p.saved ?? "–", p.shares ?? "–", p.fb ? "yes" : "no"])).join("")}</table>`
-        : "<p>Nothing published today.</p>",
-    ),
-    sec("Engagement today", `<p>${d.engagement.comments} comments · ${d.engagement.thanks} thank-you replies · ${d.engagement.quizDms} quiz DMs · ${d.engagement.autoAnswers ?? 0} automatic answers${d.engagement.autoDrafts ? ` (+${d.engagement.autoDrafts} shadow drafts)` : ""} · <b>${d.engagement.queue}</b> waiting for your reply</p>`),
-    sec("Waiting for your approval", d.approvals.length ? `<ul>${d.approvals.map((a) => `<li>${esc(a.label)}: ${a.count}</li>`).join("")}</ul><p><a href="${esc(baseUrl)}/approve">Open Approve</a></p>` : "<p>Nothing waiting.</p>"),
-    sec("Next 7 days", d.plan.map((p) => `<p style="margin:4px 0"><b>${esc(p.date)}</b>: ${p.items.length ? p.items.map(esc).join(" · ") : "nothing scheduled"}</p>`).join("")),
-    d.occasions.length ? sec("Occasions (next 14 days)", `<ul>${d.occasions.map((o) => `<li>${esc(o.date)} (${esc(o.hijri)}): ${esc(o.title)}${o.running ? " (running)" : ""}</li>`).join("")}</ul>`) : "",
-    d.pool ? sec("Daily feed pool", `<p>${d.pool.left} of ${d.pool.total} left (${d.pool.used} used)</p>`) : "",
-    d.warnings.length ? sec("Warnings", `<ul>${d.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`) : "",
-    `<p style="color:#999;font-size:12px;margin-top:32px">Sent by Social MCP Studio. Turn it off in Studio → Autopilot.</p></div>`,
+  const waiting = d.approvals.reduce((n, a) => n + a.count, 0);
+  const th = (x: string) => `<th align="left" style="padding:6px 8px;font-size:12px;color:${C.muted};border-bottom:1px solid ${C.line}">${x}</th>`;
+  const td = (x: unknown, al = "left") => `<td align="${al}" style="padding:6px 8px;font-size:13px;border-bottom:1px solid ${C.line}">${x}</td>`;
+  const h2 = (x: string) => `<div style="font-size:13px;font-weight:700;color:${C.ink};margin:18px 0 6px">${x}</div>`;
+  const tiles = [
+    tile("Instagram followers", fmt(f.ig), `${trend(f.ig, f.igYesterday)} today &middot; ${trend(f.ig, f.ig7d)} 7 days`),
+    f.fb !== undefined || f.fbYesterday !== undefined ? tile("Facebook followers", fmt(f.fb), `${trend(f.fb, f.fbYesterday)} today &middot; ${trend(f.fb, f.fb7d)} 7 days`) : "",
+    f.yt !== undefined || f.ytYesterday !== undefined ? tile("YouTube subscribers", fmt(f.yt), `${trend(f.yt, f.ytYesterday)} today &middot; ${fmt(f.ytViews)} views total`) : "",
+    tile("Today", `${d.postedToday.length} posted`, waiting ? `<a href="${esc(baseUrl)}/approve" style="color:${C.warn};font-weight:600">${waiting} waiting for your yes</a>` : `<span style="color:${C.good}">nothing waiting</span>`),
+  ].filter(Boolean);
+  const missing = d.missing.length
+    ? `<div style="background:${C.badBg};border-radius:10px;padding:10px 14px;margin-top:10px"><div style="font-weight:700;color:${C.bad};font-size:13px;margin-bottom:4px">What's missing (${d.missing.length})</div><ul style="margin:0;padding-left:18px;font-size:13px;color:${C.ink}">${d.missing.map((m) => `<li style="margin:2px 0">${esc(m)}</li>`).join("")}</ul></div>`
+    : `<div style="background:${C.goodBg};border-radius:10px;padding:10px 14px;margin-top:10px;font-size:13px;color:${C.good};font-weight:600">Nothing missing: running on its own.</div>`;
+  const posted = d.postedToday.length
+    ? `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${th("Post")}${th("IG reach")}${th("Likes")}${th("Comments")}${th("Saves")}${th("YouTube views")}${th("FB")}</tr>${d.postedToday
+        .map((p) => `<tr>${td(`${p.permalink ? `<a href="${esc(p.permalink)}" style="color:${C.brand}">${esc(p.title)}</a>` : esc(p.title)} <span style="color:${C.muted};font-size:11px">${esc(p.type)}</span>`)}${td(fmt(p.reach), "right")}${td(fmt(p.likes), "right")}${td(fmt(p.comments), "right")}${td(fmt(p.saved), "right")}${td(p.yt ? (p.yt.url ? `<a href="${esc(p.yt.url)}" style="color:${C.brand}">${fmt(p.yt.views)}</a>` : fmt(p.yt.views)) : "&ndash;", "right")}${td(p.fb ? "yes" : "&ndash;", "center")}</tr>`)
+        .join("")}</table>`
+    : `<div style="font-size:13px;color:${C.muted}">Nothing published today.</div>`;
+  const day = (p: DigestData["plan"][number]) => {
+    const need = p.items.filter((i) => /needs approval|no draft yet/.test(i)).length;
+    const ok = p.items.length - need;
+    const [bg, fg] = !p.items.length ? [C.badBg, C.bad] : need ? [C.warnBg, C.warn] : [C.goodBg, C.good];
+    const wd = new Date(`${p.date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+    return `<td align="center" style="padding:3px" width="14%"><div style="background:${bg};color:${fg};border-radius:8px;padding:6px 2px"><div style="font-size:11px">${wd} ${p.date.slice(8)}</div><div style="font-size:16px;font-weight:700">${p.items.length}</div><div style="font-size:10px">${p.items.length ? `${ok} ready${need ? `, ${need} to do` : ""}` : "empty"}</div></div></td>`;
+  };
+  const planList = d.plan.filter((p) => p.items.length).map((p) => `<div style="font-size:12px;color:${C.muted};margin:2px 0"><b style="color:${C.ink}">${esc(p.date.slice(5))}</b> ${p.items.map(esc).join(" &middot; ")}</div>`).join("");
+  return [
+    `<div style="border:1px solid ${C.line};border-radius:14px;padding:16px;margin:16px 0;background:${C.soft}">`,
+    `<table width="100%" cellpadding="0" cellspacing="0"><tr><td style="font-size:18px;font-weight:700;color:${C.ink}">${esc(d.brand)}</td><td align="right">${pill(!d.missing.length, d.missing.length ? `${d.missing.length} to fix` : "On track")}</td></tr></table>`,
+    `<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px"><tr>${tiles.join("")}</tr></table>`,
+    missing,
+    h2("Posted today"),
+    posted,
+    `<div style="font-size:12px;color:${C.muted};margin-top:6px">Engagement today: ${d.engagement.comments} comments &middot; ${d.engagement.thanks} thank-you replies &middot; ${d.engagement.autoAnswers ?? 0} automatic answers &middot; <b style="color:${d.engagement.queue ? C.warn : C.muted}">${d.engagement.queue} waiting for your reply</b></div>`,
+    h2("Next 7 days"),
+    `<table width="100%" cellpadding="0" cellspacing="0"><tr>${d.plan.map(day).join("")}</tr></table>`,
+    planList,
+    d.approvals.length ? h2("Waiting for your approval") + `<div style="font-size:13px">${d.approvals.map((a) => `${esc(a.label)}: <b>${a.count}</b>`).join(" &middot; ")} &nbsp;<a href="${esc(baseUrl)}/approve" style="color:${C.brand};font-weight:600">Open Approve &rarr;</a></div>` : "",
+    d.occasions.length ? h2("Occasions (next 14 days)") + `<div style="font-size:12px">${d.occasions.map((o) => `${esc(o.date)} (${esc(o.hijri)}): ${esc(o.title)}${o.running ? " (running)" : ""}`).join("<br>")}</div>` : "",
+    d.pool ? `<div style="font-size:12px;color:${C.muted};margin-top:8px">Daily feed pool: ${d.pool.left} of ${d.pool.total} left</div>` : "",
+    d.warnings.length ? `<div style="font-size:11px;color:${C.muted};margin-top:10px">${d.warnings.map(esc).join("<br>")}</div>` : "",
+    `</div>`,
   ].join("");
-  const text = [
+}
+
+const shell = (title: string, sub: string, body: string) =>
+  `<div style="font-family:${FONT};color:${C.ink};max-width:720px;margin:0 auto;line-height:1.45;padding:8px"><div style="font-size:20px;font-weight:700">${title}</div><div style="color:${C.muted};font-size:13px">${sub}</div>${body}<p style="color:#9ca3af;font-size:11px;margin-top:24px">Sent by Studio. Change the time or turn it off in Studio &rarr; Autopilot &rarr; Daily email.</p></div>`;
+
+function digestText(d: DigestData, baseUrl = SERVER_URL): string {
+  const f = d.followers;
+  return [
     `${d.brand}: growth & plan, ${d.date}`,
     `What's missing: ${d.missing.length ? "" : "nothing"}`,
     ...d.missing.map((m) => `- ${m}`),
@@ -294,7 +355,36 @@ export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: st
     d.pool ? `Daily feed pool: ${d.pool.left}/${d.pool.total} left` : "",
     ...d.warnings.map((w) => `! ${w}`),
   ].filter(Boolean).join("\n");
-  return { subject, html, text };
+}
+
+export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: string; html: string; text: string } {
+  const f = d.followers;
+  return {
+    subject: `${d.brand} growth & plan: ${d.date}`,
+    html: shell(`${esc(d.brand)}: growth &amp; plan`, esc(d.date), brandBlockHtml(d, baseUrl)),
+    text: [digestText(d, baseUrl), f.yt !== undefined ? `YouTube subscribers: ${f.yt} (${delta(f.yt, f.ytYesterday)} vs yesterday)` : ""].filter(Boolean).join("\n"),
+  };
+}
+
+/** All brands that send to the same inbox at the same time, in one email: a summary table first, then each brand. */
+export function renderCombined(list: DigestData[], baseUrl = SERVER_URL): { subject: string; html: string; text: string } {
+  const date = list[0]?.date ?? "";
+  const toFix = list.reduce((n, d) => n + d.missing.length, 0);
+  const th = (x: string, al = "left") => `<th align="${al}" style="padding:6px 8px;font-size:11px;text-transform:uppercase;color:${C.muted};border-bottom:1px solid ${C.line}">${x}</th>`;
+  const td = (x: unknown, al = "left") => `<td align="${al}" style="padding:8px;font-size:13px;border-bottom:1px solid ${C.line}">${x}</td>`;
+  const summary = `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:14px;border:1px solid ${C.line};border-radius:10px"><tr>${th("Brand")}${th("Status")}${th("Instagram", "right")}${th("Facebook", "right")}${th("YouTube", "right")}${th("Posted", "right")}${th("Waiting", "right")}</tr>${list
+    .map((d) => {
+      const f = d.followers;
+      const cell = (now?: number, then?: number) => (now === undefined ? "&ndash;" : `${fmt(now)} <span style="font-size:11px">${trend(now, then)}</span>`);
+      const waiting = d.approvals.reduce((n, a) => n + a.count, 0);
+      return `<tr>${td(`<b>${esc(d.brand)}</b>`)}${td(pill(!d.missing.length, d.missing.length ? `${d.missing.length} to fix` : "On track"))}${td(cell(f.ig, f.igYesterday), "right")}${td(cell(f.fb, f.fbYesterday), "right")}${td(cell(f.yt, f.ytYesterday), "right")}${td(d.postedToday.length, "right")}${td(waiting ? `<b style="color:${C.warn}">${waiting}</b>` : "0", "right")}</tr>`;
+    })
+    .join("")}</table>`;
+  return {
+    subject: `Studio daily report: ${list.length} brands, ${toFix ? `${toFix} things to fix` : "all on track"} (${date})`,
+    html: shell("Studio daily report", `${esc(date)} &middot; ${list.map((d) => esc(d.brand)).join(", ")}`, summary + list.map((d) => brandBlockHtml(d, baseUrl)).join("")),
+    text: list.map((d) => digestText(d, baseUrl)).join("\n\n----------\n\n"),
+  };
 }
 
 export async function sendDigest(brandId: string, now = new Date()): Promise<{ id: string; to: string[] }> {
@@ -313,6 +403,32 @@ export async function sendDigest(brandId: string, now = new Date()): Promise<{ i
   }
 }
 
+/** Gather every brand (each as its owner) and render them as one email. */
+export async function gatherCombined(brandIds: string[], now = new Date()): Promise<DigestData[]> {
+  const out: DigestData[] = [];
+  for (const id of brandIds) out.push(await asBrandOwner(id, () => gatherDigest(id, now)));
+  return out;
+}
+
+/** One email for several brands that share an inbox; each brand's lastSentAt / lastError is updated. */
+export async function sendCombined(brandIds: string[], now = new Date()): Promise<{ id: string; to: string[] }> {
+  const brands = brandIds.map((id) => db.getBrand(id)).filter((b): b is Brand => !!b);
+  const to = [...new Set(brands.flatMap((b) => dailyEmailOf(b).to))];
+  if (!to.length) throw httpErr(400, "Add the recipient address first");
+  const mark = (patch: Partial<DailyEmailSettings>) => {
+    for (const b of brands) db.updateBrand(b.id, (x) => void ((x as Brand & { dailyEmail?: DailyEmailSettings }).dailyEmail = { ...dailyEmailOf(x), ...patch }));
+  };
+  try {
+    const m = renderCombined(await gatherCombined(brands.map((b) => b.id), now));
+    const id = await sendMail(to, m.subject, m.html, m.text);
+    mark({ lastSentAt: nowIso(), lastError: undefined });
+    return { id, to };
+  } catch (e: any) {
+    mark({ lastAttemptAt: nowIso(), lastError: String(e?.message ?? e) });
+    throw e;
+  }
+}
+
 export function digestDue(s: DailyEmailSettings, now: Date): boolean {
   if (!s.enabled || !s.to.length) return false;
   const tz = s.timezone!;
@@ -327,9 +443,19 @@ export async function digestTick(now = new Date()) {
   if (busy) return;
   busy = true;
   try {
+    // brands due now that send to the same inbox go out as one email
+    const groups = new Map<string, Brand[]>();
     for (const b of db.listBrands()) {
-      if (!digestDue(dailyEmailOf(b), now)) continue;
-      await asBrandOwner(b.id, () => sendDigest(b.id, now)).catch((e) => console.warn(`[daily-email] ${b.id}: ${e?.message ?? e}`));
+      const s = dailyEmailOf(b);
+      if (!digestDue(s, now)) continue;
+      const key = [...s.to].map((x) => x.toLowerCase()).sort().join(",");
+      groups.set(key, [...(groups.get(key) ?? []), b]);
+    }
+    for (const list of groups.values()) {
+      if (list.length === 1) {
+        const b = list[0];
+        await asBrandOwner(b.id, () => sendDigest(b.id, now)).catch((e) => console.warn(`[daily-email] ${b.id}: ${e?.message ?? e}`));
+      } else await sendCombined(list.map((b) => b.id), now).catch((e) => console.warn(`[daily-email] combined: ${e?.message ?? e}`));
     }
   } finally {
     busy = false;

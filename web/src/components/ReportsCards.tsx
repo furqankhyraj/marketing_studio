@@ -155,6 +155,7 @@ export function DailyEmailCard({ brandId }: { brandId: string }) {
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act("save", () => request("PATCH", base, { to: list(to), time }), "Saved")}>Save</Button>
         <a href={`${base}/preview`} target="_blank" rel="noreferrer"><Button size="sm" variant="ghost">Preview</Button></a>
+        <a href="/api/daily-email/preview" target="_blank" rel="noreferrer"><Button size="sm" variant="ghost">Preview all brands</Button></a>
         <Button size="sm" variant="ghost" disabled={!ready || !e.settings.to.length || busy !== null} loading={busy === "test"} onClick={() => confirm(`Send today's email now to ${e.settings.to.join(", ")}?`) && act("test", () => request("POST", `${base}/test`, {}), "Sent")}>Send test now</Button>
       </div>
       <p className="text-xs text-zinc-500">

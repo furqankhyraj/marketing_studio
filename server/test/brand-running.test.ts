@@ -87,3 +87,26 @@ test("patternOf: posts per week, format mix, days/hours in the brand's zone, win
   assert.equal(p.winners[0].multiple, 4.7);
   assert.equal(patternOf([], "Asia/Karachi").postsPerWeek, undefined);
 });
+
+test("combined daily email: one summary row per brand, status pills, YouTube column, plan strip; no images or scripts", async () => {
+  const E = await import("../src/digest-email.ts");
+  const base = { date: "2026-12-17", postedToday: [], engagement: { comments: 2, thanks: 1, quizDms: 0, queue: 1 }, approvals: [{ label: "Reels", count: 3 }], occasions: [], warnings: [] };
+  const plan = Array.from({ length: 7 }, (_, i) => ({ date: `2026-12-${String(17 + i).padStart(2, "0")}`, items: i === 2 ? [] : i === 1 ? ["10:00 Reel (needs approval)"] : ["10:00 Reel"] }));
+  const a = { ...base, brand: "Saqqa Academy", followers: { ig: 120, igYesterday: 100, yt: 50, ytYesterday: 52, ytViews: 900 }, plan, missing: ["Not connected: Youtube"],
+    postedToday: [{ title: "Prompt reel", type: "reel", permalink: "https://instagram.com/p/x", fb: false, reach: 400, likes: 30, yt: { url: "https://www.youtube.com/shorts/y", views: 812, likes: 9, comments: 1 } }] };
+  const b = { ...base, brand: "Azkaar", followers: { ig: 5000, igYesterday: 5000 }, plan, missing: [] };
+  const m = E.renderCombined([a as any, b as any], "https://studio.example.test");
+  assert.equal(m.subject, "Studio daily report: 2 brands, 1 things to fix (2026-12-17)");
+  assert.match(m.html, /Saqqa Academy/);
+  assert.match(m.html, /1 to fix/);
+  assert.match(m.html, /On track/);
+  assert.match(m.html, /&#9650; \+20/);
+  assert.match(m.html, /&#9660; -2/);
+  assert.match(m.html, /YouTube subscribers/);
+  assert.match(m.html, /href="https:\/\/www\.youtube\.com\/shorts\/y"[^>]*>812</);
+  assert.match(m.html, /empty/);
+  assert.match(m.html, /href="https:\/\/studio\.example\.test\/approve"/);
+  assert.ok(!/<img|<script/i.test(m.html));
+  assert.ok(m.html.length < 100_000, "Gmail clips emails over ~102 KB");
+  assert.match(m.text, /Saqqa Academy[\s\S]*----------[\s\S]*Azkaar/);
+});
