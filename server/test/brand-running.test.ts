@@ -64,3 +64,26 @@ test("lockCta swaps an unknown keyword for a live one in the CTA and caption", (
   assert.equal(lockCta(idea, []), idea);
   assert.deepEqual(lockCta({ caption: "x" } as any, ["COURSE"]).cta, { text: "Comment COURSE 👇", keyword: "COURSE" });
 });
+
+test("patternOf: posts per week, format mix, days/hours in the brand's zone, winners vs the account's own median", async () => {
+  const { patternOf } = await import("../src/profile-pattern.ts");
+  // 8 posts, one every 2 days, at 14:00Z = 19:00 PKT
+  const posts = Array.from({ length: 8 }, (_, i) => ({
+    permalink: `https://instagram.com/p/${i}`,
+    likes: i === 3 ? 500 : 100,
+    comments: i === 3 ? 20 : 10,
+    format: i % 4 === 0 ? "CAROUSEL_ALBUM" : "REELS",
+    captionStart: i === 3 ? "Yeh galti sab karte hain. Aur phir..." : `post ${i}`,
+    timestamp: new Date(Date.UTC(2026, 11, 1 + i * 2, 14)).toISOString(),
+  }));
+  const p = patternOf(posts, "Asia/Karachi");
+  assert.equal(p.posts, 8);
+  assert.equal(p.postsPerWeek, 3.5);
+  assert.deepEqual(p.mix.map((m) => [m.format, m.share]), [["REELS", 75], ["CAROUSEL_ALBUM", 25]]);
+  assert.equal(p.hours[0].hour, "19:00");
+  assert.equal(p.medianEngagement, 110);
+  assert.equal(p.winners.length, 1);
+  assert.equal(p.winners[0].hook, "Yeh galti sab karte hain");
+  assert.equal(p.winners[0].multiple, 4.7);
+  assert.equal(patternOf([], "Asia/Karachi").postsPerWeek, undefined);
+});
