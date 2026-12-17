@@ -28,7 +28,7 @@ import { moreSources, readStory, search } from "./web/news.ts";
 import { pageText, politeGet } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, exchangePageCode, LinkedInError, PAGE_SCOPES, publishImagePost, publishPagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
-import { buildPostPrompt, CASE_RULES, checkPost, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { buildPostPrompt, CASE_RULES, checkPost, recentLooks, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
@@ -248,7 +248,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   if (topic.promote && !sources.some((x) => x.kind === "product")) throw httpErr(409, `${topic.promote.url} couldn't be read, so ${topic.promote.name} can't be described from its own page`);
   const recent = recentLines(brandId);
   const extra = extraRules(brandId);
-  const lastLayout = listDrafts(brandId, 1)[0]?.card?.layout; // a page's posts shouldn't look alike
+  const looks = recentLooks(listDrafts(brandId, 10).flatMap((d) => d.card ?? []).slice(0, 3)); // the feed shouldn't look the same every day
 
   step("Choosing the story and the angle");
   let plan: Plan | undefined;
@@ -263,14 +263,12 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   let others: Picture[] = []; // the pictures that weren't chosen, for the owner to swap in
   for (let attempt = 0, reviews = 0; attempt < 6 && reviews < REVIEWS && !(attempt >= 3 && !reviews); attempt++) {
     step(attempt ? "Improving the post" : "Writing the post and drawing the picture");
-    last = await deps.ask(POST_SYSTEM + extra, buildPostPrompt({ topic, audience: s.audience, date, sources, recent, plan, last, problems }));
-    const r = checkPost(last, { sources, topic, mention: plan.mention, company: !!extra });
+    last = await deps.ask(POST_SYSTEM + extra, buildPostPrompt({ topic, audience: s.audience, date, sources, recent, plan, last, problems, looks }));
+    const r = checkPost(last, { sources, topic, mention: plan.mention, company: !!extra, recent: attempt < 2 ? looks : undefined }); // a look-alike picture gets one more try, then a post beats no post
     if (!r.post) {
       problems = r.problems;
       continue;
     }
-    const fresh = extra ? r.post.pictures.filter((p) => p.card.layout !== lastLayout) : [];
-    if (fresh.length) r.post = { ...r.post, ...fresh[0], pictures: fresh };
     const images = await Promise.all(r.post.pictures.map((p) => renderCard(p.card, { signature: s.signature, colors: b.brain?.colors })));
     const done: Finished = { ...m, others, post: r.post, plan, image: images[0], rewrites };
     step("Reviewing the post and the picture");

@@ -1768,7 +1768,7 @@ export interface LinkedInSettings {
 export interface LinkedInNote { id: ID; text: string; topicId?: string; createdAt: string; expiresAt: string }
 /** The picture the server draws (server/src/linkedin-image.ts). */
 export interface LinkedInCard {
-  layout: "number" | "object" | "paper" | "versus" | "chart" | "quote";
+  layout: "number" | "object" | "paper" | "versus" | "chart" | "quote" | "steps";
   headline: string;             // the few words everyone reads
   highlight?: string;           // words of the headline in the highlight colour, copied exactly
   number?: string;              // number: the giant figure, as it's written ("4,200", "73%")
@@ -1783,6 +1783,8 @@ export interface LinkedInCard {
   note?: string;                // …and what's written next to it in red
   quote?: string;               // quote: exact words from a source…
   source?: string;              // …and where they're from
+  steps?: { label: string; value: string }[]; // steps: the story's own process, in order (value may be empty)…
+  mark?: number;                // …the step where it goes wrong, from 1, with note written next to it in red
 }
 export interface LinkedInSource { id: string; title: string; url?: string; kind: "news" | "note" | "product" | "site" }
 export interface LinkedInEvidence { claim: string; sourceId: string; quote: string }

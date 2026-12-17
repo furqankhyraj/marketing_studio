@@ -146,6 +146,19 @@ test("checks: quotes must be word for word, figures must come from news or notes
   assert.match(run({ card: { ...quote, quote: "paper copies are banned for good" } }), /quote isn't in a news source/);
   assert.match(run({ card: { layout: "chart", headline: "Big jump", bars: [{ label: "Now", value: "4,200" }, { label: "Then", value: "900" }] } }), /900/);
   assert.match(run({ card: { layout: "chart", headline: "Big jump", bars: [{ label: "Now", value: "40%" }, { label: "Then", value: "900" }] } }), /same unit/);
+  assert.match(run({ card: { layout: "steps", headline: "Two steps", steps: [{ label: "Send", value: "" }, { label: "Wait", value: "" }] } }), /3 or 4 steps/);
+  assert.deepEqual(C.cleanCard({ layout: "steps", headline: "Who checks it", object: "lock", steps: [{ label: "Send" }, { label: "Check" }, { label: "Pay" }], mark: 9, note: "x" }).mark, undefined, "a mark outside the steps is dropped");
+});
+
+test("a new picture never looks like the last posts': layout, object and headline opening", () => {
+  const sources = [{ id: "news1", kind: "news" as const, title: "T", url: "https://news.example.test/invoices", text: ARTICLE }];
+  const recent = C.recentLooks([{ layout: "paper", headline: "Who owns this?", title: "x", rows: [], blank: "x", note: "x" }, { layout: "number", headline: "of firms lose invoices", number: "60%", object: "paperwork" }]);
+  const run = (card: any) => C.checkPost({ ...good(), card }, { sources, topic: TOPIC, recent }).problems.join(" | ");
+  assert.match(run(good().card), /already used the "number" picture/);
+  assert.match(run({ layout: "object", headline: "Your invoice is now a record", object: "paperwork" }), /already showed the "paperwork"/);
+  assert.match(run({ layout: "object", headline: "Who owns the invoice now", object: "lock" }), /starts like a recent one/);
+  assert.equal(run({ layout: "object", headline: "Your invoice is now a record", object: "lock" }), "");
+  assert.match(C.buildPostPrompt({ topic: TOPIC, audience: "", date: "2026-01-01", sources, recent: [], looks: recent }), /never repeat them\): layouts paper, number; objects paperwork; headlines starting "who owns", "of firms"/);
 });
 
 test("the image is drawn on the server: 1080×1350, readable colours whatever the brand's are", async () => {
@@ -156,6 +169,7 @@ test("the image is drawn on the server: 1080×1350, readable colours whatever th
     { layout: "versus", headline: "x", points: ["Paper trail", "One ledger"], object: "paperwork", object2: "phone" },
     { layout: "chart", headline: "It doubled", object: "coins", bars: [{ label: "Then", value: "1%" }, { label: "Now", value: "99%" }] },
     { layout: "quote", object: "phone", headline: "Read this", quote: "paper copies will no longer be accepted", source: "news.example.test" },
+    { layout: "steps", headline: "The message hides the rules", steps: [{ label: "Bank sends message", value: "Swift" }, { label: "Rules typed by hand", value: "" }, { label: "Demand needed?", value: "Depends" }], mark: 2, note: "Check it" },
   ];
   for (const c of cards) {
     const m = await sharp(await I.renderCard(C.cleanCard(c), { signature: "Sample Owner", colors: { accent: "#101010", primary: "#ffffff" } })).metadata();
@@ -225,11 +239,13 @@ test("the team: the researcher's own stories are used, the reviewer sends work b
   assert.ok((await L.createDraft("t1", { origin: "manual" })).warnings.some((w) => /web wasn't searched.*no web search worked/.test(w)), "a researcher whose searches all fail is not hidden");
   delete research.searchWorks;
 
+  const forget = (id: string) => db.db.prepare("UPDATE linkedin_drafts SET data = json_remove(data, '$.card') WHERE brand_id = ?").run(id);
   // several picture ideas: the ones that fail a check are dropped, and the reviewer's choice is used
   const { card, ...words } = good();
   answers = [{ ...words, cards: [card, { ...card, object: "unicorn" }, { layout: "object", headline: "Paper is over", object: "receipt", altText: "Second" }] }];
   research.leads = [lead(5), lead(6)];
   reviews = [{ best: "2", reaction: "", wrong: [], weak: [], checked: "" }];
+  forget("t1"); // these check picture choice, not how pictures differ from the last posts'
   const p = await L.createDraft("t1", { origin: "manual" });
   assert.deepEqual([p.card!.headline, p.altText], ["Paper is over", "Second"]);
   assert.deepEqual(p.pictures!.map((x) => x.card.headline), ["Paper is over", card.headline], "the other good picture can be swapped in, and back");
@@ -238,20 +254,24 @@ test("the team: the researcher's own stories are used, the reviewer sends work b
   answers = [{ ...words, cards: [card, { layout: "object", headline: "Paper is over", object: "receipt", altText: "Second" }] }];
   research.leads = [lead(10), lead(11)];
   reviews = [{ best: "2", offTopic: ["2"], reaction: "", wrong: [], weak: [], checked: "" }];
+  forget("t1"); // these check picture choice, not how pictures differ from the last posts'
   const q = await L.createDraft("t1", { origin: "manual" });
   assert.deepEqual([q.card!.headline, q.pictures?.length ?? 0], [card.headline, 0], "and it is not offered as a swap");
   answers = [{ ...words, cards: [card] }];
   research.leads = [lead(12), lead(13)];
   reviews = [{ best: "1", offTopic: ["1"], wrong: [], weak: [], checked: "" }, { best: "1", wrong: [], weak: [], checked: "" }];
   const before = prompts.length;
+  forget("t1"); // these check picture choice, not how pictures differ from the last posts'
   await L.createDraft("t1", { origin: "manual" });
   assert.ok(prompts.slice(before).some((x) => /None of the pictures shows this post's subject/.test(x)), "off-topic pictures are sent back");
 
   // a post the reviewer still finds untrue is never shown; style gets one rewrite
   reviews = Array.from({ length: 3 }, () => ({ wrong: ["Not in the source"], weak: [], checked: "" }));
   research.leads = [lead(3), lead(4)];
+  forget("t1"); // these check picture choice, not how pictures differ from the last posts'
   await assert.rejects(L.createDraft("t1", { origin: "manual" }), /Not in the source/);
   reviews = Array.from({ length: 3 }, () => ({ wrong: [], weak: ["Sharper first line"], checked: "" }));
+  forget("t1"); // these check picture choice, not how pictures differ from the last posts'
   assert.equal((await L.createDraft("t1", { origin: "manual" })).team!.rewrites, 1);
   reviews = [];
 
@@ -477,7 +497,7 @@ test("company page: own topics, drafts and days; its posts come from the company
   // twice a week: Tuesday and Thursday
   L.setSettings(p, { enabled: true, time: "08:00" });
   mails = [];
-  for (const date of ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]) { answers = [pagePost()]; await L.linkedinTick(new Date(`${date}T04:00:00Z`)); }
+  for (const date of ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]) { answers = [pagePost()]; db.db.prepare("UPDATE linkedin_drafts SET data = json_remove(data, '$.card') WHERE brand_id = ?").run(p); await L.linkedinTick(new Date(`${date}T04:00:00Z`)); }
   assert.equal(L.listDrafts(p).length, 4);
   assert.ok(mails.every((m) => m.subject.startsWith("Approve the company page post") && m.html.includes("on=page")) && mails.length === 2);
   assert.deepEqual(mails[0].to, ["owner@example.test"], "the profile's address is used when the page has none");

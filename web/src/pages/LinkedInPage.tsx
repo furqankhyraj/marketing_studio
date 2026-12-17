@@ -26,7 +26,7 @@ const Notice = ({ children }: { children: ReactNode }) => (
   <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><div className="min-w-0 space-y-2">{children}</div></div>
 );
 
-const LAYOUTS: [LinkedInCard["layout"], string][] = [["number", "Giant number"], ["object", "Large object"], ["paper", "Document"], ["versus", "Before and after"], ["chart", "Chart"], ["quote", "Quote on paper"]];
+const LAYOUTS: [LinkedInCard["layout"], string][] = [["number", "Giant number"], ["object", "Large object"], ["paper", "Document"], ["versus", "Before and after"], ["chart", "Chart"], ["quote", "Quote on paper"], ["steps", "Steps"]];
 type Pair = { label: string; value: string };
 const pairs = (v: Pair[] = []) => v.map((b) => `${b.label} = ${b.value}`).join("\n");
 const unpair = (t: string): Pair[] => t.split("\n").filter((l) => l.trim()).map((l) => { const [label, value] = l.split("="); return { label: label.trim(), value: (value ?? "").trim() }; });
@@ -48,7 +48,10 @@ function CardEditor({ c, objects, onChange }: { c: LinkedInCard; objects: string
       {c.layout === "quote" && <Field label="Exact quote"><Input value={c.quote ?? ""} onChange={(e) => set({ quote: e.target.value })} /></Field>}
       {c.layout === "quote" && <Field label="Where it's from"><Input value={c.source ?? ""} onChange={(e) => set({ source: e.target.value })} /></Field>}
       {c.layout === "chart" && <Field label="Bars" hint="One per line: label = value"><Textarea className="min-h-20" defaultValue={pairs(c.bars)} onChange={(e) => set({ bars: unpair(e.target.value) })} /></Field>}
-      {c.layout !== "paper" && pick(c.layout === "versus" ? "Object before" : "Object", "object")}
+      {c.layout === "steps" && <Field label="Steps" hint="3 or 4, in order, one per line: label = value (value may be empty)"><Textarea className="min-h-24" defaultValue={pairs(c.steps)} onChange={(e) => set({ steps: unpair(e.target.value) })} /></Field>}
+      {c.layout === "steps" && <Field label="Step that goes wrong" hint="Its number; empty for none"><Input value={c.mark ?? ""} onChange={(e) => set({ mark: Number(e.target.value) || undefined })} /></Field>}
+      {c.layout === "steps" && <Field label="Red note"><Input value={c.note ?? ""} onChange={(e) => set({ note: e.target.value })} /></Field>}
+      {!["paper", "steps"].includes(c.layout) && pick(c.layout === "versus" ? "Object before" : "Object", "object")}
       {c.layout === "versus" && pick("Object after", "object2")}
     </div>
   );

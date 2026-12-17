@@ -266,13 +266,53 @@ async function paperCard(c: LinkedInCard, p: Palette) {
   s += `<path d="M${pad + 700} ${by + 12}C${pad + 680} ${by - 44} ${pad + 610} ${by - 52} ${pad + 540} ${by - 24}M${pad + 574} ${by - 62}L${pad + 538} ${by - 23}L${pad + 588} ${by - 4}" fill="none" stroke="${red}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><g transform="rotate(-4 ${n(nx)} ${by + 80})">${draw(font("anton"), note, nx, by + 40 + ns * CAP, ns, red)}</g>`;
   return `<rect width="${W}" height="${H}" fill="url(#bg)"/>` + posterBlock(t, M, M + 6, p.text, p.hot) + `<g transform="translate(${(W - pw) / 2} ${n(top)}) rotate(-3.5 ${pw / 2} ${ph / 2})">${s}</g>`;
 }
+/** The story's own process: numbered boxes joined by arrows, the step where it goes wrong outlined in red with a note. */
+async function stepsCard(c: LinkedInCard, p: Palette) {
+  const t = poster(marked(c.headline, c.highlight), { w: W - M * 2, h: 380, max: 200 });
+  const steps = c.steps ?? [];
+  const bold = font("800"), mid = font("500"), ink = "#17121c", red = "#e0142b";
+  const top = M + t.h + 56, bottom = H - 120, gap = 54;
+  const bh = Math.min(200, (bottom - top - gap * (steps.length - 1)) / Math.max(1, steps.length));
+  const bw = W - M * 2 - 40, x = M + 20;
+  const line = (text: string, f: Font, w: number, max: number) => fit([{ text, hot: false }], f, { w, h: max * 1.2, max, min: 22, lh: 1 }).size;
+  let s = `<rect width="${W}" height="${H}" fill="url(#bg)"/>` + posterBlock(t, M, M + 6, p.text, p.hot);
+  const r0 = bh * 0.3, room0 = bw - 34 - r0 * 2 - 32 - 30;
+  const ls = Math.min(...steps.map((st) => line(st.label, bold, st.value ? room0 * 0.6 : room0, Math.min(60, bh * 0.32)))); // one size for every step
+  steps.forEach((st, i) => {
+    const y = top + i * (bh + gap);
+    const bad = c.mark === i + 1;
+    const r = bh * 0.3, cx = x + 34 + r, cy = y + bh / 2;
+    const num = String(i + 1);
+    const ns = r * 1.3;
+    const lx = cx + r + 32, room = x + bw - lx - 30;
+    const hasValue = !!st.value;
+    const vs = hasValue ? line(st.value, mid, room * 0.36, Math.min(40, bh * 0.22)) : 0;
+    s += `<g filter="url(#lift)"><rect x="${x}" y="${n(y)}" width="${bw}" height="${n(bh)}" rx="26" fill="#fffdf5"/></g>`;
+    if (bad) s += `<rect x="${x - 8}" y="${n(y - 8)}" width="${bw + 16}" height="${n(bh + 16)}" rx="32" fill="none" stroke="${red}" stroke-width="12"/>`;
+    s += `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}" fill="${bad ? red : p.disc}"/>` + draw(font("anton"), num, cx - font("anton").getAdvanceWidth(num, ns) / 2, cy + (ns * CAP) / 2, ns, "#ffffff");
+    s += draw(bold, st.label, lx, cy + ls * 0.36, ls, ink);
+    if (hasValue) s += draw(mid, st.value, x + bw - 30 - mid.getAdvanceWidth(st.value, vs), cy + vs * 0.36, vs, "#5d5866");
+    if (i < steps.length - 1) {
+      const ay = y + bh + 8, by = y + bh + gap - 8, ax = cx;
+      s += `<path d="M${n(ax)} ${n(ay)}V${n(by - 14)}M${n(ax - 18)} ${n(by - 26)}L${n(ax)} ${n(by - 6)}L${n(ax + 18)} ${n(by - 26)}" fill="none" stroke="${p.text}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    if (bad && c.note) {
+      const note = c.note.toUpperCase();
+      const ws = line(note, font("anton"), 320, 64);
+      const nw = font("anton").getAdvanceWidth(note, ws);
+      const ny = y + bh + (ws * CAP) / 2 - 6; // a red label stuck on the box's lower corner
+      s += `<g transform="rotate(-4 ${n(W - M - nw)} ${n(ny)})"><rect x="${n(W - M - nw - 22)}" y="${n(ny - ws * CAP - 14)}" width="${n(nw + 44)}" height="${n(ws * CAP + 28)}" rx="8" fill="${red}"/>${draw(font("anton"), note, W - M - nw, ny, ws, "#ffffff")}</g>`;
+    }
+  });
+  return s;
+}
 /** "1.2M" and "41%" as numbers, to size the bars. */
 export function barValue(s: string): number {
   const m = s.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*(k|m|bn|b|tn|t)?/i);
   return m ? Number(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, bn: 1e9, t: 1e12, tn: 1e12 }[(m[2] ?? "").toLowerCase()] ?? 1) : 0;
 }
 
-const LAYOUTS = { number: numberCard, object: objectCard, paper: paperCard, versus: versusCard, chart: chartCard, quote: quoteCard };
+const LAYOUTS = { number: numberCard, object: objectCard, paper: paperCard, versus: versusCard, chart: chartCard, quote: quoteCard, steps: stepsCard };
 export async function cardSvg(c: LinkedInCard, o: { signature: string; colors?: Partial<BrandColors> }): Promise<string> {
   const brand = palette(o.colors);
   const p = isFlipped(c) ? flipped(brand) : brand;

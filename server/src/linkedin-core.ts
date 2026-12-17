@@ -184,23 +184,25 @@ The picture has to stop someone scrolling on a phone. Give 3 really different pi
 - "object": a headline of 3 to 7 words over a large 3D object (required).
 - "versus": points = [before, after], 1 to 3 words each, with object for before and object2 for after. Only for a real change in the story.
 - "chart": 2 to 4 bars with a short label and a value each, all in the same unit and all from the quotes, plus a headline of 2 to 6 words that states the finding (never a chart title like "Median raise by type") and, if one fits, an object to stand on a bar.
-- "paper": an everyday document drawn large (an invoice, a form, a receipt, a bill) with one thing on it that makes the reader laugh or wince. headline = a short question of 2 to 5 words that the red note answers, title = the document's name (1 or 2 words), rows = 2 or 3 lines with a label and a short value each, stamp = 1 or 2 words, blank = the label of the line nobody filled in, note = a 1 or 2 word answer written next to it in red. Example: headline "Who signed this?", title "Payment", rows Requested by / AI agent, Checked by / AI agent, Approved by / AI agent, stamp "Approved", blank "Human signature", note "Nobody." Never a real company's or person's name on it.
+- "steps": the story's own process drawn as 3 or 4 boxes in order (a payment's route, an upgrade's order, who checks what), each step a label of 1 to 4 words and an optional short value, with mark = the number of the step where it goes wrong and note = 1 or 2 red words beside it. headline = 3 to 7 words that state what goes wrong. Best when the story is about how something works or the order things happen in.
+- "paper": the story's own document drawn large (the actual form, message, report or contract the story is about, never a stand-in) with one line nobody filled in. headline = 3 to 7 words that state the problem (not a "Who ... ?" question), title = the document's name (1 or 2 words), rows = 2 or 3 lines with a label and a short value each, stamp = 1 or 2 words, blank = the label of the line nobody filled in, note = a 1 or 2 word answer written next to it in red. Never a real company's or person's name on it.
 - "quote": up to 16 exact words from a news source that are striking on their own, with a headline of 2 to 5 words and an object.
-The "paper" lines retell the story's own situation in miniature and add nothing to it ("Who pays for late customers?", title "Payslip", rows Invoice sent / On time, Customer paid / Late, empty line "Owner's pay", note "Not yet").
+The "paper" and "steps" lines retell the story's own situation in miniature and add nothing to it.
 Always give a headline, and highlight = its 1 to 3 strongest words, copied exactly. Choose objects that fit the story from: ${OBJECTS.join(", ")}. Latin letters only. It must read like something a person would say out loud, with the stakes in it. The headline must make sense to someone who hasn't read the post, and mustn't repeat its first line.`;
 
-export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; date: string; sources: SourceText[]; recent: string[]; plan?: { sourceId: string; opening: string; angle: string; takeaway: string; picture: string; mention: boolean }; last?: unknown; problems?: string[] }): string {
+export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; date: string; sources: SourceText[]; recent: string[]; plan?: { sourceId: string; opening: string; angle: string; takeaway: string; picture: string; mention: boolean }; last?: unknown; problems?: string[]; looks?: RecentLooks }): string {
   return [
     `DATE: ${o.date}`,
     `TOPIC: ${o.topic.name}. ${o.topic.brief}`,
     `AUDIENCE: ${o.audience || "founders and technology leaders"}`,
     o.topic.promote ? `PRODUCT: ${o.topic.promote.name} (${o.topic.promote.url})${o.topic.promote.about ? `. ${o.topic.promote.about}` : ""}` : "",
     o.recent.length ? `RECENT POSTS (choose a different opening and a different picture layout):\n${o.recent.map((r) => `- ${r}`).join("\n")}` : "",
+    o.looks?.layouts.length ? `THE LAST POSTS' PICTURES (never repeat them): layouts ${o.looks.layouts.join(", ")}${o.looks.objects.length ? `; objects ${o.looks.objects.join(", ")}` : ""}${o.looks.openers.length ? `; headlines starting "${o.looks.openers.join('", "')}"` : ""}` : "",
     `SOURCES:\n${o.sources.map((s) => `<source id="${s.id}" kind="${s.kind}" title="${s.title.replace(/"/g, "'")}"${s.url ? ` url="${s.url}"` : ""}>\n${s.text}\n</source>`).join("\n\n")}`,
     o.plan ? `PLAN: write about source ${o.plan.sourceId}. First line: ${o.plan.opening} Angle: ${o.plan.angle} Takeaway: ${o.plan.takeaway} Picture: ${o.plan.picture}${o.topic.promote ? ` ${o.plan.mention ? "Name the product" : "Leave the product out"}.` : ""}` : "",
     o.last && o.problems?.length ? `YOUR LAST VERSION (change only what is criticised and keep every other word; if it shows one picture, that one was chosen, so return only that one in cards):\n${JSON.stringify(o.last).slice(0, 6000)}` : "",
     o.problems?.length ? `YOUR LAST VERSION WAS REJECTED. Fix all of this:\n${o.problems.map((p) => `- ${p}`).join("\n")}` : "",
-    `Return JSON: {"text":"the post","hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…"}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
+    `Return JSON: {"text":"the post","hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote|steps","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…","steps":[{"label":"…","value":"…"}],"mark":2}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -211,10 +213,10 @@ const URLS = /\bhttps?:\/\/[^\s)<>"']+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|a
 const bareUrl = (u: string) => u.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/.,;:!?]+$/, "").toLowerCase();
 export const LATIN = /^[\x20-\x7e -ÿ–—‘’“”•…€]*$/;
 
-const LAYOUTS = ["number", "object", "paper", "versus", "chart", "quote"] as const;
+const LAYOUTS = ["number", "object", "paper", "versus", "chart", "quote", "steps"] as const;
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** Every word the picture shows. */
-export const cardText = (c: LinkedInCard) => [c.headline, c.number, ...(c.points ?? []), ...[...(c.bars ?? []), ...(c.rows ?? [])].flatMap((b) => [b.label, b.value]), c.title, c.stamp, c.blank, c.note, c.quote, c.source].filter((x): x is string => !!x);
+export const cardText = (c: LinkedInCard) => [c.headline, c.number, ...(c.points ?? []), ...[...(c.bars ?? []), ...(c.rows ?? []), ...(c.steps ?? [])].flatMap((b) => [b.label, b.value]), c.title, c.stamp, c.blank, c.note, c.quote, c.source].filter((x): x is string => !!x);
 export function cleanCard(c: any): LinkedInCard {
   const layout = LAYOUTS.find((l) => l === c?.layout) ?? "object";
   let headline = str(c?.headline, 90);
@@ -261,6 +263,16 @@ export function cleanCard(c: any): LinkedInCard {
     if (wordCount(card.quote) < 3 || wordCount(card.quote) > 20) throw bad("A quote image needs 3 to 20 exact words");
     card.source = str(c?.source, 60) || undefined;
   }
+  if (layout === "steps") {
+    card.steps = (Array.isArray(c?.steps) ? c.steps : []).slice(0, 4).map((b: any) => ({ label: str(b?.label, 28), value: str(b?.value, 22) }));
+    if (card.steps!.length < 3 || card.steps!.some((b) => !b.label || wordCount(b.label) > 4)) throw bad("A steps image needs 3 or 4 steps of up to 4 words each, in the story's own order");
+    const mark = Math.round(Number(c?.mark));
+    if (mark >= 1 && mark <= card.steps!.length) {
+      card.mark = mark;
+      card.note = str(c?.note, 16) || undefined;
+    }
+    delete card.object;
+  }
   if (["number", "object", "quote"].includes(layout) && !card.object) throw bad("This image needs an object");
   if (!cardText(card).every((t) => LATIN.test(t))) throw bad("The image can only show Latin letters, so keep emoji and other scripts out of it");
   return card;
@@ -269,7 +281,20 @@ export function cleanCard(c: any): LinkedInCard {
 const proseWords = (t: string) => wordCount(t.replace(/(^|\s)#\w+/g, " ").replace(/https?:\/\/\S+/g, " "));
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type Checked = { post?: WrittenPost; problems: string[] };
-type CheckOptions = { sources: SourceText[]; topic: LinkedInTopic; mention?: boolean; company?: boolean };
+/** How the brand's last posts looked: a new picture may not repeat their layout, object or headline opening. */
+export interface RecentLooks { layouts: string[]; objects: string[]; openers: string[] }
+const opener = (headline: string) => headline.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
+export function recentLooks(cards: LinkedInCard[]): RecentLooks {
+  return { layouts: [...new Set(cards.map((c) => c.layout))], objects: [...new Set(cards.flatMap((c) => c.object ?? []))], openers: [...new Set(cards.map((c) => opener(c.headline)).filter((o) => o.includes(" ")))] };
+}
+/** Why a picture looks like the last posts, or nothing. */
+export function lookAlike(c: LinkedInCard, r?: RecentLooks): string | undefined {
+  if (!r) return;
+  if (r.layouts.includes(c.layout)) return `The last posts already used the "${c.layout}" picture, so the feed looks the same every day: use another layout (not ${r.layouts.join(", ")})`;
+  if (c.object && r.objects.includes(c.object)) return `The last posts already showed the "${c.object}" object: choose another one (not ${r.objects.join(", ")})`;
+  if (r.openers.includes(opener(c.headline))) return `The picture's headline starts like a recent one ("${opener(c.headline)} ..."): word it differently`;
+}
+type CheckOptions = { sources: SourceText[]; topic: LinkedInTopic; mention?: boolean; company?: boolean; recent?: RecentLooks };
 /** Everything wrong with a written post; empty = it may be shown for approval. Pictures that don't pass are dropped, as long as one does. */
 export function checkPost(raw: any, o: CheckOptions): Checked {
   if (!Array.isArray(raw?.cards) || !raw.cards.length) return checkOne(raw, o);
@@ -295,6 +320,8 @@ function checkOne(raw: any, o: CheckOptions): Checked {
   let card: LinkedInCard | undefined;
   try {
     card = cleanCard(raw?.card);
+    const same = lookAlike(card, o.recent);
+    if (same) problems.push(same);
   } catch (e: any) {
     problems.push(e.message);
   }

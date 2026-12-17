@@ -12,7 +12,7 @@ const on = z.enum(["profile", "page"]).optional().describe("The owner's profile 
 const at = (brandId: string, on?: string) => `/brands/${enc(brandId)}/linkedin${on === "page" ? "-page" : ""}`;
 const card = z
   .object({
-    layout: z.enum(["number", "object", "paper", "versus", "chart", "quote"]).describe("number: one giant figure. object: a headline over a large 3D object. paper: a drawn document with an empty line circled in red. versus: before and after. chart: 2-4 bars. quote: exact words from a source on torn paper."),
+    layout: z.enum(["number", "object", "paper", "versus", "chart", "quote", "steps"]).describe("number: one giant figure. object: a headline over a large 3D object. paper: the story's own document with an empty line circled in red. versus: before and after. chart: 2-4 bars. quote: exact words from a source on torn paper. steps: the story's own process in 3-4 numbered boxes, the step that goes wrong in red."),
     headline: z.string().min(3).max(90).describe("3 to 8 words, up to 10."),
     highlight: z.string().max(60).optional().describe("Words of the headline to colour, copied exactly."),
     number: z.string().max(9).optional().describe('number: the figure, e.g. "4,200" or "73%".'),
@@ -24,7 +24,9 @@ const card = z
     rows: z.array(z.object({ label: z.string().max(24), value: z.string().max(20) })).max(3).optional().describe("paper: 2 or 3 filled-in lines."),
     stamp: z.string().max(14).optional().describe("paper: 1 or 2 words."),
     blank: z.string().max(30).optional().describe("paper: the label of the line nobody filled in."),
-    note: z.string().max(16).optional().describe("paper: 1 or 2 words in red next to it."),
+    note: z.string().max(16).optional().describe("paper / steps: 1 or 2 words in red next to the empty line or the marked step."),
+    steps: z.array(z.object({ label: z.string().max(28), value: z.string().max(22) })).max(4).optional().describe("steps: 3 or 4 steps in order, a label of up to 4 words and an optional short value."),
+    mark: z.number().int().min(1).max(4).optional().describe("steps: the number of the step where it goes wrong."),
     quote: z.string().max(160).optional().describe("quote: 3 to 20 exact words."),
     source: z.string().max(60).optional().describe("quote: where the words are from."),
   })
