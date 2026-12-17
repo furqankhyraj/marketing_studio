@@ -503,7 +503,10 @@ export function registerVideoChannelRoutes(app: Express) {
     const p = platformOf(r.params.platform);
     if (p === "tiktok") {
       const t = getTokens(b.id, "tiktok");
-      if (t) await ttRevoke(appFor("tiktok"), t.accessToken);
+      // TikTok's revoke ends the user's whole grant to the app, so keep it when another brand posts to the same account.
+      const mine = b.videoChannels?.tiktok?.accountId;
+      const shared = !!mine && db.listBrands().some((o) => o.id !== b.id && o.videoChannels?.tiktok?.accountId === mine && isConnected(o.id, "tiktok"));
+      if (t && !shared) await ttRevoke(appFor("tiktok"), t.accessToken);
     }
     dropTokens(b.id, p);
     db.updateBrand(b.id, (x) => {
