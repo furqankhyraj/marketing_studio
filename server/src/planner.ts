@@ -3,7 +3,7 @@ import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, 
 import { COPY_RULES, REEL_STRUCTURE } from "./copy.ts";
 import { brainForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { provenHooks } from "./research/outliers.ts";
-import { listAssets, listPosts, getSettings, savePost } from "./db.ts";
+import { listAssets, listAutomations, listPosts, getSettings, savePost } from "./db.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
@@ -38,7 +38,36 @@ export interface Idea {
 
 const pick = <T>(arr: T[], i: number): T => arr[((i % arr.length) + arr.length) % arr.length];
 
-function ctaFor(brain: BrandBrain): { text: string; keyword: string } {
+/** Comment keywords that already send an automatic reply/DM on every post of the brand (enabled, not tied to one post).
+ *  A CTA must use one of these, or "Comment X" promises a DM that never comes. Latin keywords first. */
+export function liveCtaKeywords(brandId: string): string[] {
+  const kws = listAutomations(brandId)
+    .filter((a) => a.enabled && !a.postId && a.keyword.trim())
+    .map((a) => a.keyword.trim().toUpperCase());
+  return [...new Set([...kws.filter((k) => /^[A-Z0-9]+$/.test(k)), ...kws])];
+}
+
+/** Point a post's CTA at a live automation keyword: swaps an unknown keyword in the CTA text and caption. */
+export function lockCta<T extends { caption?: string; cta?: { text: string; keyword?: string } }>(idea: T, keywords: string[]): T {
+  if (!keywords.length) return idea;
+  const want = keywords[0];
+  const cur = idea.cta?.keyword?.trim().toUpperCase();
+  if (cur && keywords.includes(cur)) return idea;
+  // the keyword as people are told to type it (upper case); the same word in a sentence ("the plan") stays
+  const swap = (t: string) => (cur ? t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${cur.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "gu"), want) : t);
+  const text = idea.cta?.text ? swap(idea.cta.text) : "";
+  return {
+    ...idea,
+    ...(typeof idea.caption === "string" ? { caption: swap(idea.caption) } : {}),
+    cta: { text: text && text.toUpperCase().includes(want) ? text : `Comment ${want} 👇`, keyword: want },
+  };
+}
+
+function ctaFor(brain: BrandBrain, keywords: string[] = []): { text: string; keyword: string } {
+  if (keywords.length) {
+    const c = brain.ctas.find((x) => x.toUpperCase().includes(keywords[0]));
+    return { text: c ?? `Comment ${keywords[0]} 👇`, keyword: keywords[0] };
+  }
   for (const c of brain.ctas) {
     const m = c.match(/comment\s+["']?([A-Z0-9]{3,12})["']?/i);
     if (m) return { text: c, keyword: m[1].toUpperCase() };
@@ -57,7 +86,7 @@ const topicOf = (b: BrandBrain, i: number) => smartLower(shortTopic(pick(b.produ
 
 function heuristicIdea(type: PostType, brain: BrandBrain, brand: Brand, i: number, recipe: ReelRecipe): Idea {
   const tpl = heuristicScript(brain, brand.name, i, recipe.formats);
-  const cta = recipe.cta ?? ctaFor(brain);
+  const cta = recipe.cta ?? ctaFor(brain, liveCtaKeywords(brand.id));
   let scenes = tpl.scenes!;
   if (scenes.length < 5) scenes = [...scenes, { headline: brain.products[0] ?? brand.name, voiceoverText: brain.products[0] }];
   if (type === "story") scenes = [scenes[0], scenes[scenes.length - 1]];
@@ -137,6 +166,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     captionStyles: recipe.captionStyle !== "auto" ? [recipe.captionStyle] : captionStyles.map((c) => c.id),
     existingTitles: existing,
     ...(bankForPrompt(latestBank(brand.id)) ? { keywordBank: bankForPrompt(latestBank(brand.id)) } : {}),
+    ...(liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
     ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
   const guide = languageGuide(brandLanguage(brand)); // Urdu brands: Urdu-script narration (+ Roman Urdu on screen if chosen)
@@ -152,7 +182,8 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
       caption: String(p.caption ?? ""),
       hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : hashtagsFor(brain, String(p.title ?? "")),
       seo: normSeo(p.seo),
-    }));
+    }))
+    .map((p: Idea) => lockCta(p, liveCtaKeywords(brand.id)));
 }
 
 // ---------- media ----------
@@ -294,7 +325,7 @@ async function ideaToSpec(
     });
     if (style === "vox" && !scenes[scenes.length - 1].stickers?.length) delete scenes[scenes.length - 1].stickers;
   }
-  const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain));
+  const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain, liveCtaKeywords(brand.id)));
   // the opener fits the content: a story gets the crack of light, an Arabic dhikr is written in ink, an everyday dua arrives as a message
   const lang = brain.language ?? "";
   const opener = idea.type === "reel"

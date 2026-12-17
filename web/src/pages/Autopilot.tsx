@@ -146,6 +146,9 @@ function AutopilotInner({ brandId }: { brandId: string }) {
                 <Field label="Days ahead to keep filled" hint="1–21 (default 7)">
                   <Input type="number" min={1} max={21} value={s.leadDays} onChange={(e) => setS({ ...s, leadDays: Math.max(1, Math.min(21, Number(e.target.value) || 7)) })} />
                 </Field>
+                <Field label="Posts every day, at least" hint="0–3. No empty days: extra posts fill any day that would have fewer (0 = off)">
+                  <Input type="number" min={0} max={3} value={s.minPerDay ?? 0} onChange={(e) => setS({ ...s, minPerDay: Math.max(0, Math.min(3, Number(e.target.value) || 0)) })} />
+                </Field>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>

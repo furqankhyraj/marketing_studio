@@ -33,7 +33,7 @@ const imageFields = {
 function apText(s: AutopilotSettings, status?: any): string {
   const per = (["reel", "carousel", "image", "story"] as const).map((f) => `${s.postsPerWeek[f]} ${f}`).join(", ");
   return [
-    `Autopilot: ${s.enabled ? "ON" : "off"} · per week: ${per} · approval ${s.approval === "auto" ? "AUTO (publishes without review)" : "manual"} · keeps ${s.leadDays} days filled · occasions ${s.occasions === false ? "off" : "on"}`,
+    `Autopilot: ${s.enabled ? "ON" : "off"} · per week: ${per} · approval ${s.approval === "auto" ? "AUTO (publishes without review)" : "manual"} · keeps ${s.leadDays} days filled${s.minPerDay ? ` · at least ${s.minPerDay}/day` : ""} · occasions ${s.occasions === false ? "off" : "on"}`,
     s.pillars?.length ? `Pillars: ${s.pillars.join(", ")}` : "",
     status ? `Upcoming: ${Object.keys(status.targets).map((f) => `${f} ${status.scheduled[f]}/${status.targets[f]}`).join(", ")}` : "",
     status?.occasions?.length ? `Occasions in window: ${status.occasions.map((o: any) => `${o.name} (${o.date})`).join(", ")}` : "",
@@ -746,6 +746,7 @@ export function registerAutopostTools(server: McpServer) {
         images: z.number().int().min(0).max(14).optional(),
         stories: z.number().int().min(0).max(14).optional(),
         leadDays: z.number().int().min(1).max(21).optional().describe("Days ahead to keep filled (default 7)."),
+        minPerDay: z.number().int().min(0).max(3).optional().describe("No empty days: at least this many posts on every day of the window (0 = off)."),
         pillars: z.array(z.string()).optional().describe("Content pillars to rotate (default: brand brain)."),
         occasions: z.boolean().optional().describe("Use the built-in occasion calendar (default true)."),
         approval: z.enum(["manual", "auto"]).optional(),

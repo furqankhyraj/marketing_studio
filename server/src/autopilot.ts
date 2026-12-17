@@ -59,6 +59,7 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   }
   if (p.approval) next.approval = p.approval;
   if (p.leadDays !== undefined) next.leadDays = clampInt(p.leadDays, 1, 21, cur.leadDays);
+  if (p.minPerDay !== undefined) next.minPerDay = clampInt(p.minPerDay, 0, 3, cur.minPerDay ?? 0);
   if (p.pillars !== undefined) next.pillars = Array.isArray(p.pillars) ? p.pillars.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 12) : undefined;
   if (typeof p.occasions === "boolean") next.occasions = p.occasions;
   if (typeof p.render === "boolean") next.render = p.render;
@@ -79,6 +80,21 @@ function dayKey(iso: string | number | Date, zone = tz()): string {
 }
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+
+/** One free slot on each thin day (a day with fewer posts than minPerDay), at the brand's own clock times first. */
+export function thinDaySlots(brand: Brand, thinDays: string[], from: Date, until: Date): string[] {
+  if (!thinDays.length) return [];
+  const taken = new Set(takenSlots(brand.id));
+  const best = brand.brain?.bestTimes?.length ? brand.brain.bestTimes : DEFAULT_BEST_TIMES;
+  const clock = [...new Set([...best.map(parseSlot).filter(Boolean).map((s) => hhmm(s!.h, s!.m)), "19:00", "13:00", "21:00", "10:00"])];
+  const cands = nextSlots(DOW.flatMap((d) => clock.map((c) => `${d} ${c}`)), 7 * clock.length * 4, from, taken).filter((t) => Date.parse(t) <= until.getTime());
+  const out: string[] = [];
+  for (const day of thinDays) {
+    const i = cands.findIndex((t) => dayKey(t) === day);
+    if (i >= 0) out.push(cands.splice(i, 1)[0]);
+  }
+  return out;
+}
 
 /**
  * `count` free slots in (from, until]: the brand's best times first; if they run out, the same clock times on
@@ -126,6 +142,8 @@ export interface AutopilotStatus {
   targets: Record<Format, number>;
   scheduled: Record<Format, number>;
   deficit: Record<Format, number>;
+  /** days in the window (YYYY-MM-DD, brand time zone) with fewer posts than minPerDay, once per missing post */
+  thinDays: string[];
   occasions: Occasion[];
 }
 
@@ -143,9 +161,19 @@ export function autopilotStatus(brand: Brand, now = new Date(), override: Partia
     scheduled[f] = upcoming.filter((p) => p.type === f).length;
     deficit[f] = Math.max(0, targets[f] - scheduled[f]);
   }
+  const thinDays: string[] = [];
+  const min = ap.minPerDay ?? 0;
+  if (min > 0) {
+    const perDay = new Map<string, number>();
+    for (const p of upcoming) perDay.set(dayKey(p.scheduledAt!), (perDay.get(dayKey(p.scheduledAt!)) ?? 0) + 1);
+    const days = new Set<string>();
+    // today counts only while a later hour is left to post in
+    for (let t = now.getTime() + 3600_000; t <= until.getTime(); t += 3600_000) days.add(dayKey(t));
+    for (const d of days) for (let k = perDay.get(d) ?? 0; k < min; k++) thinDays.push(d);
+  }
   const brain = ensureBrain(brand);
   const occasions = ap.occasions === false ? [] : upcomingOccasions(brain, now, until, brand.website);
-  return { windowStart: now.toISOString(), windowEnd: until.toISOString(), targets, scheduled, deficit, occasions };
+  return { windowStart: now.toISOString(), windowEnd: until.toISOString(), targets, scheduled, deficit, thinDays, occasions };
 }
 
 /** Interleave formats so a week reads reel, image, carousel, reel… instead of four reels in a row. */
@@ -176,8 +204,15 @@ function interleave(deficit: Record<Format, number>): Format[] {
 export function planAutopilot(brand: Brand, now = new Date(), override: Partial<AutopilotSettings> = {}, maxPosts = limit("brands.maxPostsPerRun")): { items: AutopilotPlanItem[]; status: AutopilotStatus; pillarCursor: number } {
   const ap = { ...autopilotOf(brand), ...override };
   const status = autopilotStatus(brand, now, override);
-  let formats = interleave(status.deficit).slice(0, maxPosts);
-  const slots = autopilotSlots(brand, formats.length, now, new Date(status.windowEnd));
+  let formats = interleave(status.deficit);
+  // no empty days: thin days get their slots first; the weekly targets fill the rest. If the targets don't cover every
+  // thin day, the extra posts are the brand's main format (only ever on a thin day)
+  const until = new Date(status.windowEnd);
+  const thin = thinDaySlots(brand, status.thinDays, now, until).slice(0, maxPosts);
+  const rest = autopilotSlots(brand, Math.min(maxPosts, formats.length) - thin.length, now, until, thin);
+  const slots = [...thin, ...rest].sort((a, b) => Date.parse(a) - Date.parse(b));
+  const main = [...FORMATS].sort((a, b) => ap.postsPerWeek[b] - ap.postsPerWeek[a])[0];
+  while (formats.length < slots.length) formats.push(main);
   formats = formats.slice(0, slots.length);
   const items: AutopilotPlanItem[] = formats.map((type, i) => ({ type, slot: slots[i] }));
   // occasions: one post per not-yet-covered occasion, in a slot inside its lead window (prefer an image post)
@@ -304,7 +339,7 @@ export async function autopilotTick(now = new Date()) {
       if (!ap.enabled) continue;
       try {
         const st = autopilotStatus(b, now);
-        const missing = FORMATS.reduce((s, f) => s + st.deficit[f], 0);
+        const missing = Math.max(FORMATS.reduce((s, f) => s + st.deficit[f], 0), st.thinDays.length);
         if (missing > 0) await asBrandOwner(b.id, () => runAutopilot(b.id, { now }));
       } catch (e: any) {
         console.warn(`[autopilot] ${b.name}: ${e?.message ?? e}`);

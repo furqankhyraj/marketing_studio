@@ -9,7 +9,7 @@
 // If neither is set, the email can still be previewed but not sent.
 import nodemailer from "nodemailer";
 import type { Brand, Post } from "../../shared/types.ts";
-import { SERVER_URL, nowIso } from "./config.ts";
+import { HOSTED, SERVER_URL, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { brandGraph } from "./instagram.ts";
 import { facebookPageOf } from "./fbpage.ts";
@@ -19,6 +19,11 @@ import { commentQueue, quizApproved, thanksApproved, thanksOf } from "./engage.t
 import { HIJRI_MONTHS_EN, hijriOf, upcomingOccasions, type Occasion } from "./hijri.ts";
 import { listReports, pageTotals, saveReport } from "./trends.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { missingChecks } from "./digest-missing.ts";
+import { isConnected } from "./video-channels.ts";
+import { labOf } from "./formats.ts";
+import { autopilotOf } from "./autopilot.ts";
+import { workerOnline } from "./render.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 
@@ -114,6 +119,7 @@ export interface DigestData {
   plan: { date: string; items: string[] }[];
   occasions: { date: string; hijri: string; title: string; running: boolean }[];
   pool?: { total: number; used: number; left: number };
+  missing: string[];
   warnings: string[];
 }
 
@@ -125,7 +131,7 @@ export async function gatherDigest(brandId: string, now = new Date()): Promise<D
   const today = localDate(now, tz);
   const dayStart = atLocal(today, { h: 0, mi: 0 }, tz).getTime();
   const warnings: string[] = [];
-  const d: DigestData = { brand: b.name, date: today, followers: {}, postedToday: [], engagement: { comments: 0, thanks: 0, quizDms: 0, queue: 0 }, approvals: [], plan: [], occasions: [], warnings };
+  const d: DigestData = { brand: b.name, date: today, followers: {}, postedToday: [], engagement: { comments: 0, thanks: 0, quizDms: 0, queue: 0 }, approvals: [], plan: [], occasions: [], missing: [], warnings };
 
   // followers (+ today's snapshot for future comparisons)
   const g = brandGraph(brandId);
@@ -230,6 +236,19 @@ export async function gatherDigest(brandId: string, now = new Date()): Promise<D
   if (f.lastError) warnings.push(`Daily feed: ${f.lastError}`);
   if (seriesOf(b).lastError) warnings.push(`Weekday series: ${seriesOf(b).lastError}`);
   if (f.exhaustedAt) warnings.push("Daily feed: every item has been used");
+
+  // what stops the brand from running on its own
+  const ap = autopilotOf(b);
+  const lab = labOf(b);
+  d.missing = missingChecks({
+    now,
+    posts,
+    automations: db.listAutomations(brandId),
+    channels: { instagram: !!g, facebook: !!page.pageId, youtube: isConnected(brandId, "youtube"), tiktok: isConnected(brandId, "tiktok") },
+    autopilot: { enabled: ap.enabled, reelsPerWeek: ap.enabled ? ap.postsPerWeek.reel : 0 },
+    formatLab: { enabled: lab.enabled, lastRunAt: lab.lastRunAt },
+    ...(HOSTED ? { workerOnline: workerOnline() } : {}),
+  });
   return d;
 }
 
@@ -245,6 +264,7 @@ export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: st
   const html = [
     `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#111;max-width:640px;margin:0 auto;line-height:1.45">`,
     `<h1 style="font-size:20px;margin:0 0 4px">${esc(d.brand)}: growth &amp; plan</h1><div style="color:#666">${esc(d.date)}</div>`,
+    d.missing.length ? sec("What's missing", `<ul>${d.missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`) : sec("What's missing", "<p>Nothing: the brand is running on its own.</p>"),
     sec("Growth", `<table style="border-collapse:collapse">${row(["", "Today", "vs yesterday", "vs 7 days"])}${row(["Instagram followers", f.ig ?? "n/a", delta(f.ig, f.igYesterday), delta(f.ig, f.ig7d)])}${f.fb !== undefined || f.fbYesterday !== undefined ? row(["Facebook Page followers", f.fb ?? "n/a", delta(f.fb, f.fbYesterday), delta(f.fb, f.fb7d)]) : ""}</table>`),
     sec(
       "Posted today",
@@ -262,6 +282,8 @@ export function renderDigest(d: DigestData, baseUrl = SERVER_URL): { subject: st
   ].join("");
   const text = [
     `${d.brand}: growth & plan, ${d.date}`,
+    `What's missing: ${d.missing.length ? "" : "nothing"}`,
+    ...d.missing.map((m) => `- ${m}`),
     `Instagram followers: ${f.ig ?? "n/a"} (${delta(f.ig, f.igYesterday)} vs yesterday, ${delta(f.ig, f.ig7d)} vs 7 days)`,
     f.fb !== undefined ? `Facebook Page followers: ${f.fb} (${delta(f.fb, f.fbYesterday)} / ${delta(f.fb, f.fb7d)})` : "",
     `Posted today: ${d.postedToday.length ? d.postedToday.map((p) => `${p.title} (reach ${p.reach ?? "–"}, likes ${p.likes ?? "–"}, comments ${p.comments ?? "–"})${p.permalink ? ` ${p.permalink}` : ""}`).join("; ") : "nothing"}`,

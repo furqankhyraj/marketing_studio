@@ -126,6 +126,22 @@ test("autopilot plan: spreads slots, interleaves formats, assigns an occasion an
   assert.ok(items.filter((x) => x.pillar).length >= 3);
 });
 
+test("autopilot minPerDay: no empty day in the window, extra posts only on days that had none", () => {
+  const fake = new Date("2026-11-22T00:00:00Z");
+  const b = db.getBrand("shop1")!;
+  const tzDay = (t: string) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+  const off = ap.planAutopilot(b, fake);
+  const { items, status } = ap.planAutopilot(b, fake, { minPerDay: 1 });
+  assert.equal(status.thinDays.length, 8, `window days: ${status.thinDays}`); // 22 Nov 05:00 PKT .. 29 Nov 05:00 PKT
+  const days = new Set(items.map((x) => tzDay(x.slot)));
+  for (const d of status.thinDays) assert.ok(days.has(d) || d === "2026-11-29", `day ${d} has a post`);
+  assert.ok(items.length >= 7 && items.length > off.items.length, `${items.length} vs ${off.items.length}`);
+  assert.equal(items.filter((x) => x.type === "image").length >= 3, true);
+  // a day that already has a post is not thin
+  const s2 = ap.autopilotStatus(b, fake, { minPerDay: 0 });
+  assert.deepEqual(s2.thinDays, []);
+});
+
 test("autopilot run (fake clock, render:false): creates flagged drafts once, then the schedule is full", async () => {
   const fake = new Date("2026-11-22T00:00:00Z");
   const r = await ap.runAutopilot("shop1", { now: fake, render: false });

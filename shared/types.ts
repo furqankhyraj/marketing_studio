@@ -912,6 +912,7 @@ export interface AutopilotSettings {
   postsPerWeek: { reel: number; carousel: number; image: number; story: number };
   approval: "manual" | "auto";  // manual (default) = lands in "Waiting for your yes"; auto = approved without review
   leadDays: number;             // keep the next N days filled (default 7)
+  minPerDay?: number;           // no empty days: at least this many posts on every day of the window, on top of the weekly targets (0 = off)
   pillars?: string[];           // content pillars to rotate (default: brand.brain.contentPillars)
   occasions?: boolean;          // use the built-in occasion calendar (Eid, Black Friday, …) — default true
   render?: boolean;             // render new posts right away (default true)
