@@ -6,11 +6,11 @@ import { DEFAULT_ANGLES, DEFAULT_SERVICES } from "../src/company/outreach-defaul
 
 test("offers: edit wording, switch off, reset", () => {
   resetCatalog("offers", "test");
-  const list = offers().map((o) => (o.service === "social" ? { ...o, offer: "Instagram growth" } : ["white_label", "dev_partner"].includes(o.service) ? { ...o, on: false } : o));
+  const list = offers().map((o) => (o.service === "social" ? { ...o, offer: "Instagram growth" } : ["white_label", "dev_partner", "video_partner"].includes(o.service) ? { ...o, on: false } : o));
   setOffers(list, "test");
   assert.equal(offerOf("social").offer, "Instagram growth");
   assert.equal(offerOn("white_label"), false);
-  // a marketing agency is only ever offered white_label or dev_partner: both switched off, so no pitch and the lead waits
+  // a marketing agency is only ever offered white_label, dev_partner or video_partner: all switched off, so no pitch and the lead waits
   assert.equal(match({ trade: "marketing agency" }, noSignals(), undefined), undefined);
   assert.throws(() => setOffers(offers().map((o) => ({ ...o, on: false })), "test"), /at least one/);
   assert.throws(() => setOffers([{ service: "social", offer: "", does: "x", about: "x" }], "test"), /can't be empty/);

@@ -84,7 +84,7 @@ test("firms that sell what we sell get a partner offer; HR, payroll and accounti
   const l = (trade: string) => ({ trade }) as Pick<Lead, "trade">;
   const s: Signals = { ...noSignals(), pages: 2, viewport: true, https: true, instagram: "https://www.instagram.com/test" };
   const mk = match(l("Social media marketing agency"), s, undefined)!;
-  assert.deepEqual([mk.service, mk.kind], ["white_label", "partner"]);
+  assert.ok(["white_label", "video_partner"].includes(mk.service) && mk.kind === "partner", mk.service);
   const web = match(l("Web design and development"), s, undefined)!;
   assert.deepEqual([web.service, web.kind], ["ai_partner", "partner"]);
   const acct = match(l("Payroll and bookkeeping services"), s, undefined)!;
@@ -130,4 +130,19 @@ test("clinics get no store or sales offers, a booking tool or page rules out boo
   assert.equal(match(l("plumber"), all, undefined), undefined);
   // links to social media are not a gap
   assert.ok(!match(l("plumber"), { ...all, booking: undefined }, undefined)?.why.match(/links to/));
+});
+
+test("online stores running Meta ads with few videos get AI video ads, and the note says only how many ads run", () => {
+  const l = { trade: "Online clothing store" } as Pick<Lead, "trade">;
+  const base: Signals = { ...noSignals(), pages: 2, viewport: true, https: true, platform: "Shopify", pixel: true, reviews: "Judge.me", newsletter: "Klaviyo", facebook: "https://www.facebook.com/shop" };
+  const at = new Date().toISOString();
+  const p = match(l, { ...base, metaAds: { at, active: 6, video: 0 } }, undefined)!;
+  assert.equal(p.service, "ai_video");
+  assert.match(p.why, /6 ads .* none of them video/);
+  assert.ok(["shop-adfresh", "shop-advideo"].includes(p.angle), p.angle);
+  assert.notEqual(match(l, { ...base, metaAds: { at, active: 12, video: 8 } }, undefined)?.service, "ai_video");
+  assert.notEqual(match(l, { ...base, metaAds: { at, active: 0, video: 0 } }, undefined)?.service, "ai_video");
+  const n = notes({ ...base, metaAds: { at, active: 6, video: 0 } });
+  assert.match(n, /Meta Ad Library shows their Facebook page running 6 ads right now/);
+  assert.doesNotMatch(n, /video/i);
 });

@@ -306,9 +306,10 @@ export interface Signals {
   contactForm?: boolean;        // a form to get in touch, on any page read
   analytics?: string;           // Google Analytics or Tag Manager
   popup?: string;               // a signup or abandoned-cart popup tool, like Privy
+  metaAds?: { at: string; active: number; video: number }; // their Facebook page's ads running now in the Meta Ad Library (ai_video leads, owner 17 Dec 2026)
   hiring?: { role: string; kind: "marketing" | "web" | "ads" | "support" | "finance"; url: string; seen: string; service?: Service }; // an opening on their own careers page: the strongest signal (owner, 8 Dec 2026)
 }
-export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "dev_partner" | "ebook";
+export type Service = "social" | "reels" | "meta_ads" | "analytics" | "shopify" | "website" | "local_seo" | "automation" | "lead_magnet" | "chat_booking" | "white_label" | "ai_partner" | "dev_partner" | "ai_video" | "video_partner" | "ebook";
 export type Industry = "coach" | "salon" | "dental" | "clinic" | "trades" | "restaurant" | "ecommerce" | "agency" | "webagency" | "finance" | "charity" | "startup" | "other";
 export interface PitchStat { by: "offer" | "angle" | "segment" | "email" | "style"; key: string; label: string; sent: number; replied: number }
 export interface Pitch { service: Service; offer: string; why: string; industry: Industry; angle: string; kind?: "customer" | "partner"; idea?: string; role?: string } // role: the opening on their careers page the email is about // idea: the e-book idea a coach was found with

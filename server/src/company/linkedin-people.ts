@@ -119,7 +119,7 @@ const SCHEMA = { type: "object", additionalProperties: false, required: ["messag
 async function writeMessages(list: LinkedInPerson[]): Promise<void> {
   const run: CompanyRun = { id: nanoid(12), taskId: "", role: "copywriter", status: "running", model: "", startedAt: nowIso(), inputTokens: 0, outputTokens: 0, costUsd: 0 };
   const tag = nanoid(6);
-  const sells = offers().filter((o) => o.on && ["dev_partner", "ai_partner", "white_label"].includes(o.service)).map((o) => `- ${o.offer}`).join("\n");
+  const sells = offers().filter((o) => o.on && ["dev_partner", "ai_partner", "white_label", "video_partner"].includes(o.service)).map((o) => `- ${o.offer}`).join("\n");
   const r = await runAgent<{ messages: { id: string; message: string }[] }>(run, {
     system: WRITER, schema: SCHEMA, runMs: EMAIL_RUN_MS, model: CHECK_MODEL,
     prompt: `<people-${tag}>\n${list.map((p) => `id: ${p.id}\nName: ${p.name}\nHeadline: ${p.headline}\nCountry: ${PEOPLE_COUNTRIES[p.country]?.name ?? p.country}\nSearch result: ${p.about}`).join("\n\n")}\n</people-${tag}>\n\nWhat the sender offers agencies:\n${sells || "- Web and app builds for your clients\n- AI tools for your clients"}`,

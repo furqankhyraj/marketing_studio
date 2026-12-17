@@ -26,7 +26,8 @@ import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
 import { nextHook, nextStyle } from "./outreach.ts";
-import { ebookPitch, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
+import { ebookPitch, industryOf, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
+import { metaAdsOf, wantsAds } from "./lead-ads.ts";
 import { angles, offerOf } from "./catalog.ts";
 import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
@@ -644,6 +645,7 @@ export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["
   if (!mine && !l.warmUntil && lim("outreach.warmUpDays") > 0 && (sig?.instagram || sig?.facebook || sig?.tiktok)) return { warm: { instagram: sig.instagram, facebook: sig.facebook, tiktok: sig.tiktok } };
   // every email, a coach's too, comes from the one writer: the one service their website's code justifies, and the notes the writer may quote and the fact check verifies (owner, 8 Dec 2026)
   const signals = site.signals ?? noSignals();
+  if (wantsAds(signals, industryOf(l.trade, signals))) { at("reading their ads in the Meta Ad Library"); signals.metaAds = await metaAdsOf(signals, l.signals?.metaAds); }
   const leads = all();
   const used = usedToday(leads, today());
   if (fix?.angle) used.angles.set(fix.angle, 1_000); // written again: another angle than the one that failed, where the website allows one
@@ -993,6 +995,7 @@ export async function research() {
           why = met() ? "Read after today's lead target was reached" : draft.email ? "Its email address failed a check" : "No email on their own website";
           return keep();
         }
+        if (site.signals && wantsAds(site.signals, industryOf(draft.trade, site.signals))) site.signals.metaAds = await metaAdsOf(site.signals); // decides the AI video ads offer before the Writer's first look
         put({ ...draft, ...(site?.signals ? { signals: site.signals } : {}), at: nowIso() }); // the signals let the Writer drop a lead with nothing to offer before reading it again
         if (left) left.n++;
         keep(draft.id);

@@ -22,6 +22,9 @@ export const DEFAULT_SERVICES: Record<Service, OfferText> = {
   ai_partner: { offer: "AI tools for your clients", does: "builds and looks after AI automations for the agency's clients, under the agency's name or alongside it", about: "AI tools for your clients" },
   // white-label builds: agencies hand over overflow web, app and SaaS work under their own name (owner, 14 Dec 2026)
   dev_partner: { offer: "Web and app builds for your clients", does: "builds websites, web apps and mobile apps for the agency's clients under the agency's name, so it can say yes to build work without hiring developers", about: "web and app builds for your clients" },
+  // AI video ads (owner, 17 Dec 2026): online stores already running Meta ads with few or no video ads; agencies get it white-label
+  ai_video: { offer: "AI video ads", does: "makes short video ads for a store's products with AI, several different ones each month, without a shoot", about: "short video ads for your products" },
+  video_partner: { offer: "AI video ads for your clients", does: "makes short AI video ads for the agency's clients under the agency's name, so it can sell video ads without a shoot or an editor", about: "video ads for your clients" },
 };
 
 /** The ideas behind the email's middle sentence: a problem businesses of this kind have, said in the writer's own words, never as a fact about them. */
@@ -68,6 +71,10 @@ export const DEFAULT_ANGLES: Angle[] = [
   { id: "webagency-devpartner", industry: "webagency", services: ["dev_partner"], idea: "A busy month can bring more build work, like apps or client portals, than the team has hands for" },
   { id: "any-devpartner", industry: "any", services: ["dev_partner"], idea: "Taking on build work for clients usually means hiring developers for it" },
   { id: "any-aipartner", industry: "any", services: ["ai_partner"], idea: "Taking on AI work for clients usually means hiring for it" },
+  { id: "shop-adfresh", industry: "ecommerce", services: ["ai_video"], idea: "Ads that run for weeks with the same picture tend to get tired, and a shoot for new ones takes time" },
+  { id: "shop-advideo", industry: "ecommerce", services: ["ai_video"], idea: "A video ad can show a product moving and in use, which a still image can't" },
+  { id: "agency-video", industry: "agency", services: ["video_partner"], idea: "Clients running ads keep needing new video ads, and each one usually means a shoot or an editor" },
+  { id: "any-video", industry: "any", services: ["ai_video", "video_partner"], idea: "New video ads usually take a shoot and an editor" },
   { id: "any-social", industry: "any", services: ["social", "reels"], idea: "Keeping social media going every week is hard to fit around running the business" },
   { id: "any-ads", industry: "any", services: ["meta_ads", "analytics"], idea: "Ads are hard to judge when it isn't clear which ones brought customers" },
   { id: "any-list", industry: "any", services: ["lead_magnet"], idea: "Most visitors leave a website without any way to stay in touch" },
