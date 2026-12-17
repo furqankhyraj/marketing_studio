@@ -132,7 +132,7 @@ export function MySettings() {
           <Field label="Music mood">
             <Select value={p.defaultMusicMood} onChange={(e) => setP({ ...p, defaultMusicMood: e.target.value })}>
               <option value="">{SAME}</option>
-              {(tracks.data ?? []).filter((t) => t.source === "builtin").map((t) => <option key={t.id} value={t.mood}>{t.name}</option>)}
+              {(tracks.data ?? []).filter((t) => t.source === "builtin" && !t.id.includes("@")).map((t) => <option key={t.id} value={t.mood}>{t.name}</option>)}
             </Select>
           </Field>
         </Section>

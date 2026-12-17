@@ -283,6 +283,7 @@ export interface ReelSpec {
   // When a voiceover exists, scene durations should already be stretched to fit the narration (server does this).
   language?: string;            // per-post override of brand.brain.language: "en" | "ur" | "ur-roman"
   opener?: ReelOpener;          // hook opener before scene 1
+  sfxPack?: number;             // sound-effect pack (picked per video so a brand's reels don't all whoosh alike); 0 = the original sounds
   sfxOff?: boolean;             // true = no sound effects (whooshes on scene changes, opener ticks/impact, CTA pop)
   // Retention effects (the brand's reel recipe sets them on planned reels; absent = off)
   hookPunch?: boolean;          // scene 1: headline lands in the first frames with a zoom punch + flash
@@ -711,6 +712,9 @@ export interface Settings {
   autoMusic: boolean;           // add a mood-matched background track to reels/stories (default true)
   musicVolume: number;          // 0–1 music level relative to the voice (default 0.3; ducked further while speaking)
   defaultMusicMood?: string;    // force one mood for auto-music (omit = pick from brand + post)
+  musicTakes?: number;          // built-in takes per music mood (default 12): same mood, different key/tempo/chords/instrument
+  soundNoRepeat?: number;       // a new video skips the music and sound pack of the brand's last N videos (default 15, 0 = off)
+  sfxPacks?: number;            // how many sound-effect packs (whoosh/pop/chime/tick… timbres and scene-change sound) there are (default 12)
   pexelsApiKeySet: boolean;
   pixabayApiKeySet: boolean;
   geminiApiKeySet?: boolean;    // Google AI Studio key stored: Gemini voice-over (natural Urdu / English narration)

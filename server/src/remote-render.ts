@@ -133,7 +133,7 @@ export function registerWorkerRoutes(app: Express) {
   if (!HOSTED) return;
   const worker = (req: Request) => String(req.body?.worker ?? req.query.worker ?? "").slice(0, 80) || "worker";
 
-  app.post("/api/worker/claim", (req, res) => {
+  app.post("/api/worker/claim", async (req, res) => {
     noteWorker(worker(req), String(req.body?.commit ?? ""));
     const caps = req.body?.capabilities;
     if (caps && typeof caps === "object") {
@@ -144,8 +144,13 @@ export function registerWorkerRoutes(app: Express) {
     const live = serverCommit();
     const theirs = String(req.body?.commit ?? "").trim().toLowerCase();
     if (live && theirs && req.body?.autoUpdate === true && theirs !== live) return void res.json({ job: null, update: live });
-    const post = claimRemote(worker(req));
-    if (!post) return void res.json({ job: null });
+    const claimed = claimRemote(worker(req));
+    if (!claimed) return void res.json({ job: null });
+    // music and sound pack are picked here, where every earlier video of the brand is known (the PC has only this job)
+    await asBrandOwner(claimed.brandId, async () => (await import("./audio.ts")).attachAutoMusic(claimed.id)).catch((e: any) =>
+      console.warn(`[render] ${claimed.id}: music/sound pick skipped:`, e?.message ?? e),
+    );
+    const post = db.getPost(claimed.id) ?? claimed;
     const s = asBrandOwner(post.brandId, () => db.getSettings()); // the brand owner's voice and music defaults
     res.json({
       job: {

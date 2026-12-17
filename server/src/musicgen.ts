@@ -111,6 +111,69 @@ export const MOODS: MoodDef[] = [
 ];
 
 export const getMood = (id: string) => MOODS.find((m) => m.id === id);
+
+// ---------------------------------------------------------------- variants
+// Every mood has many takes: variant 0 is the mood as written above, variant v > 0 is a seeded re-arrangement
+// (key, tempo, chord progression, scale for the maqam beds, lead instrument and pattern, tone, space). Same mood,
+// a different track, so back-to-back reels of one brand don't share the same bed. Drums are never added to a
+// drum-free mood (the Islamic beds stay without drums).
+const KURD = [0, 1, 3, 5, 7, 8, 10];
+const MAJOR_PROGS = [[0, 4, 5, 3], [0, 5, 3, 4], [5, 3, 0, 4], [0, 3, 4, 3], [1, 4, 0, 5], [0, 2, 5, 3], [3, 4, 0, 0], [0, 5, 1, 4], [0, 3, 0, 4], [5, 4, 3, 4]];
+const MINOR_PROGS = [[0, 1, 0, 6], [0, 5, 2, 6], [0, 6, 5, 6], [0, 3, 4, 0], [0, 0, 6, 0], [0, 5, 2, 4], [0, 3, 6, 0], [0, 6, 3, 4], [0, 1, 6, 0], [0, 4, 3, 1]];
+const ROOT_SHIFTS = [-4, -3, -2, -1, 1, 2, 3, 4, 5];
+
+/** "islamic-calm@3" → mood id + variant number (0 when there is none). */
+export function parseTrackMood(s: string): { mood: string; variant: number } {
+  const m = String(s).match(/^([a-z][a-z-]*?)(?:@(\d{1,3}))?$/);
+  return m ? { mood: m[1], variant: m[2] ? Number(m[2]) : 0 } : { mood: s, variant: 0 };
+}
+
+export function moodVariant(m: MoodDef, v: number): MoodDef {
+  if (!v) return m;
+  const r = prng(hashStr(`${m.id}@${v}`) ^ 0x9e3779b9);
+  r();
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length) % xs.length];
+  const devotional = m.id.startsWith("islamic-");
+  const minorish = m.minor || !!m.scale;
+  let root = m.root + pick(ROOT_SHIFTS);
+  while (root > 62) root -= 12;
+  while (root < 45) root += 12;
+  const scale = devotional ? pick([m.scale ?? HIJAZ, HIJAZ, NAHAWAND, KURD]) : m.scale;
+  const progs = (minorish ? MINOR_PROGS : MAJOR_PROGS).filter((p) => p.join() !== m.prog.join());
+  const keysPool: Keys[] = devotional
+    ? ["pluck", "bell", "piano", m.keys === "none" ? "none" : "pluck"]
+    : m.keys === "none"
+      ? ["none"]
+      : (["rhodes", "bell", "pluck", "piano", "marimba"] as Keys[]).filter((k) => !(k === "marimba" && minorish));
+  const keys = r() < 0.4 ? m.keys : pick(keysPool);
+  const calmPatterns = ["sparse", "quarters", "sparse"] as const;
+  const busyPatterns = ["arp8", "stabs", "arp16", "quarters"] as const;
+  const keysPattern = keys === "none" ? "none" : m.energy <= 2 ? pick(calmPatterns) : pick(busyPatterns);
+  const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+  return {
+    ...m,
+    id: `${m.id}@${v}`,
+    name: `${m.name} · take ${v + 1}`,
+    bpm: Math.round(m.bpm * (0.9 + r() * 0.2)),
+    root,
+    scale,
+    prog: pick(progs),
+    keys,
+    keysLevel: keys === "none" ? 0 : m.keysLevel || 0.22,
+    keysPattern,
+    pad: clamp(m.pad + (r() - 0.5) * 0.3, 0.2, 1),
+    brightness: Math.round(m.brightness * (0.8 + r() * 0.4)),
+    reverb: clamp(m.reverb + (r() - 0.5) * 0.3, 0.15, 0.8),
+    swing: m.drums === "none" ? 0 : clamp(m.swing + (r() - 0.5) * 0.12, 0, 0.3),
+  };
+}
+
+/** A mood or one of its takes, by track mood id ("upbeat", "islamic-hope@4"). */
+export function getMoodTake(s: string): MoodDef | undefined {
+  const { mood, variant } = parseTrackMood(s);
+  const m = getMood(mood);
+  return m && moodVariant(m, variant);
+}
 export const moodDurationSec = (m: MoodDef) => (m.bars * 4 * 60) / m.bpm;
 
 // ---------------------------------------------------------------- helpers
@@ -612,7 +675,7 @@ import { fileURLToPath as __f } from "node:url";
 import __path from "node:path";
 if (process.argv[1] && __path.resolve(process.argv[1]) === __path.resolve(__f(import.meta.url))) {
   const [moodId, out] = process.argv.slice(2);
-  const m = moodId ? getMood(moodId) : undefined;
+  const m = moodId ? getMoodTake(moodId) : undefined;
   if (!m || !out) {
     console.error("usage: musicgen.ts <moodId> <outFile>");
     process.exit(2);

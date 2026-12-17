@@ -10,7 +10,7 @@ import type { Brand, MusicRef, MusicTrack, Post } from "../../shared/types.ts";
 import { DATA_DIR, SERVER_URL, localPathForUrl } from "./config.ts";
 import * as db from "./db.ts";
 import { rejectedTrackIds } from "./rejections.ts";
-import { MOODS, getMood, moodDurationSec } from "./musicgen.ts";
+import { MOODS, getMood, getMoodTake, parseTrackMood, moodDurationSec } from "./musicgen.ts";
 import { probeMedia } from "./audio.ts";
 
 export const MUSIC_DIR = path.join(DATA_DIR, "music");
@@ -43,7 +43,12 @@ export interface MusicProvider {
 export const providers: MusicProvider[] = [];
 
 // ---------------------------------------------------------------- built-in tracks
-const builtinFile = (mood: string) => path.join(BUILTIN_DIR, `${mood}-${GEN_VERSION}.wav`);
+/** File name of a built-in take: "calm-v1.wav" (take 1), "islamic-hope-v1-t4.wav" (take 5). */
+const builtinName = (take: string) => {
+  const { mood, variant } = parseTrackMood(take);
+  return `${mood}-${GEN_VERSION}${variant ? `-t${variant}` : ""}.wav`;
+};
+const builtinFile = (take: string) => path.join(BUILTIN_DIR, builtinName(take));
 const tsxLoader = (() => {
   try {
     return import.meta.resolve("tsx");
@@ -56,7 +61,7 @@ let genChain: Promise<unknown> = Promise.resolve();
 
 /** Path of a built-in track's WAV, rendering it first (in a child process, one at a time) if needed. */
 export function ensureBuiltin(mood: string): Promise<string> {
-  const m = getMood(mood);
+  const m = getMoodTake(mood);
   if (!m) return Promise.reject(new Error(`Unknown mood "${mood}". Moods: ${MOOD_IDS.join(", ")}`));
   const file = builtinFile(m.id);
   if (fs.existsSync(file)) return Promise.resolve(file);
@@ -87,18 +92,34 @@ export function ensureBuiltin(mood: string): Promise<string> {
   return job;
 }
 
-function builtinTracks(): MusicTrack[] {
-  return MOODS.map((m) => ({
-    id: `builtin:${m.id}`,
-    name: m.name,
-    mood: m.id,
-    energy: m.energy,
-    source: "builtin",
-    url: `${SERVER_URL}/files/music/builtin/${m.id}-${GEN_VERSION}.wav`,
-    durationSec: Math.round(moodDurationSec(m) * 10) / 10,
-    license: "Generated locally by Social MCP Studio — royalty-free, no attribution needed",
-    description: m.description,
-  })) as MusicTrack[];
+/** How many takes each built-in mood has (Settings → Music: "Takes per mood"). */
+export function musicTakes(): number {
+  const n = Number((db.getSettings() as any).musicTakes);
+  return Number.isFinite(n) && n >= 1 ? Math.min(60, Math.round(n)) : 12;
+}
+
+/** Built-in tracks: take 1 of every mood, or every take when `takes` is given. Banned tracks are left out. */
+function builtinTracks(takes = 1): MusicTrack[] {
+  const out: MusicTrack[] = [];
+  for (const base of MOODS) {
+    for (let v = 0; v < takes; v++) {
+      const id = v ? `${base.id}@${v}` : base.id;
+      const m = getMoodTake(id)!;
+      if (isRetiredMusic({ trackId: `builtin:${id}` })) continue;
+      out.push({
+        id: `builtin:${id}`,
+        name: m.name,
+        mood: base.id,
+        energy: m.energy,
+        source: "builtin",
+        url: `${SERVER_URL}/files/music/builtin/${builtinName(id)}`,
+        durationSec: Math.round(moodDurationSec(m) * 10) / 10,
+        license: "Generated locally by Social MCP Studio — royalty-free, no attribution needed",
+        description: m.description,
+      } as MusicTrack);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- library + assets
@@ -187,15 +208,17 @@ export async function listTracks(brandId?: string): Promise<MusicTrack[]> {
     const { path: _p, ...rest } = t;
     return rest;
   };
-  return [...builtinTracks(), ...(await libraryTracks()).map(strip), ...(await assetTracks(brandId)).map(strip)] as MusicTrack[];
+  return [...builtinTracks(musicTakes()), ...(await libraryTracks()).map(strip), ...(await assetTracks(brandId)).map(strip)] as MusicTrack[];
 }
 
 /** Resolve a track id to its metadata and local file (built-in tracks are generated on demand). */
 export async function resolveTrack(id: string): Promise<{ track: MusicTrack; path: string } | undefined> {
   if (id.startsWith("builtin:")) {
     const mood = id.slice(8);
-    const track = builtinTracks().find((t) => t.id === id);
-    if (!track) return undefined;
+    const m = getMoodTake(mood);
+    const base = m && getMood(parseTrackMood(mood).mood);
+    if (!m || !base) return undefined;
+    const track = { id, name: m.name, mood: base.id, energy: m.energy, source: "builtin", url: `${SERVER_URL}/files/music/builtin/${builtinName(mood)}`, durationSec: Math.round(moodDurationSec(m) * 10) / 10 } as MusicTrack;
     return { track, path: await ensureBuiltin(mood) };
   }
   if (id.startsWith("library:")) {
@@ -222,8 +245,8 @@ export async function musicFileFor(ref: MusicRef, downloadDir: string): Promise<
     }
   }
   if (!ref.src) return undefined;
-  const builtin = ref.src.match(/\/files\/music\/builtin\/([a-z]+)-v\d+\.wav$/);
-  if (builtin) return ensureBuiltin(builtin[1]).catch(() => undefined);
+  const builtin = ref.src.match(/\/files\/music\/builtin\/([a-z][a-z-]*?)-v\d+(?:-t(\d+))?\.wav$/);
+  if (builtin) return ensureBuiltin(builtin[2] ? `${builtin[1]}@${builtin[2]}` : builtin[1]).catch(() => undefined);
   const lib = ref.src.match(/\/files\/music\/library\/([^/?#]+)$/);
   if (lib) {
     const f = path.join(LIBRARY_DIR, decodeURIComponent(lib[1]));
@@ -293,16 +316,52 @@ export function pickMood(brand: Brand | undefined, post: Pick<Post, "title" | "h
   return ranked[0][1] > 0 ? ranked[0][0] : "lofi";
 }
 
-/** A deterministic (per post id) track for the post's mood: built-in + library tracks tagged with that mood. */
+/** How many of a brand's latest videos a new one must not share its music or sound pack with (Settings → Music). */
+export function soundNoRepeat(): number {
+  const n = Number((db.getSettings() as any).soundNoRepeat);
+  return Number.isFinite(n) && n >= 0 ? Math.min(200, Math.round(n)) : 15;
+}
+
+/** The brand's latest videos (newest first), the post itself left out. */
+export function recentBrandVideos(post: Pick<Post, "id" | "brandId">, n = soundNoRepeat()): Post[] {
+  if (n <= 0) return [];
+  const t = (p: Post) => Date.parse(p.createdAt || "") || 0;
+  return db
+    .listPosts({ brandId: post.brandId, includeChapters: true })
+    .filter((p) => p.id !== post.id && p.type !== "carousel" && ((p.spec as any)?.music || (p.spec as any)?.sfxPack != null))
+    .sort((a, b) => t(b) - t(a))
+    .slice(0, n);
+}
+
+/**
+ * Pick from `options`, skipping the ones the brand used in its last N videos. When every option was used,
+ * take the one used longest ago. The post id breaks ties, so the same post keeps the same pick.
+ */
+export function pickFresh<T>(options: T[], keyOf: (o: T) => string, recentKeys: string[], postId: string): T | undefined {
+  if (!options.length) return undefined;
+  const lastUse = new Map<string, number>();
+  recentKeys.forEach((k, i) => {
+    if (!lastUse.has(k)) lastUse.set(k, i);
+  });
+  const fresh = options.filter((o) => !lastUse.has(keyOf(o)));
+  if (fresh.length) return fresh[hashStr(postId) % fresh.length];
+  return [...options].sort((a, b) => (lastUse.get(keyOf(b)) ?? 0) - (lastUse.get(keyOf(a)) ?? 0))[0];
+}
+
+/** A track for the post's mood (built-in takes + library tracks tagged with that mood), not used by the brand lately. */
 export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
   const brand = db.getBrand(post.brandId);
   const mood = pickMood(brand, post);
   const rejected = rejectedTrackIds(post.brandId); // tracks the owner rejected for this brand's music: never picked again
-  const all: MusicTrack[] = [...builtinTracks(), ...(await libraryTracks())].filter((t) => !rejected.has(t.id));
+  const all: MusicTrack[] = [...builtinTracks(musicTakes()), ...(await libraryTracks())].filter((t) => !rejected.has(t.id) && !isRetiredMusic({ trackId: t.id, src: t.url }));
   let candidates = all.filter((t) => t.mood === mood);
   if (!candidates.length && rejected.size) candidates = all; // every track of that mood was rejected: any other one
-  if (!candidates.length) return undefined;
-  const t = candidates[hashStr(post.id) % candidates.length];
+  const recent = recentBrandVideos(post)
+    .map((p) => (p.spec as any)?.music)
+    .filter(Boolean)
+    .map((m: MusicRef) => m.trackId || m.src || "");
+  const t = pickFresh(candidates, (x) => x.id, recent, post.id);
+  if (!t) return undefined;
   return { src: t.url, trackId: t.id, auto: true, ...(t.credit ? { credit: t.credit } : {}) };
 }
 
@@ -324,6 +383,12 @@ export function registerMusicRoutes(app: Express) {
     }
     if (typeof b.defaultMusicMood === "string" && b.defaultMusicMood.trim() && !MOOD_IDS.includes(b.defaultMusicMood.trim()))
       throw new HttpErr(400, `defaultMusicMood must be one of: ${MOOD_IDS.join(", ")} (or empty for automatic)`);
+    for (const [k, lo, hi] of [["musicTakes", 1, 60], ["soundNoRepeat", 0, 200], ["sfxPacks", 1, 60]] as const) {
+      if (b[k] === undefined) continue;
+      const v = Number(b[k]);
+      if (!Number.isInteger(v) || v < lo || v > hi) throw new HttpErr(400, `${k} must be a whole number from ${lo} to ${hi}`);
+      db.setSetting(k, String(v));
+    }
     if (typeof b.autoMusic === "boolean") db.setSetting("autoMusic", String(b.autoMusic));
     if (b.musicVolume !== undefined) db.setSetting("musicVolume", String(Math.round(Number(b.musicVolume) * 100) / 100));
     if (typeof b.defaultMusicMood === "string" || b.defaultMusicMood === null) db.setSetting("defaultMusicMood", (b.defaultMusicMood ?? "").trim());
@@ -332,10 +397,10 @@ export function registerMusicRoutes(app: Express) {
 
   // Built-in tracks are generated on first request.
   app.get("/files/music/builtin/:file", async (req, res, next) => {
-    const m = String(req.params.file).match(/^([a-z]+)-(v\d+)\.wav$/);
+    const m = String(req.params.file).match(/^([a-z][a-z-]*?)-(v\d+)(?:-t(\d+))?\.wav$/);
     if (!m || !getMood(m[1])) return next(new HttpErr(404, "Track not found"));
     try {
-      const file = await ensureBuiltin(m[1]);
+      const file = await ensureBuiltin(m[3] ? `${m[1]}@${m[3]}` : m[1]);
       res.setHeader("Cache-Control", "public, max-age=86400");
       res.sendFile(file);
     } catch (e: any) {

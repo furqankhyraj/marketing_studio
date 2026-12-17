@@ -1,0 +1,85 @@
+// Sound variety: every music mood has many takes, and a brand's new video skips the music and sound-effect pack its
+// last videos used (Settings → Music & audio). Run: cd server && npm test
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "sound-variety-test-"));
+process.env.DATA_DIR = DATA;
+
+const db = await import("../src/db.ts");
+const { autoMusicFor, listTracks, pickFresh, isRetiredMusic } = await import("../src/music.ts");
+const { attachAutoMusic } = await import("../src/audio.ts");
+const { moodVariant, getMood, getMoodTake, renderMood } = await import("../src/musicgen.ts");
+const { sfxPack, sfxEventsFor, renderSfx } = await import("../src/sfx.ts");
+after(() => fs.rmSync(DATA, { recursive: true, force: true }));
+
+const brandId = "brand-sound-test";
+db.saveBrand({ id: brandId, name: "Dhikr daily (test)", description: "Islamic dhikr and dua reminders", createdAt: new Date().toISOString() } as any);
+let n = 0;
+function makeReel(id: string, extra: Record<string, unknown> = {}) {
+  const at = new Date(Date.UTC(2026, 11, 1) + n++ * 3600_000).toISOString();
+  db.savePost({
+    id, brandId, type: "reel", status: "ready", title: `Dhikr reel ${id}`, hook: "SubhanAllah", caption: "", hashtags: [], mediaUrls: [], revision: 1,
+    changeRequests: [], createdAt: at, updatedAt: at,
+    spec: { style: "noor", scenes: [{ durationSec: 3 }, { durationSec: 3 }, { durationSec: 3 }], ...extra },
+  } as any);
+}
+
+test("each mood has takes that differ from take 1, and take 1 is unchanged", () => {
+  const base = getMood("islamic-calm")!;
+  assert.equal(moodVariant(base, 0), base);
+  const takes = Array.from({ length: 12 }, (_, v) => getMoodTake(v ? `islamic-calm@${v}` : "islamic-calm")!);
+  const shapes = new Set(takes.map((t) => `${t.root}|${t.bpm}|${t.prog.join()}|${t.keys}|${t.scale?.join()}`));
+  assert.ok(shapes.size >= 10, `only ${shapes.size} distinct takes`);
+  for (const t of takes) assert.equal(t.drums, "none", "Islamic beds never get drums");
+  const audio = renderMood(takes[3]);
+  assert.ok(audio.L.length > 44100 && audio.L.some((x) => Math.abs(x) > 0.01), "a take renders to real audio");
+});
+
+test("the track list has every take; the banned Focus bed is never offered", async () => {
+  const all = await listTracks();
+  assert.equal(all.filter((t) => t.mood === "islamic-hope").length, 12);
+  assert.ok(!all.some((t) => isRetiredMusic({ trackId: t.id, src: t.url })));
+});
+
+test("a brand's new reels don't reuse the music or sound pack of its recent reels", async () => {
+  const music: string[] = [];
+  const packs: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    makeReel(`r${i}`);
+    await attachAutoMusic(`r${i}`);
+    const p = db.getPost(`r${i}`)!;
+    music.push((p.spec as any).music.trackId);
+    packs.push((p.spec as any).sfxPack);
+  }
+  assert.equal(new Set(music).size, 10, `music repeated: ${music.join(", ")}`);
+  assert.equal(new Set(packs).size, 10, `sound packs repeated: ${packs.join(", ")}`);
+  // picked once, kept: a re-render keeps the same sounds
+  await attachAutoMusic("r3");
+  assert.equal((db.getPost("r3")!.spec as any).sfxPack, packs[3]);
+});
+
+test("when every option was used lately, the one used longest ago wins", () => {
+  assert.equal(pickFresh(["a", "b", "c"], String, ["c", "a", "b"], "x"), "b");
+  assert.equal(pickFresh(["a", "b", "c"], String, ["c", "a"], "x"), "b");
+});
+
+test("sound packs change the timbre and the scene-change sound; pack 0 is the original", () => {
+  assert.equal(sfxPack(0).transition, "whoosh");
+  const kinds = new Set(Array.from({ length: 12 }, (_, i) => `${sfxPack(i + 1).transition}/${sfxPack(i + 1).endCard}`));
+  assert.ok(kinds.size >= 4, `packs too alike: ${[...kinds].join(" ")}`);
+  const spec = { scenes: [{ durationSec: 2 }, { durationSec: 2 }] } as any;
+  const a = renderSfx(sfxEventsFor({ ...spec, sfxPack: 0 }), 5, 0).L;
+  const b = renderSfx(sfxEventsFor({ ...spec, sfxPack: 5 }), 5, 5).L;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+  assert.ok(diff > 1, "two packs sound different");
+});
+
+test("a mood with no tracks still yields no crash", async () => {
+  makeReel("lonely");
+  assert.ok(await autoMusicFor(db.getPost("lonely")!));
+});

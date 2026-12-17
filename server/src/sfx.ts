@@ -17,6 +17,67 @@ export interface SfxEvent {
   pan?: number;       // -1..1
 }
 
+/**
+ * A sound-effect pack: the timbre of every synthesized sound plus which sound marks a scene change and the end card.
+ * Pack 0 is the original set. Packs 1+ are seeded variations, so each reel can get its own (sfxPack on the spec).
+ */
+export interface SfxPack {
+  whooshLen: number;      // seconds
+  whooshLo: number;       // filter sweep floor / peak (Hz)
+  whooshHi: number;
+  whooshShape: number;    // envelope exponent
+  popF0: number;          // pop end pitch + sweep (Hz)
+  popSweep: number;
+  dripF0: number;
+  chimeF: number;         // chime fundamental (Hz) and partial ratios
+  chimeRatios: [number, number];
+  chimeDecay: number;
+  tickF: number;
+  clickF: number;
+  blipF: number;
+  impactF: number;        // impact / boom body (Hz)
+  riserTop: number;       // riser tone top (Hz above 180)
+  transition: SfxKind | "none"; // what plays on a plain scene change
+  transitionGain: number;
+  endCard: SfxKind;
+}
+const PACK0: SfxPack = {
+  whooshLen: 0.42, whooshLo: 500, whooshHi: 5200, whooshShape: 2.2, popF0: 240, popSweep: 620, dripF0: 380, chimeF: 784, chimeRatios: [1.5, 2], chimeDecay: 3.2,
+  tickF: 2100, clickF: 520, blipF: 620, impactF: 38, riserTop: 1300, transition: "whoosh", transitionGain: 1, endCard: "pop",
+};
+// pentatonic-ish chime roots so every pack's chime still sounds musical
+const CHIME_ROOTS = [523, 587, 659, 698, 784, 880, 988, 1047];
+const CHIME_RATIOS: [number, number][] = [[1.5, 2], [1.25, 2], [1.5, 2.5], [2, 3], [1.333, 2], [1.2, 1.8]];
+
+export function sfxPack(n: number | undefined): SfxPack {
+  const k = Math.max(0, Math.floor(Number(n) || 0));
+  if (!k) return PACK0;
+  const r = noise(k * 2654435761 + 99);
+  const u = () => (r() + 1) / 2; // 0..1
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(u() * xs.length) % xs.length];
+  const transition = pick(["whoosh", "whoosh", "whoosh", "pop", "click", "chime", "none"] as const);
+  return {
+    whooshLen: 0.28 + u() * 0.4,
+    whooshLo: 250 + u() * 600,
+    whooshHi: 2500 + u() * 5000,
+    whooshShape: 1.4 + u() * 2,
+    popF0: 160 + u() * 260,
+    popSweep: 350 + u() * 700,
+    dripF0: 280 + u() * 260,
+    chimeF: pick(CHIME_ROOTS),
+    chimeRatios: pick(CHIME_RATIOS),
+    chimeDecay: 2.2 + u() * 2.6,
+    tickF: 1400 + u() * 1600,
+    clickF: 380 + u() * 380,
+    blipF: 480 + u() * 420,
+    impactF: 30 + u() * 18,
+    riserTop: 900 + u() * 1000,
+    transition,
+    transitionGain: transition === "whoosh" ? 0.8 + u() * 0.4 : transition === "chime" ? 0.45 : transition === "pop" ? 0.7 : 0.9,
+    endCard: pick(["pop", "pop", "chime", "click"] as const),
+  };
+}
+
 function noise(seed: number) {
   let s = seed >>> 0 || 1;
   return () => {
@@ -28,7 +89,7 @@ function noise(seed: number) {
 }
 
 /** Each voice returns mono samples plus the offset (in samples) of its key moment. */
-function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anchor: number } {
+function synth(kind: SfxKind, seed: number, lenMs = 0, P: SfxPack = PACK0): { buf: Float32Array; anchor: number } {
   const n = noise(seed + 17);
   if (kind === "heartbeat") {
     // lub-dub: two low thumps
@@ -78,7 +139,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     let lp = 0;
     for (let i = 0; i < len; i++) {
       const t = i / SR;
-      ph += (2 * Math.PI * (32 + 60 * Math.exp(-t * 9))) / SR;
+      ph += (2 * Math.PI * (P.impactF - 6 + 60 * Math.exp(-t * 9))) / SR;
       ph2 += (2 * Math.PI * 55) / SR;
       lp += 0.08 * (n() - lp);
       const brass = Math.tanh((Math.sin(ph2) + 0.5 * Math.sin(2 * ph2) + 0.33 * Math.sin(3 * ph2)) * 2) * 0.35 * Math.exp(-t * 1.6);
@@ -87,14 +148,14 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     return { buf, anchor: 0 };
   }
   if (kind === "whoosh") {
-    const len = Math.round(SR * 0.42);
+    const len = Math.round(SR * P.whooshLen);
     const buf = new Float32Array(len);
     let lp = 0;
     let hp = 0;
     for (let i = 0; i < len; i++) {
       const u = i / len;
-      const env = Math.pow(Math.sin(Math.PI * u), 2.2);
-      const cut = 500 + 5200 * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 2); // sweep up, then down
+      const env = Math.pow(Math.sin(Math.PI * u), P.whooshShape);
+      const cut = P.whooshLo + P.whooshHi * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 2); // sweep up, then down
       const a = 1 - Math.exp((-2 * Math.PI * cut) / SR);
       lp += a * (n() - lp);
       hp += 0.02 * (lp - hp);
@@ -108,7 +169,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     let ph = 0;
     for (let i = 0; i < len; i++) {
       const t = i / SR;
-      const f = kind === "pop" ? 240 + 620 * Math.exp(-t * 38) : 380 + 560 * (1 - Math.exp(-t * 30));
+      const f = kind === "pop" ? P.popF0 + P.popSweep * Math.exp(-t * 38) : P.dripF0 + 560 * (1 - Math.exp(-t * 30));
       ph += (2 * Math.PI * f) / SR;
       buf[i] = Math.sin(ph) * Math.exp(-t * (kind === "pop" ? 26 : 22)) * Math.min(1, i / 40);
     }
@@ -120,7 +181,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     const buf = new Float32Array(len);
     for (let i = 0; i < len; i++) {
       const t = i / SR;
-      buf[i] = (Math.sin(2 * Math.PI * 520 * t) * 0.7 + Math.sin(2 * Math.PI * 1240 * t) * 0.35 + n() * 0.25 * Math.exp(-t * 400)) * Math.exp(-t * 70);
+      buf[i] = (Math.sin(2 * Math.PI * P.clickF * t) * 0.7 + Math.sin(2 * Math.PI * P.clickF * 2.385 * t) * 0.35 + n() * 0.25 * Math.exp(-t * 400)) * Math.exp(-t * 70);
     }
     return { buf, anchor: 0 };
   }
@@ -130,8 +191,8 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     for (let i = 0; i < len; i++) {
       const t = i / SR;
       buf[i] =
-        (Math.sin(2 * Math.PI * 784 * t) * 0.5 + Math.sin(2 * Math.PI * 1175 * t) * 0.3 * Math.exp(-t * 2) + Math.sin(2 * Math.PI * 1568 * t) * 0.18 * Math.exp(-t * 4)) *
-        Math.exp(-t * 3.2) *
+        (Math.sin(2 * Math.PI * P.chimeF * t) * 0.5 + Math.sin(2 * Math.PI * P.chimeF * P.chimeRatios[0] * t) * 0.3 * Math.exp(-t * 2) + Math.sin(2 * Math.PI * P.chimeF * P.chimeRatios[1] * t) * 0.18 * Math.exp(-t * 4)) *
+        Math.exp(-t * P.chimeDecay) *
         Math.min(1, i / 60);
     }
     return { buf, anchor: 0 };
@@ -139,7 +200,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
   if (kind === "blip") {
     const len = Math.round(SR * 0.045);
     const buf = new Float32Array(len);
-    const f = 620 + (seed % 5) * 40;
+    const f = P.blipF + (seed % 5) * 40;
     for (let i = 0; i < len; i++) {
       const t = i / SR;
       buf[i] = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 60) * Math.min(1, i / 20);
@@ -151,7 +212,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     const buf = new Float32Array(len);
     for (let i = 0; i < len; i++) {
       const t = i / SR;
-      buf[i] = (Math.sin(2 * Math.PI * 2100 * t) * 0.7 + n() * 0.3) * Math.exp(-t * 140);
+      buf[i] = (Math.sin(2 * Math.PI * P.tickF * t) * 0.7 + n() * 0.3) * Math.exp(-t * 140);
     }
     return { buf, anchor: 0 };
   }
@@ -162,7 +223,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
     let lp = 0;
     for (let i = 0; i < len; i++) {
       const t = i / SR;
-      ph += (2 * Math.PI * (38 + 90 * Math.exp(-t * 16))) / SR;
+      ph += (2 * Math.PI * (P.impactF + 90 * Math.exp(-t * 16))) / SR;
       lp += 0.25 * (n() - lp);
       buf[i] = Math.tanh(Math.sin(ph) * Math.exp(-t * 5.5) * 1.8) * 0.8 + lp * Math.exp(-t * 28) * 0.9 + n() * Math.exp(-t * 90) * 0.5;
     }
@@ -175,7 +236,7 @@ function synth(kind: SfxKind, seed: number, lenMs = 0): { buf: Float32Array; anc
   let lp = 0;
   for (let i = 0; i < len; i++) {
     const u = i / len;
-    ph += (2 * Math.PI * (180 + 1300 * u * u)) / SR;
+    ph += (2 * Math.PI * (180 + P.riserTop * u * u)) / SR;
     const a = 1 - Math.exp((-2 * Math.PI * (700 + 6000 * u * u)) / SR);
     lp += a * (n() - lp);
     buf[i] = (Math.sin(ph) * 0.25 + lp * 0.9) * Math.pow(u, 2.2) * (u > 0.97 ? (1 - u) / 0.03 : 1);
@@ -188,6 +249,7 @@ const BASE_GAIN: Record<SfxKind, number> = { whoosh: 0.3, pop: 0.42, tick: 0.2, 
 /** Where the sounds go, from the (voice-stretched) spec. */
 export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
   if (spec.sfxOff || !Array.isArray(spec.scenes)) return [];
+  const P = sfxPack(spec.sfxPack);
   const ev: SfxEvent[] = [];
   const tl = openerTimeline(spec.opener);
   const open = tl?.dur ?? 0;
@@ -262,10 +324,10 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
   spec.scenes.forEach((sc, i) => {
     const d = Math.max(0.5, Number(sc.durationSec) || 3);
     if (Array.isArray(sc.sfx) && sc.sfx.length) ev.push(...sceneCues(sc.sfx, t, d));
-    else if (i > 0) ev.push({ atMs: t * 1000, kind: "whoosh", pan: i % 2 ? 0.25 : -0.25 });
+    else if (i > 0 && P.transition !== "none") ev.push({ atMs: t * 1000, kind: P.transition, gain: P.transitionGain, pan: i % 2 ? 0.25 : -0.25 });
     t += d;
   });
-  if (!spec.endCardOff) ev.push({ atMs: t * 1000 + 120, kind: "pop" }); // end card lands
+  if (!spec.endCardOff) ev.push({ atMs: t * 1000 + 120, kind: P.endCard }); // end card lands
   return ev.sort((a, b) => a.atMs - b.atMs);
 }
 
@@ -293,12 +355,13 @@ export function sceneCues(cues: NonNullable<ReelSpec["scenes"][number]["sfx"]>, 
   return ev;
 }
 
-export function renderSfx(events: SfxEvent[], durationSec: number): { L: Float32Array; R: Float32Array } {
+export function renderSfx(events: SfxEvent[], durationSec: number, pack?: number): { L: Float32Array; R: Float32Array } {
+  const P = sfxPack(pack);
   const N = Math.max(1, Math.round(durationSec * SR));
   const L = new Float32Array(N);
   const R = new Float32Array(N);
   events.forEach((e, k) => {
-    const { buf, anchor } = synth(e.kind, k * 7919 + 13, e.lenMs);
+    const { buf, anchor } = synth(e.kind, k * 7919 + 13 + Math.max(0, Math.floor(Number(pack) || 0)) * 104729, e.lenMs, P);
     const g = BASE_GAIN[e.kind] * (e.gain ?? 1);
     const pan = Math.max(-1, Math.min(1, e.pan ?? 0));
     const gl = g * Math.sqrt((1 - pan) / 2) * Math.SQRT2;
@@ -322,7 +385,7 @@ export function renderSfx(events: SfxEvent[], durationSec: number): { L: Float32
 export function writeSfxWav(spec: ReelSpec, durationSec: number, file: string): boolean {
   const events = sfxEventsFor(spec);
   if (!events.length) return false;
-  const { L, R } = renderSfx(events, durationSec);
+  const { L, R } = renderSfx(events, durationSec, spec.sfxPack);
   fs.writeFileSync(file, encodeWavStereo(L, R));
   return true;
 }

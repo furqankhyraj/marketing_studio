@@ -25,7 +25,7 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
   const tracks = useApi(() => api.music(), []);
   const s = q.data;
   const [f, setF] = useState({ anthropicModel: "", igAppId: "", fbAppId: "", fbConfigId: "", publicBaseUrl: "", timezone: "", autoPublish: true, voice: "", autoVoiceover: true });
-  const [mu, setMu] = useState({ autoMusic: true, musicVolume: 0.3, defaultMusicMood: "" });
+  const [mu, setMu] = useState({ autoMusic: true, musicVolume: 0.3, defaultMusicMood: "", musicTakes: 12, soundNoRepeat: 15, sfxPacks: 12 });
   const [secrets, setSecrets] = useState({ anthropicApiKey: "", claudeOauthToken: "", igAppSecret: "", fbAppSecret: "", pexelsApiKey: "", pixabayApiKey: "", geminiApiKey: "", etsyApiKey: "", apifyToken: "" });
   const [provider, setProvider] = useState<"auto" | "api" | "subscription">("auto");
   const [testing, setTesting] = useState(false);
@@ -35,7 +35,7 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
   const load = (x: SettingsX) => {
     setF({ anthropicModel: x.anthropicModel ?? "", igAppId: x.igAppId ?? "", fbAppId: x.fbAppId ?? "", fbConfigId: x.fbConfigId ?? "", publicBaseUrl: x.publicBaseUrl ?? "", timezone: x.timezone ?? "", autoPublish: x.autoPublish ?? true, voice: x.voice ?? "", autoVoiceover: x.autoVoiceover ?? true });
     setProvider(x.llmProvider ?? "auto");
-    setMu({ autoMusic: x.autoMusic ?? true, musicVolume: x.musicVolume ?? 0.3, defaultMusicMood: x.defaultMusicMood ?? "" });
+    setMu({ autoMusic: x.autoMusic ?? true, musicVolume: x.musicVolume ?? 0.3, defaultMusicMood: x.defaultMusicMood ?? "", musicTakes: x.musicTakes ?? 12, soundNoRepeat: x.soundNoRepeat ?? 15, sfxPacks: x.sfxPacks ?? 12 });
   };
   useEffect(() => { if (s) load(s); }, [s]);
 
@@ -56,6 +56,9 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
     if (mu.autoMusic !== (s.autoMusic ?? true)) patch.autoMusic = mu.autoMusic;
     if (mu.musicVolume !== (s.musicVolume ?? 0.3)) patch.musicVolume = mu.musicVolume;
     if (mu.defaultMusicMood !== (s.defaultMusicMood ?? "")) patch.defaultMusicMood = mu.defaultMusicMood;
+    if (mu.musicTakes !== (s.musicTakes ?? 12)) patch.musicTakes = mu.musicTakes;
+    if (mu.soundNoRepeat !== (s.soundNoRepeat ?? 15)) patch.soundNoRepeat = mu.soundNoRepeat;
+    if (mu.sfxPacks !== (s.sfxPacks ?? 12)) patch.sfxPacks = mu.sfxPacks;
     for (const [k, v] of Object.entries(secrets)) if (v.trim()) (patch as Record<string, string>)[k] = v.trim();
     if (!Object.keys(patch).length) return toast("info", "Nothing to save");
     setSaving(true);
@@ -163,9 +166,20 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
           <Field label="Mood" hint="Automatic picks a mood from the brand and each post. Pick one to use it for every post.">
             <Select value={mu.defaultMusicMood} onChange={(e) => setMu({ ...mu, defaultMusicMood: e.target.value })}>
               <option value="">Automatic (recommended)</option>
-              {(tracks.data ?? []).filter((t) => t.source === "builtin").map((t) => <option key={t.id} value={t.mood}>{t.name}</option>)}
+              {(tracks.data ?? []).filter((t) => t.source === "builtin" && !t.id.includes("@")).map((t) => <option key={t.id} value={t.mood}>{t.name}</option>)}
             </Select>
           </Field>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Takes per mood" hint="Each built-in mood comes in this many versions (other key, tempo, chords, instrument).">
+              <Input type="number" min={1} max={60} value={mu.musicTakes} onChange={(e) => setMu({ ...mu, musicTakes: Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 1))) })} />
+            </Field>
+            <Field label="Don't repeat for" hint="A new video skips the music and sound pack used by the brand's last this-many videos. 0 = off.">
+              <Input type="number" min={0} max={200} value={mu.soundNoRepeat} onChange={(e) => setMu({ ...mu, soundNoRepeat: Math.max(0, Math.min(200, Math.round(Number(e.target.value) || 0))) })} />
+            </Field>
+            <Field label="Sound-effect packs" hint="Whoosh, pop, chime and tick sounds come in this many packs; each video gets one.">
+              <Input type="number" min={1} max={60} value={mu.sfxPacks} onChange={(e) => setMu({ ...mu, sfxPacks: Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 1))) })} />
+            </Field>
+          </div>
           {!!tracks.data?.length && (
             <details className="text-sm">
               <summary className="cursor-pointer text-zinc-600 dark:text-zinc-400">Listen to the tracks ({tracks.data.length})</summary>

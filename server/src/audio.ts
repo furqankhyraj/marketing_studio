@@ -277,8 +277,19 @@ type AudioSpec = (ReelSpec | HtmlReelSpec) & { music?: MusicRef; musicOff?: bool
 /** Before rendering: attach an auto-picked track when auto-music is on and the user has not removed music. */
 export async function attachAutoMusic(postId: string): Promise<void> {
   const s = getSettings();
-  const post = getPost(postId);
-  if (!post || post.type === "carousel" || !s.autoMusic) return;
+  let post = getPost(postId);
+  if (!post || post.type === "carousel") return;
+  // a sound-effect pack the brand's last videos didn't use (kept once picked, so re-renders sound the same)
+  if ((post.spec as ReelSpec).sfxPack == null && !(post.spec as ReelSpec).sfxOff) {
+    const { pickFresh, recentBrandVideos } = await import("./music.ts");
+    const packs = Array.from({ length: Math.max(1, Number((s as any).sfxPacks) || 12) }, (_, i) => i);
+    const used = recentBrandVideos(post).map((p) => String((p.spec as any)?.sfxPack ?? "")).filter(Boolean);
+    const pack = pickFresh(packs, String, used, post.id) ?? 0;
+    post = updatePost(postId, (x) => {
+      if ((x.spec as ReelSpec).sfxPack == null) (x.spec as ReelSpec).sfxPack = pack;
+    }) ?? post;
+  }
+  if (!s.autoMusic) return;
   const spec = post.spec as AudioSpec;
   if (spec.music?.src || spec.musicOff) return;
   const { autoMusicFor } = await import("./music.ts");

@@ -200,6 +200,13 @@ export function getSettings(): ServerSettings {
       return mineOr("musicVolume") !== undefined && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.3;
     })(),
     defaultMusicMood: mineOr("defaultMusicMood") || undefined,
+    ...(() => {
+      const num = (k: string, d: number, lo: number, hi: number) => {
+        const v = Number(getSetting(k));
+        return getSetting(k) !== undefined && getSetting(k) !== "" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d;
+      };
+      return { musicTakes: num("musicTakes", 12, 1, 60), soundNoRepeat: num("soundNoRepeat", 15, 0, 200), sfxPacks: num("sfxPacks", 12, 1, 60) };
+    })(),
     pexelsApiKeySet: !!secrets.pexels(),
     pixabayApiKeySet: !!secrets.pixabay(),
     geminiApiKeySet: !!secrets.gemini(),
