@@ -142,6 +142,18 @@ test("autopilot minPerDay: no empty day in the window, extra posts only on days 
   assert.deepEqual(s2.thinDays, []);
 });
 
+test("a reel that failed on the voice-over quota still counts and is put back in line after an hour", () => {
+  const fake = new Date("2026-11-22T00:00:00Z");
+  const before = ap.autopilotStatus(db.getBrand("shop1")!, fake).scheduled.reel;
+  const p = { id: "vq1", brandId: "shop1", type: "reel", status: "failed", autopilot: true, title: "q", scheduledAt: "2026-11-24T13:00:00.000Z", error: "Render failed: Voice-over failed: Google AI Studio voice unavailable: Gemini free daily limit reached; try again after 16:10 UTC", spec: {}, changeRequests: [], createdAt: fake.toISOString(), updatedAt: "2026-11-21T20:00:00.000Z" } as any;
+  db.savePost(p);
+  assert.equal(ap.autopilotStatus(db.getBrand("shop1")!, fake).scheduled.reel, before + 1);
+  assert.equal(ap.requeueVoiceQuotaFailures(new Date("2026-11-21T20:30:00Z")), 0); // not an hour yet
+  assert.equal(ap.requeueVoiceQuotaFailures(fake), 1);
+  assert.equal(db.getPost("vq1")!.status, "draft");
+  db.deletePostRow("vq1");
+});
+
 test("autopilot run (fake clock, render:false): creates flagged drafts once, then the schedule is full", async () => {
   const fake = new Date("2026-11-22T00:00:00Z");
   const r = await ap.runAutopilot("shop1", { now: fake, render: false });

@@ -40,6 +40,9 @@ export function missingChecks(i: MissingInput): string[] {
   }
   if (empty.length) out.push(`Nothing scheduled for: ${empty.join(", ")}`);
 
+  const waitingVoice = i.posts.filter((p) => p.status === "failed" && /Voice-over failed:.*(daily limit|quota|429|rate limit)/i.test(p.error ?? ""));
+  if (waitingVoice.length) out.push(`${waitingVoice.length} reel${waitingVoice.length === 1 ? " is" : "s are"} waiting for the free voice-over quota (retried every hour)`);
+
   // approvals sitting for more than a day
   const stale = i.posts.filter((p) => p.status === "ready" && now - Date.parse(p.updatedAt) > DAY);
   if (stale.length) out.push(`${stale.length} post${stale.length === 1 ? "" : "s"} waiting for your approval for more than a day`);

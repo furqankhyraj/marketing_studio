@@ -147,7 +147,24 @@ export interface AutopilotStatus {
   occasions: Occasion[];
 }
 
-const ACTIVE = (p: Post) => !["failed", "posted", "publishing"].includes(p.status);
+/** A render that failed only because the voice-over's daily quota ran out: it is retried, not replaced by a new post. */
+export const voiceQuotaFailed = (p: Post) => p.status === "failed" && !!p.autopilot && /Voice-over failed:.*(daily limit|quota|429|rate limit)/i.test(p.error ?? "");
+const ACTIVE = (p: Post) => !["failed", "posted", "publishing"].includes(p.status) || voiceQuotaFailed(p);
+
+/** Put quota-failed autopilot drafts back in line once an hour (the render queue takes them a couple at a time). */
+export function requeueVoiceQuotaFailures(now = new Date(), everyMs = 3600_000): number {
+  let n = 0;
+  for (const p of listPosts({ status: "failed" })) {
+    if (!voiceQuotaFailed(p) || !p.scheduledAt || Date.parse(p.scheduledAt) <= now.getTime()) continue;
+    if (now.getTime() - Date.parse(p.updatedAt) < everyMs) continue;
+    updatePost(p.id, (x) => {
+      x.status = "draft";
+      x.error = undefined;
+    });
+    n++;
+  }
+  return n;
+}
 
 export function autopilotStatus(brand: Brand, now = new Date(), override: Partial<AutopilotSettings> = {}): AutopilotStatus {
   const ap = { ...autopilotOf(brand), ...override };
@@ -345,6 +362,7 @@ export async function autopilotTick(now = new Date()) {
         console.warn(`[autopilot] ${b.name}: ${e?.message ?? e}`);
       }
     }
+    requeueVoiceQuotaFailures(now);
     feedRenderQueue();
   } finally {
     busy = false;
