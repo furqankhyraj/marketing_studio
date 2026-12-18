@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import type { SceneSfxKind } from "../../shared/types.ts";
-import { DATA_DIR } from "./config.ts";
+import { DATA_DIR, localPathForUrl } from "./config.ts";
+import * as db from "./db.ts";
 
 export const SFX_LIBRARY_DIR = path.join(DATA_DIR, "sfx", "library");
 const SR = 44100;
@@ -129,14 +130,39 @@ async function decode(file: string, keepMs: number): Promise<Float32Array | null
 export type SfxSamples = Partial<Record<SceneSfxKind, Float32Array>>;
 
 /**
+ * The brand's own sound effects: audio files uploaded to the brand named "sfx-<kind>…" (sfx-whoosh-1.mp3,
+ * sfx-cash.wav…). One per kind, chosen by the reel's pack, as URLs that travel with the job to the render PC.
+ */
+export function getAssetsSfx(brandId: string, pack: number): Partial<Record<SceneSfxKind, string>> {
+  const by = new Map<SceneSfxKind, string[]>();
+  for (const a of db.listAssets(brandId)) {
+    const m = a.kind === "audio" ? a.originalName.toLowerCase().match(/^sfx[-_ ]([a-z]+)/) : null;
+    const kind = m?.[1] as SceneSfxKind | undefined;
+    if (!kind || !(kind in SFX_QUERIES)) continue;
+    by.set(kind, [...(by.get(kind) ?? []), a.url]);
+  }
+  const out: Partial<Record<SceneSfxKind, string>> = {};
+  for (const [k, urls] of by) out[k] = urls.sort()[Math.max(0, pack) % urls.length];
+  return out;
+}
+
+/**
  * One recording per kind for this reel: `pack` chooses which of the kind's recordings, so reels of one brand sound
  * different from each other while one reel stays consistent. Fetches missing kinds first (render machine only).
  */
-export async function samplesFor(kinds: Iterable<SceneSfxKind>, pack: number): Promise<SfxSamples> {
+export async function samplesFor(kinds: Iterable<SceneSfxKind>, pack: number, own: Partial<Record<SceneSfxKind, string>> = {}): Promise<SfxSamples> {
   const res: SfxSamples = {};
   for (const kind of new Set(kinds)) {
     const spec = SFX_QUERIES[kind];
     if (!spec) continue;
+    const mine = own[kind] && localPathForUrl(own[kind]!);
+    if (mine && fs.existsSync(mine)) {
+      const s = await decode(mine, spec.keepMs);
+      if (s) {
+        res[kind] = s;
+        continue;
+      }
+    }
     await ensureKind(kind).catch(() => 0);
     const list = listOf(kind).filter((m) => (m as any).v === LIB_VERSION && fs.existsSync(path.join(kindDir(kind), m.file)) && !SILLY.test(m.title ?? ""));
     if (!list.length) continue;

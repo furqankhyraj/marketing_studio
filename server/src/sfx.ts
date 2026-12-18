@@ -449,7 +449,7 @@ export async function writeSfxWav(spec: ReelSpec, durationSec: number, file: str
   let samples: SfxSamples = {};
   if ((spec as any).sfxReal !== false) {
     const { samplesFor } = await import("./sfx-library.ts");
-    samples = await samplesFor(events.map((e) => e.kind), Math.max(0, Math.floor(Number(spec.sfxPack) || 0))).catch(() => ({}));
+    samples = await samplesFor(events.map((e) => e.kind), Math.max(0, Math.floor(Number(spec.sfxPack) || 0)), (spec as any).sfxFiles ?? {}).catch(() => ({}));
   }
   const { L, R } = renderSfx(events, durationSec, spec.sfxPack, samples);
   fs.writeFileSync(file, encodeWavStereo(L, R));

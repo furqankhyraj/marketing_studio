@@ -289,6 +289,12 @@ export async function attachAutoMusic(postId: string): Promise<void> {
       if ((x.spec as ReelSpec).sfxPack == null) (x.spec as ReelSpec).sfxPack = pack;
     }) ?? post;
   }
+  // the brand's own sound effects ("sfx-<kind>-….mp3" audio files on the brand): one per kind for this reel
+  if (!(post.spec as any).sfxFiles && !(post.spec as ReelSpec).sfxOff) {
+    const { getAssetsSfx } = await import("./sfx-library.ts");
+    const files = getAssetsSfx(post.brandId, Number((post.spec as ReelSpec).sfxPack) || 0);
+    if (Object.keys(files).length) post = updatePost(postId, (x) => void ((x.spec as any).sfxFiles = files)) ?? post;
+  }
   if (!s.autoMusic) return;
   const spec = post.spec as AudioSpec;
   if (spec.music?.src || spec.musicOff) return;

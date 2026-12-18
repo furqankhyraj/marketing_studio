@@ -136,3 +136,24 @@ test("Real music brands get a recorded track with its credit, a different one fr
     globalThis.fetch = realFetch;
   }
 });
+
+test("a brand's own uploaded tracks come first; 'sfx-<kind>' uploads become its sound effects", async () => {
+  const { getAssetsSfx } = await import("../src/sfx-library.ts");
+  const mk = (id: string, name: string) => db.saveAsset({ id, brandId: "brand-own", kind: "audio", url: `http://localhost/files/uploads/brand-own/${id}.mp3`, path: `/tmp/${id}.mp3`, originalName: name, mime: "audio/mpeg", size: 1, createdAt: new Date().toISOString() } as any);
+  db.saveBrand({ id: "brand-own", name: "Own (test)", createdAt: new Date().toISOString() } as any);
+  mk("m1", "Epic Drive.mp3");
+  mk("m2", "Dark Pulse.mp3");
+  mk("s1", "sfx-whoosh-1.mp3");
+  mk("s2", "sfx-cash.mp3");
+  const picks = [];
+  for (let i = 0; i < 2; i++) {
+    const at = new Date(Date.UTC(2026, 11, 3) + i * 3600_000).toISOString();
+    db.savePost({ id: `own${i}`, brandId: "brand-own", type: "reel", status: "ready", title: "x", hook: "", caption: "", hashtags: [], mediaUrls: [], revision: 1, changeRequests: [], createdAt: at, updatedAt: at, spec: { scenes: [] } } as any);
+    await attachAutoMusic(`own${i}`);
+    const sp = db.getPost(`own${i}`)!.spec as any;
+    picks.push(sp.music.trackId);
+    assert.deepEqual(Object.keys(sp.sfxFiles).sort(), ["cash", "whoosh"]);
+  }
+  assert.deepEqual(picks.sort(), ["asset:m1", "asset:m2"]);
+  assert.deepEqual(Object.keys(getAssetsSfx("brand-own", 0)).sort(), ["cash", "whoosh"]);
+});
