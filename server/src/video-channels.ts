@@ -19,6 +19,7 @@ import type { Brand, ChannelResult, Post, TikTokChannelSettings, TikTokPostChoic
 import { HOSTED, SERVER_URL, WEB_URL, localPathForUrl, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { guardAccount } from "./core/account-guard.ts";
+import { facebookDirect, facebookPageOf } from "./fbpage.ts";
 import { probeMp4 } from "./mp4probe.ts";
 import { fullCaption, tiktokCaption } from "./posts.ts";
 import { DEFAULT_THUMB_OFFSET_MS } from "./igparams.ts";
@@ -177,16 +178,20 @@ export function platformsForApproval(post: Post, asked?: unknown): Post["platfor
   const youtube = isVideo(post) && channelOn(b, "youtube");
   const tiktok = isVideo(post) && channelOn(b, "tiktok");
   // Instagram when it's connected, or when there's nowhere else (then the post waits for Instagram as before)
-  return { instagram: igReady(b) || (!youtube && !tiktok), youtube, tiktok };
+  // Instagram when it's connected, or when there's nowhere else (then the post waits for Instagram as before). A brand
+  // whose Facebook Page has its own login and no Instagram posts to the Page instead.
+  return { instagram: igReady(b) || (!youtube && !tiktok && !facebookDirect(b)), youtube, tiktok };
 }
 
 /** Where this post would go right now. A frozen choice still needs the channel to be connected and switched on. */
-export function targetsOf(post: Post): { instagram: boolean; youtube: boolean; tiktok: boolean; igMissing: boolean } {
+export function targetsOf(post: Post): { instagram: boolean; youtube: boolean; tiktok: boolean; igMissing: boolean; facebook: boolean } {
   const b = db.getBrand(post.brandId);
-  if (!b) return { instagram: false, youtube: false, tiktok: false, igMissing: false };
+  if (!b) return { instagram: false, youtube: false, tiktok: false, igMissing: false, facebook: false };
   const chosen = post.platforms;
+  const fb = facebookDirect(b) && post.type !== "story" && !isLong(post); // straight to the Page (no Instagram on the brand)
   return {
-    igMissing: chosen?.instagram !== false && !igReady(b), // approved for Instagram, which isn't connected now: the post waits
+    facebook: fb,
+    igMissing: chosen?.instagram !== false && !igReady(b) && !fb, // approved for Instagram, which isn't connected now: the post waits
     instagram: chosen?.instagram !== false && igReady(b),
     youtube: !!chosen?.youtube && isVideo(post) && (isLong(post) ? isConnected(b.id, "youtube") : channelOn(b, "youtube")),
     tiktok: !!chosen?.tiktok && isVideo(post) && channelOn(b, "tiktok"),
@@ -198,7 +203,9 @@ export function describeTargets(post: Post, platforms = post.platforms): string 
   const b = db.getBrand(post.brandId);
   if (!b) return "";
   const out: string[] = [];
-  if (platforms?.instagram !== false) out.push(igReady(b) ? "Instagram" : "Instagram (not connected)");
+  const page = facebookPageOf(b);
+  if (facebookDirect(b)) out.push("Facebook Page");
+  else if (platforms?.instagram !== false) out.push(igReady(b) ? (page.enabled && page.pageId ? "Instagram, Facebook Page" : "Instagram") : "Instagram (not connected)");
   if (platforms?.youtube) out.push(`${isLong(post) ? "YouTube" : "YouTube Shorts"} (${youtubeOf(b).privacy})`);
   if (platforms?.tiktok) {
     const t = tiktokOf(b);

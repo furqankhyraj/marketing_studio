@@ -39,6 +39,19 @@ function InstagramInner({ brandId }: { brandId: string }) {
     try { fbPage.setData(await api.setFacebookPage(brandId, b)); setPageIdInput(null); toast("success", "Saved"); } catch (e) { fail(e, "Couldn't save"); } finally { setBusy(null); }
   };
 
+  const [fbToken, setFbToken] = useState("");
+  const [fbPageId, setFbPageId] = useState("");
+  const pastePage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy("fbtoken");
+    try { fbPage.setData(await api.facebookPageToken(brandId, { accessToken: fbToken.trim(), pageId: fbPageId.trim() || undefined })); setFbToken(""); setFbPageId(""); toast("success", "Facebook Page connected"); } catch (err) { fail(err, "Token was not accepted"); } finally { setBusy(null); }
+  };
+  const disconnectPage = async () => {
+    if (!confirm(`Disconnect the Facebook Page from ${brand?.name}? Posts won't go to it until you connect it again.`)) return;
+    setBusy("fbdisconnect");
+    try { fbPage.setData(await api.facebookPageDisconnect(brandId)); toast("success", "Facebook Page disconnected"); } catch (e) { fail(e); } finally { setBusy(null); }
+  };
+
   const oauth = async () => {
     setBusy("oauth");
     setSteps(null);
@@ -145,6 +158,30 @@ function InstagramInner({ brandId }: { brandId: string }) {
         </div>
       ) : (
         <div className="space-y-6">
+        {fbPage.data && (
+          <Card className="space-y-3 p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 font-semibold">Facebook Page without Instagram{fbPage.data.login && <Badge tone={fbPage.data.direct ? "green" : "gray"}>{fbPage.data.direct ? "Connected" : "Off"}</Badge>}</div>
+                <div className="text-xs text-zinc-500">For a brand with no Instagram account: approved images, carousels and reels go straight to the Page (stories aren't). Connecting Instagram later puts Instagram first again and the Page gets a copy.</div>
+              </div>
+              {fbPage.data.login && <Toggle checked={fbPage.data.enabled} disabled={busy !== null} label="Post to the Facebook Page" onChange={(v) => savePage({ enabled: v })} />}
+            </div>
+            {fbPage.data.login ? (
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span>{fbPage.data.login.pageName ?? "Page"} <span className="text-xs text-zinc-500">(id {fbPage.data.login.pageId})</span></span>
+                <Button size="sm" variant="secondary" icon={<LogOut className="size-4" />} loading={busy === "fbdisconnect"} onClick={disconnectPage}>Disconnect</Button>
+              </div>
+            ) : (
+              <form onSubmit={pastePage} className="space-y-3">
+                <p className="text-xs text-zinc-500">Meta Business settings → Users → System users: give the system user the Page (content permission), then Generate token with pages_show_list, pages_read_engagement and pages_manage_posts. A Page access token works too. Stored on the server, never shown again.</p>
+                <Field label="Access token"><Input type="password" autoComplete="off" value={fbToken} onChange={(e) => setFbToken(e.target.value)} placeholder="EAA…" /></Field>
+                <Field label="Page id" hint="Optional. Needed only if the token reaches several Pages"><Input inputMode="numeric" value={fbPageId} onChange={(e) => setFbPageId(e.target.value.replace(/\D/g, ""))} className="max-w-60" /></Field>
+                <Button type="submit" disabled={!fbToken.trim()} loading={busy === "fbtoken"}>Connect the Page</Button>
+              </form>
+            )}
+          </Card>
+        )}
         <Card className="p-5">
           <Field label="Connection method" hint="Match the API setup tab of your Meta app. New Meta apps only offer Unified login.">
             <Select value={mode} onChange={(e) => { setModePick(e.target.value as IgAuthMode); setSteps(null); }}>

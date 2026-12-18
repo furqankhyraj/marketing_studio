@@ -24,7 +24,7 @@ export async function schedulerTick() {
     const quota = new Map<string, Awaited<ReturnType<typeof publishingQuota>>>();
     for (const p of due) {
       const t = targetsOf(p); // Instagram and/or YouTube / TikTok, as chosen when it was approved
-      if (t.igMissing || (!t.instagram && !t.youtube && !t.tiktok)) {
+      if (t.igMissing || (!t.instagram && !t.youtube && !t.tiktok && !t.facebook)) {
         const msg = t.igMissing ? "Waiting: Instagram is not connected for this brand" : "Waiting: none of the channels chosen for this post is connected and switched on";
         if (p.error !== msg) updatePost(p.id, (x) => void (x.error = msg));
         continue;

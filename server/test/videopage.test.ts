@@ -253,7 +253,7 @@ test("a Facebook failure is recorded and leaves the Instagram post alone; Instag
 
 test("off by default; pageId must be numeric", async () => {
   brand("f3", "facebook_login", false);
-  assert.deepEqual(F.facebookPageOf(db.getBrand("f3")!), { enabled: false, pageId: undefined });
+  assert.deepEqual(F.facebookPageOf(db.getBrand("f3")!), { enabled: false, pageId: undefined, login: undefined, direct: false });
   assert.throws(() => F.setFacebookPage("f3", { pageId: "azkaar" }), /numeric id/);
   F.setFacebookPage("f3", { pageId: "100000000000003" });
   assert.equal(F.facebookPageOf(db.getBrand("f3")!).enabled, false, "setting the id doesn't switch it on");

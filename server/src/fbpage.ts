@@ -24,6 +24,7 @@ import * as db from "./db.ts";
 import { appSecretProof, normalizeMode } from "./igauth.ts";
 import { fbReelProblems, probeMp4 } from "./mp4probe.ts";
 import { fullCaption } from "./posts.ts";
+import { seal, unseal } from "./vault.ts";
 
 const G = `https://graph.facebook.com/${IG_API_VERSION}`;
 export const FB_REELS_PER_DAY = 30;
@@ -57,7 +58,14 @@ const proof = (token: string) => {
 };
 
 export function facebookPageOf(b: Brand) {
-  return { enabled: !!b.facebookPage?.enabled, pageId: b.facebookPage?.pageId };
+  const own = pageLogin(b.id);
+  return {
+    enabled: !!b.facebookPage?.enabled,
+    pageId: b.facebookPage?.pageId,
+    // the Page's own login (no Instagram needed), without the token
+    login: own ? { pageId: own.pageId, pageName: own.pageName, kind: own.kind } : undefined,
+    direct: facebookDirect(b),
+  };
 }
 
 export function setFacebookPage(brandId: string, body: any): Brand {
@@ -72,8 +80,78 @@ export function setFacebookPage(brandId: string, body: any): Brand {
   return b;
 }
 
-/** The Page's access token, from the brand's Unified-login (system user) token via /me/accounts. */
+// ---------- the Page's own login (a brand with a Facebook Page and no Instagram) ----------
+// A system-user token (Business settings → System users → Generate token with pages_show_list,
+// pages_read_engagement, pages_manage_posts; the Page assigned with content permission) or a Page token. Kept sealed.
+db.db.exec(`CREATE TABLE IF NOT EXISTS fb_page_logins (brand_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+type PageLogin = { token: string; kind: "user" | "page"; pageId: string; pageName?: string };
+function pageLogin(brandId: string): PageLogin | undefined {
+  const r = db.db.prepare("SELECT data FROM fb_page_logins WHERE brand_id = ?").get(brandId) as { data: string } | undefined;
+  if (!r) return undefined;
+  try {
+    return JSON.parse(unseal(r.data));
+  } catch {
+    console.warn(`[facebook] the saved Page login for brand ${brandId} can't be opened with this server's key; paste the token again`);
+    return undefined;
+  }
+}
+const igReady = (b: Brand) => !!b.igConnected && !!b.igUserId && !!db.getIgCreds(b.id);
+/** Posts go straight to the Page (no Instagram on the brand): the Page is on and has its own login. */
+export function facebookDirect(b: Brand): boolean {
+  const s = b.facebookPage;
+  return !igReady(b) && !!s?.enabled && !!s.pageId && pageLogin(b.id)?.pageId === s.pageId;
+}
+
+/** Check a pasted token, find the Page it can post to, save it sealed and switch the Page on for the brand. */
+export async function connectPageToken(brandId: string, token: string, pageId?: string): Promise<Brand> {
+  const want = pageId?.trim() || undefined;
+  if (want && !/^\d{5,25}$/.test(want)) throw new FbError("pageId must be the Page's numeric id");
+  let login: PageLogin | undefined;
+  let pages: { id: string; name?: string; access_token?: string; tasks?: string[] }[] | undefined;
+  try {
+    pages = (await fb(`${G}/me/accounts?${qs({ fields: "id,name,access_token,tasks", limit: "100", ...proof(token), access_token: token })}`))?.data ?? [];
+  } catch {
+    pages = undefined; // a Page token can't list accounts: checked below as a Page
+  }
+  if (pages?.length) {
+    const page = want ? pages.find((p) => String(p.id) === want) : pages.length === 1 ? pages[0] : undefined;
+    if (!page)
+      throw new FbError(want ? `This token can't manage Page ${want}. Give the system user that Page (content permission) and generate the token again` : `This token manages ${pages.length} Pages (${pages.map((p) => `${p.name} ${p.id}`).join(", ")}): enter the Page id too`);
+    if (!page.access_token || (page.tasks && !page.tasks.includes("CREATE_CONTENT")))
+      throw new FbError(`This token can't post on ${page.name ?? page.id}: it needs content permission on the Page and pages_manage_posts`);
+    login = { token, kind: "user", pageId: String(page.id), pageName: page.name };
+  } else {
+    const me = await fb(`${G}/me?${qs({ fields: "id,name", ...proof(token), access_token: token })}`);
+    // only a Page has a category; a user or system-user token with no Pages lands here too
+    const isPage = await fb(`${G}/${me.id}?${qs({ fields: "id,category", ...proof(token), access_token: token })}`).then((r) => !!r?.category, () => false);
+    if (!isPage) throw new FbError("This token can't see any Page. Give the system user the Page (content permission) and generate the token with pages_show_list, pages_read_engagement and pages_manage_posts");
+    if (want && String(me.id) !== want) throw new FbError(`This is the token of Page ${me.name} (${me.id}), not ${want}`);
+    login = { token, kind: "page", pageId: String(me.id), pageName: me.name };
+  }
+  const other = db.listBrands().find((x) => x.id !== brandId && x.facebookPage?.pageId === login.pageId);
+  if (other) throw new FbError(`${login.pageName ?? login.pageId} is already saved for ${other.name}; one Page belongs to one brand`);
+  db.db
+    .prepare("INSERT INTO fb_page_logins(brand_id, data, updated_at) VALUES(?, ?, ?) ON CONFLICT(brand_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+    .run(brandId, seal(JSON.stringify(login)), nowIso());
+  const b = setFacebookPage(brandId, { pageId: login.pageId, enabled: true });
+  db.logEvent({ brandId, action: "facebook_page_connected", detail: { pageId: login.pageId, pageName: login.pageName, kind: login.kind } });
+  return b;
+}
+export function disconnectPageLogin(brandId: string) {
+  db.db.prepare("DELETE FROM fb_page_logins WHERE brand_id = ?").run(brandId);
+  db.logEvent({ brandId, action: "facebook_page_disconnected" });
+}
+
+/** The Page's access token: from the Page's own login when it has one, else from the brand's Unified-login (system user) token via /me/accounts. */
 export async function pageToken(brandId: string, pageId: string): Promise<string> {
+  const own = pageLogin(brandId);
+  if (own?.pageId === pageId) {
+    if (own.kind === "page") return own.token;
+    const r = await fb(`${G}/me/accounts?${qs({ fields: "id,access_token", limit: "100", ...proof(own.token), access_token: own.token })}`);
+    const page = (r?.data ?? []).find((p: any) => String(p.id) === pageId);
+    if (!page?.access_token) throw new FbError(`The saved Facebook token can't manage Page ${pageId} any more: give the system user the Page again or paste a new token`);
+    return page.access_token;
+  }
   const b = db.getBrand(brandId);
   const c = db.getIgCreds(brandId);
   if (!b || !c) throw new FbError("Instagram is not connected for this brand");
@@ -126,9 +204,10 @@ async function postReel(pageId: string, token: string, file: string, caption: st
  * Copy a just-published Instagram post to the brand's Facebook Page, if that's switched on. Never throws; records
  * fbPostId or fbError on the post and logs a post event either way.
  */
-export async function crossPostToPage(postId: string): Promise<{ ok: boolean; id?: string; skipped?: string; error?: string } | undefined> {
+export async function crossPostToPage(postId: string, direct = false): Promise<{ ok: boolean; id?: string; skipped?: string; error?: string } | undefined> {
   const p = db.getPost(postId);
-  if (!p || p.status !== "posted" || p.fbPostId) return undefined;
+  // direct: the Page is where this post goes (no Instagram), so it isn't waiting for an Instagram "posted"
+  if (!p || (!direct && p.status !== "posted") || p.fbPostId) return undefined;
   const b = db.getBrand(p.brandId);
   const s = b ? facebookPageOf(b) : undefined;
   if (!b || !s?.enabled) return undefined;

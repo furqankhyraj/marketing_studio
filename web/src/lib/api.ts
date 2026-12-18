@@ -202,8 +202,11 @@ export const api = {
   /** The owner's own finished video as a reel, as-is (no re-encode). Lands in "ready" for approval, or "failed" with the reason. */
   createVideoPost: (brandId: string, b: { mediaAssetId: string; caption?: string; hashtags?: string[]; coverAssetId?: string; coverOffsetMs?: number; scheduledAt?: string }) =>
     request<Post>("POST", `/api/brands/${brandId}/video-posts`, b),
-  facebookPage: (brandId: string) => request<{ enabled: boolean; pageId?: string }>("GET", `/api/brands/${brandId}/facebook-page`),
-  setFacebookPage: (brandId: string, b: { enabled?: boolean; pageId?: string }) => request<{ enabled: boolean; pageId?: string }>("PATCH", `/api/brands/${brandId}/facebook-page`, b),
+  facebookPage: (brandId: string) => request<FacebookPageInfo>("GET", `/api/brands/${brandId}/facebook-page`),
+  setFacebookPage: (brandId: string, b: { enabled?: boolean; pageId?: string }) => request<FacebookPageInfo>("PATCH", `/api/brands/${brandId}/facebook-page`, b),
+  /** A Page with its own login (system-user or Page token), for a brand without Instagram: posts go straight to the Page. */
+  facebookPageToken: (brandId: string, b: { accessToken: string; pageId?: string }) => request<FacebookPageInfo>("POST", `/api/brands/${brandId}/facebook-page/token`, b),
+  facebookPageDisconnect: (brandId: string) => request<FacebookPageInfo>("DELETE", `/api/brands/${brandId}/facebook-page/token`),
   /** The owner's own finished image(s), posted unchanged (no template). Lands in "ready" for approval. */
   createPhotoPost: (brandId: string, b: { mediaAssetIds: string[]; caption?: string; hashtags?: string[]; altText?: string | string[]; scheduledAt?: string; padColor?: string }) =>
     request<Post>("POST", `/api/brands/${brandId}/photo-posts`, b),
@@ -226,4 +229,13 @@ export interface KeywordBank {
 export interface KeywordBankState {
   settings: { enabled: boolean; country: string; seeds: string[] };
   latest: KeywordBank | null;
+}
+
+export interface FacebookPageInfo {
+  enabled: boolean;
+  pageId?: string;
+  /** the Page's own login, without the token */
+  login?: { pageId: string; pageName?: string; kind: "user" | "page" };
+  /** posts go straight to the Page (no Instagram on the brand) */
+  direct?: boolean;
 }

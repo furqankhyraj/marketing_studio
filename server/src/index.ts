@@ -880,6 +880,24 @@ app.get("/api/instagram/callback", async (req, res) => {
   }
 });
 app.get("/api/brands/:id/facebook-page", async (req, res) => res.json((await import("./fbpage.ts")).facebookPageOf(brandOr404(p(req, "id")))));
+// a Facebook Page with its own login, for a brand without Instagram (posts go straight to the Page)
+app.post("/api/brands/:id/facebook-page/token", async (req, res) => {
+  const fbp = await import("./fbpage.ts");
+  const b = brandOr404(p(req, "id"));
+  const token = str(req.body?.accessToken);
+  if (!token) throw bad("accessToken is required");
+  try {
+    res.json(fbp.facebookPageOf(await fbp.connectPageToken(b.id, token, optStr(req.body?.pageId))));
+  } catch (e: any) {
+    throw bad(e.message);
+  }
+});
+app.delete("/api/brands/:id/facebook-page/token", async (req, res) => {
+  const fbp = await import("./fbpage.ts");
+  const b = brandOr404(p(req, "id"));
+  fbp.disconnectPageLogin(b.id);
+  res.json(fbp.facebookPageOf(db.getBrand(b.id)!));
+});
 app.patch("/api/brands/:id/facebook-page", async (req, res) => {
   const fbp = await import("./fbpage.ts");
   res.json(fbp.facebookPageOf(fbp.setFacebookPage(brandOr404(p(req, "id")).id, req.body ?? {})));

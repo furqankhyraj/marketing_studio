@@ -473,7 +473,7 @@ export async function publishPost(postId: string): Promise<Post> {
   const targets = targetsOf(p0);
   if (targets.igMissing) creds(p0.brandId); // approved for Instagram: throws "Instagram is not connected for this brand", nothing goes out
   if (!targets.instagram) {
-    if (!targets.youtube && !targets.tiktok) throw new IgError("None of the channels chosen for this post is connected and switched on");
+    if (!targets.youtube && !targets.tiktok && !targets.facebook) throw new IgError("None of the channels chosen for this post is connected and switched on");
     return publishVideoOnly(postId);
   }
   const { ctx, igUserId } = creds(p0.brandId); // the brand comes from the stored post, never from the request
@@ -576,17 +576,22 @@ export async function publishPost(postId: string): Promise<Post> {
   }
 }
 
-/** A post going only to YouTube / TikTok (Instagram not chosen or not connected). Posted when at least one channel took it. */
+/** A post going only to YouTube / TikTok / the Facebook Page (Instagram not chosen or not connected). Posted when at least one channel took it. */
 async function publishVideoOnly(postId: string): Promise<Post> {
+  const toPage = targetsOf(getPost(postId)!).facebook;
+  const pageBefore = getPost(postId)?.fbPostId;
   updatePost(postId, (x) => {
     x.status = "publishing";
     x.error = undefined;
   });
   try {
     const r = await publishToChannels(postId);
+    const fbr = toPage ? await crossPostToPage(postId, true) : undefined;
     const results = Object.entries(r);
-    const ok = results.some(([, c]) => c && c.status !== "failed" && c.status !== "skipped");
-    const why = results.map(([k, c]) => `${k === "youtube" ? "YouTube" : "TikTok"}: ${c?.error}`).join("; ") || "Nothing was published";
+    const ok = results.some(([, c]) => c && c.status !== "failed" && c.status !== "skipped") || !!fbr?.id || !!pageBefore;
+    const why =
+      [...results.map(([k, c]) => `${k === "youtube" ? "YouTube" : "TikTok"}: ${c?.error}`), ...(fbr && !fbr.id ? [`Facebook: ${fbr.error ?? fbr.skipped}`] : [])].join("; ") ||
+      "Nothing was published";
     const done = updatePost(postId, (x) => {
       x.status = ok ? "posted" : "failed";
       if (ok) x.postedAt = nowIso();

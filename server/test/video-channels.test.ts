@@ -76,6 +76,10 @@ before(() => {
     const p = u.pathname.replace(/^\/v[\d.]+/, "");
     if (method === "POST" && /\/media$/.test(p)) return igFails ? json({ error: { message: "Instagram is down (test)", code: 2 } }, 500) : json({ id: `c${++n}`, uri: `https://rupload.facebook.com/ig-api-upload/v23.0/c${n}` });
     if (method === "POST" && /\/media_publish$/.test(p)) return json({ id: `ig${++n}` });
+    // Facebook Page with its own login (system-user token)
+    if (p === "/me/accounts") return u.searchParams.get("access_token") === "EAA_page_login" ? json({ data: [{ id: "555000111", name: "DouzeTech", access_token: "EAA_page_token", tasks: ["CREATE_CONTENT", "MODERATE"] }] }) : json({ error: { message: "no Pages (test)" } }, 400);
+    if (method === "POST" && p === "/555000111/video_reels") return json(init.body && String(init.body).includes("upload_phase=start") ? { video_id: "fbv1" } : { success: true });
+    if (method === "POST" && p === "/555000111/photos") return json({ id: "fbphoto1", post_id: "555000111_fbpost1" });
     const fields = u.searchParams.get("fields") ?? "";
     if (fields.includes("status_code")) return json({ status_code: "FINISHED" });
     if (fields === "permalink") return json({ permalink: "https://instagram.com/p/x" });
@@ -176,7 +180,7 @@ test("platforms are frozen at approval; switching a channel on later doesn't add
   assert.throws(() => vc.platformsForApproval(p, ["tiktok"]), /TikTok isn't connected/);
   assert.throws(() => vc.platformsForApproval({ ...p, type: "carousel" }, ["youtube"]), /Only reels/);
   const legacy = reel("fz"); // approved before this existed: Instagram only
-  assert.deepEqual(vc.targetsOf(legacy), { igMissing: false, instagram: true, youtube: false, tiktok: false });
+  assert.deepEqual(vc.targetsOf(legacy), { igMissing: false, instagram: true, youtube: false, tiktok: false, facebook: false });
   assert.match(vc.describeTargets(p, vc.platformsForApproval(p)), /Instagram, YouTube Shorts \(public\)/);
   // a brand without Instagram: the defaults leave Instagram out instead of waiting for it forever
   brand("noig", { yt: true });
@@ -351,4 +355,31 @@ test("YouTube scheduled upload: private + publishAt now, link known; at publish 
   assert.ok(!calls.some((c) => c.url.includes("youtube/v3/videos?")), "no second upload");
   const late = reel("ytsched", { platforms: { instagram: false, youtube: true, tiktok: false }, scheduledAt: new Date(Date.now() + 60_000).toISOString() });
   await assert.rejects(vc.scheduleOnYouTube(late.id), /at least 10 minutes/);
+});
+
+test("a brand with a Facebook Page and no Instagram posts straight to the Page", async () => {
+  const fbp = await import("../src/fbpage.ts");
+  brand("fbonly");
+  await assert.rejects(fbp.connectPageToken("fbonly", "EAA_wrong", undefined), /can't see any Page|Facebook/);
+  await fbp.connectPageToken("fbonly", "EAA_page_login");
+  const b = db.getBrand("fbonly")!;
+  assert.deepEqual(b.facebookPage, { enabled: true, pageId: "555000111" });
+  assert.ok(fbp.facebookDirect(b));
+  assert.ok(!JSON.stringify(fbp.facebookPageOf(b)).includes("EAA_page_login"), "the token is never shown");
+  const p = reel("fbonly", { status: "ready" });
+  assert.deepEqual(vc.platformsForApproval(p), { instagram: false, youtube: false, tiktok: false });
+  assert.equal(vc.describeTargets(p, vc.platformsForApproval(p)), "Facebook Page");
+  const q = reel("fbonly", { platforms: { instagram: false, youtube: false, tiktok: false } });
+  const t = vc.targetsOf(q);
+  assert.ok(t.facebook && !t.igMissing);
+  const done = await ig.publishPost(q.id);
+  assert.equal(done.status, "posted");
+  assert.equal(db.getPost(q.id)!.fbPostId, "fbv1");
+  assert.ok(calls.some((c) => c.url.includes("/555000111/video_reels")));
+  assert.ok(!calls.some((c) => /\/media$/.test(new URL(c.url).pathname)), "nothing sent to Instagram");
+  // the same Page can't be saved on a second brand
+  brand("fbonly2");
+  await assert.rejects(fbp.connectPageToken("fbonly2", "EAA_page_login"), /already saved for/);
+  fbp.disconnectPageLogin("fbonly");
+  assert.ok(!fbp.facebookDirect(db.getBrand("fbonly")!));
 });
