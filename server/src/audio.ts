@@ -289,6 +289,11 @@ export async function attachAutoMusic(postId: string): Promise<void> {
       if ((x.spec as ReelSpec).sfxPack == null) (x.spec as ReelSpec).sfxPack = pack;
     }) ?? post;
   }
+  // how many scene cuts get a whoosh (current setting, so changing it applies to the next render)
+  {
+    const n = Number((s as any).sfxTransitions ?? 2);
+    if ((post.spec as ReelSpec).sfxTransitions !== n) post = updatePost(postId, (x) => void ((x.spec as ReelSpec).sfxTransitions = n)) ?? post;
+  }
   // the brand's own sound effects ("sfx-<kind>-….mp3" audio files on the brand): one per kind for this reel
   if (!(post.spec as any).sfxFiles && !(post.spec as ReelSpec).sfxOff) {
     const { getAssetsSfx } = await import("./sfx-library.ts");

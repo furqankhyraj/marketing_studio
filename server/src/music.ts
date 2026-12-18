@@ -467,7 +467,7 @@ export function registerMusicRoutes(app: Express) {
     }
     if (typeof b.defaultMusicMood === "string" && b.defaultMusicMood.trim() && !MOOD_IDS.includes(b.defaultMusicMood.trim()))
       throw new HttpErr(400, `defaultMusicMood must be one of: ${MOOD_IDS.join(", ")} (or empty for automatic)`);
-    for (const [k, lo, hi] of [["musicTakes", 1, 60], ["soundNoRepeat", 0, 200], ["sfxPacks", 1, 60]] as const) {
+    for (const [k, lo, hi] of [["musicTakes", 1, 60], ["soundNoRepeat", 0, 200], ["sfxPacks", 1, 60], ["sfxTransitions", 0, 20]] as const) {
       if (b[k] === undefined) continue;
       const v = Number(b[k]);
       if (!Number.isInteger(v) || v < lo || v > hi) throw new HttpErr(400, `${k} must be a whole number from ${lo} to ${hi}`);

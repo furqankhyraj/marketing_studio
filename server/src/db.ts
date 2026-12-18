@@ -205,7 +205,7 @@ export function getSettings(): ServerSettings {
         const v = Number(getSetting(k));
         return getSetting(k) !== undefined && getSetting(k) !== "" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d;
       };
-      return { musicTakes: num("musicTakes", 12, 1, 60), soundNoRepeat: num("soundNoRepeat", 15, 0, 200), sfxPacks: num("sfxPacks", 12, 1, 60) };
+      return { musicTakes: num("musicTakes", 12, 1, 60), soundNoRepeat: num("soundNoRepeat", 15, 0, 200), sfxPacks: num("sfxPacks", 12, 1, 60), sfxTransitions: num("sfxTransitions", 2, 0, 20) };
     })(),
     pexelsApiKeySet: !!secrets.pexels(),
     pixabayApiKeySet: !!secrets.pixabay(),

@@ -85,7 +85,7 @@ export type SettingsPatch = {
   publicBaseUrl?: string; timezone?: string; autoPublish?: boolean;
   voice?: string; autoVoiceover?: boolean; pexelsApiKey?: string; pixabayApiKey?: string; etsyApiKey?: string;
   autoMusic?: boolean; musicVolume?: number; defaultMusicMood?: string;
-  musicTakes?: number; soundNoRepeat?: number; sfxPacks?: number;
+  musicTakes?: number; soundNoRepeat?: number; sfxPacks?: number; sfxTransitions?: number;
 };
 /** Settings plus fields added in the voice/media contract update (optional until the server ships them). */
 export type SettingsX = Settings & { voice?: string; autoVoiceover?: boolean; pexelsApiKeySet?: boolean; pixabayApiKeySet?: boolean };

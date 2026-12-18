@@ -158,3 +158,15 @@ test("a brand's 'music-…' uploads come first (never its voice-overs); 'sfx-<ki
   assert.deepEqual(picks.sort(), ["asset:m1", "asset:m2"]);
   assert.deepEqual(Object.keys(getAssetsSfx("brand-own", 0)).sort(), ["cash", "whoosh"]);
 });
+
+test("only a few scene cuts get a whoosh, spread out and not on cue scenes", () => {
+  const scenes = Array.from({ length: 8 }, (_, i) => ({ headline: i === 3 ? "Paisa kamao, income double" : `Step ${i}`, durationSec: 3 }));
+  const base: any = { scenes, sfxPack: 0, endCardOff: true };
+  const tr = (spec: any) => sfxEventsFor(spec).filter((e) => e.kind === "whoosh" || e.kind === "swipe");
+  const two = tr(base);
+  assert.equal(two.length, 2);
+  assert.notEqual(two[0].kind, two[1].kind); // whoosh then swipe
+  assert.ok(two.every((e) => Math.round(e.atMs / 3000) !== 3)); // not on the money scene (it has its own cash sound)
+  assert.equal(tr({ ...base, sfxTransitions: 0 }).length, 0);
+  assert.equal(tr({ ...base, sfxTransitions: 20 }).length, 6); // 7 cuts minus the cue scene
+});

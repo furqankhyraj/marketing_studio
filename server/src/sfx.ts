@@ -355,13 +355,28 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
   }
   let t = open;
   let lastCue: SfxKind | undefined;
+  // A whoosh on every cut (every ~3 s) gets irritating fast: only a few cuts get one, spread out, and a cut
+  // whose scene already has its own content sound gets none. spec.sfxTransitions = how many (Settings → Music & audio).
+  const maxTr = Math.max(0, Math.min(20, Math.round(Number(spec.sfxTransitions ?? 2))));
+  const cues = spec.scenes.map((sc) => contentCue(sc as any));
+  const plain = spec.scenes.map((sc, i) => i > 0 && !(Array.isArray(sc.sfx) && sc.sfx.length) && !cues[i]).flatMap((ok, i) => (ok ? [i] : []));
+  const trAt = new Set<number>();
+  if (P.transition !== "none" && maxTr > 0 && plain.length) {
+    const n = Math.min(maxTr, plain.length);
+    for (let k = 0; k < n; k++) trAt.add(plain[Math.floor(((k + 0.5) * plain.length) / n)]);
+  }
+  let trN = 0;
   spec.scenes.forEach((sc, i) => {
     const d = Math.max(0.5, Number(sc.durationSec) || 3);
     if (Array.isArray(sc.sfx) && sc.sfx.length) ev.push(...sceneCues(sc.sfx, t, d));
     else {
-      if (i > 0 && P.transition !== "none") ev.push({ atMs: t * 1000, kind: P.transition, gain: P.transitionGain, pan: i % 2 ? 0.25 : -0.25 });
+      if (trAt.has(i)) {
+        // alternate whoosh / swipe so two transitions never sound identical
+        const kind: SfxKind = trN++ % 2 ? (P.transition === "whoosh" ? "swipe" : "whoosh") : (P.transition as SfxKind);
+        ev.push({ atMs: t * 1000, kind, gain: P.transitionGain * 0.7, pan: i % 2 ? 0.25 : -0.25 });
+      }
       // a sound that fits what the scene says (money → till, comments → notification…), not twice in a row
-      const cue = contentCue(sc as any);
+      const cue = cues[i];
       if (cue && cue !== lastCue && d >= 1.2) ev.push({ atMs: (t + Math.min(0.35, d / 4)) * 1000, kind: cue, gain: 0.9 });
       lastCue = cue;
     }
