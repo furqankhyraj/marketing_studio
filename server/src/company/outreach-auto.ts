@@ -21,7 +21,7 @@ import { bookIdea, composeBook, composeFollowUp, due, withFollowUp } from "./out
 import { ensureSample } from "./ebooks.ts";
 import { findCoaches } from "./outreach-coaches.ts";
 import { CONSENT_FIRST } from "../../../shared/company.ts";
-import { all, blocked, consentEmail, fintechWhy, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
+import { all, blocked, consentEmail, offerOff, fintechWhy, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
@@ -353,7 +353,7 @@ async function sendDue(now: number) {
   const l = readyLeads().filter((x) => x.sendAt && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
   if (!l) return;
   const domain = mailDomain(l.email);
-  if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
+  if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? offerOff(l) ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
   if (domain && (await mailDns.takes(domain)) === "no") return void change(l.id, { ...NOT_READY, skip: NO_MAIL });
   await release({ ...l, readyAt: undefined, sendAt: undefined }, undefined, now);
 }

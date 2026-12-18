@@ -7,7 +7,7 @@ import { nanoid } from "nanoid";
 import { CONSENT_FIRST, COACHES, EU_SEND, SEND_COUNTRIES } from "../../../shared/company.ts";
 import type { AgentHealth, BoardColumn, CompanyRun, Correction, FirstStyle, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
-import { offerOf, offers } from "./catalog.ts";
+import { offerOf, offerOn, offers } from "./catalog.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
 import { workerMode } from "../cloud-config.ts";
 import { nowIso } from "../config.ts";
@@ -252,8 +252,14 @@ export function countryWanted(l: Pick<Lead, "country" | "region">, s = outreachS
 }
 /** Today's first emails for this country, when the owner set a number for it. */
 export const countryQuota = (country: string, s = outreachSettings()): number | undefined => (Object.keys(s.countries ?? {}).length ? s.countries![country] ?? 0 : undefined);
+/** The offer this lead's email sells is switched off in Settings → Offers: nothing more goes out for it, follow-ups included
+ *  (owner, 18 Dec 2026: only AI video ads for now, every other outreach off). An e-book idea counts as the e-book offer. */
+export const offerOff = (l: Pick<Lead, "pitch" | "offer">): string | undefined => {
+  const s = l.pitch?.service ?? (/^e-?book idea:/i.test(l.offer ?? "") ? "ebook" : undefined);
+  return s && !offerOn(s) ? `“${offerOf(s).offer}” is switched off in Settings → Offers` : undefined;
+};
 /** Not sent automatically. */
-export const blocked = (l: Lead): string | undefined => stopped(l) ?? ownerRule(l);
+export const blocked = (l: Lead): string | undefined => stopped(l) ?? ownerRule(l) ?? offerOff(l);
 /** What stops a send the owner approved, and what stops an automatic one. */
 const sendBlock = (l: Lead) => (l.auto ? blocked(l) : stopped(l));
 export const state = (l: Lead): LeadState => (l.email && barred(l.email) ? "out" : l.state);

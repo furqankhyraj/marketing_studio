@@ -29,3 +29,17 @@ test("angles: validated, fixed ones kept, used by matching", () => {
   if (p?.service === "social") assert.equal(p.angle, "my-social");
   resetCatalog("angles", "test");
 });
+
+test("a switched-off offer stops its emails and follow-ups, e-book ideas included", async () => {
+  const { offerOff } = await import("../src/company/outreach.ts");
+  resetCatalog("offers", "test");
+  const pitch = (service: string) => ({ pitch: { service, angle: "x", industry: "any", why: "" } as any, offer: "" });
+  assert.equal(offerOff(pitch("social")), undefined);
+  assert.equal(offerOff({ offer: "E-book idea: Off the Tools" }), undefined);
+  setOffers(offers().map((o) => ({ ...o, on: ["ai_video", "video_partner"].includes(o.service) })), "test");
+  assert.match(offerOff(pitch("social"))!, /switched off/);
+  assert.match(offerOff({ offer: "E-book idea: Off the Tools" })!, /switched off/);
+  assert.equal(offerOff(pitch("ai_video")), undefined);
+  assert.equal(offerOff({ offer: "Chosen when the email is written" }), undefined); // nothing picked yet: the writer only picks offers that are on
+  resetCatalog("offers", "test");
+});
