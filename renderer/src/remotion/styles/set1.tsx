@@ -101,12 +101,17 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
   const blockIn = spring({ frame: frame - 2, fps, config: { damping: 18 } });
   const upper = scene.headline.toUpperCase();
   const ur = isUrdu(scene.headline);
-  const size = fitText(upper, { maxW: L.innerW, maxH: L.isReel ? 700 : 640, max: ur ? 150 : 230, min: ur ? 56 : 70, charW: ur ? 0.5 : 0.43, lineH: ur ? 1.5 : 0.95 });
   const hasMedia = !!scene.media;
+  // With a picture, the picture keeps to the top (to 30-38% of the height) and the headline must fit in the solid
+  // colour below it: big white words over a white screenshot or a face were unreadable (owner, 18 Dec 2026).
+  const maxH = hasMedia ? (L.isReel ? (scene.subtext ? 400 : 520) : 330) : L.isReel ? 700 : 640;
+  const size = fitText(upper, { maxW: L.innerW, maxH, max: ur ? 150 : 230, min: ur ? 56 : 70, charW: ur ? 0.5 : 0.43, lineH: ur ? 1.5 : 0.95 });
+  // the highlighted word sits on black: a bright colour, never the brand blue that fades into it
+  const accentInk = readable("#111111", [pal.accent, "#FFE14D"], 7);
   return (
     <AbsoluteFill style={{ background: bg, overflow: "hidden" }}>
       {hasMedia ? (
-        <AbsoluteFill style={{ clipPath: `polygon(0 0, 100% 0, 100% ${42 * blockIn}%, 0 ${58 * blockIn}%)` }}>
+        <AbsoluteFill style={{ clipPath: `polygon(0 0, 100% 0, 100% ${30 * blockIn}%, 0 ${38 * blockIn}%)` }}>
           <MediaFill media={scene.media} dur={dur} kenBurns="in" />
         </AbsoluteFill>
       ) : (
@@ -144,7 +149,7 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
           align={ur ? "right" : "left"}
           gap="0 0.2em"
           style={{ fontFamily: FONTS.condensed, fontSize: size, lineHeight: 0.95, color: fg, ...urduStyle(scene.headline, 1.5) }}
-          wordStyle={(i) => (i === accentWordIndex(splitWords(upper), 1) ? { color: ensureContrast(block, "#111111", 4.5), background: "#111111", padding: "0 0.1em" } : undefined)}
+          wordStyle={(i) => (i === accentWordIndex(splitWords(upper), 1) ? { color: accentInk, background: "#111111", padding: "0 0.1em" } : undefined)}
         />
         {scene.subtext ? (
           <FadeUp delay={18} distance={30}>
