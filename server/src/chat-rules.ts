@@ -335,12 +335,12 @@ export async function rulesPostTurn(post: Post, text: string): Promise<RuleReply
     // make sure spec edits saved without a render above get rendered now
     const now = db.getPost(post.id)!;
     if (hasEdits && changes.length && !["rendering", "changes_requested"].includes(now.status) && now.revision !== post.revision) {
-      enqueueRender(post.id);
+      enqueueRender(post.id, "chat");
       rerenderedByEdits = true;
     }
   }
   if (wantsRender && !rerenderedByEdits && !revision) {
-    const p = enqueueRender(post.id);
+    const p = enqueueRender(post.id, "chat");
     if (p) actions.push(actionFrom("render_post", { ok: true, label: "Re-render queued", text: "Render queued", postIds: [post.id] }));
     return { text: `Re-rendering “${post.title}” now. The new video will show here when it's ready.`, actions };
   }

@@ -671,7 +671,7 @@ async function renderMoments(id: string) {
       j.etaSec = renderEta(j);
     });
     const t0 = Date.now();
-    if (db.getPost(post.id)?.status !== "rendering") enqueueRender(post.id);
+    if (db.getPost(post.id)?.status !== "rendering") enqueueRender(post.id, "clips");
     // wait for the render queue to finish this post
     for (;;) {
       await sleep(2000);
@@ -870,7 +870,7 @@ export async function adjustClip(postId: string, a: ClipAdjust, note?: string): 
     x.revision = (x.revision ?? 1) + 1;
     x.changeRequests = [...(x.changeRequests ?? []), { text: note ?? `Clip: ${changes.join(", ")}`, createdAt: nowIso() }];
   })!;
-  return enqueueRender(updated.id) ?? updated;
+  return enqueueRender(updated.id, "clips") ?? updated;
 }
 
 /** Plain-words change requests for clip posts ("extend by 5s", "start 3 seconds earlier", "trim the end by 2s", "hook: ..."). */

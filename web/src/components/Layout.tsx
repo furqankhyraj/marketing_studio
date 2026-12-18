@@ -86,6 +86,7 @@ export const NAV: NavGroup[] = [
       { to: "/company/team", label: "Team", icon: <Users className="size-4" /> },
       { to: "/company/ideas", label: "Ideas", icon: <Lightbulb className="size-4" /> },
       { to: "/company/github", label: "GitHub", icon: <GitBranch className="size-4" /> },
+      { to: "/company/renders", label: "Renders", icon: <Clapperboard className="size-4" /> },
       { to: "/company/health", label: "Health", icon: <Activity className="size-4" /> },
     ],
   },
@@ -306,13 +307,13 @@ export function VersionInfo() {
         const c = w.commit?.slice(0, 7);
         const behind = !!(c && live && c !== live);
         return (
-          <div key={w.name} title={`${w.name}, last seen ${pkt(w.lastSeenAt)}`} className={cx("truncate", behind && "text-amber-600 dark:text-amber-400")}>
+          <NavLink key={w.name} to="/company/renders" title={`${w.name}, last seen ${pkt(w.lastSeenAt)}. Open Renders: queue, progress and logs`} className={cx("block truncate hover:underline", behind && "text-amber-600 dark:text-amber-400")}>
             <span className="font-medium">Render PC</span> <span className="font-mono">{c ?? "?"}</span>
             {behind ? " · not on live commit" : c ? " · in sync" : ""}
-          </div>
+          </NavLink>
         );
       })}
-      {h.workers?.length === 0 && <div className="text-amber-600 dark:text-amber-400">Render PC not connected (15 min)</div>}
+      {h.workers?.length === 0 && <NavLink to="/company/renders" className="block text-amber-600 hover:underline dark:text-amber-400">Render PC not connected (15 min)</NavLink>}
     </div>
   );
 }

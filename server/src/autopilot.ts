@@ -344,7 +344,7 @@ export function feedRenderQueue(): number {
   for (const p of drafts) {
     if (room-- <= 0) break;
     const auto = autopilotOf(getBrand(p.brandId)!).approval === "auto";
-    enqueueRender(p.id);
+    enqueueRender(p.id, "autopilot");
     if (auto) updatePost(p.id, (x) => void (x.approvedPending = true));
     n++;
   }

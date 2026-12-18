@@ -169,7 +169,7 @@ export async function requestChange(postId: string, text: string): Promise<Post>
         if (isHtmlSpec(x.spec) && x.spec.voiceover?.src?.includes(`/renders/${x.id}/`)) delete x.spec.voiceover;
         x.revision += 1;
       });
-      enqueueRender(postId);
+      enqueueRender(postId, "change request");
     } catch (e: any) {
       updatePost(postId, (x) => {
         x.status = "failed";

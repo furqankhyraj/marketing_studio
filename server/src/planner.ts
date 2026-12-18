@@ -491,7 +491,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
     if (opts.extra) p = savePost({ ...p, ...opts.extra });
     posts.push(p);
   }
-  if (opts.render !== false) return posts.map((p) => enqueueRender(p.id) ?? p);
+  if (opts.render !== false) return posts.map((p) => enqueueRender(p.id, "planner") ?? p);
   return posts;
 }
 

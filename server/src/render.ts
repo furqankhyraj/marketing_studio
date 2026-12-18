@@ -19,12 +19,14 @@ import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
 import { startJob } from "./core/jobs.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
 import { isLongSpec, mergeLongVideo, startLongVideo } from "./longvideo.ts";
+import { runDone, runFailed, runNote, runProgress, runQueued, runStarted, runStopped, runSuperseded } from "./render-runs.ts";
 
 const queue: string[] = [];
 let running: string | undefined;
 const rerun = new Set<string>();
 
-export function enqueueRender(postId: string): Post | undefined {
+/** Put a post in the render queue. `via` names the feature that asked (shown on Company → Renders). */
+export function enqueueRender(postId: string, via?: string): Post | undefined {
   const p = updatePost(postId, (x) => {
     x.status = "rendering";
     x.renderProgress = 0;
@@ -45,11 +47,19 @@ export function enqueueRender(postId: string): Post | undefined {
     outsideUser(() => setImmediate(() => void startLongVideo(postId).catch((e) => console.warn(`[long] ${postId}: ${e?.message ?? e}`))));
     return p;
   }
+  runQueued(postId, via);
   if (running === postId || leases.has(postId)) rerun.add(postId); // edited while rendering: render again with the new spec when this one ends
   else if (!queue.includes(postId)) queue.push(postId);
   outsideUser(() => setImmediate(pump));
   return p;
 }
+
+/** Jobs the render PCs hold right now (hosted), or the one this server renders. */
+export function activeJobs(): { postId: string; worker: string; since: string; lastHeardAt: string }[] {
+  if (HOSTED) return [...leases].map(([postId, l]) => ({ postId, worker: l.worker, since: new Date(l.since).toISOString(), lastHeardAt: new Date(l.at).toISOString() }));
+  return running ? [{ postId: running, worker: "this server", since: runningSince, lastHeardAt: new Date().toISOString() }] : [];
+}
+let runningSince = new Date().toISOString();
 
 export function queueState() {
   if (HOSTED) return { running: [...leases.keys()][0], queued: [...queue], mode: "remote" as const, workerOnline: workerOnline(), workerSeenAt: workerSeenAt ? new Date(workerSeenAt).toISOString() : undefined };
@@ -68,6 +78,7 @@ function expireLeases() {
     leases.delete(id);
     rerun.delete(id);
     if (getPost(id)?.status === "rendering" && !queue.includes(id)) queue.unshift(id);
+    runNote(id, `No word from ${l.worker} for ${Math.round((Date.now() - l.at) / 1000)} s: job returned to the queue`, "warn", true);
     console.warn(`[render] ${id}: the render PC went quiet, job returned to the queue`);
   }
 }
@@ -82,6 +93,7 @@ export function claimRemote(worker: string, canRender: (p: Post) => boolean = ()
     const p = getPost(id);
     if (!p || p.status !== "rendering") {
       queue.splice(i, 1); // deleted or no longer waiting
+      runStopped(id, p ? `Left the queue: the post is no longer waiting to render (now "${p.status}")` : "Left the queue: the post was deleted");
       continue;
     }
     if (!canRender(p)) {
@@ -90,6 +102,7 @@ export function claimRemote(worker: string, canRender: (p: Post) => boolean = ()
     }
     queue.splice(i, 1);
     leases.set(id, { worker, at: Date.now(), since: Date.now() });
+    runStarted(id, worker);
     console.log(`[render] ${id}: given to the render worker (${p.type}, brand ${p.brandId}), ${queue.length} more waiting`);
     return p;
   }
@@ -113,6 +126,8 @@ function holds(id: string, worker: string): boolean {
   if (i >= 0) queue.splice(i, 1);
   leases.set(id, { worker, at: Date.now(), since: Date.now() });
   console.log(`[render] ${id}: still being rendered by ${worker} after its lease was lost: kept with it`);
+  runNote(id, `${worker} was still on it after its lease was lost (server restart or slow upload): kept with it`);
+  runStarted(id, worker);
   return true;
 }
 /** A file of a job arrived from the render PC: the job is alive, keep its lease (older workers send no worker name). */
@@ -138,10 +153,11 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
   if (!cur) return { ok: false };
   // edited while the PC was rendering: that result is for an older version, render again
   if (rerun.delete(id) || (r.revision && cur.revision !== r.revision)) {
-    enqueueRender(id);
+    runSuperseded(id, `Result received, but the post was edited meanwhile (now revision ${cur.revision}): rendering again`);
+    enqueueRender(id, "edited while rendering");
     return { ok: true, requeued: true };
   }
-  if (r.previewUrls?.length) return finishPreview(id, r.previewUrls), { ok: true };
+  if (r.previewUrls?.length) return finishPreview(id, r.previewUrls), runDone(id, `Preview frames received (${r.previewUrls.length})`), { ok: true };
   if (r.spec) updatePost(id, (x) => void (x.spec = r.spec));
   const verdicts = (r.spec as any)?.mediaSafety;
   if (verdicts && typeof verdicts === "object") import("./image-safety.ts").then((m) => m.rememberVerdicts(cur.brandId, verdicts)).catch(() => undefined);
@@ -151,6 +167,8 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
     else if (x.audioReview && x.audioReview.revision !== x.revision) delete x.audioReview;
   });
   finish(id, r.mediaUrls, r.thumbnailUrl);
+  const after = getPost(id);
+  runDone(id, `Result received: ${r.mediaUrls.length} file${r.mediaUrls.length === 1 ? "" : "s"}${r.coverUrl ? " + cover" : ""}${after?.status === "approved" ? ", approved" : ""}${after?.error ? `. Held: ${after.error}` : ""}`);
   // the branded cover the render PC made with this render (newer workers only; older ones send none)
   if (r.coverUrl)
     updatePost(id, (x) => {
@@ -164,7 +182,8 @@ export function remoteFail(id: string, worker: string, error: string): boolean {
   if (!holds(id, worker)) return false;
   console.warn(`[render] ${id}: failed after ${took(leases.get(id)!.since)}: ${error.slice(0, 300)}`);
   leases.delete(id);
-  if (rerun.delete(id)) return void enqueueRender(id), true;
+  if (rerun.delete(id)) return runSuperseded(id, `Failed, but the post was edited meanwhile: rendering again. Error: ${error.slice(0, 500)}`), void enqueueRender(id, "edited while rendering"), true;
+  runFailed(id, error);
   updatePost(id, (x) => {
     x.status = "failed";
     delete x.approvedPending;
@@ -176,7 +195,10 @@ export function remoteFail(id: string, worker: string, error: string): boolean {
 
 /** On boot: re-queue posts left in "rendering" by a previous process. */
 export function resumeRenderQueue() {
-  for (const p of listPosts({ status: "rendering", includeChapters: true })) enqueueRender(p.id);
+  for (const p of listPosts({ status: "rendering", includeChapters: true })) {
+    runNote(p.id, "Studio restarted: queued again");
+    enqueueRender(p.id, "server restart");
+  }
 }
 
 /**
@@ -196,6 +218,8 @@ export function requeueOrphans(): string[] {
     seen.add(p.id);
     if (!orphanSuspects.has(p.id)) continue;
     console.warn(`[render] ${p.id}: was "rendering" with no render job behind it: queued again`);
+    runQueued(p.id, "stuck post re-queued");
+    runNote(p.id, `Was "rendering" with no job behind it: queued again`, "warn");
     queue.push(p.id);
     requeued.push(p.id);
     seen.delete(p.id);
@@ -213,9 +237,15 @@ async function pump() {
   const id = queue.shift();
   if (!id) return;
   running = id;
+  runningSince = new Date().toISOString();
+  runStarted(id, "this server");
   try {
     await asBrandOwner(getPost(id)?.brandId, () => renderOne(id));
+    const p = getPost(id);
+    if (p?.status === "failed") runFailed(id, p.error?.replace(/^Render failed: /, "") || "Render failed");
+    else if (!rerun.has(id)) runDone(id);
   } catch (e: any) {
+    runFailed(id, String(e?.message ?? e));
     console.error(`[render] ${id} failed:`, e?.message ?? e);
     updatePost(id, (x) => {
       x.status = "failed";
@@ -225,13 +255,17 @@ async function pump() {
     });
   } finally {
     running = undefined;
-    if (rerun.delete(id)) enqueueRender(id);
+    if (rerun.delete(id)) {
+      runSuperseded(id, "The post was edited while rendering: rendering again");
+      enqueueRender(id, "edited while rendering");
+    }
     outsideUser(() => setImmediate(pump));
   }
 }
 
 let lastProgressWrite = 0;
 function progress(id: string, p: number) {
+  runProgress(id, p);
   const now = Date.now();
   if (now - lastProgressWrite < 500 && p < 1) return;
   lastProgressWrite = now;

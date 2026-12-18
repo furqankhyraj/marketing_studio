@@ -11,6 +11,7 @@ import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
 import { Ebooks } from "./Ebooks";
 import { Health } from "./Health";
+import { Renders } from "./Renders";
 import { ApprovalsInbox } from "../components/ApprovalsInbox";
 import { NAV } from "../components/Layout";
 import { Ideas } from "./Ideas";
@@ -83,6 +84,7 @@ export default function CompanyPage() {
       {tab === "team" && s && <Team s={s} />}
       {tab === "github" && <GitHub />}
       {tab === "health" && <Health />}
+      {tab === "renders" && <Renders />}
       {tab === "settings" && <Navigate to={`/settings?tab=company${location.hash}`} replace />}
     </div>
   );

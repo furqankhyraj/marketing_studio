@@ -22,6 +22,8 @@ import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, rem
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
 import { startJob } from "./core/jobs.ts";
+import { runLines } from "./render-runs.ts";
+import { format } from "node:util";
 import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -104,11 +106,29 @@ export function coverUrlOf(postId: string, v: unknown): string | undefined {
 
 // Render workers seen polling this server (in memory; they poll every few seconds), so the dashboard can show which
 // commit each render PC runs next to the server's own.
-const seenWorkers = new Map<string, { commit?: string; lastSeenAt: number }>();
-function noteWorker(id: string, commit: string) {
-  const host = id.replace(/-\d+$/, "") || "worker"; // WORKER_ID is hostname-pid: one row per machine
+const seenWorkers = new Map<string, { commit?: string; lastSeenAt: number; firstSeenAt: number; updatingTo?: string; updateAskedAt?: number; platform?: string; busyWith?: string; lastJobAt?: number }>();
+const hostOf = (id: string) => id.replace(/-\d+$/, "") || "worker"; // WORKER_ID is hostname-pid: one row per machine
+function noteWorker(id: string, commit: string, platform?: unknown) {
+  const host = hostOf(id);
   const c = commit.trim().toLowerCase();
-  seenWorkers.set(host, { commit: /^[0-9a-f]{7,40}$/.test(c) ? c : undefined, lastSeenAt: Date.now() });
+  const prev = seenWorkers.get(host);
+  const sha = /^[0-9a-f]{7,40}$/.test(c) ? c : undefined;
+  seenWorkers.set(host, {
+    ...prev,
+    commit: sha,
+    lastSeenAt: Date.now(),
+    firstSeenAt: prev && Date.now() - prev.lastSeenAt < 5 * 60_000 ? prev.firstSeenAt : Date.now(),
+    ...(typeof platform === "string" ? { platform: platform.slice(0, 20) } : {}),
+    ...(prev?.updatingTo && sha === prev.updatingTo ? { updatingTo: undefined, updateAskedAt: undefined } : {}),
+  });
+}
+/** A worker said something about a job (claim, progress, file, result): it is busy with that post. */
+function noteBusy(id: string, postId: string | undefined) {
+  const w = seenWorkers.get(hostOf(id));
+  if (!w) return;
+  w.lastSeenAt = Date.now();
+  w.busyWith = postId;
+  if (postId) w.lastJobAt = Date.now();
 }
 /** Workers that polled in the last 15 minutes, most recent first. */
 export function workersSeen() {
@@ -117,6 +137,25 @@ export function workersSeen() {
     .filter(([, w]) => w.lastSeenAt >= since)
     .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt)
     .map(([name, w]) => ({ name, commit: w.commit, lastSeenAt: new Date(w.lastSeenAt).toISOString() }));
+}
+const t = (ms?: number) => (ms ? new Date(ms).toISOString() : undefined);
+/** Every worker seen in the last day, with what it is doing (for Company → Renders). */
+export function workersDetail() {
+  const since = Date.now() - 24 * 3600_000;
+  return [...seenWorkers.entries()]
+    .filter(([, w]) => w.lastSeenAt >= since)
+    .sort((a, b) => b[1].lastSeenAt - a[1].lastSeenAt)
+    .map(([name, w]) => ({
+      name,
+      commit: w.commit,
+      platform: w.platform,
+      lastSeenAt: t(w.lastSeenAt)!,
+      upSince: t(w.firstSeenAt),
+      updatingTo: w.updatingTo,
+      updateAskedAt: t(w.updateAskedAt),
+      busyWith: w.busyWith,
+      lastJobAt: t(w.lastJobAt),
+    }));
 }
 
 /** Which code this process runs: the commit baked into the image (hosted) or the git checkout's HEAD (local), when it was built, and since when it runs. */
@@ -134,7 +173,7 @@ export function registerWorkerRoutes(app: Express) {
   const worker = (req: Request) => String(req.body?.worker ?? req.query.worker ?? "").slice(0, 80) || "worker";
 
   app.post("/api/worker/claim", async (req, res) => {
-    noteWorker(worker(req), String(req.body?.commit ?? ""));
+    noteWorker(worker(req), String(req.body?.commit ?? ""), req.body?.capabilities?.platform);
     const caps = req.body?.capabilities;
     if (caps && typeof caps === "object") {
       const json = JSON.stringify({ styles: caps.styles, captionStyles: caps.captionStyles, htmlTemplates: caps.htmlTemplates, voices: caps.voices });
@@ -143,8 +182,13 @@ export function registerWorkerRoutes(app: Express) {
     // a worker that can update itself and runs other code than this server gets no job: it updates first, then claims
     const live = serverCommit();
     const theirs = String(req.body?.commit ?? "").trim().toLowerCase();
-    if (live && theirs && req.body?.autoUpdate === true && theirs !== live) return void res.json({ job: null, update: live });
+    if (live && theirs && req.body?.autoUpdate === true && theirs !== live) {
+      const w = seenWorkers.get(hostOf(worker(req)));
+      if (w && w.updatingTo !== live) Object.assign(w, { updatingTo: live, updateAskedAt: Date.now() });
+      return void res.json({ job: null, update: live });
+    }
     const claimed = claimRemote(worker(req));
+    noteBusy(worker(req), claimed?.id);
     if (!claimed) return void res.json({ job: null });
     // music and sound pack are picked here, where every earlier video of the brand is known (the PC has only this job)
     await asBrandOwner(claimed.brandId, async () => (await import("./audio.ts")).attachAutoMusic(claimed.id)).catch((e: any) =>
@@ -165,7 +209,11 @@ export function registerWorkerRoutes(app: Express) {
   });
 
   app.post("/api/worker/jobs/:id/progress", (req, res) => {
-    res.json({ keep: remoteProgress(String(req.params.id), worker(req), Number(req.body?.progress) || 0) });
+    const id = String(req.params.id);
+    noteBusy(worker(req), id);
+    const keep = remoteProgress(id, worker(req), Number(req.body?.progress) || 0);
+    if (keep) runLines(id, req.body?.lines); // what the render PC printed since its last report
+    res.json({ keep });
   });
 
   // one output file of a claimed job: only inside that post's own render folder
@@ -193,6 +241,8 @@ export function registerWorkerRoutes(app: Express) {
       const rel = decodeURIComponent(u.slice((SERVER_URL + "/files/").length).split(/[?#]/)[0]); // ignore cache-busting ?v=…, as the upload does
       if (!fs.existsSync(safeJoin(DATA_DIR, rel))) throw httpErr(400, `Missing uploaded file: ${rel}`);
     }
+    runLines(String(req.params.id), b.lines);
+    noteBusy(worker(req), undefined);
     const out = remoteComplete(String(req.params.id), worker(req), {
       revision: Number(b.revision) || 0,
       spec: b.spec && typeof b.spec === "object" ? b.spec : undefined,
@@ -206,6 +256,8 @@ export function registerWorkerRoutes(app: Express) {
   });
 
   app.post("/api/worker/jobs/:id/fail", (req, res) => {
+    runLines(String(req.params.id), req.body?.lines);
+    noteBusy(worker(req), undefined);
     res.json({ ok: remoteFail(String(req.params.id), worker(req), String(req.body?.error ?? "Render failed").slice(0, 600)) });
   });
 
@@ -321,7 +373,45 @@ async function upload(cfg: { url: string; token: string }, postId: string, rel: 
   return true;
 }
 
+/**
+ * While a job runs, every line this process prints is also kept, so it can go to the hosted Studio with the next
+ * progress report (Company → Renders shows it as the job's log). Only one job runs at a time on a worker.
+ */
+type JobLine = { at: string; level: "info" | "warn" | "error"; text: string };
+let jobLines: JobLine[] | undefined;
+const SECRETISH = /(bearer\s+)[\w.~+/-]{8,}|((?:key|token|secret|password)=)[^\s&]+/gi;
+function captureConsole(): () => void {
+  const orig = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+  const keep = (level: JobLine["level"]) => (...a: unknown[]) => {
+    if (jobLines && jobLines.length < 2000) jobLines.push({ at: new Date().toISOString(), level, text: format(...a).replace(SECRETISH, "$1$2…").slice(0, 1000) });
+  };
+  const wrap = (k: keyof typeof orig, level: JobLine["level"]) =>
+    (console[k] = (...a: unknown[]) => {
+      orig[k](...a);
+      keep(level)(...a);
+    });
+  wrap("log", "info");
+  wrap("info", "info");
+  wrap("warn", "warn");
+  wrap("error", "error");
+  jobLines = [];
+  return () => {
+    Object.assign(console, orig);
+    jobLines = undefined;
+  };
+}
+const takeLines = () => (jobLines?.length ? jobLines.splice(0, jobLines.length) : undefined);
+
 async function runJob(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string; geminiApiKey?: string }) {
+  const stopCapture = captureConsole();
+  try {
+    await runJobLogged(cfg, job);
+  } finally {
+    stopCapture();
+  }
+}
+
+async function runJobLogged(cfg: { url: string; token: string }, job: { post: Post; brand?: Brand; base: string; geminiApiKey?: string }) {
   const id = job.post.id;
   const base = job.base.replace(/\/$/, "");
   const jobPath = `/api/worker/jobs/${encodeURIComponent(id)}`;
@@ -359,10 +449,13 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
         console.log(`[render-worker] progress ${id}: ${percent}% after ${took()}`);
       }
       // report changes, and at least every 30 s so a long quiet step (first-run model downloads) keeps the lease
-      if (p !== last || Date.now() - sentAt > 30_000) {
+      if (p !== last || Date.now() - sentAt > 30_000 || (jobLines?.length && Date.now() - sentAt > 5000)) {
         last = p;
         sentAt = Date.now();
-        await call(cfg, "POST", `${jobPath}/progress`, { worker: WORKER_ID, progress: p }).catch(() => undefined);
+        const lines = takeLines();
+        await call(cfg, "POST", `${jobPath}/progress`, { worker: WORKER_ID, progress: p, ...(lines ? { lines } : {}) }).catch(() => {
+          if (lines && jobLines) jobLines.unshift(...lines); // try again with the next report
+        });
       }
     }
     const done = db.getPost(id)!;
@@ -371,8 +464,8 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
       const result = JSON.stringify({ previewUrls: done.previewFrames.urls });
       for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
       const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
-      await call(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
-      console.log(`[render-worker] job ${id} preview frames delivered (${took()})`);
+      console.log(`[render-worker] job ${id} preview frames uploaded (${took()})`);
+      await call(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back, lines: takeLines() });
       return;
     }
     if (done.status === "failed" || !done.mediaUrls?.length) throw new Error(done.error || "render produced no media");
@@ -387,11 +480,12 @@ async function runJob(cfg: { url: string; token: string }, job: { post: Post; br
     const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl, ...(coverUrl ? { coverUrl } : {}), ...(done.audioReview ? { audioReview: done.audioReview } : {}) });
     for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
     const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
-    const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back });
+    console.log(`[render-worker] job ${id}: files uploaded after ${took()}, handing the result back`);
+    const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back, lines: takeLines() });
     console.log(`[render-worker] job ${id} ${r.requeued ? "was edited meanwhile: it will render again" : "delivered"} (${took()})`);
   } catch (e: any) {
     console.warn(`[render-worker] job ${id} failed after ${took()} at ${percent}%: ${e?.message ?? e}`);
-    await call(cfg, "POST", `${jobPath}/fail`, { worker: WORKER_ID, error: String(e?.message ?? e) }).catch(() => undefined);
+    await call(cfg, "POST", `${jobPath}/fail`, { worker: WORKER_ID, error: String(e?.message ?? e), lines: takeLines() }).catch(() => undefined);
   }
 }
 

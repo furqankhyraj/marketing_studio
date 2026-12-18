@@ -674,7 +674,7 @@ export async function createListingPosts(brandId: string, listingId: string, o: 
     }
   }
   const listing = saveListing({ ...l, postIds: [...new Set([...(l.postIds ?? []), ...posts.map((p) => p.id)])], updatedAt: nowIso() });
-  const final = o.render === false ? posts : posts.map((p) => enqueueRender(p.id) ?? p);
+  const final = o.render === false ? posts : posts.map((p) => enqueueRender(p.id, "Etsy listing") ?? p);
   return { posts: final, automations, listing };
 }
 

@@ -549,7 +549,7 @@ export function registerMusicRoutes(app: Express) {
       }));
       if (!ok) {
         const { enqueueRender } = await import("./render.ts");
-        return res.json(enqueueRender(updated.id));
+        return res.json(enqueueRender(updated.id, "music change"));
       }
       return res.json(db.getPost(updated.id));
     }

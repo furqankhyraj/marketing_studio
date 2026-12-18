@@ -38,6 +38,9 @@ export interface JobOptions {
 
 const jobs = new Map<string, JobStatus>();
 const current = new AsyncLocalStorage<string[]>();
+const runningJob = new AsyncLocalStorage<string>();
+/** The label of the background job this code runs in, if any (e.g. "Autopilot: …"). */
+export const currentJobLabel = () => runningJob.getStore();
 /** Adds a note to the job that is running right now (shown in Health until its next run). Outside a job it does nothing. */
 export function jobNote(text: string) {
   const notes = current.getStore();
@@ -77,7 +80,7 @@ export function track(opts: Omit<JobOptions, "firstMs" | "keepAlive">, fn: () =>
     active.add(opts.name);
     sinceBeat.add(opts.name);
     try {
-      await current.run(notes, fn);
+      await runningJob.run(opts.label, () => current.run(notes, fn));
       st.lastOkAt = iso();
     } catch (e) {
       st.failures++;

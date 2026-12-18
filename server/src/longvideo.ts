@@ -155,7 +155,7 @@ export async function startLongVideo(id: string): Promise<void> {
   if (video.previewOnly) {
     for (const c of chapters as Post[]) {
       db.updatePost(c.id, (x: Post) => void (x.previewOnly = true));
-      enqueueRender(c.id);
+      enqueueRender(c.id, "long video chapter");
     }
     db.updatePost(id, (x: Post) => {
       delete x.previewOnly;
@@ -165,7 +165,7 @@ export async function startLongVideo(id: string): Promise<void> {
     });
     return;
   }
-  for (const c of chapters as Post[]) if (!chapterRendered(c) && c.status !== "rendering") enqueueRender(c.id);
+  for (const c of chapters as Post[]) if (!chapterRendered(c) && c.status !== "rendering") enqueueRender(c.id, "long video chapter");
   db.updatePost(id, (x: Post) => {
     (x.spec as LongVideoSpec).stage = "chapters";
     x.status = "rendering";
@@ -205,7 +205,7 @@ export async function advanceLongVideo(id: string): Promise<void> {
     s.stage = "merge";
     s.chapters = s.chapters.map((c, i) => ({ postId: c.postId, title: c.title, mediaUrl: (chapters[i] as Post).mediaUrls[0] }));
   });
-  enqueueRender(id);
+  enqueueRender(id, "long video merge");
 }
 
 /** Job: move every long video that is rendering its chapters. */
@@ -305,7 +305,7 @@ export function registerLongVideoRoutes(app: import("express").Express) {
     if (req.body?.render === true || req.body?.preview === true) {
       const { enqueueRender } = await import("./render.ts");
       if (req.body?.preview === true) db.updatePost(made.video.id, (x: Post) => void (x.previewOnly = true));
-      enqueueRender(made.video.id);
+      enqueueRender(made.video.id, "long video");
     }
     res.status(201).json(longVideoView(made.video.id));
   });

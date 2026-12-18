@@ -35,6 +35,8 @@ import { planPosts } from "./planner.ts";
 import { newPost, normalizeSpec } from "./posts.ts";
 import { normSeo } from "./hashtags.ts";
 import { enqueueRender, resumeRenderQueue, queueState, configureVoice } from "./render.ts";
+import { requestInfo } from "./render-runs.ts";
+import { registerRenderRoutes } from "./render-routes.ts";
 import { advanceLongVideos, deleteChapters, isLongSpec, registerLongVideoRoutes } from "./longvideo.ts";
 import { requestChange } from "./change.ts";
 import { nextSlotForBrand } from "./schedule.ts";
@@ -72,7 +74,9 @@ app.use("/api", (req, res, next) => {
 // Action history: every state change is recorded with the actor that caused it (x-actor header: "dashboard", "claude-mcp", …).
 app.use((req, _res, next) => {
   const actor = String(req.header("x-actor") ?? "").trim().slice(0, 40) || "api";
-  db.actorStore.run(actor, () => next());
+  // where a render came from (Company → Renders): the API path, and an optional note such as which Claude session asked
+  const note = String(req.header("x-source") ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120) || undefined;
+  db.actorStore.run(actor, () => requestInfo.run({ path: `${req.method} ${req.path}`, note }, () => next()));
 });
 (await import("./music.ts")).registerMusicRoutes(app); // music library, /api/music, POST /api/posts/:id/music, music settings
 (await import("./etsy.ts")).registerEtsyRoutes(app); // Etsy shop → listings → posts (+ etsyApiKey setting, brand etsyShop); see CONTRACTS.md "Etsy shop"
@@ -548,7 +552,7 @@ app.post("/api/brands/:id/html-reel-from-template", async (req, res) => {
     scheduledAt: validIso(body.scheduledAt),
     seo: normSeo(body.seo),
   });
-  res.status(201).json(body.render === false ? post : enqueueRender(post.id));
+  res.status(201).json(body.render === false ? post : enqueueRender(post.id, "HTML reel template"));
 });
 
 // ---------- posts ----------
@@ -591,7 +595,7 @@ app.post("/api/posts", (req, res) => {
     spec,
     scheduledAt: validIso(body.scheduledAt),
   });
-  res.status(201).json(body.render === false ? post : enqueueRender(post.id));
+  res.status(201).json(body.render === false ? post : enqueueRender(post.id, "new post"));
 });
 app.get("/api/posts/:id", (req, res) => res.json(postOr404(p(req, "id"))));
 app.patch("/api/posts/:id", (req, res) => {
@@ -683,7 +687,7 @@ app.post("/api/posts/:id/render", (req, res) => {
   const x = postOr404(p(req, "id"));
   if (x.status === "publishing") throw new HttpError(409, "Post is being published");
   if (x.previewOnly) db.updatePost(x.id, (y) => void delete y.previewOnly);
-  res.json(enqueueRender(x.id));
+  res.json(enqueueRender(x.id, "render button"));
 });
 // "Preview frames": a few stills of the script as written (no voice, no video) before the full render
 app.post("/api/posts/:id/preview", (req, res) => {
@@ -694,7 +698,7 @@ app.post("/api/posts/:id/preview", (req, res) => {
   const long = x.type === "video" && isLongSpec(x.spec); // a long video previews every chapter
   if (!long && ((x.type !== "reel" && x.type !== "story") || !Array.isArray(spec?.scenes) || spec?.engine || spec?.html)) throw new HttpError(400, "Preview frames are for designed reels and stories");
   db.updatePost(x.id, (y) => void (y.previewOnly = true));
-  res.json(enqueueRender(x.id));
+  res.json(enqueueRender(x.id, "preview frames"));
 });
 // the audio reviewer's verdict (audio-review.ts): read it, or listen again on a machine that renders (not the hosted Studio)
 app.get("/api/posts/:id/audio-review", (req, res) => {
@@ -1044,6 +1048,7 @@ app.get("/api/mcp/config", (_req, res) => {
 
 (await import("./cleanup.ts")).registerStorageRoutes(app); // disk usage + cleanup of published videos
 registerWorkerRoutes(app); // hosted mode: the render PC's queue API (remote-render.ts)
+registerRenderRoutes(app); // Company → Renders: queue, render PCs, render history and logs (render-routes.ts)
 
 // Hosted mode: the MCP server over HTTP at /mcp (same tools as the stdio server), behind the same bearer token.
 if (HOSTED) {

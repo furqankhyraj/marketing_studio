@@ -107,6 +107,9 @@ export async function mockHandle(method: string, path: string, body: any): Promi
   const touch = <T extends { updatedAt?: string }>(o: T) => { o.updatedAt = new Date().toISOString(); return o; };
 
   switch (key) {
+    case "GET /company/renders": return mockRenders();
+    case "GET /company/renders/history": return { runs: mockRenders().recent };
+    case "GET /company/renders/:id": return mockRun(sid);
     case "GET /health": return { ok: true, version: "mock", build: { commit: "1e79a70c0ffee", builtAt: new Date(Date.now() - 3 * 3600_000).toISOString(), startedAt: new Date(Date.now() - 3 * 3600_000).toISOString() }, workers: [{ name: "Furqans-MacBook", commit: "1e79a70c0ffee", lastSeenAt: new Date().toISOString() }] };
     case "GET /settings": return settings;
     case "PATCH /settings": {
@@ -237,3 +240,44 @@ setInterval(() => {
     } else if (p.status === "changes_requested" && Math.random() < 0.15) { p.status = "ready"; p.revision++; }
   }
 }, 1000);
+
+// ---------- Company → Renders ----------
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+function mockRenders() {
+  const by = (via: string, actor: string, note?: string) => ({ via, actor, ...(note ? { note } : {}) });
+  const run = (id: string, title: string, status: string, extra: Record<string, unknown> = {}) => ({ id, postId: `p-${id}`, brandId: "b1", brandName: "Azkaar", postType: "reel", title, revision: 2, status, startedBy: by("render button", "dashboard"), queuedAt: ago(30), lines: 42, ...extra });
+  return {
+    mode: "remote",
+    server: { commit: "1e79a70c0ffee", startedAt: ago(180) },
+    workerOnline: true,
+    workerSeenAt: ago(0.1),
+    workers: [{ name: "Furqans-MacBook", platform: "darwin", commit: "1e79a70c0ffee", lastSeenAt: ago(0.1), upSince: ago(240), busyWith: "p-m901", lastJobAt: ago(0.1) }],
+    active: [{ postId: "p-m901", worker: "Furqans-MacBook-4411", since: ago(3.4), lastHeardAt: ago(0.05), progress: 0.62, run: run("m901", "Saqqa: 3 AI tools jo photo ko video banate hain", "rendering", { brandName: "Saqqa", startedAt: ago(3.4), worker: "Furqans-MacBook-4411", progress: 0.62, startedBy: by("chat", "claude-mcp", "Saqqa reels thread"), lastLine: "[render] frames 1120/1800 (62%)" }) }],
+    queued: [
+      { position: 1, postId: "p-m902", run: run("m902", "Rajab ki fazilat: 13 Rajab", "queued", { queuedAt: ago(2), startedBy: by("autopilot", "system", undefined) }) },
+      { position: 2, postId: "p-m903", run: run("m903", "Long video: Hazrat Isa (AS) chapter 3", "queued", { postType: "reel", chapterOf: "p-long", queuedAt: ago(1), startedBy: by("long video chapter", "system") }) },
+    ],
+    stats: { today: { done: 14, failed: 2 }, avgMinutes: 4.6, failRate: 13 },
+    recent: [
+      run("m904", "Nazar se hifazat ki dua", "done", { startedAt: ago(26), finishedAt: ago(21), worker: "Furqans-MacBook-4411", progress: 1 }),
+      run("m905", "Saqqa course: day 0", "failed", { brandName: "Saqqa", startedAt: ago(50), finishedAt: ago(47), worker: "Furqans-MacBook-4411", error: "ffmpeg exited with code 1: Invalid data found when processing input (music-calm.mp3)", startedBy: by("chat edit", "dashboard") }),
+      run("m906", "Hasbunallah ink hook", "superseded", { startedAt: ago(70), finishedAt: ago(64), worker: "Furqans-MacBook-4411", startedBy: by("change request", "dashboard") }),
+      run("m907", "Property plan demo", "done", { brandName: "DouzeTech", previewOnly: true, startedAt: ago(95), finishedAt: ago(94), worker: "Furqans-MacBook-4411", startedBy: by("preview frames", "api", "Estate reel thread") }),
+    ],
+  };
+}
+function mockRun(id: string) {
+  const all = mockRenders();
+  const s = [...all.active.map((a) => a.run), ...all.queued.map((q) => q.run), ...all.recent].find((r) => r.id === id) ?? all.recent[0];
+  const log = [
+    { at: ago(30), from: "studio", text: `Queued (revision 2) by ${s.startedBy.via} · ${s.startedBy.actor}` },
+    { at: ago(26), from: "studio", text: "Taken by Furqans-MacBook-4411, waited 4.0 min" },
+    { at: ago(25.9), from: "worker", text: "[render-worker] job p-m905 (reel, Saqqa) from https://studio.douzetech.com" },
+    { at: ago(25.5), from: "worker", text: "[voice] Algenib: 6 lines, 31.2 s" },
+    { at: ago(24), from: "worker", text: "[render-worker] progress p-m905: 40% after 2.0 min" },
+    { at: ago(23), from: "worker", level: "warn", text: "[audio] music track quieter than target, raised 3 dB" },
+    { at: ago(21.2), from: "worker", text: "[render-worker] job p-m905: files uploaded after 4.7 min, handing the result back" },
+    ...(s.status === "failed" ? [{ at: ago(21), from: "studio", level: "error", text: `Failed after 3.0 min: ${(s as { error?: string }).error}` }] : [{ at: ago(21), from: "studio", text: "Result received: 1 file + cover after 5.0 min" }]),
+  ];
+  return { ...s, log };
+}

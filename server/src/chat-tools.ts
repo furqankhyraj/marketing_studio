@@ -485,7 +485,7 @@ export async function applyPostEdits(postId: string, e: PostEdits, note: string)
       x.changeRequests.push({ text: note, createdAt: nowIso() });
     }
   })!;
-  if (rerender) post = enqueueRender(postId) ?? post;
+  if (rerender) post = enqueueRender(postId, "chat edit") ?? post;
   return { post, changes, rerendered: rerender, warnings };
 }
 
@@ -623,7 +623,7 @@ async function createReelLike(type: "reel" | "story", a: any): Promise<ToolResul
     spec,
     scheduledAt: a.scheduledAt && !isNaN(Date.parse(a.scheduledAt)) ? new Date(a.scheduledAt).toISOString() : undefined,
   });
-  const r = enqueueRender(p.id) ?? p;
+  const r = enqueueRender(p.id, "chat") ?? p;
   return { ok: true, label: `Created ${type} “${p.title}”`, text: `Created ${type}, render queued:\n${postLine(r)}`, postIds: [p.id], links: [postLink(p)], brandId: brand.id };
 }
 
@@ -890,7 +890,7 @@ export function buildTools(): ChatTool[] {
         const slides = (a.slides ?? []).map((s: any) => ({ headline: String(s.headline ?? ""), body: optStr(s.body), media: resolveMedia(brand.id, s) }));
         const spec = normalizeSpec("carousel", { style: a.style, slides }, brand);
         const p = newPost({ brandId: brand.id, type: "carousel", title: a.title, hook: a.hook ?? slides[0]?.headline, caption: a.caption ?? "", hashtags: a.hashtags ?? [], spec, scheduledAt: a.scheduledAt });
-        const r = enqueueRender(p.id) ?? p;
+        const r = enqueueRender(p.id, "chat") ?? p;
         return { ok: true, label: `Created carousel “${p.title}”`, postIds: [p.id], links: [postLink(p)], brandId: brand.id, text: `Created carousel (${slides.length} slides):\n${postLine(r)}` };
       },
     },
@@ -999,7 +999,7 @@ export function buildTools(): ChatTool[] {
       run: async ({ postId }) => {
         const cur = postOrThrow(postId);
         if (cur.status === "publishing") throw new ChatError(409, "Post is being published");
-        const p = enqueueRender(cur.id) ?? cur;
+        const p = enqueueRender(cur.id, "chat") ?? cur;
         return { ok: true, label: `Re-render queued`, postIds: [p.id], links: [postLink(p)], text: `Render queued for “${p.title}”.` };
       },
     },

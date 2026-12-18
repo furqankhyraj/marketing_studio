@@ -65,7 +65,7 @@ export async function createImagePost(brandId: string, body: any) {
     if (typeof body?.style === "string" && styles.some((s) => s.id === body.style)) spec.style = body.style;
     post = newPost({ brandId, type: "image", title: idea.title, hook: idea.hook, caption: idea.caption, hashtags: idea.hashtags, spec, scheduledAt, seo: idea.seo });
   }
-  return body?.render === false ? post : enqueueRender(post.id) ?? post;
+  return body?.render === false ? post : enqueueRender(post.id, "image post") ?? post;
 }
 
 /**

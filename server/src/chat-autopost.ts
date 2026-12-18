@@ -128,7 +128,7 @@ export function autopostChatTools(): ChatTool[] {
           x.revision += 1;
           x.changeRequests.push({ text: `Chat edit: ${changed.join(", ")}`, createdAt: nowIso() });
         });
-        const p = enqueueRender(cur.id)!;
+        const p = enqueueRender(cur.id, "chat")!;
         return { ok: true, label: `Revision ${p.revision}: ${changed.join(", ")}`, revision: p.revision, postIds: [p.id], links: [link(p)], text: `Changed ${changed.join(", ")}; re-render queued.\n${imageDetail(spec)}` };
       },
     },
@@ -301,7 +301,7 @@ export async function imagePostRule(post: Post, text: string): Promise<{ text: s
     x.revision += 1;
     x.changeRequests.push({ text, createdAt: nowIso() });
   });
-  const p = enqueueRender(post.id)!;
+  const p = enqueueRender(post.id, "chat")!;
   return { text: `Done — ${r.changed.join(", ")}. Re-rendering as revision ${p.revision} (images take a few seconds).`, changes: r.changed, revision: p.revision };
 }
 
