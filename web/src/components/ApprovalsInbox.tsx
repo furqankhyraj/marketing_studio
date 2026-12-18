@@ -167,7 +167,7 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
             </>
           ) : note === undefined ? (
             <>
-              <Button variant="success" size="lg" className="basis-full sm:flex-1 sm:basis-auto" loading={busy === "approve"} disabled={!!busy} onClick={() => send("approve", { contentHash: i.contentHash }, i.source === "idea" ? "Your decision is saved. Nothing was deployed" : "Approved")}>{i.source === "linkedin" ? "Approve and post" : YES[i.kind]}</Button>
+              <Button variant="success" size="lg" className="basis-full sm:flex-1 sm:basis-auto" loading={busy === "approve"} disabled={!!busy} onClick={() => send("approve", { contentHash: i.contentHash }, i.source === "idea" ? "Your decision is saved. Nothing was deployed" : "Approved")}>{i.source === "linkedin" ? "Approve and schedule" : YES[i.kind]}</Button>
               {i.draft !== undefined && <Button size="lg" disabled={!!busy} onClick={() => setDraft(i.draft)}>Edit</Button>}
               {i.fileUrl && <a href={i.fileUrl} target="_blank" rel="noreferrer"><Button size="lg">Open the PDF</Button></a>}
               {(i.source === "outreach" || i.source === "ebook") && <Link to={i.detailUrl}><Button size="lg">Open and edit</Button></Link>}

@@ -20,7 +20,7 @@ import { fileUrlFor, HOSTED, localPathForUrl, nowIso, SERVER_URL, UPLOADS_DIR, W
 import * as db from "./db.ts";
 import { workerMode } from "./cloud-config.ts";
 import { lintCopy } from "./copy.ts";
-import { atLocal, localDate, parseHm } from "./dailyjobs-core.ts";
+import { addDays, atLocal, localDate, parseHm } from "./dailyjobs-core.ts";
 import { dashboardOnly } from "./engage.ts";
 import { dailyEmailOf, mailProvider, sendMail } from "./digest-email.ts";
 import { fetchPublicText } from "./fetch-asset.ts";
@@ -463,6 +463,24 @@ export async function approveAndPost(brandId: string, id: string, seenHash: unkn
   log(brandId, scheduledAt ? "linkedin_scheduled" : "linkedin_approved", { draftId: id, by, contentHash: next.contentHash, scheduledAt });
   return next.status === "publishing" ? publish(a!, next, image) : next;
 }
+/** Where an approved post goes when the owner doesn't pick a time (owner, 18 Dec 2026: "I approve, Studio picks the slot, one post a day"):
+ *  the suggested time if it is still free, else 2 hours after the drafting time on the next posting day that has no other post. */
+export function nextSlot(brandId: string, d: Pick<LinkedInDraft, "id" | "suggestedAt">, now = new Date()): string {
+  const s = settingsOf(brandId);
+  const taken = new Set(listDrafts(brandId, 60).filter((x) => x.id !== d.id && ["scheduled", "publishing", "posted", "ready"].includes(x.status)).map((x) => localDate(new Date(x.scheduledAt ?? x.postedAt ?? x.approval?.at ?? x.updatedAt), s.timezone)));
+  const soon = now.getTime() + 10 * 60_000;
+  if (d.suggestedAt && Date.parse(d.suggestedAt) > soon && !taken.has(localDate(new Date(d.suggestedAt), s.timezone))) return d.suggestedAt;
+  const hm = parseHm(s.time, "08:00");
+  const at = { h: Math.min(hm.h + 2, 21), mi: hm.mi };
+  const today = localDate(now, s.timezone);
+  for (let i = 0; i < 21; i++) {
+    const date = addDays(today, i);
+    const t = atLocal(date, at, s.timezone);
+    if (t.getTime() > soon && s.days.includes(weekday(date)) && !taken.has(date)) return t.toISOString();
+  }
+  return atLocal(addDays(today, 1), at, s.timezone).toISOString();
+}
+
 // ---------- the one approvals inbox ----------
 /** A draft by id alone, for the inbox; hidden when it belongs to someone else's brand. */
 function draftById(id: string): LinkedInDraft {
@@ -489,7 +507,7 @@ registerApprovalSource({
             imageUrls: d.imageUrl ? [d.imageUrl] : [],
             warning: notConnected
               ? page ? "The company page isn't connected. Approving saves it for you to post yourself" : "LinkedIn isn't connected for this brand. Connect it on the LinkedIn page"
-              : "Approving posts it to LinkedIn right now. To choose a time, use the LinkedIn page",
+              : `Approving schedules it for ${new Date(nextSlot(d.brandId, d)).toLocaleString("en-GB", { timeZone: settingsOf(d.brandId).timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} (${settingsOf(d.brandId).timezone}), the next free day. To choose another time, use the LinkedIn page`,
             contentHash: d.contentHash, createdAt: d.createdAt, detailUrl: "/linkedin", canSendBack: false,
           };
         }),
@@ -497,7 +515,7 @@ registerApprovalSource({
     ),
   approve: async (id, seen, by) => {
     const d = draftById(id);
-    return approveAndPost(d.brandId, d.id, seen, by);
+    return approveAndPost(d.brandId, d.id, seen, by, usable(accountOf(d.brandId)) ? nextSlot(d.brandId, d) : undefined); // one post a day, in the next free slot
   },
   reject: (id) => {
     const d = draftById(id);
