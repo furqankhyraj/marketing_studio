@@ -8,29 +8,18 @@
 //   - `counter: "n / N"`: one recitation. headline = the dhikr (Arabic), subtext = transliteration, bullets[0] = nudge pill.
 // The world is chosen with scene.panel.title on any scene (default "rain"). Each new reel should get a new world.
 import { at, brandBar, ctaHtml, esc, fit, plain, rgba, round, SAFE, W, type Ctx, type TemplateDef, type TimedScene } from "./common.ts";
+import { MORE_WORLDS, rng, type Beat, type World } from "./recite-worlds.ts";
 
 const DIAL_TOP = SAFE.top + 30;
 const DIAL = 470; // ring diameter
 const GROUND = 1260; // horizon line (y)
 
-type Beat = { idx: number; n: number; of: number; start: number };
 
 function countOf(s: TimedScene): { n: number; of: number } | undefined {
   const m = String(s.counter ?? "").match(/(\d+)\s*\/\s*(\d+)/);
   if (!m) return undefined;
   const of = Math.max(1, Number(m[2]));
   return { n: Math.min(of, Math.max(0, Number(m[1]))), of };
-}
-
-/** Seeded pseudo-random, so every render of the same reel draws the same world. */
-function rng(seed: number) {
-  let x = seed >>> 0 || 1;
-  return () => {
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    return ((x >>> 0) % 100000) / 100000;
-  };
 }
 
 // ---------------------------------------------------------------- world: rain (istighfar)
@@ -212,8 +201,9 @@ function rainJs(beats: Beat[], total: number): string {
   return out.join("\n");
 }
 
-const WORLDS: Record<string, { draw: (seed: number) => { svg: string; css: string }; js: (beats: Beat[], total: number) => string }> = {
+const WORLDS: Record<string, World> = {
   rain: { draw: rainWorld, js: rainJs },
+  ...MORE_WORLDS,
 };
 
 // ---------------------------------------------------------------- template
@@ -221,7 +211,7 @@ export const reciteWorld: TemplateDef = {
   id: "recite-world",
   name: "Recite world (say it with me)",
   description:
-    "Say-it-with-me dhikr reel: a ring counter stays on screen while a drawn world behind it changes one step per recitation. Scenes with counter \"n / N\" are recitations (headline = dhikr in Arabic, subtext = transliteration, bullets[0] = a nudge such as \"don't scroll, every count is written\"); scenes without a counter are the hook before and the payoff/verse after (bullets[0] = reference; an Arabic headline may be split into lines with |). scene.panel.title picks the world: rain = dry cracked land -> clouds -> rain -> green -> river -> orchard (istighfar / rizq). Flat 2D, light, no stock images.",
+    "Say-it-with-me dhikr reel: a ring counter stays on screen while a drawn world behind it changes one step per recitation. Scenes with counter \"n / N\" are recitations (headline = dhikr in Arabic, subtext = transliteration, bullets[0] = a nudge such as \"don't scroll, every count is written\"); scenes without a counter are the hook before and the payoff/verse after (bullets[0] = reference; an Arabic headline may be split into lines with |). scene.panel.title picks the world: rain = dry cracked land -> clouds -> rain -> green -> river -> orchard (istighfar / rizq); lamps = dark street, a lamp lights per count, masjid glows (salawat); fortress = a qila rises round a house in a storm (la ilaha illallah); deep = rise from the dark deep sea to a sunrise shore (Ayat-e-Karima); shore = waves wash dark marks off the sand (subhanallahi wa bihamdihi, forgiveness); door = a key builds, a treasure door opens (la hawla); jar = a jar fills with blessings and overflows (alhamdulillah, shukr); kite = a tangled thread opens into a kite (rabbish rahli sadri, worry); desk = books glow, stars join, lamp on (rabbi zidni ilma); trees = a sapling grows to shade two old trees (dua for parents); two = dunya and akhirat light up, fire goes out (rabbana atina). Flat 2D, light, no stock images.",
   tags: ["dhikr", "say-it-with-me", "counter", "tasbih", "islamic", "transformation", "light", "participation"],
   defaultSceneSec: 1.6,
   ctaSec: 3.4,
@@ -257,6 +247,7 @@ export const reciteWorld: TemplateDef = {
     const N = beats.length ? beats[0].of : 0;
     const dhikr = first ? first.headline : "";
     const translit = first?.subtext ?? "";
+    const wide = plain(dhikr).length > 28;
 
     const css = `${fontFace}
 #root{background:#F6DDAE}
@@ -268,14 +259,19 @@ ${drawn.css}
 .dial{position:absolute;left:${(W - DIAL) / 2}px;top:${DIAL_TOP}px;width:${DIAL}px;height:${DIAL}px;border-radius:50%;
  background:${rgba("#FFFDF6", 0.9)};box-shadow:0 24px 70px ${rgba(ink, 0.25)};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
 .dial svg.ring{position:absolute;inset:-22px;width:${DIAL + 44}px;height:${DIAL + 44}px;transform:rotate(-90deg)}
-.dial .dz{font-size:${fit(plain(dhikr), 92, 60, 12)}px;line-height:1.5;color:${ink};text-align:center;max-width:${DIAL - 70}px}
+.dial .dz{font-size:${fit(plain(dhikr), 92, 52, 12)}px;line-height:1.5;color:${ink};text-align:center;max-width:${DIAL - 70}px}
+/* a long dhikr reads better on a wide strip under the ring; the ring then shows only the count */
+.strip{position:absolute;left:${SAFE.left - 30}px;right:${SAFE.left - 30}px;top:${DIAL_TOP + DIAL + 36}px;padding:18px 34px 22px;border-radius:30px;background:${rgba("#FFFDF6", 0.92)};box-shadow:0 18px 50px ${rgba(ink, 0.22)};display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.strip .dz{font-size:${fit(plain(dhikr), 66, 50, 26)}px;line-height:1.6;color:${ink}}
+.strip .tr{font:600 30px/1.3 var(--fb);color:${rgba(ink, 0.65)};direction:ltr}
+.dial.wide .nums{height:210px}.dial.wide .num{font-size:210px}
 .dial .tr{font:600 30px/1.2 var(--fb);color:${rgba(ink, 0.65)};direction:ltr}
 .dial .nums{position:relative;height:150px;width:300px;direction:ltr}
 .dial .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:400 150px/1 var(--fh);color:${p.primary};opacity:0;font-variant-numeric:tabular-nums}
 .dial .of{font:700 30px/1 var(--fb);color:${rgba(ink, 0.55)};direction:ltr;letter-spacing:.08em}
 .bead{fill:${rgba(ink, 0.18)}}
 /* nudges */
-.nudge{position:absolute;left:${SAFE.left}px;right:${SAFE.left}px;top:${DIAL_TOP + DIAL + 60}px;display:flex;justify-content:center}
+.nudge{position:absolute;left:${SAFE.left}px;right:${SAFE.left}px;top:${DIAL_TOP + DIAL + (wide ? (plain(dhikr).length > 60 ? 345 : 300) : 60)}px;display:flex;justify-content:center}
 .nudge span{display:inline-block;padding:16px 38px;border-radius:999px;background:${rgba(ink, 0.78)};color:#FFFFFF;font:700 40px/1.3 var(--fb);text-align:center;max-width:880px}
 /* text scenes (hook, payoff) */
 .card{position:absolute;left:${SAFE.left - 20}px;right:${SAFE.left - 20}px;top:${SAFE.top + 20}px;padding:46px 50px;border-radius:36px;background:${rgba("#FFFDF6", 0.9)};
@@ -303,7 +299,11 @@ ${drawn.css}
     const dial =
       first && last
         ? `<div id="dial" class="clip" data-start="${first.start}" data-duration="${round(last.end - first.start)}" data-track-index="2">
-  <div class="dial">${ring}<div class="dz ar">${esc(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div>
+  ${
+    wide
+      ? `<div class="dial wide">${ring}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div><div class="strip"><div class="dz ar">${esc(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}</div>`
+      : `<div class="dial">${ring}<div class="dz ar">${esc(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div>`
+  }
 </div>`
         : "";
 
@@ -327,7 +327,7 @@ ${brandBar(ctx, ink, `background:${rgba("#FFFFFF", 0.75)};padding:8px 28px 8px 8
 ${ctaHtml(ctx, { variant: "minimal", bg: rgba("#FFFDF6", 0.35), fg: ink, pillBg: p.primary, pillFg: "#FFFFFF" })}`;
 
     const js: string[] = [world.js(beats, ctx.total)];
-    if (first) js.push(`tl.fromTo("#dial .dial",{scale:.6,opacity:0},{scale:1,opacity:1,duration:.5,ease:"back.out(1.8)"},${at(first, 0)});`);
+    if (first) js.push(`tl.fromTo("#dial .dial",{scale:.6,opacity:0},{scale:1,opacity:1,duration:.5,ease:"back.out(1.8)"},${at(first, 0)}); if (document.querySelector("#dial .strip")) tl.fromTo("#dial .strip",{y:30,opacity:0},{y:0,opacity:1,duration:.45,ease:"power3.out"},${at(first, 0.1)});`);
     for (const b of beats) {
       const s = ctx.scenes[b.idx];
       const T = at(s, 0.05);
