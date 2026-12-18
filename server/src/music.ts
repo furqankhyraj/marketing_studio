@@ -349,6 +349,8 @@ export function pickFresh<T>(options: T[], keyOf: (o: T) => string, recentKeys: 
 }
 
 // ---------------------------------------------------------------- real recorded music (Openverse)
+/** The last real-music pick: when Openverse refuses (rate limit, offline), Settings can say why. */
+export let realMusicStatus: { at: string; error?: string } | undefined;
 // Brands with Reel recipe → "Real music" get recorded tracks: Openverse (Jamendo, Freesound, ccMixter…), only
 // CC0 and CC BY, which allow commercial use; CC BY needs the credit, which publishing adds to the caption
 // ("Music: …", posts.ts). One search per mood is cached; only the track that gets picked is downloaded.
@@ -367,7 +369,7 @@ async function openverseHits(mood: string): Promise<OvHit[]> {
   } catch {
     /* search */
   }
-  const u = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&category=music&license=by,cc0&page_size=40&mature=false`;
+  const u = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(q)}&category=music&license=by,cc0&page_size=20&mature=false`;
   const res = await fetch(u, { signal: AbortSignal.timeout(20_000), headers: { "user-agent": "social-mcp-studio (reel music)" } });
   if (!res.ok) throw new Error(`Openverse ${res.status}`);
   const j = (await res.json()) as { results?: any[] };
@@ -420,8 +422,10 @@ export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
     const recentReal = recentBrandVideos(post).map((p) => (p.spec as any)?.music?.trackId || "").filter(Boolean);
     const real = await realMusicFor(post, mood, recentReal, rejected).catch((e) => {
       console.warn("[music] real music unavailable, using Studio music:", e?.message ?? e);
+      realMusicStatus = { at: new Date().toISOString(), error: String(e?.message ?? e) };
       return undefined;
     });
+    realMusicStatus = real ? { at: new Date().toISOString() } : realMusicStatus?.error && Date.now() - Date.parse(realMusicStatus.at) < 5000 ? realMusicStatus : { at: new Date().toISOString(), error: `no usable ${mood} track found` };
     if (real) return real;
   }
   const all: MusicTrack[] = [...builtinTracks(musicTakes()), ...(await libraryTracks())].filter((t) => !rejected.has(t.id) && !isRetiredMusic({ trackId: t.id, src: t.url }) && !t.id.startsWith("library:ov-")); // recorded Openverse tracks only for brands that chose Real music
@@ -485,6 +489,7 @@ export function registerMusicRoutes(app: Express) {
     res.json(await listTracks(brandId));
   });
 
+  app.get("/api/music/real-status", (_req, res) => res.json(realMusicStatus ?? {}));
   app.get("/api/music/moods", (_req, res) =>
     res.json(MOODS.map((m) => ({ id: m.id, name: m.name, description: m.description, energy: m.energy }))),
   );
