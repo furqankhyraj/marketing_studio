@@ -418,8 +418,9 @@ export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
   const brand = db.getBrand(post.brandId);
   const mood = pickMood(brand, post);
   const rejected = rejectedTrackIds(post.brandId); // tracks the owner rejected for this brand's music: never picked again
-  // the brand's own music (audio files uploaded to the brand, e.g. bought stock tracks) comes first; "sfx-…" files are sound effects
-  const ownMusic = db.listAssets(post.brandId).filter((a) => a.kind === "audio" && !/^sfx[-_ ]/i.test(a.originalName) && !rejected.has(`asset:${a.id}`));
+  // the brand's own music comes first: audio files on the brand named "music-…" (e.g. bought stock tracks). Other audio
+  // (voice-overs, "sfx-…" sound effects) is never used as music.
+  const ownMusic = db.listAssets(post.brandId).filter((a) => a.kind === "audio" && /^music[-_ ]/i.test(a.originalName) && !rejected.has(`asset:${a.id}`));
   if (ownMusic.length) {
     const recentOwn = recentBrandVideos(post).map((p) => (p.spec as any)?.music?.trackId || "").filter(Boolean);
     const a = pickFresh(ownMusic, (x) => `asset:${x.id}`, recentOwn, post.id)!;

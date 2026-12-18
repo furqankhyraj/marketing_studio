@@ -137,12 +137,13 @@ test("Real music brands get a recorded track with its credit, a different one fr
   }
 });
 
-test("a brand's own uploaded tracks come first; 'sfx-<kind>' uploads become its sound effects", async () => {
+test("a brand's 'music-…' uploads come first (never its voice-overs); 'sfx-<kind>' uploads become its sound effects", async () => {
   const { getAssetsSfx } = await import("../src/sfx-library.ts");
   const mk = (id: string, name: string) => db.saveAsset({ id, brandId: "brand-own", kind: "audio", url: `http://localhost/files/uploads/brand-own/${id}.mp3`, path: `/tmp/${id}.mp3`, originalName: name, mime: "audio/mpeg", size: 1, createdAt: new Date().toISOString() } as any);
   db.saveBrand({ id: "brand-own", name: "Own (test)", createdAt: new Date().toISOString() } as any);
-  mk("m1", "Epic Drive.mp3");
-  mk("m2", "Dark Pulse.mp3");
+  mk("m1", "music-epic-drive.mp3");
+  mk("v1", "vo-client.mp3");
+  mk("m2", "music-dark-pulse.mp3");
   mk("s1", "sfx-whoosh-1.mp3");
   mk("s2", "sfx-cash.mp3");
   const picks = [];
