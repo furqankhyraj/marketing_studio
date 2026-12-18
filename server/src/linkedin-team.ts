@@ -6,7 +6,7 @@ import type { CompanyRun } from "../../shared/company.ts";
 import type { LinkedInCard, LinkedInTopic } from "../../shared/types.ts";
 import { runAgent, type AgentJob } from "./company/agent.ts";
 import { nowIso } from "./config.ts";
-import type { SourceText, WrittenPost } from "./linkedin-core.ts";
+import { CASE_WORDS, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { heat, type Story } from "./linkedin-trends.ts";
 
 /** One agent run. Its use counts towards the agents' daily limit, like the company's other agents. */
@@ -89,7 +89,7 @@ export const STRATEGY_SYSTEM = `You are the strategist for one person's LinkedIn
 - The angle is the most surprising true thing in it, from the reader's side: what it costs them, what could happen to them, what they can do.
 - When there is a PRODUCT, the post names it. So choose the strongest story about a problem it really helps with, as its own page describes it, even if another story is more dramatic. Never stretch, and never imply it would have prevented what happened. Set mention to false only if it honestly fits none of the stories.
 - The picture is one simple idea that shows the problem at a glance: a real photo of the story's real-world scene (a port, a warehouse, a bank floor), the real document or bank message involved, or one giant figure. Real-world beats drawn.
-- Hashtags: exactly 3, each one word or joined words. One broad tag for the field, one for the reader's job or interest, one for this story's exact subject. Choose from HASHTAGS when they fit. They must match what the post says, and shouldn't be the same 3 as a recent post.
+- Hashtags: exactly 3, each one word or joined words. One broad tag for the field, one for the reader's job or interest, one for this story's exact subject. For a past project (a note titled "Owner's past project"), the field is the client's industry and the subject is what was built, never the topic's or the readers' usual field (an education client's payment flow gets #EdTech, never #FinTech). Choose from HASHTAGS when they fit. They must match what the post says, and shouldn't be the same 3 as a recent post.
 - Use only what the sources say. ${DATA}`;
 export const strategyPrompt = (o: { topic: LinkedInTopic; audience: string; date: string; sources: SourceText[]; recent: string[]; findings?: Findings; problem?: string }) =>
   [
@@ -125,7 +125,7 @@ Look at every picture first, without the post. For each, ask: from this picture 
 Then write "reaction": what a busy founder really thinks in the second they see the picture and the first line, before reading on. If that is "of course", "so what?" or "I don't get it", it is weak: name the stronger fact from the sources to open with, or the clearer words for the picture. Don't be polite.
 Put in "weak" only what would make a busy reader scroll past: a first line that isn't surprising or isn't clear on its own, jargon, a lecturing tone, an ending that says nothing useful, a forced product mention, hashtags that don't fit, a picture that is hard to read on a phone, has text covered or cut off, or whose idea isn't clear in one second.
 For each, say exactly what to change, in one sentence. Don't ask for matters of taste: if the post is good, return both lists empty.
-The post must stay at 40 to 70 words, hashtags aside. The drawings are illustrations: an object, or the example lines on a drawn document, need no source. The figures and the headline do. ${DATA}
+The post must stay at ${o.topic.cases?.length ? `${CASE_WORDS[0]} to ${CASE_WORDS[1]} words and keep its lesson line and its closing question for a named reader` : "40 to 70 words"}, hashtags aside. Hashtags must fit this post's own story (for a past project, the client's industry and what was built), not just the topic's field. The drawings are illustrations: an object, or the example lines on a drawn document, need no source. The figures and the headline do. ${DATA}
 Hand in with save_work.${o.extra ?? ""}`,
     prompt: [
       `TOPIC: ${o.topic.name}`,

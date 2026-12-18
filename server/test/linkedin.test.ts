@@ -633,3 +633,15 @@ test("approving from the inbox schedules the post in the next free slot: one pos
   assert.equal(L.nextSlot("slots", { id: "a" }, now), "2026-12-16T05:00:00.000Z", "Tuesday is taken, so Wednesday (any working day)");
   assert.equal(L.nextSlot("slots", { id: "a", suggestedAt: "2026-12-19T09:00:00.000Z" }, now), "2026-12-19T09:00:00.000Z", "a free suggested time is kept");
 });
+
+test("a past-project post gets room for its lesson and must end on a question for a named reader (owner, 18 Dec 2026)", () => {
+  const note = "Enrollment and payment were two separate steps for an online education business. I built a custom learning platform that joined them. It took 10 weeks. The client said: \"The enrollment and payment process is much more convenient for both our team and our students.\"";
+  const sources = [{ id: "note1", kind: "note" as const, title: "Owner's past project: x", text: note }];
+  const topic = { ...TOPIC, cases: [note] };
+  const story = (end: string) => `Enrollment and payment were two separate steps.\n\nFor an online education business, I built a custom learning platform that joined them into one smooth flow. It took 10 weeks.\n\nThe client said: "The enrollment and payment process is much more convenient for both our team and our students."\n\nSometimes the biggest improvement isn't a new feature. It's removing a step that never needed to be there in the first place.\n\n${end}`;
+  const run = (text: string) => C.checkPost({ ...good(), text, card: { layout: "object", headline: "Sign-up and payment in one step", object: "card" }, altText: "A card", evidence: [{ claim: "10 weeks", sourceId: "note1", quote: "It took 10 weeks" }] }, { sources, topic }).problems.join(" | ");
+  assert.equal(run(story("A question for business owners: where in your customer journey do people have to leave your platform to pay? That's often your easiest win.")), "");
+  assert.match(run(story("That's often your easiest win for conversions and for customer experience.")), /question/);
+  assert.match(run("Enrollment and payment were two steps. I joined them. It took 10 weeks. Where do your customers leave to pay?"), /write 80 to 150/);
+  assert.match(C.CASE_POST, /lesson/);
+});

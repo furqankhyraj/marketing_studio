@@ -106,6 +106,16 @@ export function nextCase(cases: string[], used: string[]): number {
 }
 export const CASE_RULES = "This is a story about the owner's own past project, told from the note. Never name or hint at who the client was. Tell it as problem, what was built, what changed, and the client's own words, quoted exactly. Use only figures the note gives; most projects have none, so say what changed without numbers.";
 
+/** Added to the writer's instructions for a past-project post: a story needs room for its lesson, which the news rules (40 to 70 words, one takeaway) cut. */
+export const CASE_WORDS = [80, 150] as const;
+export const CASE_POST = `
+
+THIS POST TELLS ONE OF THE AUTHOR'S OWN PAST PROJECTS, not a news story. Where these rules differ from the ones above, these win:
+- ${CASE_WORDS[0]} to ${CASE_WORDS[1]} words in total. Use the room for the lesson, not for padding.
+- In this order, each part on its own short lines: the problem as it was (first line, under 12 words); what was built and, if the note gives it, how long it took; the client's own words, quoted exactly; one line with the lesson a reader can take to their own business (what the project shows in general, e.g. that removing a step can beat adding a feature); then a question that names who it is for ("A question for clinic owners: ...") about where the same problem sits in their own business; optionally one short line on why that matters to them.
+- The lesson and the question are the author's own view and need no source, but they must follow from the story and claim no figures or results.
+- No outlet to name: the note is the author's own.`;
+
 export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 /** A topic with its own days (a content pillar) always gets them; the other topics take turns on the remaining posting days,
  * counted on the calendar, so a missed day never repeats one. Two pillars on one day take turns by week. */
@@ -333,7 +343,9 @@ function checkOne(raw: any, o: CheckOptions): Checked {
   const problems: string[] = [];
   const text = str(raw?.text, 5000).replace(/(?:\s+#\w+)+\s*$/, ""); // hashtags come from the plan
   const words = proseWords(text);
-  if (words < 30 || words > 75) problems.push(`The post has ${words} words; write 40 to 70`);
+  const [lo, hi] = o.topic.cases?.length ? CASE_WORDS : [40, 70]; // a past project needs room for its lesson
+  if (words < lo - 10 || words > hi + 5) problems.push(`The post has ${words} words; write ${lo} to ${hi}`);
+  if (o.topic.cases?.length && !text.includes("?")) problems.push("End with a question that names who it is for, about the same problem in their business");
   const first = text.split("\n")[0];
   if (wordCount(first) > 14) problems.push("The first line is too long; keep it under 12 words");
   if (/^\s*(?:\d+[.)]|[-•*])\s/m.test(text)) problems.push("No lists");
