@@ -650,7 +650,9 @@ app.patch("/api/posts/:id", (req, res) => {
     // Approval is tied to the exact words and media that were approved: any edit after approval sends the post back to
     // review. Moving only the time (Calendar drag, Reschedule) keeps the approval: the owner chose the new time.
     const onlyMoved = changed.length === 1 && changed[0] === "scheduledAt" && !!x.scheduledAt && Date.parse(x.scheduledAt) > Date.now();
-    if (wasApproved && changed.length && !onlyMoved) {
+    // the occasion tag is bookkeeping for autopilot: it doesn't change what gets posted, so approval stays
+    const content = changed.filter((f) => f !== "occasion");
+    if (wasApproved && content.length && !onlyMoved) {
       if (x.status === "approved") x.status = "ready";
       delete x.approvedPending;
     }
