@@ -173,3 +173,49 @@ test("autopilot run (fake clock, render:false): creates flagged drafts once, the
   assert.equal(d.brands[0].madeToday.length >= 0, true);
   assert.equal(db.getBrand("shop1")!.autopilot?.lastResult, again.summary);
 });
+
+test("pillar caps: a capped pillar (course marketing 1/week) is skipped once its week is full", () => {
+  const fake = new Date("2026-11-22T00:00:00Z");
+  ap.setAutopilot("shop1", { pillars: ["Course\nmarketing reel for the course", "Tips", "Explainers"], pillarCaps: { course: 1, Tips: "" }, postsPerWeek: { reel: 7, image: 0 } });
+  const b = db.getBrand("shop1")!;
+  assert.deepEqual(ap.autopilotOf(b).pillarCaps, { course: 1 });
+  const { items } = ap.planAutopilot(b, fake, { minPerDay: 0, occasions: false });
+  const weeks = new Map<string, number>();
+  for (const it of items) if (it.pillar && ap.pillarName(it.pillar) === "Course") weeks.set(ap.weekKey(it.slot), (weeks.get(ap.weekKey(it.slot)) ?? 0) + 1);
+  for (const [w, n] of weeks) assert.ok(n <= 1, `week ${w}: ${n} course posts`);
+  assert.ok(weeks.size >= 1, "course still gets its one post");
+  assert.ok(items.filter((x) => x.pillar).length === items.length, "the other pillars fill the rest");
+  // a course post already made this week fills the cap
+  const firstCourseWeek = [...weeks.keys()][0];
+  const slot = items.find((x) => x.pillar && ap.pillarName(x.pillar) === "Course")!.slot;
+  db.savePost({ id: "cap1", brandId: "shop1", type: "reel", status: "approved", title: "c", pillar: "Course", scheduledAt: slot, spec: {}, changeRequests: [], createdAt: fake.toISOString(), updatedAt: fake.toISOString() } as any);
+  const again = ap.planAutopilot(db.getBrand("shop1")!, fake, { minPerDay: 0, occasions: false });
+  assert.ok(!again.items.some((x) => x.pillar && ap.pillarName(x.pillar) === "Course" && ap.weekKey(x.slot) === firstCourseWeek));
+  db.deletePostRow("cap1");
+  ap.setAutopilot("shop1", { pillars: [], pillarCaps: {}, postsPerWeek: { reel: 2, image: 3 } });
+  assert.equal(ap.autopilotOf(db.getBrand("shop1")!).pillarCaps, undefined);
+});
+
+test("news pillar: settings are checked, and each post gets a fresh story no earlier post used", async () => {
+  assert.equal(ap.setAutopilot("shop1", { newsPillar: { pillar: "New AI tool", query: "" } }).autopilot?.newsPillar, undefined);
+  const b = ap.setAutopilot("shop1", { newsPillar: { pillar: "New AI tool\nnote", query: "launches new AI tool", days: 999, feeds: ["https://www.producthunt.com/feed", "http://bad", "x"] } });
+  assert.deepEqual(ap.autopilotOf(b).newsPillar, { pillar: "New AI tool", query: "launches new AI tool", days: 60, feeds: ["https://www.producthunt.com/feed"] });
+  const news = await import("../src/web/news.ts");
+  const now = Date.parse("2026-11-22T00:00:00Z");
+  news.store([
+    { title: "Acme launches Frameo, a new AI tool that turns photos into video", url: "https://example.com/frameo", summary: "Acme launches Frameo, a free AI tool for short video.", at: "2026-11-20T10:00:00Z" },
+    { title: "Beta launches Voxa, a new AI tool for voice-overs", url: "https://example.com/voxa", summary: "Voxa is a new AI tool for voice.", at: "2026-11-19T10:00:00Z" },
+    { title: "Old: Gamma launches an AI tool", url: "https://example.com/old", summary: "old new AI tool launches", at: "2026-10-01T10:00:00Z" },
+  ], now);
+  const np = ap.autopilotOf(db.getBrand("shop1")!).newsPillar!;
+  const used = new Set<string>();
+  const a = await ap.freshStory({ ...np, days: 14 }, used, new Date(now));
+  assert.ok(a, "found a story");
+  used.add(a!.url);
+  const c = await ap.freshStory({ ...np, days: 14 }, used, new Date(now));
+  assert.ok(c && c.url !== a!.url, "a different story the second time");
+  used.add(c!.url);
+  assert.equal(await ap.freshStory({ ...np, days: 14 }, used, new Date(now)), undefined, "the 50-day-old story is too old");
+  ap.setAutopilot("shop1", { newsPillar: null });
+  assert.equal(ap.autopilotOf(db.getBrand("shop1")!).newsPillar, undefined);
+});

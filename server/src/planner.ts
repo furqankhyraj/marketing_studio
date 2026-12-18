@@ -175,6 +175,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     ...(rejectedForPrompt(brand.id).length ? { rejectedBefore: rejectedForPrompt(brand.id) } : {}), // what the owner rejected, and why
     make: { reel: counts.reel, carousel: counts.carousel, story: counts.story },
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
+    ...(ctx.news ? { news: ctx.news, newsNote: "Make the post about the one new thing in this story (e.g. the new tool): say its exact name, what it does and how to try it, using only facts from the story. If the story names no tool or product, cover what changed for the audience. Never invent prices, features or results." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),
     styles: styles.filter((s) => !recipe.styles.length || recipe.styles.includes(s.id)).map((s) => ({ id: s.id, description: s.description, supports: s.supports })),
     captionStyles: recipe.captionStyle !== "auto" ? [recipe.captionStyle] : captionStyles.map((c) => c.id),
@@ -406,6 +407,8 @@ export interface PlanContext {
   pillar?: string;
   occasion?: { name: string; date: string; angle?: string };
   avoidTitles?: string[];
+  /** a fresh news story the post must be about (autopilot news pillar, e.g. a new AI tool) */
+  news?: { title: string; url: string; at: string; snippet: string; host: string };
 }
 
 export interface PlanOptions extends PlanContext {
@@ -434,7 +437,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   if (!total) return [];
   const { styles, captionStyles } = await getStyles();
   const recipe = normalizeReelRecipe(brand.reelRecipe);
-  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles };
+  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news };
   // heuristic brain variant that talks about the pillar
   const hBrain: BrandBrain = opts.pillar ? { ...brain, products: [opts.pillar, ...(brain.products ?? [])] } : brain;
 

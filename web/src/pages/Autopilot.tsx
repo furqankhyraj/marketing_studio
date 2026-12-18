@@ -142,6 +142,9 @@ function AutopilotInner({ brandId }: { brandId: string }) {
               <Field label="Content pillars to rotate" hint={pillarsDefault.length ? `Empty = use the Brand Brain's: ${pillarsDefault.join(", ")}` : "Topics autopilot cycles through"}>
                 <ChipInput value={s.pillars ?? []} onChange={(v) => setS({ ...s, pillars: v.length ? v : undefined })} placeholder="Add a pillar and press Enter" />
               </Field>
+              {(s.pillars?.length ? s.pillars : pillarsDefault).length > 0 && (
+                <PillarRules s={s} setS={setS} pillars={s.pillars?.length ? s.pillars : pillarsDefault} />
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Days ahead to keep filled" hint="1–21 (default 7)">
                   <Input type="number" min={1} max={21} value={s.leadDays} onChange={(e) => setS({ ...s, leadDays: Math.max(1, Math.min(21, Number(e.target.value) || 7)) })} />
@@ -220,4 +223,61 @@ function AutopilotInner({ brandId }: { brandId: string }) {
 
 export default function AutopilotPage() {
   return <NeedBrand>{(id) => <AutopilotInner key={id} brandId={id} />}</NeedBrand>;
+}
+
+const pName = (p: string) => p.split("\n")[0].trim();
+
+/** Per pillar: most posts a week (e.g. course marketing 1), and which pillar is fed by fresh news (new AI tools). */
+function PillarRules({ s, setS, pillars }: { s: AutopilotSettings; setS: (v: AutopilotSettings) => void; pillars: string[] }) {
+  const caps = s.pillarCaps ?? {};
+  const np = s.newsPillar;
+  const setCap = (name: string, v: string) => {
+    const next = { ...caps };
+    if (v === "") delete next[name];
+    else next[name] = Math.max(0, Math.min(21, Math.round(Number(v)) || 0));
+    setS({ ...s, pillarCaps: next });
+  };
+  return (
+    <div className="space-y-3">
+      <Field label="Pillar limits" hint="Most posts of a pillar per week (Mon–Sun). Empty = no limit. A full pillar is skipped until next week.">
+        <div className="space-y-1.5">
+          {pillars.map((p) => {
+            const name = pName(p);
+            return (
+              <div key={name} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate" title={p}>{name}</span>
+                <Input className="w-24" type="number" min={0} max={21} placeholder="no limit" value={caps[name] ?? ""} onChange={(e) => setCap(name, e.target.value)} aria-label={`${name} per week`} />
+                <span className="text-xs text-zinc-500">/ week</span>
+              </div>
+            );
+          })}
+        </div>
+      </Field>
+      <Field label="Pillar from fresh news" hint="Each post of this pillar is about one new story from Studio's news (e.g. a newly launched AI tool), never the same story twice.">
+        <select
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          value={np?.pillar ?? ""}
+          onChange={(e) => setS({ ...s, newsPillar: (e.target.value ? { query: np?.query || "launches new AI tool", days: np?.days ?? 14, feeds: np?.feeds, pillar: e.target.value } : null) as any })}
+        >
+          <option value="">Off</option>
+          {pillars.map((p) => <option key={pName(p)} value={pName(p)}>{pName(p)}</option>)}
+        </select>
+      </Field>
+      {np && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Look for" hint="Words the story should have, e.g. launches new AI tool">
+            <Input value={np.query} onChange={(e) => setS({ ...s, newsPillar: { ...np, query: e.target.value } })} />
+          </Field>
+          <Field label="Only stories newer than (days)" hint="1–60 (default 14)">
+            <Input type="number" min={1} max={60} value={np.days ?? 14} onChange={(e) => setS({ ...s, newsPillar: { ...np, days: Math.max(1, Math.min(60, Number(e.target.value) || 14)) } })} />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Extra feeds to read" hint="RSS/Atom links (https). Studio already reads Hacker News, Hugging Face, OpenAI, TechCrunch and more.">
+              <ChipInput value={np.feeds ?? []} onChange={(v) => setS({ ...s, newsPillar: { ...np, feeds: v.length ? v : undefined } })} placeholder="https://… and press Enter" />
+            </Field>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

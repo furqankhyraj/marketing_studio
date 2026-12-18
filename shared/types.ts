@@ -916,13 +916,23 @@ export interface FacebookPageSettings {
 }
 
 // ---------- Autopilot (fully automatic weekly content, autopost agent) ----------
+/** A content pillar whose posts are each about one fresh story from Studio's news index (e.g. "New AI tool"). */
+export interface AutopilotNewsPillar {
+  pillar: string;               // must be one of the rotated pillars (first line)
+  query: string;                // what to look for in the news index, e.g. "launches new AI tool free"
+  days?: number;                // only stories this new (default 14, max 60)
+  feeds?: string[];             // extra RSS/Atom feeds Studio collects for it (e.g. Product Hunt)
+}
+
 export interface AutopilotSettings {
   enabled: boolean;
   postsPerWeek: { reel: number; carousel: number; image: number; story: number };
   approval: "manual" | "auto";  // manual (default) = lands in "Waiting for your yes"; auto = approved without review
   leadDays: number;             // keep the next N days filled (default 7)
   minPerDay?: number;           // no empty days: at least this many posts on every day of the window, on top of the weekly targets (0 = off)
-  pillars?: string[];           // content pillars to rotate (default: brand.brain.contentPillars)
+  pillars?: string[];           // content pillars to rotate (default: brand.brain.contentPillars). A line break after the name adds a note for the writer
+  pillarCaps?: Record<string, number>; // pillar name → most posts of it per week (Mon–Sun, brand time zone), e.g. { "Course": 1 }; a capped pillar is skipped once its week is full
+  newsPillar?: AutopilotNewsPillar; // a pillar fed by fresh stories from Studio's news index (e.g. new AI tools)
   occasions?: boolean;          // use the built-in occasion calendar (Eid, Black Friday, …) — default true
   render?: boolean;             // render new posts right away (default true)
   lastRunAt?: string;           // ISO, set by the worker
@@ -958,6 +968,7 @@ export interface Post {
   autopilot?: boolean;          // created by the autopilot worker
   pillar?: string;              // content pillar it was planned for
   occasion?: string;            // occasion it was planned for (e.g. "Eid al-Adha 2027")
+  newsSource?: { title: string; url: string }; // the news story a news-pillar post is about (autopilot never picks it twice)
 }
 
 // ---------- Long video → short clips (clips agent; server/src/clips.ts) ----------

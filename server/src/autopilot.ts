@@ -3,7 +3,7 @@
 // avoiding duplicate topics) into free best-time slots and queues their renders through the normal single render
 // queue, a couple at a time. approval "manual" (default) → posts land in "Waiting for your yes";
 // approval "auto" (explicit opt-in) → approved automatically and published at their time when autoPublish is on.
-import type { AutopilotDigest, AutopilotSettings, Brand, Post, PostType } from "../../shared/types.ts";
+import type { AutopilotDigest, AutopilotNewsPillar, AutopilotSettings, Brand, Post, PostType } from "../../shared/types.ts";
 import { DEFAULT_BEST_TIMES, nowIso } from "./config.ts";
 import { getBrand, getSettings, listBrands, listPosts, updateBrand, updatePost } from "./db.ts";
 import { ensureBrain, parseSlot } from "./brain.ts";
@@ -61,6 +61,8 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   if (p.leadDays !== undefined) next.leadDays = clampInt(p.leadDays, 1, 21, cur.leadDays);
   if (p.minPerDay !== undefined) next.minPerDay = clampInt(p.minPerDay, 0, 3, cur.minPerDay ?? 0);
   if (p.pillars !== undefined) next.pillars = Array.isArray(p.pillars) ? p.pillars.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 12) : undefined;
+  if (p.pillarCaps !== undefined) next.pillarCaps = normCaps(p.pillarCaps);
+  if (p.newsPillar !== undefined) next.newsPillar = normNewsPillar(p.newsPillar);
   if (typeof p.occasions === "boolean") next.occasions = p.occasions;
   if (typeof p.render === "boolean") next.render = p.render;
   const total = FORMATS.reduce((s, f) => s + next.postsPerWeek[f], 0);
@@ -68,6 +70,39 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   return updateBrand(brand.id, (b) => {
     b.autopilot = next;
   })!;
+}
+
+/** The pillar's name: the first line (more lines are a note for the writer). */
+export const pillarName = (p: string) => p.split("\n")[0].trim();
+const samePillar = (a?: string, b?: string) => !!a && !!b && pillarName(a).toLowerCase() === pillarName(b).toLowerCase();
+
+function normCaps(v: any): Record<string, number> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v)) {
+    const name = pillarName(String(k));
+    if (name && n !== null && n !== "" && Number.isFinite(Number(n))) out[name] = clampInt(n, 0, 21, 1);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function normNewsPillar(v: any): AutopilotNewsPillar | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const pillar = pillarName(String(v.pillar ?? ""));
+  const query = String(v.query ?? "").trim().slice(0, 200);
+  if (!pillar || !query) return undefined;
+  const feeds = (Array.isArray(v.feeds) ? v.feeds : [])
+    .map((f: any) => String(f).trim())
+    .filter((f: string) => /^https:\/\/[^\s]+$/i.test(f))
+    .slice(0, 10);
+  return { pillar, query, days: clampInt(v.days, 1, 60, 14), ...(feeds.length ? { feeds } : {}) };
+}
+
+/** The cap for a pillar, if any (matched by name, any case). */
+function capOf(ap: AutopilotSettings, pillar: string): number | undefined {
+  const caps = ap.pillarCaps ?? {};
+  const k = Object.keys(caps).find((x) => samePillar(x, pillar));
+  return k === undefined ? undefined : caps[k];
 }
 
 // ---------------------------------------------------------------- time helpers
@@ -79,6 +114,12 @@ function dayKey(iso: string | number | Date, zone = tz()): string {
   return new Date(iso).toLocaleDateString("en-CA", { timeZone: zone });
 }
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** Monday (YYYY-MM-DD, brand time zone) of the week an instant falls in. */
+export function weekKey(iso: string | number | Date, zone = tz()): string {
+  const d = new Date(`${dayKey(iso, zone)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 
 /** One free slot on each thin day (a day with fewer posts than minPerDay), at the brand's own clock times first. */
@@ -149,6 +190,7 @@ export interface AutopilotStatus {
 
 /** A render that failed only because the voice-over's daily quota ran out: it is retried, not replaced by a new post. */
 export const voiceQuotaFailed = (p: Post) => p.status === "failed" && !!p.autopilot && /Voice-over failed:.*(daily limit|quota|429|rate limit)/i.test(p.error ?? "");
+const ACTIVE_OR_POSTED = (p: Post) => p.status !== "failed" || voiceQuotaFailed(p);
 const ACTIVE = (p: Post) => !["failed", "posted", "publishing"].includes(p.status) || voiceQuotaFailed(p);
 
 /** Put quota-failed autopilot drafts back in line once an hour (the render queue takes them a couple at a time). */
@@ -246,7 +288,28 @@ export function planAutopilot(brand: Brand, now = new Date(), override: Partial<
   const brain = ensureBrain(brand);
   const pillars = (ap.pillars?.length ? ap.pillars : brain.contentPillars ?? []).filter(Boolean);
   let cursor = ap.pillarCursor ?? 0;
-  if (pillars.length) for (const it of items) if (!it.occasion) it.pillar = pillars[cursor++ % pillars.length];
+  // a capped pillar (e.g. course marketing: 1 a week) is skipped once its week is full, counting posts already made
+  const used = new Map<string, number>(); // `${pillar}|${week}` → posts
+  const key = (p: string, slot: string) => `${pillarName(p).toLowerCase()}|${weekKey(slot)}`;
+  if (ap.pillarCaps) for (const p of listPosts({ brandId: brand.id })) {
+    const at = p.scheduledAt ?? p.createdAt;
+    if (p.pillar && at && ACTIVE_OR_POSTED(p)) used.set(key(p.pillar, at), (used.get(key(p.pillar, at)) ?? 0) + 1);
+  }
+  const fits = (p: string, slot: string) => {
+    const cap = capOf(ap, p);
+    return cap === undefined || (used.get(key(p, slot)) ?? 0) < cap;
+  };
+  if (pillars.length) for (const it of items) {
+    if (it.occasion) continue;
+    for (let k = 0; k < pillars.length; k++) {
+      const p = pillars[(cursor + k) % pillars.length];
+      if (!fits(p, it.slot)) continue;
+      it.pillar = p;
+      used.set(key(p, it.slot), (used.get(key(p, it.slot)) ?? 0) + 1);
+      cursor += k + 1;
+      break;
+    }
+  }
   return { items, status, pillarCursor: cursor };
 }
 
@@ -306,8 +369,11 @@ export async function runAutopilot(
   const recent = listPosts({ brandId }).slice(-80);
   const avoid = [...recent.map((p) => p.title), ...recent.map((p) => p.hook)].filter(Boolean);
   const errors: string[] = [];
+  const usedNews = new Set(listPosts({ brandId }).flatMap((p) => (p.newsSource ? [p.newsSource.url, normT(p.newsSource.title)] : [])));
   for (const it of items) {
     try {
+      const news = ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
+      if (news) usedNews.add(news.url).add(normT(news.title));
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };
       const [p] = await planPosts(brand, {
         ...counts,
@@ -315,8 +381,9 @@ export async function runAutopilot(
         render: false,
         pillar: it.pillar,
         occasion: it.occasion,
+        news,
         avoidTitles: avoid,
-        extra: { autopilot: true, ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}) },
+        extra: { autopilot: true, ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}), ...(news ? { newsSource: { title: news.title, url: news.url } } : {}) },
       });
       if (p) {
         created.push(p);
@@ -342,6 +409,22 @@ export async function runAutopilot(
   if (created.length) console.log(`[autopilot] ${brand.name}: ${summary}`);
   return { brandId, created: created.map((p) => listPosts({ brandId }).find((x) => x.id === p.id) ?? p), plan: items, status, summary, dryRun: false };
 }
+
+const normT = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** The best fresh story for a news pillar that no earlier post used (undefined → the post is a normal pillar post). */
+export async function freshStory(np: AutopilotNewsPillar, used: Set<string>, now = new Date()): Promise<NewsStory | undefined> {
+  try {
+    const { search } = await import("./web/news.ts");
+    const hits = search(np.query, { days: np.days ?? 14, limit: 15, now: now.getTime(), cover: 0.34 });
+    const h = hits.find((x) => !used.has(x.url) && !used.has(normT(x.title)));
+    return h ? { title: h.title, url: h.url, at: h.at, snippet: h.snippet, host: h.host } : undefined;
+  } catch (e: any) {
+    console.warn(`[autopilot] news pillar: ${e?.message ?? e}`);
+    return undefined;
+  }
+}
+export interface NewsStory { title: string; url: string; at: string; snippet: string; host: string }
 
 // ---------------------------------------------------------------- worker
 
@@ -372,6 +455,8 @@ export async function autopilotTick(now = new Date()) {
 /** Started from workers.ts. Disable with AUTOPILOT=0; interval via AUTOPILOT_INTERVAL_MS (default 10 min). */
 export function startAutopilot() {
   if (/^(0|false|off|no)$/i.test(process.env.AUTOPILOT ?? "")) return;
+  // the feeds each brand's news pillar asked for are collected with the rest of the news
+  void import("./web/news.ts").then((m) => m.moreSources.push(() => listBrands().flatMap((b) => autopilotOf(b).newsPillar?.feeds ?? [])));
   const every = Math.max(30_000, Number(process.env.AUTOPILOT_INTERVAL_MS) || 10 * 60_000);
   startJob({ name: "autopilot", label: "Autopilot: plan posts", everyMs: every, firstMs: 90_000, skipsOnRenderPc: true }, autopilotTick);
   // keep the render queue fed between planning runs (staggered renders); a failure here is kept on the list, not logged
