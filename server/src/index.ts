@@ -618,6 +618,9 @@ app.patch("/api/posts/:id", (req, res) => {
   const out = db.updatePost(cur.id, (x) => {
     if (typeof body.title === "string" && body.title !== x.title) { x.title = body.title; changed.push("title"); }
     if (typeof body.hook === "string" && body.hook !== x.hook) { x.hook = body.hook; changed.push("hook"); }
+    // mark a hand-made post as covering an occasion (autopilot then won't plan another post for it); null clears it
+    if (body.occasion === null && x.occasion) { x.occasion = undefined; changed.push("occasion"); }
+    else if (typeof body.occasion === "string" && body.occasion.trim() && body.occasion.trim() !== x.occasion) { x.occasion = body.occasion.trim().slice(0, 120); changed.push("occasion"); }
     if (typeof body.caption === "string" && body.caption !== x.caption) { x.caption = body.caption; changed.push("caption"); }
     if (typeof body.firstComment === "string" && body.firstComment.trim() !== (x.firstComment ?? "")) {
       x.firstComment = body.firstComment.trim().slice(0, 2200) || undefined;
