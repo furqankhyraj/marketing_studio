@@ -22,13 +22,16 @@ const ClarityScene: React.FC<SceneProps> = ({ scene, index, total, pal, dur }) =
   const fg = ensureContrast(isDark(pal.text) ? pal.text : "#111111", bg, 10);
   const accent = ensureContrast(pal.primary, bg, 3.5);
   const line = spring({ frame: frame - 4, fps, config: { damping: 200 } });
-  const size = fitText(scene.headline, { maxW: L.innerW, maxH: scene.media ? 360 : 520, max: 104, min: 46, charW: 0.55, lineH: 1.12 });
+  const size = fitText(scene.headline, { maxW: L.innerW, maxH: scene.media ? (L.isReel ? 300 : 360) : 520, max: 104, min: 46, charW: 0.55, lineH: 1.12 });
+  // picture + counter + headline + subtext must fit between the top bar and the caption band: a 760px picture pushed a
+  // three-line headline under the captions (Saqqa "Naya AI tool aaya? Ghabrayein nahi", 18 Dec 2026)
+  const mediaH = L.isReel ? Math.max(360, Math.min(760, L.innerH - 70 - 56 - 300 - (scene.subtext ? 150 : 0) - (scene.bullets?.length ? 60 * Math.min(5, scene.bullets.length) : 0))) : 440;
   return (
     <AbsoluteFill style={{ background: bg }}>
       <AbsoluteFill style={{ padding: `${L.safeTop}px ${L.side}px ${L.isReel ? L.safeBottom : 110}px`, justifyContent: "center" }}>
         {scene.media ? (
           <FadeUp distance={20}>
-            <MediaBox media={scene.media} dur={dur} kenBurns="in" strength={0.06} style={{ width: "100%", height: L.isReel ? 760 : 440, borderRadius: 28, marginBottom: 56 }} />
+            <MediaBox media={scene.media} dur={dur} kenBurns="in" strength={0.06} style={{ width: "100%", height: mediaH, borderRadius: 28, marginBottom: 56 }} />
           </FadeUp>
         ) : null}
         <div style={{ display: "flex", alignItems: "center", gap: 20, marginBottom: 36 }}>
