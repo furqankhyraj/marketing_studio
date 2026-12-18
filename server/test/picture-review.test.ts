@@ -21,7 +21,8 @@ const reel = (over: Record<string, unknown> = {}) => ({
 
 test("every picture of a reel is listed once, with its scene's words (videos skipped)", () => {
   const pics = scenePictures(reel() as any);
-  assert.deepEqual(pics.map((p) => p.where), ["opener", "scene 2", "scene 4 sticker"]);
+  assert.deepEqual(pics.map((p) => p.where), ["opener, scene 1", "scene 2", "scene 4 sticker"]);
+  assert.match(pics[0].words, /\| scene 1: Photo se video/);
   assert.match(pics[1].words, /Photo ab chal rahi hai · Photo ab video ban gayi/);
   assert.deepEqual(scenePictures({ ...reel(), type: "image" } as any), []);
 });

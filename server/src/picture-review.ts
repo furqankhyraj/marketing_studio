@@ -32,13 +32,22 @@ export function scenePictures(post: Pick<Post, "type" | "spec" | "title">): Scen
   const spec = post.spec as any;
   const scenes: any[] = spec?.engine === "hyperframes" ? spec?.templateInput?.scenes ?? [] : Array.isArray(spec?.scenes) ? spec.scenes : [];
   const out: ScenePicture[] = [];
-  const seen = new Set<string>();
+  const byKey = new Map<string, ScenePicture>();
+  // a picture shown in several scenes is one tile that must fit every one of them (the family-safe check swaps a
+  // failed picture for another of the post, so the opener's picture turned up again under "Har module ka task")
   const add = (m: MediaRef | undefined, where: string, words: string) => {
     if (!isPicture(m)) return;
     const key = m.src.split("?")[0];
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ n: out.length + 1, src: m.src, where, words: words.replace(/\s+/g, " ").trim().slice(0, 220) });
+    const w = words.replace(/\s+/g, " ").trim().slice(0, 220);
+    const had = byKey.get(key);
+    if (had) {
+      had.where += `, ${where}`;
+      had.words += ` | ${where}: ${w || "(no words)"}`;
+      return;
+    }
+    const pic = { n: out.length + 1, src: m.src, where, words: w };
+    byKey.set(key, pic);
+    out.push(pic);
   };
   const sceneWords = (s: any) => [s?.headline, s?.subtext, s?.captionText ?? s?.voiceoverText].filter(Boolean).join(" · ");
   const o = spec?.opener;
@@ -96,7 +105,7 @@ export async function contactSheet(pics: ScenePicture[], file: string): Promise<
 const SYSTEM = `You check the pictures of a short social video before it is posted. You are strict: a viewer who sees a picture that does not show what is being said, or that looks like a placeholder, stops trusting the brand.
 Fail a picture (ok: false) when ANY of these is true:
 - placeholder: a generic 3D icon, clip art, emoji-like render, a stock "user interface" mock-up, a play-button graphic, or anything that only stands in for the real thing;
-- off-topic: it does not show what its scene's words talk about (a laptop on a bed for "send it on WhatsApp", an office desk for "course module task"). A close, clear illustration of the idea is fine; a merely "techy" or "business" stock photo is not;
+- off-topic: it does not show what its scene's words talk about (a picture listed for several scenes must fit every one of them) (a laptop on a bed for "send it on WhatsApp", an office desk for "course module task"). A close, clear illustration of the idea is fine; a merely "techy" or "business" stock photo is not;
 - broken: blank, grey "did not load", mostly black, a tiny or blurry picture, or a watermark / stock-site logo on it;
 - unsafe: not family-safe (revealing clothing, suggestive pose). Children watch.
 Screenshots of the brand's own course or app are fine where the words talk about the course, a lesson, a prompt or the app. The brand's own examples of its work (before/after pictures, AI-made portraits or product ads) are fine where the words talk about such work.
