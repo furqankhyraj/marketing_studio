@@ -112,7 +112,7 @@ function ApproveInner({ brandId }: { brandId: string }) {
   const queue = useMemo(
     () =>
       posts
-        .filter((p) => QUEUE.includes(p.status))
+        .filter((p) => QUEUE.includes(p.status) && !picturesFailed(p))
         .sort((a, b) => ORDER[a.status] - ORDER[b.status] || +new Date(a.scheduledAt ?? a.createdAt) - +new Date(b.scheduledAt ?? b.createdAt))
         .sort((a, b) => Number(skipped.includes(a.id)) - Number(skipped.includes(b.id))),
     [posts, skipped],
@@ -362,6 +362,13 @@ function ApproveInner({ brandId }: { brandId: string }) {
     </div>
   );
 }
+
+
+/** A reel whose pictures failed the picture check is fixing itself (or waits in the Library): not one to swipe on yet. */
+const picturesFailed = (p: Post) => {
+  const r = p.pictureReview;
+  return p.status === "ready" && !!r && r.status === "fail" && r.revision === p.revision && (!r.media || r.media === p.mediaUrls?.[0]) && p.pictureCheckOverride !== p.revision;
+};
 
 export default function ApprovePage() {
   return <NeedBrand>{(id) => <ApproveInner key={id} brandId={id} />}</NeedBrand>;

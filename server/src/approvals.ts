@@ -2,7 +2,7 @@
 // version the owner saw (contentHash), and only the signed-in dashboard can give it. Emails carry the exact content and a
 // link that opens the page; opening a link never approves anything.
 import { audioBlock } from "./audio-review-core.ts";
-import { current as currentPictureReview, pictureBlock } from "./picture-review.ts";
+import { current as currentPictureReview, pictureBlock, pictureHeld } from "./picture-review.ts";
 import type { Express, Request } from "express";
 import type { ApprovalItem } from "../../shared/company.ts";
 import type { Post } from "../../shared/types.ts";
@@ -108,7 +108,9 @@ registerApprovalSource({
   id: "post",
   brand: true,
   pending: () =>
-    db.listPosts({ status: "ready" }).map((p) => {
+    // a reel whose pictures failed the check (it is fixing itself, or waits in the Library) or are still being checked
+    // isn't the owner's to look at yet (18 Dec 2026: a failed reel reached Approvals with the failure as a note)
+    db.listPosts({ status: "ready" }).filter((p) => !pictureHeld(p)).map((p) => {
       const when = postTime(p);
       return {
         source: "post", id: p.id, brandId: p.brandId, kind: "publish" as const, title: p.title, text: `${fullCaption(p)}${p.altText?.some(Boolean) ? `\n\nImage description: ${p.altText.join(" / ")}` : ""}`,

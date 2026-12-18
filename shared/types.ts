@@ -1906,7 +1906,7 @@ export interface PictureReview {
   status: "pass" | "fail" | "error";
   media?: string;               // the render it looked at (post.mediaUrls[0], with its ?v=): a new render of the same revision needs a new check
   checked: number;              // how many pictures
-  problems: { n: number; where: string; src: string; problem: string }[];
+  problems: { n: number; where: string; src: string; problem: string; query?: string }[]; // query: stock search words for a picture that fits
   error?: string;               // status "error": the check itself couldn't run (doesn't block approval)
 }
 export interface AudioReview {
@@ -2026,6 +2026,10 @@ export interface Post {
   soundCheckOverride?: number;
   /** The owner looked and approved despite a failed picture check: the revision it covers. */
   pictureCheckOverride?: number;
+  /** Rounds of automatic picture swaps after failed picture checks (picture-review.ts fixPictures); cleared by a pass. */
+  pictureFixes?: number;
+  /** Pictures (src without ?query) that failed this post's picture check: never put back in by a swap. */
+  pictureRejected?: string[];
   /** The research the post was written from, shown in the post drawer so the owner can check the sources. */
   research?: PostResearch;
   /** "Preview frames" was pressed: the next render makes a few stills (no voice, no video) instead of the reel. */

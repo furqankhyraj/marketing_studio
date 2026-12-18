@@ -3,7 +3,7 @@ import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, 
 import { COPY_RULES, REEL_STRUCTURE } from "./copy.ts";
 import { brainForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { provenHooks } from "./research/outliers.ts";
-import { listAssets, listAutomations, listPosts, getSettings, savePost } from "./db.ts";
+import { getBrand, listAssets, listAutomations, listPosts, getSettings, savePost } from "./db.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
@@ -245,6 +245,29 @@ async function mediaPool(brand: Brand, brain: BrandBrain, recipe?: ReelRecipe): 
     next: (q, kind) => pick(q, kind),
     stock: async () => ({ next: (q: string, kind?: "image" | "video") => pick(q, kind ?? "image", true) }),
   };
+}
+
+/**
+ * A picture for one scene whose picture failed the picture check (picture-review.ts fixPictures): the brand's own picture
+ * that fits the words best, else a stock photo for them (unless the brand keeps stock out). Never one in `exclude`.
+ */
+export async function replacementPicture(brandId: string, query: string, exclude: Set<string>): Promise<MediaRef | undefined> {
+  const brand = getBrand(brandId);
+  if (!brand || !query.trim()) return undefined;
+  const out = (src: string) => exclude.has(src.split("?")[0]);
+  const own = listAssets(brandId)
+    .filter((a) => a.kind === "image" && !/logo/i.test(a.originalName) && usableAsset(a) && !out(a.url))
+    .map((a) => ({ item: { src: a.url, kind: "image" } as MediaRef, words: assetWords(a as any), key: a.id }));
+  const hit = bestMatch(query, own, new Map());
+  if (hit) return hit;
+  if (normalizeReelRecipe(brand.reelRecipe).stockPictures === false) return undefined;
+  const stock = await stockPool(ensureBrain(brand));
+  for (let i = 0; i < 6; i++) {
+    const m = await stock.next(query, "image");
+    if (!m) return undefined;
+    if (!out(m.src)) return m;
+  }
+  return undefined;
 }
 
 /**

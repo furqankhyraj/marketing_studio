@@ -7,13 +7,18 @@
 // One contact sheet per post (sharp, on the hosted Studio: no render engines needed), one vision call. The verdict is
 // stored on the post for that revision; a failed check blocks approval (finish() and both approve routes) unless the
 // owner approves anyway. An approved post that fails goes back to "ready" with the reason.
+//
+// A failed reel fixes itself (Furqan, 18 Dec 2026: "audit khud comment pass kar raha hai, to video approval per kaisay
+// agai"): each failed picture is swapped for a brand picture or stock photo that fits the scene (never one that failed
+// before), the reel renders again and is checked again. Until it passes it stays out of Approvals; after MAX_FIXES
+// rounds the failed pictures are dropped, and only a reel that still fails then waits in the Library for the owner.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import type { MediaRef, Post, PictureReview } from "../../shared/types.ts";
 import { localPathForUrl, nowIso } from "./config.ts";
-import { getBrand, getPost, listPosts, updatePost } from "./db.ts";
+import { getBrand, getPost, listAssets, listPosts, saveAsset, updatePost } from "./db.ts";
 import { askJsonWithImage, llmAvailable } from "./llm.ts";
 
 export interface ScenePicture {
@@ -21,6 +26,7 @@ export interface ScenePicture {
   src: string;
   where: string; // "opener", "scene 3", "scene 3 sticker"
   words: string; // what the scene says on screen / in the voice-over
+  at: (string | number)[][]; // where it sits in the spec (one path per place it is shown), for swapping it
 }
 
 const IMG = /\.(jpe?g|png|webp|avif)(\?|#|$)/i;
@@ -35,7 +41,7 @@ export function scenePictures(post: Pick<Post, "type" | "spec" | "title">): Scen
   const byKey = new Map<string, ScenePicture>();
   // a picture shown in several scenes is one tile that must fit every one of them (the family-safe check swaps a
   // failed picture for another of the post, so the opener's picture turned up again under "Har module ka task")
-  const add = (m: MediaRef | undefined, where: string, words: string) => {
+  const add = (m: MediaRef | undefined, where: string, words: string, at: (string | number)[]) => {
     if (!isPicture(m)) return;
     const key = m.src.split("?")[0];
     const w = words.replace(/\s+/g, " ").trim().slice(0, 220);
@@ -43,21 +49,23 @@ export function scenePictures(post: Pick<Post, "type" | "spec" | "title">): Scen
     if (had) {
       had.where += `, ${where}`;
       had.words += ` | ${where}: ${w || "(no words)"}`;
+      had.at.push(at);
       return;
     }
-    const pic = { n: out.length + 1, src: m.src, where, words: w };
+    const pic = { n: out.length + 1, src: m.src, where, words: w, at: [at] };
     byKey.set(key, pic);
     out.push(pic);
   };
   const sceneWords = (s: any) => [s?.headline, s?.subtext, s?.captionText ?? s?.voiceoverText].filter(Boolean).join(" · ");
   const o = spec?.opener;
   if (o) {
-    add(o.before, "opener (before)", [o.text, o.label, post.title].filter(Boolean).join(" · "));
-    add(o.media, "opener", [o.text, o.reveal, post.title].filter(Boolean).join(" · "));
+    add(o.before, "opener (before)", [o.text, o.label, post.title].filter(Boolean).join(" · "), ["opener", "before"]);
+    add(o.media, "opener", [o.text, o.reveal, post.title].filter(Boolean).join(" · "), ["opener", "media"]);
   }
+  const base = spec?.engine === "hyperframes" ? ["templateInput", "scenes"] : ["scenes"];
   scenes.forEach((s, i) => {
-    add(s?.media, `scene ${i + 1}`, sceneWords(s));
-    for (const st of s?.stickers ?? []) add(st?.media, `scene ${i + 1} sticker`, [st?.label, st?.query, sceneWords(s)].filter(Boolean).join(" · "));
+    add(s?.media, `scene ${i + 1}`, sceneWords(s), [...base, i, "media"]);
+    (s?.stickers ?? []).forEach((st: any, k: number) => add(st?.media, `scene ${i + 1} sticker`, [st?.label, st?.query, sceneWords(s)].filter(Boolean).join(" · "), [...base, i, "stickers", k, "media"]));
   });
   return out;
 }
@@ -109,7 +117,7 @@ Fail a picture (ok: false) when ANY of these is true:
 - broken: blank, grey "did not load", mostly black, a tiny or blurry picture, or a watermark / stock-site logo on it;
 - unsafe: not family-safe (revealing clothing, suggestive pose). Children watch.
 Screenshots of the brand's own course or app are fine where the words talk about the course, a lesson, a prompt or the app. The brand's own examples of its work (before/after pictures, AI-made portraits or product ads) are fine where the words talk about such work.
-For each picture give ok and, when not ok, the problem in a few plain words and what would fit instead.`;
+For each picture give ok and, when not ok, the problem in a few plain words and what would fit instead, plus "query": 2 to 5 plain English words to search a stock photo library for a real photo that would fit (e.g. "smartphone instagram comment", "same man several photos").`;
 
 /** Run the check on one post (current revision) and store it. Returns the review, or undefined when nothing to check. */
 export async function reviewPictures(postId: string): Promise<PictureReview | undefined> {
@@ -129,22 +137,25 @@ export async function reviewPictures(postId: string): Promise<PictureReview | un
 The sheet shows ${pics.length} picture${pics.length === 1 ? "" : "s"}, numbered. Each one and the words of the scene it is shown with:
 ${pics.map((p) => `${p.n}. ${p.where}: ${p.words || "(no words)"}`).join("\n")}
 
-Reply as {"pictures":[{"n":1,"ok":true},{"n":2,"ok":false,"problem":"..."}]} with one entry per number.`;
-    const res = await askJsonWithImage<{ pictures?: { n: number; ok: boolean; problem?: string }[] }>(SYSTEM, user, file);
+Reply as {"pictures":[{"n":1,"ok":true},{"n":2,"ok":false,"problem":"...","query":"..."}]} with one entry per number.`;
+    const res = await askJsonWithImage<{ pictures?: { n: number; ok: boolean; problem?: string; query?: string }[] }>(SYSTEM, user, file);
     const got = new Map((res?.pictures ?? []).map((x) => [Number(x.n), x]));
     const bad = pics
       .map((p) => ({ p, v: got.get(p.n) }))
       .filter(({ v }) => v && v.ok === false)
-      .map(({ p, v }) => ({ n: p.n, where: p.where, src: p.src, problem: String(v!.problem ?? "doesn't fit").slice(0, 200) }));
+      .map(({ p, v }) => ({ n: p.n, where: p.where, src: p.src, problem: String(v!.problem ?? "doesn't fit").slice(0, 200), ...(typeof v!.query === "string" && v!.query.trim() ? { query: v!.query.trim().slice(0, 60) } : {}) }));
     review = { revision, media, checkedAt: nowIso(), status: bad.length ? "fail" : "pass", checked: pics.length, problems: bad };
   } catch (e: any) {
     review = { revision, media, checkedAt: nowIso(), status: "error", checked: pics.length, problems: [], error: String(e?.message ?? e).slice(0, 300) };
   } finally {
     fs.rm(file, { force: true }, () => undefined);
   }
+  let stored = false;
   updatePost(postId, (x) => {
     if (x.revision !== revision || x.mediaUrls?.[0] !== media) return; // edited or rendered again meanwhile: that one gets its own check
+    stored = true;
     x.pictureReview = review;
+    if (review.status === "pass") delete x.pictureFixes; // a later edit that fails again gets its own rounds
     const block = pictureBlock(x, true);
     if (block && x.status === "approved") {
       x.status = "ready"; // approved while the check ran (or before it existed): back to the owner with the reason
@@ -152,7 +163,73 @@ Reply as {"pictures":[{"n":1,"ok":true},{"n":2,"ok":false,"problem":"..."}]} wit
     } else if (block && x.status === "ready") x.error = block;
   });
   console.log(`[picture-check] ${postId} r${revision}: ${review.status}${review.problems.length ? ` (${review.problems.map((p) => p.where).join(", ")})` : ""}${review.error ? `: ${review.error}` : ""}`);
+  if (stored && review.status === "fail") await fixPictures(postId).catch((e) => console.warn("[picture-fix]", postId, e?.message ?? e));
   return review;
+}
+
+/** Rounds of automatic swaps for one post before it waits for the owner; the last round drops the failed pictures. */
+export const MAX_FIXES = 3;
+type Finder = (brandId: string, query: string, exclude: Set<string>) => Promise<MediaRef | undefined>;
+const bare = (src: string) => src.split("?")[0];
+function setAt(obj: any, path: (string | number)[], v: MediaRef | undefined) {
+  let o = obj;
+  for (const k of path.slice(0, -1)) {
+    if (o?.[k] == null) return;
+    o = o[k];
+  }
+  if (v) o[path[path.length - 1]] = v;
+  else delete o[path[path.length - 1]];
+}
+
+/**
+ * A failed check swaps the failed pictures in the spec and renders again (the new render is checked again). Each round
+ * remembers the pictures that failed so none comes back; a watermarked brand picture is kept out of every reel. Round
+ * MAX_FIXES leaves the failed scenes without a picture (a plain scene beats a wrong one). Returns what changed, or
+ * undefined when nothing was done (owner approved anyway, rounds used up, post busy, or no failed picture is in the spec).
+ */
+export async function fixPictures(postId: string, find?: Finder, rerender?: (id: string) => unknown): Promise<string[] | undefined> {
+  const post = getPost(postId);
+  const r = post?.pictureReview;
+  if (!post || !r || r.status !== "fail" || !current(post) || post.pictureCheckOverride === post.revision) return undefined;
+  if (post.status !== "ready" && post.status !== "approved") return undefined;
+  const round = (post.pictureFixes ?? 0) + 1;
+  if (round > MAX_FIXES) {
+    updatePost(postId, (x) => {
+      if (x.status === "ready") x.error = `The picture check still fails after ${MAX_FIXES} automatic picture swaps: ${pictureProblemText(r)}. Swap those pictures yourself and render again, or approve anyway`;
+    });
+    return undefined;
+  }
+  find ??= (await import("./planner.ts")).replacementPicture;
+  const pics = scenePictures(post);
+  const rejected = new Set([...(post.pictureRejected ?? []), ...r.problems.map((p) => bare(p.src))]);
+  const spec = structuredClone(post.spec) as any;
+  const done: string[] = [];
+  const taken = new Set<string>();
+  for (const prob of r.problems) {
+    const pic = pics.find((p) => bare(p.src) === bare(prob.src));
+    if (!pic) continue;
+    if (/watermark|stock-site logo|stock site logo/i.test(prob.problem)) {
+      // a watermarked preview is wrong for every scene, not just this one
+      const a = listAssets(post.brandId).find((x) => bare(x.url) === bare(prob.src));
+      if (a && !a.noReels) saveAsset({ ...a, noReels: true });
+    }
+    const query = prob.query || pic.words.split(/[·|]/)[0];
+    const next = round < MAX_FIXES ? await find(post.brandId, query, new Set([...rejected, ...taken])).catch(() => undefined) : undefined;
+    if (next) taken.add(bare(next.src));
+    for (const at of pic.at) setAt(spec, at, next);
+    done.push(`${prob.where}: ${next ? `new picture (${query})` : "picture taken out"}`);
+  }
+  if (!done.length) return undefined;
+  const updated = updatePost(postId, (x) => {
+    x.spec = spec;
+    x.pictureRejected = [...rejected].slice(-200);
+    x.pictureFixes = round;
+    if (x.status === "approved") x.status = "ready";
+    x.error = `Fixing the pictures by itself (round ${round} of ${MAX_FIXES}): ${done.join("; ")}`;
+  });
+  console.log(`[picture-fix] ${postId} round ${round}: ${done.join("; ")}`);
+  if (updated) await (rerender ?? (async (id: string) => (await import("./render.ts")).enqueueRender(id, "picture check fix")))(postId);
+  return done;
 }
 
 /** The stored check is for this exact render (same revision and same rendered file). */
@@ -160,6 +237,9 @@ export const current = (p: { revision: number; mediaUrls?: string[]; pictureRevi
   !!p.pictureReview && p.pictureReview.revision === p.revision && (!p.pictureReview.media || p.pictureReview.media === p.mediaUrls?.[0]);
 
 export const pictureProblemText = (r: PictureReview) => r.problems.map((p) => `${p.where}: ${p.problem}`).join("; ");
+
+/** Keep it out of Approvals: its pictures failed (and it is being fixed, or waits in the Library) or are being checked. */
+export const pictureHeld = (p: Parameters<typeof pictureBlock>[0]) => !!pictureBlock(p, true);
 
 /**
  * Why this post can't be approved because of its pictures, or undefined. No check yet (and one can run) blocks approval
