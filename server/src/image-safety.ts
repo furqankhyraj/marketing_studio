@@ -14,7 +14,7 @@ export type Verdict = { ok: boolean; unsafeScore: number; top: string };
 export const usableAsset = (a: Pick<Asset, "noReels" | "safety">) => !a.noReels && a.safety?.ok !== false;
 
 /** Every { src } picture inside a spec (scenes, opener, slides, image designs…), with a way to swap it. */
-function pictureRefs(spec: unknown): { ref: Record<string, any> }[] {
+export function pictureRefs(spec: unknown): { ref: Record<string, any> }[] {
   const out: { ref: Record<string, any> }[] = [];
   const seen = new Set<unknown>();
   const walk = (x: unknown, key = "") => {
@@ -22,7 +22,10 @@ function pictureRefs(spec: unknown): { ref: Record<string, any> }[] {
     seen.add(x);
     if (Array.isArray(x)) return x.forEach((y) => walk(y, key));
     const o = x as Record<string, any>;
-    if (typeof o.src === "string" && key !== "voiceover" && key !== "music" && (o.kind === "image" || (o.kind !== "video" && IMG.test(o.src)))) out.push({ ref: o });
+    // the brand's own logo (HyperFrames assets "logo.*") is the owner's upload, not a scene picture: CLIP read the Azkaar
+    // logo as immodest (18 Dec 2026) and failed every Azkaar template reel
+    const ownLogo = key === "assets" && typeof o.name === "string" && /^logo\./i.test(o.name);
+    if (typeof o.src === "string" && !ownLogo && key !== "voiceover" && key !== "music" && (o.kind === "image" || (o.kind !== "video" && IMG.test(o.src)))) out.push({ ref: o });
     for (const [k, v] of Object.entries(o)) if (k !== "voiceover" && k !== "music" && k !== "captions") walk(v, k);
   };
   walk(spec);
