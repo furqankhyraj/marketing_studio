@@ -184,6 +184,12 @@ export interface SceneSfx {
  *  - "tower":     the middle building of a city rises in the accent colour; title = its tag ("Plot 24"); items "68 m²|Living area" stat cards (max 3)
  *  - "area":      a big number counts from → to with suffix (" m²", " gaz"); label above; items = level names whose outlines draw; stamp = small line below ("2 LEVELS")
  *  - "walk":      a dark street map, a route walks from items[0] (a landmark) to the place, which pops up as a photo card (scene media); last item = its caption
+ * Archive style (a typed 1947 letter that cuts to today):
+ *  - "letter": aged paper; scene media becomes an old photo print, the headline types in on a typewriter, label = red
+ *              rubber stamp above it ("KARACHI · 27 NOV 1947"), subtext = a translation line under the typed text
+ *  - "screen": today: the paper turns away to a dark laptop screen showing the scene media; *words* glow in the accent
+ *  - "flag":   the scene media full-bleed with a green grade and a code-drawn waving Pakistan flag; label = small line above
+ *  (archive scenes with no panel are letters)
  * "Made with code" shots (estate style; creator / course reels):
  *  - "prompt":    a chat box; title = the prompt that types in, label = the app name ("Claude"), stamp = keyword chip that pops at the end ("Comment ANIMATION")
  *  - "dm":        a phone; items "them|text" / "me|text" arrive one by one (typing dots first); title = the sender's name
@@ -191,7 +197,7 @@ export interface SceneSfx {
  *    (the code takes the screen back at the scene's end, so a reel that opens with code loops seamlessly)
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm" | "letter" | "screen" | "flag";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;

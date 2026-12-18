@@ -9,8 +9,9 @@ import { advent } from "./advent.tsx";
 import { noor } from "./noor.tsx";
 import { pukaar } from "./pukaar.tsx";
 import { vox } from "./vox.tsx";
+import { archive } from "./archive.tsx";
 
-export const STYLES: StyleDef[] = [cinematic, bold, paper, neon, magazine, productDrop, textList, blueprint, zine, pulse, clarity, ember, velocity, story, persian, noor, pukaar, vox, film, advent, estate];
+export const STYLES: StyleDef[] = [cinematic, bold, paper, neon, magazine, productDrop, textList, blueprint, zine, pulse, clarity, ember, velocity, story, persian, noor, pukaar, vox, film, advent, estate, archive];
 
 const byId = new Map(STYLES.map((s) => [s.meta.id, s]));
 

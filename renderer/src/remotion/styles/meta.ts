@@ -50,6 +50,13 @@ export const STYLE_LIST: StyleMeta[] = [
     supports: ["reel", "story"],
   },
   {
+    id: "archive",
+    name: "Archive",
+    description: "A letter from history, an answer from today: aged paper, an old photo print with corner mounts, a red rubber stamp and the line typed out on a typewriter (panel letter). Panel screen turns the page away to a glowing laptop screen (today); panel flag puts the photo full-bleed under a green grade with a waving Pakistan flag drawn in code. For national days (14 August, 23 March, 25 December) and history-to-today reels.",
+    tags: ["history", "patriotic", "pakistan", "national-day", "quaid", "archive", "typewriter", "vintage", "storytelling", "educational"],
+    supports: ["reel", "story"],
+  },
+  {
     id: "estate",
     name: "Property Plan",
     description: "Property and construction reels drawn in code (no image credits): a route through an isometric 3D city, a house's floors pulled apart, a floor plan that draws itself and turns blueprint blue, one building rising out of the city in the brand colour, a big floor-area count with the plan outlines, and a walk from a landmark to a photo card of the place. Scenes without a panel show their photo or clip full-bleed; heavy sans headline top-left.",

@@ -17,6 +17,7 @@ const FAMILIES: { css: string; name: string; faces: string[] }[] = [
   { css: "Montserrat:ital,wght@0,600;0,900;1,900", name: "Montserrat", faces: ["600", "900", "italic 900"] },
   { css: "Fraunces:ital,wght@0,400;0,700;1,400", name: "Fraunces", faces: ["400", "700", "italic 400"] },
   { css: "DM+Serif+Display", name: "DM Serif Display", faces: ["400"] },
+  { css: "Special+Elite", name: "Special Elite", faces: ["400"] },
 ];
 
 let loaded = false;
@@ -146,6 +147,7 @@ const marker = "Permanent Marker";
 const montserrat = "Montserrat";
 const fraunces = "Fraunces";
 const dmSerif = "DM Serif Display";
+const elite = "Special Elite";
 
 const SANS = "'Segoe UI', Arial, Helvetica, sans-serif";
 const SERIF = "Georgia, 'Times New Roman', serif";
@@ -170,6 +172,8 @@ export const FONTS = {
   heavy: `${q(montserrat)}, ${URDU}, ${SANS}`,
   soft: `${q(fraunces)}, ${URDU}, ${SERIF}`,
   display: `${q(dmSerif)}, ${URDU}, ${SERIF}`,
+  /** Typewriter face (archive style). */
+  typewriter: `${q(elite)}, ${URDU}, 'Courier New', monospace`,
   /** Urdu captions / explicit Urdu text: Lateef first, Naskh fallback. */
   urdu: `${URDU}, serif`,
   /** Arabic dhikr / verses: the brand's Arabic font when set, else the Urdu stack. */
@@ -189,6 +193,7 @@ const known: Record<string, string> = {
   montserrat: FONTS.heavy,
   fraunces: FONTS.soft,
   "dm serif display": FONTS.display,
+  "special elite": FONTS.typewriter,
 };
 
 /** If the brand asks for a font we have loaded, use it; otherwise keep the style's own font. */
