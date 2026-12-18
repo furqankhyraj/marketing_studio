@@ -13,9 +13,9 @@ const SR = 44100;
 
 /** What to search for each kind, and how long a usable recording may be (ms). Beds (drone/wind/heartbeat) stay synthesized. */
 export const SFX_QUERIES: Partial<Record<SceneSfxKind, { q: string[]; maxMs: number; keepMs: number }>> = {
-  whoosh: { q: ["whoosh transition", "swoosh", "swish whoosh"], maxMs: 2500, keepMs: 1200 },
-  swipe: { q: ["swipe whoosh short", "fast swipe"], maxMs: 1500, keepMs: 700 },
-  pop: { q: ["pop ui", "bubble pop", "cork pop"], maxMs: 1200, keepMs: 500 },
+  whoosh: { q: ["cinematic whoosh", "whoosh transition", "air whoosh"], maxMs: 2500, keepMs: 1100 },
+  swipe: { q: ["swipe transition", "fast swish"], maxMs: 1500, keepMs: 600 },
+  pop: { q: ["ui pop", "soft click pop"], maxMs: 1200, keepMs: 400 },
   click: { q: ["mouse click", "button click ui"], maxMs: 1000, keepMs: 300 },
   tick: { q: ["clock tick", "tick"], maxMs: 800, keepMs: 200 },
   typing: { q: ["keyboard typing", "typing laptop keyboard"], maxMs: 6000, keepMs: 1600 },
@@ -30,6 +30,10 @@ export const SFX_QUERIES: Partial<Record<SceneSfxKind, { q: string[]; maxMs: num
   blip: { q: ["scanner beep", "ui beep short"], maxMs: 600, keepMs: 200 },
 };
 const PER_KIND = 6; // recordings kept per kind
+/** Recordings whose title says they're comic, childish or game-like: never used (they sound like a cartoon on a serious reel). */
+export const SILLY = /cartoon|toon|comic|funny|silly|cute|kid|child|toy|boing|fart|burp|squeak|zap|laser|8.?bit|chiptune|retro game|arcade|game|slide whistle|kazoo|clown|horn|duck|meme|scream|voice|vocal|speech|talk|music|song|loop/i;
+/** Bump to throw away recordings fetched under older rules. */
+const LIB_VERSION = 2;
 
 interface Meta { id: string; title?: string; creator?: string; license: string; landing?: string; file: string }
 const kindDir = (k: string) => path.join(SFX_LIBRARY_DIR, k);
@@ -51,7 +55,7 @@ const tried = new Map<string, number>(); // kind → last fetch attempt (don't h
 
 /** Download up to PER_KIND CC0 recordings for a kind (once). Returns how many the kind has. */
 export async function ensureKind(kind: SceneSfxKind): Promise<number> {
-  const have = listOf(kind).filter((m) => fs.existsSync(path.join(kindDir(kind), m.file)));
+  const have = listOf(kind).filter((m) => (m as any).v === LIB_VERSION && fs.existsSync(path.join(kindDir(kind), m.file)) && !SILLY.test(m.title ?? ""));
   const spec = SFX_QUERIES[kind];
   if (!spec || have.length >= PER_KIND) return have.length;
   if (Date.now() - (tried.get(kind) ?? 0) < 6 * 3600_000) return have.length;
@@ -67,7 +71,7 @@ export async function ensureKind(kind: SceneSfxKind): Promise<number> {
       const j = (await res.json()) as { results?: any[] };
       for (const r of j.results ?? []) {
         if (out.length >= PER_KIND) break;
-        if (r.license !== "cc0" || !r.url || out.some((m) => m.id === r.id)) continue;
+        if (r.license !== "cc0" || !r.url || out.some((m) => m.id === r.id) || SILLY.test(`${r.title ?? ""} ${(r.tags ?? []).map((t: any) => t?.name).join(" ")}`)) continue;
         if (typeof r.duration === "number" && (r.duration > spec.maxMs || r.duration < 80)) continue;
         try {
           const a = await fetch(r.url, { signal: AbortSignal.timeout(30_000), redirect: "follow" });
@@ -76,7 +80,7 @@ export async function ensureKind(kind: SceneSfxKind): Promise<number> {
           if (buf.length < 800 || buf.length > 3_000_000) continue;
           const file = `${String(r.id).replace(/[^a-z0-9-]/gi, "")}.${/^(mp3|wav|ogg|flac)$/.test(r.filetype) ? r.filetype : "mp3"}`;
           fs.writeFileSync(path.join(kindDir(kind), file), buf);
-          out.push({ id: r.id, title: r.title, creator: r.creator, license: "cc0", landing: r.foreign_landing_url, file });
+          out.push({ id: r.id, title: r.title, creator: r.creator, license: "cc0", landing: r.foreign_landing_url, file, v: LIB_VERSION } as Meta);
         } catch {
           /* next one */
         }
@@ -134,7 +138,7 @@ export async function samplesFor(kinds: Iterable<SceneSfxKind>, pack: number): P
     const spec = SFX_QUERIES[kind];
     if (!spec) continue;
     await ensureKind(kind).catch(() => 0);
-    const list = listOf(kind).filter((m) => fs.existsSync(path.join(kindDir(kind), m.file)));
+    const list = listOf(kind).filter((m) => (m as any).v === LIB_VERSION && fs.existsSync(path.join(kindDir(kind), m.file)) && !SILLY.test(m.title ?? ""));
     if (!list.length) continue;
     const salt = [...kind].reduce((a, c) => a + c.charCodeAt(0), 0);
     for (let k = 0; k < list.length; k++) {

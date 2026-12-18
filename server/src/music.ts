@@ -359,10 +359,10 @@ const OV_QUERIES: Record<string, string> = {
   calm: "calm ambient", playful: "happy ukulele", elegant: "elegant piano",
 };
 interface OvHit { id: string; title: string; creator?: string; license: string; licenseVersion?: string; url: string; landing?: string; source?: string; filetype?: string }
-async function openverseHits(mood: string): Promise<OvHit[]> {
-  const q = OV_QUERIES[mood];
+async function openverseHits(mood: string, query?: string): Promise<OvHit[]> {
+  const q = query || OV_QUERIES[mood];
   if (!q) return [];
-  const cache = path.join(LIBRARY_DIR, `openverse-${mood}.json`);
+  const cache = path.join(LIBRARY_DIR, `openverse-${query ? `q-${hashStr(query.toLowerCase())}` : mood}.json`);
   try {
     const st = fs.statSync(cache);
     if (Date.now() - st.mtimeMs < 7 * 86400_000) return JSON.parse(fs.readFileSync(cache, "utf8"));
@@ -386,8 +386,8 @@ function ovCredit(h: OvHit): string | undefined {
 }
 
 /** A recorded track for the mood that the brand's last videos didn't use; downloads it into the library. */
-async function realMusicFor(post: Post, mood: string, recent: string[], rejected: Set<string>): Promise<MusicRef | undefined> {
-  const hits = (await openverseHits(mood)).filter((h) => !rejected.has(`library:${ovFile(h)}`));
+async function realMusicFor(post: Post, mood: string, recent: string[], rejected: Set<string>, query?: string): Promise<MusicRef | undefined> {
+  const hits = (await openverseHits(mood, query)).filter((h) => !rejected.has(`library:${ovFile(h)}`) && !/\b(kids?|children|nursery|lullaby|cartoon|toy|baby|christmas|jingle)\b/i.test(h.title));
   const tried = new Set<string>();
   for (let k = 0; k < 4; k++) {
     const h = pickFresh(hits.filter((x) => !tried.has(x.id)), (x) => `library:${ovFile(x)}`, recent, post.id);
@@ -418,9 +418,10 @@ export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
   const brand = db.getBrand(post.brandId);
   const mood = pickMood(brand, post);
   const rejected = rejectedTrackIds(post.brandId); // tracks the owner rejected for this brand's music: never picked again
-  if ((brand as any)?.reelRecipe?.realMusic && OV_QUERIES[mood]) {
+  const recipeQ = String((brand as any)?.reelRecipe?.musicQuery ?? "").trim() || undefined;
+  if ((brand as any)?.reelRecipe?.realMusic && (recipeQ || OV_QUERIES[mood])) {
     const recentReal = recentBrandVideos(post).map((p) => (p.spec as any)?.music?.trackId || "").filter(Boolean);
-    const real = await realMusicFor(post, mood, recentReal, rejected).catch((e) => {
+    const real = await realMusicFor(post, mood, recentReal, rejected, recipeQ).catch((e) => {
       console.warn("[music] real music unavailable, using Studio music:", e?.message ?? e);
       realMusicStatus = { at: new Date().toISOString(), error: String(e?.message ?? e) };
       return undefined;

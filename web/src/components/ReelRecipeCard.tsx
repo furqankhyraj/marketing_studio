@@ -100,6 +100,11 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
         <Switch label="Jump-cut zooms" hint="A quick zoom on every cut" checked={r.punchZooms} onChange={(v) => set("punchZooms", v)} />
         <Switch label="Real music" hint="Recorded tracks (CC BY / CC0, credit added to the caption) instead of Studio-made music" checked={!!r.realMusic} onChange={(v) => set("realMusic", v)} />
       </div>
+      {r.realMusic && (
+        <Field label="Music sound" hint="Search words for the kind of music, e.g. epic energetic trailer. Empty = from each reel's mood.">
+          <Input value={r.musicQuery ?? ""} onChange={(e) => set("musicQuery", e.target.value)} placeholder="epic energetic trailer" />
+        </Field>
+      )}
 
       <Field label="Formats to rotate" hint="None selected = all of them">
         <div className="flex flex-wrap gap-2">
