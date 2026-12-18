@@ -445,8 +445,7 @@ export const stickStory: TemplateDef = {
     return round(s ? s.start + Math.min(s.dur - 0.2, 2) : 1);
   },
   build(ctx: Ctx) {
-    const p = ctx.pal;
-    const green = p.primary;
+    const green = "#1F7A57"; // the stick series keeps its own ink-and-green look whatever the brand colours
     const sf = ctx.brand.scriptFonts;
     let arabicFamily = `"Amiri Quran","Amiri","Noto Naskh Arabic",serif`;
     let fontFace = "";
