@@ -104,16 +104,19 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
   const hasMedia = !!scene.media;
   // With a picture, the picture keeps to the top (to 30-38% of the height) and the headline must fit in the solid
   // colour below it: big white words over a white screenshot or a face were unreadable (owner, 18 Dec 2026).
-  const maxH = hasMedia ? (L.isReel ? (scene.subtext ? 400 : 520) : 330) : L.isReel ? 700 : 640;
+  // reel: the words start under the picture band (38% = 730px) and end above the caption band (1920 - 610)
+  const maxH = hasMedia ? (L.isReel ? (scene.subtext ? 330 : 460) : 300) : L.isReel ? 700 : 640;
   const size = fitText(upper, { maxW: L.innerW, maxH, max: ur ? 150 : 230, min: ur ? 56 : 70, charW: ur ? 0.5 : 0.43, lineH: ur ? 1.5 : 0.95 });
   // the highlighted word sits on black: a bright colour, never the brand blue that fades into it
   const accentInk = readable("#111111", [pal.accent, "#FFE14D"], 7);
   return (
     <AbsoluteFill style={{ background: bg, overflow: "hidden" }}>
       {hasMedia ? (
-        <AbsoluteFill style={{ clipPath: `polygon(0 0, 100% 0, 100% ${30 * blockIn}%, 0 ${38 * blockIn}%)` }}>
-          <MediaFill media={scene.media} dur={dur} kenBurns="in" />
-        </AbsoluteFill>
+        // the picture is fitted to its own band (top 38%), not drawn full screen and clipped: clipped, a portrait photo
+        // or a 9:16 talking clip showed only the ceiling and the top of the head
+        <div style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "38%", overflow: "hidden", clipPath: `polygon(0 0, 100% 0, 100% ${79 * blockIn}%, 0 ${100 * blockIn}%)` }}>
+          <MediaFill media={scene.media} dur={dur} kenBurns="in" strength={0.06} />
+        </div>
       ) : (
         <div
           style={{
@@ -140,7 +143,7 @@ const BoldScene: React.FC<SceneProps> = ({ scene, index, pal, dur }) => {
       >
         {pad2(index + 1)}
       </div>
-      <AbsoluteFill style={{ justifyContent: "flex-end", padding: `0 ${L.side - 10}px ${L.isReel ? L.safeBottom + 30 : 150}px` }}>
+      <AbsoluteFill style={hasMedia ? { justifyContent: "flex-start", padding: `${Math.round(L.H * 0.38) + 40}px ${L.side - 10}px 0` } : { justifyContent: "flex-end", padding: `0 ${L.side - 10}px ${L.isReel ? L.safeBottom + 30 : 150}px` }}>
         <WordReveal
           text={upper}
           kind="rise"
