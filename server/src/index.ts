@@ -457,9 +457,14 @@ app.post("/api/brands/:id/assets/from-stock", async (req, res) => {
 app.patch("/api/assets/:id", (req, res) => {
   const a = db.getAsset(p(req, "id"));
   if (!a) throw notFound("Asset");
-  if (typeof req.body?.noReels !== "boolean") throw bad("noReels (true or false) is required");
-  const next = { ...a, noReels: req.body.noReels || undefined } as typeof a;
-  if (!req.body.noReels && next.safety?.ok === false) next.safety = { ...next.safety, ok: true };
+  const b = req.body ?? {};
+  if (typeof b.noReels !== "boolean" && typeof b.about !== "string") throw bad("noReels (true or false) or about (text) is required");
+  const next = { ...a } as typeof a;
+  if (typeof b.noReels === "boolean") {
+    next.noReels = b.noReels || undefined;
+    if (!b.noReels && next.safety?.ok === false) next.safety = { ...next.safety, ok: true };
+  }
+  if (typeof b.about === "string") next.about = b.about.replace(/\s+/g, " ").trim().slice(0, 120) || undefined;
   res.json(db.saveAsset(next));
 });
 app.delete("/api/assets/:id", (req, res) => {

@@ -216,6 +216,16 @@ function BrainEditor({ brandId }: { brandId: string }) {
       toast("success", x.noReels ? "Can be used in reels again" : "Kept out of reels and posts");
     } catch (e) { fail(e, "Couldn't change it"); }
   };
+  const describeAsset = async (a: Asset) => {
+    const cur = (a as Asset & { about?: string }).about ?? "";
+    const about = window.prompt("What does this picture show? A few words, e.g. \"course lesson page\". Reels put it on scenes that talk about it. Empty = use the file name.", cur);
+    if (about === null || about.trim() === cur) return;
+    try {
+      const upd = await request<Asset>("PATCH", `/api/assets/${a.id}`, { about });
+      assetsQ.setData((assetsQ.data ?? []).map((y) => (y.id === a.id ? upd : y)));
+      toast("success", "Saved", "Reels will match this picture by these words.");
+    } catch (e) { fail(e, "Couldn't save it"); }
+  };
   const removeAsset = async (a: Asset) => {
     if (!confirm(`Delete ${a.originalName}?`)) return;
     try { await api.deleteAsset(a.id); assetsQ.setData((assetsQ.data ?? []).filter((x) => x.id !== a.id)); } catch (e) { fail(e, "Couldn't delete"); }
@@ -402,7 +412,13 @@ function BrainEditor({ brandId }: { brandId: string }) {
               <div key={a.id} className="group relative aspect-square overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800">
                 <AssetThumb asset={a} />
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-[10px] text-white">
-                  <div className="truncate">{a.originalName}</div>
+                  {a.kind === "audio" ? (
+                    <div className="truncate">{a.originalName}</div>
+                  ) : (
+                    <button onClick={() => describeAsset(a)} className="block w-full truncate text-left hover:underline" title="What this picture shows, in a few words. Reels put it on scenes that talk about it. Click to edit.">
+                      {(a as Asset & { about?: string }).about || a.originalName}
+                    </button>
+                  )}
                   <div className="opacity-70">{a.kind} · {fmtBytes(a.size)}</div>
                 </div>
                 {a.kind === "image" && (() => {

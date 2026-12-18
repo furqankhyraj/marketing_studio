@@ -1154,6 +1154,7 @@ export interface Asset {
   source?: string;              // "etsy" for imported listing photos
   etsyListingId?: string;
   noReels?: boolean;            // the owner keeps this picture out of reels and posts
+  about?: string;               // what the picture shows, in a few words (planner matches scenes to it; default = file name words)
   safety?: { ok: boolean; unsafeScore: number; top: string; checkedAt: string }; // family-safe check (image-safety.ts)
 }
 export interface Post {

@@ -20,6 +20,7 @@ import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevo
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { usableAsset } from "./image-safety.ts";
+import { assetWords, bestMatch } from "./asset-match.ts";
 
 export interface Idea {
   type: PostType;
@@ -153,6 +154,18 @@ ${COPY_RULES}
 ${OWN_VOICE_RULE}
 ${REJECTED_RULE}`;
 
+/** What the brand's own pictures show (owner's description or file-name words), for the writer to aim scenes at. */
+function ownPictures(brandId: string): string[] {
+  return [
+    ...new Set(
+      listAssets(brandId)
+        .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName) && !/^(sfx|music|vo)[-_ ]/i.test(a.originalName) && usableAsset(a))
+        .map((a) => assetWords(a as any).join(" "))
+        .filter((w) => w.split(" ").length >= 2),
+    ),
+  ].slice(0, 60);
+}
+
 async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}, recipe: ReelRecipe = normalizeReelRecipe(undefined)): Promise<Idea[]> {
   const proven = provenHooks(brand.id);
   const existing = [...listPosts({ brandId: brand.id }).slice(-30).map((p) => p.title), ...(ctx.avoidTitles ?? []).slice(-40)];
@@ -168,6 +181,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     existingTitles: existing,
     ...(bankForPrompt(latestBank(brand.id)) ? { keywordBank: bankForPrompt(latestBank(brand.id)) } : {}),
     ...(liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
+    ...(ownPictures(brand.id).length ? { ownPictures: ownPictures(brand.id), ownPicturesNote: recipe.stockPictures === false ? "The brand's own pictures (what each shows). Scenes can only show these: write each mediaQuery and sticker query with words from the one that fits the scene." : "The brand's own pictures (what each shows). When one fits a scene, write its mediaQuery (and sticker query) with that picture's words so the reel shows the brand's real work; otherwise describe stock footage." } : {}),
     ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
   const guide = languageGuide(brandLanguage(brand)); // Urdu brands: Urdu-script narration (+ Roman Urdu on screen if chosen)
@@ -193,16 +207,41 @@ interface MediaPool {
   /** Stock search only (for stickers), when the pool otherwise hands out the brand's own uploads. */
   stock?: () => Promise<MediaPool>;
 }
-async function mediaPool(brand: Brand, brain: BrandBrain): Promise<MediaPool> {
+async function mediaPool(brand: Brand, brain: BrandBrain, recipe?: ReelRecipe): Promise<MediaPool> {
   const own = listAssets(brand.id)
-    .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName) && usableAsset(a))
-    .map((a) => ({ src: a.url, kind: a.kind as "image" | "video" }));
-  let i = Math.floor(Math.random() * Math.max(1, own.length));
-  if (own.length) {
-    let stock: Promise<MediaPool> | undefined;
-    return { next: async () => own[i++ % own.length], stock: () => (stock ??= stockPool(brain)) };
-  }
-  return stockPool(brain);
+    .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName) && !/^(sfx|music|vo)[-_ ]/i.test(a.originalName) && usableAsset(a))
+    .map((a) => ({ item: { src: a.url, kind: a.kind as "image" | "video" } as MediaRef, words: assetWords(a as any), key: a.id }));
+  if (!own.length) return stockPool(brain);
+  // each scene gets the brand picture that shows what its words say; no fitting picture → stock for those words
+  // (unless the brand keeps stock out: then the least-used own picture)
+  const stockOff = recipe?.stockPictures === false;
+  const used = new Map<string, number>();
+  let stock: Promise<MediaPool> | undefined;
+  const getStock = () => (stock ??= stockPool(brain));
+  const take = (m: MediaRef) => {
+    const k = own.find((o) => o.item.src === m.src)?.key;
+    if (k) used.set(k, (used.get(k) ?? 0) + 1);
+    return m;
+  };
+  const leastUsed = (kind?: "image" | "video") => {
+    const pool = kind === "image" ? own.filter((o) => o.item.kind === "image") : own;
+    const list = pool.length ? pool : own;
+    return [...list].sort((a, b) => (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0))[0]?.item;
+  };
+  const pick = async (q: string, kind?: "image" | "video", forSticker = false) => {
+    const pool = kind === "image" ? own.filter((o) => o.item.kind === "image") : own;
+    const hit = bestMatch(q, pool, used);
+    if (hit) return take(hit);
+    if (!stockOff) {
+      const m = await (await getStock()).next(q, kind);
+      if (m) return m;
+    }
+    return forSticker ? undefined : (m => m && take(m))(leastUsed(kind));
+  };
+  return {
+    next: (q, kind) => pick(q, kind),
+    stock: async () => ({ next: (q: string, kind?: "image" | "video") => pick(q, kind ?? "image", true) }),
+  };
 }
 
 /**
@@ -428,7 +467,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
 
   const from = opts.startDate && !isNaN(Date.parse(opts.startDate)) ? new Date(opts.startDate) : new Date();
   const slots = opts.slots?.length ? opts.slots : nextSlots(brain.bestTimes, final.length, from, takenSlots(brand.id));
-  const media = await mediaPool(brand, brain);
+  const media = await mediaPool(brand, brain, recipe);
   const posts: Post[] = [];
   let reelIdx = 0;
   for (let k = 0; k < final.length; k++) {
