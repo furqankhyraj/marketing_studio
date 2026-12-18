@@ -78,6 +78,7 @@ export async function rejectAndDelete(postId: string, input: { reasons?: unknown
   if (!now || !REJECTABLE.includes(now.status)) throw httpErr(409, "This post changed while you were rejecting it. Refresh and check it again.");
   sql.prepare("INSERT INTO rejections(id, brand_id, post_id, data, created_at) VALUES(?, ?, ?, ?, ?)").run(r.id, r.brandId, r.postId, JSON.stringify(r), r.createdAt);
   db.logEvent({ postId: p.id, brandId: p.brandId, action: "rejected", detail: { title: p.title, reasons, note, by } });
+  if (p.occasion) db.updateBrand(p.brandId, (b) => void (b.skippedOccasions = [...new Set([...(b.skippedOccasions ?? []), p.occasion!])].slice(-50)));
   db.deletePostRow(p.id);
   fs.rmSync(path.join(RENDERS_DIR, p.id), { recursive: true, force: true });
   return r;

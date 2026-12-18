@@ -275,7 +275,7 @@ export function planAutopilot(brand: Brand, now = new Date(), override: Partial<
   formats = formats.slice(0, slots.length);
   const items: AutopilotPlanItem[] = formats.map((type, i) => ({ type, slot: slots[i] }));
   // occasions: one post per not-yet-covered occasion, in a slot inside its lead window (prefer an image post)
-  const covered = new Set(listPosts({ brandId: brand.id }).map((p) => p.occasion).filter(Boolean) as string[]);
+  const covered = new Set([...(listPosts({ brandId: brand.id }).map((p) => p.occasion).filter(Boolean) as string[]), ...(brand.skippedOccasions ?? [])]);
   for (const o of status.occasions) {
     if (covered.has(o.name)) continue;
     const endOfDay = Date.parse(`${o.date}T23:59:59Z`);

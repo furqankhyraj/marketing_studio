@@ -41,12 +41,12 @@ const Typed: React.FC<{ text: string; size: number; start: number; end: number; 
   const frame = useCurrentFrame();
   const ur = isUrdu(text);
   if (ur) {
-    const words = text.split(/\s+/);
+    // Urdu stays one string (word-by-word spans lost the spaces between words and broke the joins); it is revealed
+    // right to left, the way it is read
+    const p = interpolate(frame, [start, end], [0, 100], clamp);
     return (
-      <div style={{ fontFamily: FONTS.urdu, fontSize: size * 1.15, color, direction: "rtl", textAlign: "center", ...urduStyle(text, 1.6) }}>
-        {words.map((w, i) => (
-          <span key={i} style={{ opacity: interpolate(frame, [start + ((end - start) * i) / words.length, start + ((end - start) * i) / words.length + 5], [0, 1], clamp) }}>{w} </span>
-        ))}
+      <div style={{ fontFamily: FONTS.urdu, fontSize: size * 1.15, color, textAlign: "center", ...urduStyle(text, 1.6) }}>
+        <span style={{ display: "inline-block", clipPath: `inset(0 0 0 ${100 - p}%)`, WebkitClipPath: `inset(0 0 0 ${100 - p}%)` }}>{text}</span>
       </div>
     );
   }

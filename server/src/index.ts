@@ -673,6 +673,8 @@ app.get("/api/brands/:id/events", (req, res) => res.json(db.listBrandEvents(bran
 app.delete("/api/posts/:id", (req, res) => {
   const x = postOr404(p(req, "id"));
   db.logEvent({ postId: x.id, brandId: x.brandId, action: "deleted", detail: { title: x.title, status: x.status } });
+  // deleting an occasion post means "not this occasion": autopilot must not plan a fresh one for it
+  if (x.occasion) db.updateBrand(x.brandId, (b) => void (b.skippedOccasions = [...new Set([...(b.skippedOccasions ?? []), x.occasion!])].slice(-50)));
   deleteChapters(x, RENDERS_DIR); // a long video's chapters go with it
   db.deletePostRow(x.id);
   fs.rmSync(path.join(RENDERS_DIR, x.id), { recursive: true, force: true });

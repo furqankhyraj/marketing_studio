@@ -949,6 +949,7 @@ export interface AutopilotSettings {
 
 export interface Brand {
   autopilot?: AutopilotSettings; // undefined = off
+  skippedOccasions?: string[];   // occasions whose post the owner deleted: autopilot doesn't plan another one
   reelRecipe?: import("./reel-recipe.ts").ReelRecipe; // how planned reels look and move (undefined = defaults)
 }
 
