@@ -135,7 +135,11 @@ registerApprovalSource({
     const p = readyPost(id);
     if (p.companyTaskId && note) return sendBackPost(p, by, note);
     db.logEvent({ postId: id, brandId: p.brandId, action: "declined", detail: { title: p.title, by } });
-    return db.updatePost(id, (x: Post) => void (x.status = "draft")); // kept in the library, not deleted
+    // a skipped / declined post is deleted (owner, 18 Dec 2026: "jo dropped ya skip ho woh delete hojani chahyeh");
+    // a short record stays in the brand's rejections so the planner learns from it
+    const { rejectAndDelete } = await import("./rejections.ts");
+    await rejectAndDelete(id, { reasons: ["other"], note: note || "Skipped in Approve" }, by);
+    return { ...p, status: "deleted" } as unknown as Post;
   },
 });
 

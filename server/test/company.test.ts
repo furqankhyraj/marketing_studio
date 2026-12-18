@@ -115,8 +115,8 @@ test("one brand end to end: brief, research, plan approval, copy, design, review
   assert.equal(db.getPost(items[1].id), undefined);
   assert.ok(api.requests.some((r) => JSON.stringify(r).includes("Make it friendlier")));
   items = (await call("GET", "/approvals")).body;
-  assert.equal((await call("POST", `/approvals/post/${items[0].id}/reject`, {})).status, 200); // declined, kept as a draft
-  assert.equal(db.getPost(items[0].id)!.status, "draft");
+  assert.equal((await call("POST", `/approvals/post/${items[0].id}/reject`, {})).status, 200); // skipped: deleted, not kept
+  assert.equal(db.getPost(items[0].id), undefined);
   assert.equal((await call("POST", `/approvals/post/${items[1].id}/approve`, { contentHash: items[1].contentHash })).status, 200);
 
   const t = S.getTask(id);
