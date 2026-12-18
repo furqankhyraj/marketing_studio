@@ -28,6 +28,7 @@ import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, wi
 import { nextHook, nextStyle } from "./outreach.ts";
 import { ebookPitch, industryOf, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
 import { metaAdsOf, wantsAds } from "./lead-ads.ts";
+import { adsFirst, adStores } from "./ad-stores.ts";
 import { angles, offerOf } from "./catalog.ts";
 import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
@@ -959,7 +960,15 @@ export async function research() {
     for (let round = 0; round < 12 && trades.length && countries.length && !out() && !met(); round++) {
       const fresh: Lead[] = [];
       const place = new Map<string, Place>();
-      for (const p of await places.read(countries[round % countries.length], trades)) {
+      const country = countries[round % countries.length];
+      // online stores come from their running ads while the AI video ads offer is on (owner, 18 Dec 2026); the rest from the map
+      const fromAds = adsFirst(trades);
+      const mapTrades = fromAds ? trades.filter((t) => !ONLINE_STORE.test(t)) : trades;
+      const found = [
+        ...(fromAds ? await adStores.read(country).catch((e) => (console.warn(`[ad stores] ${e?.message ?? e}`), [] as Place[])) : []),
+        ...(mapTrades.length ? await places.read(country, mapTrades) : []),
+      ];
+      for (const p of found) {
         const domain = ownDomain(p.website);
         const offer = usualOffer(list, p.trade) || "Chosen when the email is written, from what their website shows"; // match() picks the one service at writing time
         const draft: Lead = { id: nanoid(12), state: "new", at: nowIso(), score: 0, country: p.country, region: p.region, trade: p.trade, name: p.name, city: p.city, website: `https://${p.website.replace(/^https?:\/\//i, "")}`, email: "", phone: "", company: "", found: "", offer, jobs: "", source: "research", readAt: nowIso() };
@@ -985,6 +994,8 @@ export async function research() {
           } catch {} // keeping it is a bonus: finding leads goes on either way
         };
         if (!site) return keep();
+        const fb = place.get(draft.id)!.facebook;
+        if (fb && site.signals && !site.signals.facebook) site.signals.facebook = fb; // the page that ran the ad, when their website doesn't link it
         why = site.noSales ? "Their website says no sales emails" : !mentions(site.text, draft.name) || !fitsTrade(site.text, draft.trade) ? "The website doesn't seem to belong to this business" // someone else's website: not this business
           : ONLINE_STORE.test(draft.trade) && !["Shopify", "WooCommerce"].includes(site.signals?.platform ?? "") ? "An online shop that isn't on Shopify or WooCommerce" : undefined;
         if (why) return keep();

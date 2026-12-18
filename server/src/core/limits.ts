@@ -57,6 +57,7 @@ export const LIMITS: LimitDef[] = [
   L("Finder", "finder.batchMinutes", "Reading session length", "Studio reads websites for this long at a time, then starts again on its next round.", "minutes", 10, 1),
   L("Finder", "finder.restMinutes", "Wait when there's nothing new to read", "", "minutes", 60, 1),
   L("Finder", "finder.seenDays", "Don't read a website again for", "", "days", 90),
+  L("Finder", "finder.adSearchesPerDay", "Meta Ad Library searches a day for online stores", "Finds stores that already run Meta ads, for the AI video ads offer. Each search reads 60 ads through Apify, about 5 cents. 0 turns it off.", "searches", 20, 0),
   // the agent team
   L("Agents", "agents.emailRunMinutes", "Time limit for one email step", "Writing, checking or auditing one email is stopped after this.", "minutes", 5, 1),
   L("Agents", "agents.runMinutes", "Time limit for one agent step", "Any other single step stops after this.", "minutes", 30, 1),

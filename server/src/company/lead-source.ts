@@ -4,7 +4,7 @@
 import { zstdDecompressSync } from "node:zlib";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
 
-export interface Place { name: string; website: string; city: string; region?: string; country: string; trade: string; id?: string; category?: string; address?: string; phone?: string }
+export interface Place { name: string; website: string; city: string; region?: string; country: string; trade: string; id?: string; category?: string; address?: string; phone?: string; facebook?: string }
 const CATALOG = "https://stac.overturemaps.org";
 const HOSTS = /^https:\/\/(?:stac\.overturemaps\.org|overturemapswestus2\.blob\.core\.windows\.net|overturemaps-us-west-2\.s3\.(?:us-west-2\.)?amazonaws\.com)\//;
 const BOX: Record<string, number[]> = {
