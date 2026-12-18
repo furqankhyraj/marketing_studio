@@ -2,6 +2,7 @@
 // version the owner saw (contentHash), and only the signed-in dashboard can give it. Emails carry the exact content and a
 // link that opens the page; opening a link never approves anything.
 import { audioBlock } from "./audio-review-core.ts";
+import { pictureBlock } from "./picture-review.ts";
 import type { Express, Request } from "express";
 import type { ApprovalItem } from "../../shared/company.ts";
 import type { Post } from "../../shared/types.ts";
@@ -16,6 +17,8 @@ import { describeTargets, platformsForApproval, targetsOf } from "./video-channe
 const cardHash = (p: Post, when?: string) => sha([postHash(p, when), describeTargets(p, platformsForApproval(p))]);
 /** Nothing connected that this post could go to. */
 function postWarning(p: Post): string | undefined {
+  const pictures = pictureBlock(p, true) ?? (p.pictureReview?.revision === p.revision && p.pictureReview.status === "error" ? `The picture check couldn't run (${p.pictureReview.error ?? "unknown error"}): look at every picture yourself` : undefined);
+  if (pictures) return pictures;
   const t = targetsOf({ ...p, platforms: platformsForApproval(p) });
   return t.instagram || t.youtube || t.tiktok ? undefined : "Instagram isn't connected for this brand, so it won't go out until you connect it";
 }
@@ -118,7 +121,7 @@ registerApprovalSource({
     const p = readyPost(id);
     const when = postTime(p);
     if (cardHash(p, when) !== seen) throw httpErr(409, "This post, its time or its channels changed since you opened it. Look at the new version, then approve");
-    const audio = audioBlock(p, true);
+    const audio = audioBlock(p, true) ?? pictureBlock(p, true);
     if (audio) throw httpErr(409, audio);
     const platforms = platformsForApproval(p); // the channels shown on the card (the brand's switches) are part of the approval
     db.updatePost(id, (x: Post) => {

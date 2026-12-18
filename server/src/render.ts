@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { isCarouselSpec, isHtmlSpec } from "./posts.ts";
 import { attachAutoMusic, prepareHtmlVoice, rendererSpec, masterRender, FFMPEG } from "./audio.ts";
 import { reviewAudio } from "./audio-review.ts";
+import { pictureBlock, queuePictureReview } from "./picture-review.ts";
 import { audioBlock } from "./audio-review-core.ts";
 import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
@@ -481,9 +482,11 @@ function finish(id: string, mediaUrls: string[], thumb?: string) {
     x.renderProgress = 1;
     x.error = undefined;
     // a reel that fails the audio check goes back with the reason, even if it was approved while rendering
-    const audio = audioBlock(x, true);
+    const audio = audioBlock(x, true) ?? pictureBlock(x, false);
     if (x.status === "rendering" || x.status === "changes_requested") x.status = x.approvedPending && !audio ? "approved" : "ready";
     if (audio) x.error = audio;
     delete x.approvedPending;
   });
+  // look at its pictures next to its words; a failed check sends an approved post back with the reason
+  queuePictureReview(id);
 }

@@ -237,7 +237,9 @@ async function mediaPool(brand: Brand, brain: BrandBrain, recipe?: ReelRecipe): 
       const m = await (await getStock()).next(q, kind);
       if (m) return m;
     }
-    return forSticker ? undefined : (m => m && take(m))(leastUsed(kind));
+    // no fitting picture: a scene shows none rather than a random one ("dummy" pictures, 18 Dec 2026), unless the
+    // brand keeps stock out on purpose (then its own pictures are all it has)
+    return forSticker || !stockOff ? undefined : (m => m && take(m))(leastUsed(kind));
   };
   return {
     next: (q, kind) => pick(q, kind),

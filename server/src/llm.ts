@@ -152,6 +152,37 @@ export async function askJson<T = any>(system: string, user: string, maxTokens =
 }
 
 /**
+ * Like askJson, with one picture (a JPEG/PNG on this machine) for Claude to look at. Subscription: the CLI may only
+ * use its Read tool, to open that file. API: the picture goes in the message.
+ */
+export async function askJsonWithImage<T = any>(system: string, user: string, imagePath: string, maxTokens = 4000): Promise<T> {
+  const model = getSettings().anthropicModel;
+  const sys = system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.";
+  if (llmMode() === "subscription") {
+    const text = await runClaudeCli(sys, `First open the picture ${imagePath} with the Read tool and look at it.\n\n${user}`, model, 240_000, "Read");
+    return extractObject(text) as T;
+  }
+  const fs = await import("node:fs");
+  const data = fs.readFileSync(imagePath).toString("base64");
+  const media_type = /\.png$/i.test(imagePath) ? "image/png" : "image/jpeg";
+  let res: Anthropic.Message;
+  try {
+    res = await getClient().messages.create({
+      model,
+      max_tokens: maxTokens,
+      system: sys,
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type, data } }, { type: "text", text: user }] }],
+    });
+  } catch (e: any) {
+    const said = String(e?.message ?? e);
+    if (e?.status === 429 || isLimitMessage(said)) noteClaudeLimited(said, "call", "api", e?.headers ? resetFromHeaders(e.headers) : undefined);
+    throw e;
+  }
+  noteClaudeOk("call", "api");
+  return extractObject(res.content.map((b: any) => (b.type === "text" ? b.text : "")).join("").trim()) as T;
+}
+
+/**
  * Like askJson, but Claude may search the web first (server-side web search tool) and the answer is built from what
  * it found. Used for research before writing (research.ts). Returns the JSON and the URLs the search returned.
  * Without an API key (subscription mode) there is no web search: it answers from the model alone (searched: false).

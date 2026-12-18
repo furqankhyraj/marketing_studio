@@ -41,14 +41,15 @@ export function matchScore(query: string[], pic: string[]): number {
   return s;
 }
 
-/** The best-fitting item for the query, preferring ones not used yet. Undefined when nothing shares a word. */
+/** The best-fitting item for the query, preferring ones not used yet. Undefined unless it shares two words (one for a one-word query). */
 export function bestMatch<T>(query: string, items: { item: T; words: string[]; key: string }[], used: Map<string, number>): T | undefined {
   const q = words(query);
   if (!q.length) return undefined;
   let best: { item: T; score: number; uses: number } | undefined;
   for (const it of items) {
     const score = matchScore(q, it.words);
-    if (score < 1) continue;
+    // one shared word is not a fit: "photo becomes a video" picked a 3D "video player" icon (18 Dec 2026)
+    if (score < Math.min(2, q.length)) continue;
     const uses = used.get(it.key) ?? 0;
     // a fresh picture beats a better-scoring one already shown twice
     const rank = score - uses * 0.75;

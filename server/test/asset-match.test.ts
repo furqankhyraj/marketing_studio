@@ -25,8 +25,14 @@ test("a scene gets the picture that shows what it says, and nothing when no pict
 test("a fresh fitting picture beats one already shown twice", () => {
   const two = [
     { item: "a", words: ["course", "lesson"], key: "a" },
-    { item: "b", words: ["lesson"], key: "b" },
+    { item: "b", words: ["course", "lesson", "page"], key: "b" },
   ];
   assert.equal(bestMatch("course lesson", two, new Map()), "a");
   assert.equal(bestMatch("course lesson", two, new Map([["a", 2]])), "b");
+});
+
+test("one shared word is not a fit", () => {
+  const icon = [{ item: "icon", words: assetWords({ originalName: "mg-S2-premium-video-player-user-interface-3d-r.jpg" }), key: "i" }];
+  assert.equal(bestMatch("photo turns into christmas video", icon, new Map()), undefined);
+  assert.equal(bestMatch("video", icon, new Map()), "icon");
 });

@@ -435,6 +435,7 @@ export interface Post {
   error?: string;
   revision: number;
   audioReview?: AudioReview;    // the audio reviewer's verdict on the render of `audioReview.revision` (reels and stories)
+  pictureReview?: PictureReview; // the picture check (server/src/picture-review.ts) of revision `pictureReview.revision`
   changeRequests: { text: string; createdAt: string }[];
   createdAt: string;
   updatedAt: string;
@@ -1891,6 +1892,15 @@ export interface AudioReviewMusic {
   suggestions: { trackId: string; name: string; mood?: string }[];
   note?: string;
 }
+/** Claude looked at every picture of a reel next to its scene's words (placeholder, off-topic, broken, unsafe). */
+export interface PictureReview {
+  revision: number;
+  checkedAt: string;
+  status: "pass" | "fail" | "error";
+  checked: number;              // how many pictures
+  problems: { n: number; where: string; src: string; problem: string }[];
+  error?: string;               // status "error": the check itself couldn't run (doesn't block approval)
+}
 export interface AudioReview {
   revision: number;             // post.revision this render belongs to
   checkedAt: string;
@@ -2006,6 +2016,8 @@ export interface PostResearch {
 export interface Post {
   /** The owner listened and approved despite a failed sound check: the revision it covers (a new render asks again). */
   soundCheckOverride?: number;
+  /** The owner looked and approved despite a failed picture check: the revision it covers. */
+  pictureCheckOverride?: number;
   /** The research the post was written from, shown in the post drawer so the owner can check the sources. */
   research?: PostResearch;
   /** "Preview frames" was pressed: the next render makes a few stills (no voice, no video) instead of the reel. */

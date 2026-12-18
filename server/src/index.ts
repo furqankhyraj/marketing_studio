@@ -1,5 +1,6 @@
 // Social MCP Studio API server (port 4300).
 import { reviewAudio } from "./audio-review.ts";
+import { pictureBlock, reviewPictures, scenePictures, startPictureReviews } from "./picture-review.ts";
 import { wantsPage } from "./core/paging.ts";
 import { pagePosts } from "./posts-page.ts";
 import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
@@ -701,6 +702,17 @@ app.post("/api/posts/:id/preview", (req, res) => {
   res.json(enqueueRender(x.id, "preview frames"));
 });
 // the audio reviewer's verdict (audio-review.ts): read it, or listen again on a machine that renders (not the hosted Studio)
+// the picture check's verdict, or run it again now (it also runs after every render)
+app.get("/api/posts/:id/picture-review", (req, res) => {
+  const x = postOr404(p(req, "id"));
+  res.json({ review: x.pictureReview ?? null, pictures: scenePictures(x), blocked: pictureBlock(x, true) ?? null });
+});
+app.post("/api/posts/:id/picture-review", async (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (!x.mediaUrls?.length) throw new HttpError(409, "Render the post first");
+  const review = await reviewPictures(x.id);
+  res.json({ review: review ?? null, post: db.getPost(x.id), blocked: pictureBlock(db.getPost(x.id)!, true) ?? null });
+});
 app.get("/api/posts/:id/audio-review", (req, res) => {
   const x = postOr404(p(req, "id"));
   res.json({ post: x, blocked: audioBlock(x, true) ?? null });
@@ -728,6 +740,13 @@ app.post("/api/posts/:id/approve", (req, res) => {
     audio = undefined;
   }
   if (audio) throw new HttpError(409, audio);
+  // the picture check (picture-review.ts): "Approve anyway" with ignorePictureCheck covers a failed check of this version
+  let pictures = x.status === "rendering" || x.status === "changes_requested" ? undefined : pictureBlock(x, true);
+  if (pictures && req.body?.ignorePictureCheck === true && x.pictureReview?.status === "fail" && x.pictureReview.revision === x.revision) {
+    db.updatePost(x.id, (y) => void (y.pictureCheckOverride = y.revision));
+    pictures = undefined;
+  }
+  if (pictures) throw new HttpError(409, pictures);
   const b = brandOr404(x.brandId);
   const sched = validIso(req.body?.scheduledAt) ?? (x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b));
   // where it goes is part of the approval: the platforms named here, else the brand's switches right now
@@ -1094,6 +1113,7 @@ console.log(`Social MCP Studio API v${VERSION} on http://localhost:${PORT}  (dat
 migrateBaseUrl();
 resumeRenderQueue();
 startWorkers();
+startPictureReviews(); // look at the pictures of reels waiting for approval that were rendered before the check existed
 void import("./cleanup.ts").then((m) => m.startCleanupWorker()); // daily: delete videos of posts published long ago
 void import("./web/news.ts").then((m) => m.startNewsWorker()); // collects news for the agents
 startRenderWorker(); // PC side of the split setup (idle until a hosted Studio is configured)

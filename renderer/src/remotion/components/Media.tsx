@@ -49,6 +49,9 @@ export const MediaFill: React.FC<{
     width: "100%",
     height: "100%",
     objectFit: "cover",
+    // a tall photo in a wide box (blueprint frame, cards) is cropped from its upper part, where faces are: centred, the
+    // crop cut a portrait across the eyes (Saqqa "Ek AI character", 18 Dec 2026). A wide photo in a tall box is unaffected.
+    objectPosition: "50% 22%",
     filter,
     ...(media.mirror ? { transform: "scaleX(-1)" } : {}),
     ...style,

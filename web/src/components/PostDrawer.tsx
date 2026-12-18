@@ -288,6 +288,16 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               Approve anyway
             </Button>
           )}
+          {current.pictureReview?.status === "fail" && current.pictureReview.revision === current.revision && current.pictureCheckOverride !== current.revision && current.status !== "approved" && current.status !== "posted" && (
+            <Button
+              variant="secondary"
+              loading={busy === "approve-pictures"}
+              title={`The picture check found: ${current.pictureReview.problems.map((x) => `${x.where}: ${x.problem}`).join("; ")}. You looked and they're fine: approve this version anyway`}
+              onClick={() => run("approve-pictures", async () => { if (dirty) await save(); apply(await api.approve(current.id, draft.scheduledAt, false, true)); toast("success", "Approved", "The picture check was overridden for this version."); })}
+            >
+              Approve anyway (pictures)
+            </Button>
+          )}
           <Button
             icon={<Send className="size-4" />}
             loading={busy === "publish"}
