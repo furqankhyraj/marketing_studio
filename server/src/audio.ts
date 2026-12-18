@@ -444,6 +444,18 @@ export async function mixInputsFor(post: Post, rawPath: string, videoPath: strin
       console.warn("[audio] sound effects skipped:", e?.message ?? e);
     }
   }
+  // HyperFrames template reels: the sounds their scenes cue (e.g. a drop on every dhikr count)
+  const html = spec as HtmlReelSpec;
+  if ((spec as any).engine === "hyperframes" && !(spec as any).sfxOff && html.templateInput?.scenes?.some((sc) => Array.isArray(sc.sfx) && sc.sfx.length)) {
+    try {
+      const D = (await probeMedia(rawPath)).durationSec;
+      const file = path.join(path.dirname(videoPath), "sfx.wav");
+      const { htmlSceneSfxEvents, writeEventsWav } = await import("./sfx.ts");
+      if (D > 0 && (await writeEventsWav(htmlSceneSfxEvents(html.templateInput.scenes), D, file, (spec as any).sfxPack))) sfx = { path: file };
+    } catch (e: any) {
+      console.warn("[audio] sound effects skipped:", e?.message ?? e);
+    }
+  }
   let voiceFile = voicePath && fs.existsSync(voicePath) ? voicePath : undefined;
   if (voiceFile) {
     // TTS thumps ("jhatka") at line ends are muted before the mix

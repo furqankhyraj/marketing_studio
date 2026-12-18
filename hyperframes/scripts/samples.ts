@@ -115,4 +115,24 @@ export const urdu: Sample = {
   },
 };
 
-export const SAMPLES: Record<string, Sample> = { etsy, saqqa, urdu };
+
+// Dhikr sample (Azkaar-like colours): "Istighfar se barish", 10 recitations, Surah Nuh 71:10-12
+const DZ = "أَسْتَغْفِرُ اللّٰهَ";
+const nudge: Record<number, string> = { 1: "میرے ساتھ پڑھیں", 5: "سکرول مت کرنا، ہر گنتی لکھی جا رہی ہے", 8: "بس 2 باقی", 10: "ماشاءاللہ! 10/10" };
+export const dhikr: Sample = {
+  brand: {
+    name: "Azkaar",
+    handle: "@azkaar.org",
+    colors: { primary: "#1F7A5C", secondary: "#B8902F", accent: "#1F7A5C", background: "#FFF9EE", text: "#1E2A2F" },
+  },
+  cta: { text: "روز 10 دفعہ۔ پوری دعا DM میں", keyword: "BARISH" },
+  scenes: {
+    "recite-world": [
+      { id: "hook", durationSec: 3.6, headline: "رزق *رکا* ہوا ہے؟", subtext: "10 دفعہ میرے ساتھ پڑھیں… اور اس زمین کو دیکھیں", panel: { kind: "page", title: "rain" } },
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `c${i + 1}`, durationSec: 1.6, headline: DZ, subtext: "Astaghfirullah", counter: `${i + 1} / 10`, sfx: [{ kind: i === 9 ? ("chime" as const) : ("drip" as const), at: 0.08 }], ...(nudge[i + 1] ? { bullets: [nudge[i + 1]] } : {}) })),
+      { id: "ayah", durationSec: 6.5, headline: "اسْتَغْفِرُوا رَبَّكُمْ إِنَّهُ كَانَ غَفَّارًا | يُرْسِلِ السَّمَاءَ عَلَيْكُم مِّدْرَارًا | وَيُمْدِدْكُم بِأَمْوَالٍ وَبَنِينَ وَيَجْعَل لَّكُمْ جَنَّاتٍ وَيَجْعَل لَّكُمْ أَنْهَارًا", subtext: "اپنے رب سے معافی مانگو… وہ تم پر خوب بارش برسائے گا، مال اور اولاد سے مدد کرے گا، اور تمہیں باغ اور نہریں دے گا", bullets: ["سورۂ نوح 71:10-12 · نہج البلاغہ، خطبہ 143"] },
+    ],
+  },
+};
+
+export const SAMPLES: Record<string, Sample> = { etsy, saqqa, urdu, dhikr };

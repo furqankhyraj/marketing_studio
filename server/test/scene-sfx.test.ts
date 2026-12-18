@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sceneCues, sfxEventsFor, renderSfx } from "../src/sfx.ts";
+import { sceneCues, sfxEventsFor, renderSfx, htmlSceneSfxEvents } from "../src/sfx.ts";
 import { loopPlan } from "../../shared/loop-plan.ts";
 
 test("scene cues land on the scene's timeline and replace its whoosh", () => {
@@ -35,4 +35,14 @@ test("film clips never run out: slow down to 0.3x, then loop", () => {
   assert.equal(p.rate, 0.4);
   assert.ok(p.segments >= 2);
   assert.ok(p.segments * (p.segFrames - p.xfade) + p.xfade >= 900);
+});
+
+test("HyperFrames template reels play only the cues their scenes ask for (a drop per dhikr count)", () => {
+  const ev = htmlSceneSfxEvents([
+    { durationSec: 3.6 },
+    { durationSec: 1.6, sfx: [{ kind: "drip", at: 0.08 }] },
+    { durationSec: 1.6, sfx: [{ kind: "chime", at: 0.08 }] },
+    { durationSec: 6 },
+  ]);
+  assert.deepEqual(ev.map((e) => [e.kind, Math.round(e.atMs)]), [["drip", 3680], ["chime", 5280]]);
 });

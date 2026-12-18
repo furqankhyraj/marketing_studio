@@ -458,6 +458,27 @@ function fromRecording(kind: SfxKind, rec: Float32Array, lenMs?: number): { buf:
 }
 
 /** Write the sound-effects bed for a reel, with real recordings where the render machine has them. Returns false when the reel has none. */
+/** HyperFrames template reels: only the cues the scenes ask for (scene.sfx), on the scenes' own timeline. No default whooshes. */
+export function htmlSceneSfxEvents(scenes: { durationSec: number; sfx?: ReelSpec["scenes"][number]["sfx"] }[]): SfxEvent[] {
+  const ev: SfxEvent[] = [];
+  let t = 0;
+  for (const sc of scenes) {
+    const d = Math.max(0.5, Number(sc.durationSec) || 3);
+    if (Array.isArray(sc.sfx) && sc.sfx.length) ev.push(...sceneCues(sc.sfx, t, d));
+    t += d;
+  }
+  return ev.sort((a, b) => a.atMs - b.atMs);
+}
+
+export async function writeEventsWav(events: SfxEvent[], durationSec: number, file: string, pack?: number): Promise<boolean> {
+  if (!events.length) return false;
+  const { samplesFor } = await import("./sfx-library.ts");
+  const samples = await samplesFor(events.map((e) => e.kind), Math.max(0, Math.floor(Number(pack) || 0)), {}).catch(() => ({}));
+  const { L, R } = renderSfx(events, durationSec, pack, samples);
+  fs.writeFileSync(file, encodeWavStereo(L, R));
+  return true;
+}
+
 export async function writeSfxWav(spec: ReelSpec, durationSec: number, file: string): Promise<boolean> {
   const events = sfxEventsFor(spec);
   if (!events.length) return false;
