@@ -444,7 +444,13 @@ export async function mixInputsFor(post: Post, rawPath: string, videoPath: strin
       console.warn("[audio] sound effects skipped:", e?.message ?? e);
     }
   }
-  return { voice: voicePath && fs.existsSync(voicePath) ? { path: voicePath, segments, delayMs } : undefined, music, sfx };
+  let voiceFile = voicePath && fs.existsSync(voicePath) ? voicePath : undefined;
+  if (voiceFile) {
+    // TTS thumps ("jhatka") at line ends are muted before the mix
+    const { cleanVoiceFile } = await import("./voice-clean.ts");
+    voiceFile = await cleanVoiceFile(voiceFile, FFMPEG);
+  }
+  return { voice: voiceFile ? { path: voiceFile, segments, delayMs } : undefined, music, sfx };
 }
 
 async function masterFromPost(post: Post, rawPath: string, videoPath: string) {
