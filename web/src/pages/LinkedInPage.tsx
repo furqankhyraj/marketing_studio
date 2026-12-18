@@ -279,7 +279,7 @@ function Daily({ v, base, onChange }: { v: View; base: string; onChange: () => P
       <Field label="Email for approvals"><Input value={emails} inputMode="email" onChange={(e) => setEmails(e.target.value)} placeholder="you@example.com" /></Field>
       {v.page && <Field label="Rules for every post"><Textarea value={s.rules ?? ""} onChange={(e) => setS({ ...s, rules: e.target.value })} className="min-h-24" /></Field>}
       <div>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Topics, in turn</span>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Topics (pillars)</span>
           <div className="flex gap-2">
             {!s.topics.length && !v.page && <Button size="sm" onClick={() => setS({ ...s, topics: v.starterTopics })}>Start with AI and Fintech</Button>}
             <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={() => setS({ ...s, topics: [...s.topics, { id: "", name: "", brief: "", feeds: [] }] })}>Add topic</Button>
@@ -289,6 +289,10 @@ function Daily({ v, base, onChange }: { v: View; base: string; onChange: () => P
           {s.topics.map((t, i) => (
             <div key={i} className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
               <div className="flex gap-2"><Input value={t.name} aria-label="Topic name" placeholder="Topic" onChange={(e) => topic(i, { name: e.target.value })} /><Button variant="ghost" aria-label={`Remove ${t.name || "topic"}`} icon={<Trash2 className="size-4" />} onClick={() => setS({ ...s, topics: s.topics.filter((_, j) => j !== i) })} /></div>
+              <fieldset>
+                <legend className="mb-1.5 text-xs text-zinc-500">Its own days (a pillar). Leave empty to take turns on the other days.</legend>
+                <div className="flex flex-wrap gap-1.5">{[1, 2, 3, 4, 5, 6, 0].map((d) => { const on = !!t.days?.includes(d); return <Button key={d} size="sm" variant={on ? "primary" : "secondary"} aria-pressed={on} aria-label={`${t.name || "Topic"} on ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}`} onClick={() => { const days = on ? (t.days ?? []).filter((x) => x !== d) : [...(t.days ?? []), d]; topic(i, { days: days.length ? days : undefined }); }}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d]}</Button>; })}</div>
+              </fieldset>
               <Field label="What makes a good post"><Textarea value={t.brief} onChange={(e) => topic(i, { brief: e.target.value })} className="min-h-16" /></Field>
               <Field label="News feeds (one per line)"><Textarea value={t.feeds.join("\n")} onChange={(e) => topic(i, { feeds: e.target.value.split("\n") })} className="min-h-20 text-xs" /></Field>
               {!v.page && <Field label="Past projects for case-study posts (separate each with a line of ---)" hint="When this has projects, each post on this topic tells one of them (the least recently used) instead of the news. Write the problem, what you built, what changed and the client's words. Never the client's name.">

@@ -29,7 +29,7 @@ import { pageText, politeGet } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, exchangePageCode, LinkedInError, PAGE_SCOPES, publishImagePost, publishPagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
 import { buildPostPrompt, CASE_RULES, checkPost, recentLooks, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
-import { OBJECTS, renderCard } from "./linkedin-image.ts";
+import { nextTheme, OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
 import { startJob } from "./core/jobs.ts";
@@ -249,6 +249,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   const recent = recentLines(brandId);
   const extra = extraRules(brandId);
   const looks = recentLooks(listDrafts(brandId, 10).flatMap((d) => d.card ?? []).slice(0, 3)); // the feed shouldn't look the same every day
+  const theme = nextTheme(listDrafts(brandId, 10).find((d) => d.card?.theme)?.card?.theme); // nor the same colours
 
   step("Choosing the story and the angle");
   let plan: Plan | undefined;
@@ -269,6 +270,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
       problems = r.problems;
       continue;
     }
+    for (const p of r.post.pictures) p.card.theme ??= theme;
     const images = await Promise.all(r.post.pictures.map((p) => renderCard(p.card, { signature: s.signature, colors: b.brain?.colors })));
     const done: Finished = { ...m, others, post: r.post, plan, image: images[0], rewrites };
     step("Reviewing the post and the picture");

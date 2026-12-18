@@ -1759,6 +1759,7 @@ export interface LinkedInTopic {
   promote?: { name: string; url: string; about?: string }; // product to name in the post; described only from its own page
   pages?: string[];             // company page: the company's own pages its posts are about
   cases?: string[];             // "Our work": the owner's past projects; each post tells one, least recently used first, with no news (owner, 14 Dec 2026)
+  days?: number[];              // weekdays this topic owns (0 = Sunday): a content pillar with its fixed day. Topics without days take turns on the other days
 }
 export interface LinkedInSettings {
   enabled: boolean;             // write drafts on the chosen days (nothing is ever posted without approval)
@@ -1776,7 +1777,8 @@ export interface LinkedInSettings {
 export interface LinkedInNote { id: ID; text: string; topicId?: string; createdAt: string; expiresAt: string }
 /** The picture the server draws (server/src/linkedin-image.ts). */
 export interface LinkedInCard {
-  layout: "number" | "object" | "paper" | "versus" | "chart" | "quote" | "steps";
+  layout: "number" | "object" | "paper" | "versus" | "chart" | "quote" | "steps" | "photo" | "message";
+  theme?: string;               // colour theme (server/src/linkedin-image.ts THEMES); the server rotates it so posts in a row never share one
   headline: string;             // the few words everyone reads
   highlight?: string;           // words of the headline in the highlight colour, copied exactly
   number?: string;              // number: the giant figure, as it's written ("4,200", "73%")
@@ -1792,7 +1794,11 @@ export interface LinkedInCard {
   quote?: string;               // quote: exact words from a source…
   source?: string;              // …and where they're from
   steps?: { label: string; value: string }[]; // steps: the story's own process, in order (value may be empty)…
-  mark?: number;                // …the step where it goes wrong, from 1, with note written next to it in red
+  mark?: number;                // …the step where it goes wrong, from 1, with note written next to it in red (message: the field)
+  photo?: string;               // photo, message: search words for a real photo of the story's scene ("container ship port")…
+  photoUrl?: string;            // …the openly licensed photo found for them (Openverse, commercial use)…
+  credit?: string;              // …and its credit line, printed on the picture
+  fields?: { tag: string; value: string }[]; // message: the real bank message's fields ("40C", "URDG"), in order
 }
 export interface LinkedInSource { id: string; title: string; url?: string; kind: "news" | "note" | "product" | "site" }
 export interface LinkedInEvidence { claim: string; sourceId: string; quote: string }

@@ -6,7 +6,7 @@
 import * as cheerio from "cheerio";
 import type { LinkedInCard, LinkedInDraft, LinkedInEvidence, LinkedInSettings, LinkedInSource, LinkedInTopic } from "../../shared/types.ts";
 import { textsHash } from "./engage-core.ts";
-import { barValue, OBJECTS } from "./linkedin-image.ts";
+import { barValue, OBJECTS, THEMES } from "./linkedin-image.ts";
 
 export const MAX_TEXT = 3000; // LinkedIn UGC post text limit
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
@@ -90,7 +90,8 @@ export function cleanSettings(cur: LinkedInSettings, b: any, page = false): Link
       if (page && !pages.length) throw bad(`${name}: add at least one page of the company's own website`);
       const p = t?.promote;
       const cases = (Array.isArray(t?.cases) ? t.cases : []).map((c: unknown) => str(c, 1500)).filter((c: string) => c.length >= 20).slice(0, 40);
-      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
+      const days = EVERY_DAY.filter((d) => Array.isArray(t?.days) && t.days.includes(d));
+      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(days.length ? { days } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
     });
   }
   if (typeof b?.enabled === "boolean") s.enabled = b.enabled;
@@ -106,11 +107,17 @@ export function nextCase(cases: string[], used: string[]): number {
 export const CASE_RULES = "This is a story about the owner's own past project, told from the note. Never name or hint at who the client was. Tell it as problem, what was built, what changed, and the client's own words, quoted exactly. Use only figures the note gives; most projects have none, so say what changed without numbers.";
 
 export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
-/** Topics take turns by posting day, counted on the calendar, so a missed day never repeats one. */
+/** A topic with its own days (a content pillar) always gets them; the other topics take turns on the remaining posting days,
+ * counted on the calendar, so a missed day never repeats one. Two pillars on one day take turns by week. */
 export function topicFor(topics: LinkedInTopic[], date: string, days = EVERY_DAY): LinkedInTopic | undefined {
   const n = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400_000); // day 0 was a Thursday
-  const turn = Math.floor(n / 7) * days.length + days.filter((d) => (d + 3) % 7 < n % 7).length;
-  return topics.length ? topics[turn % topics.length] : undefined;
+  const own = topics.filter((t) => t.days?.includes(weekday(date)));
+  if (own.length) return own[Math.floor(n / 7) % own.length];
+  const rest = topics.filter((t) => !t.days?.length);
+  const free = days.filter((d) => !topics.some((t) => t.days?.includes(d)));
+  const [pool, on] = rest.length && free.length ? [rest, free] : [topics, days];
+  const turn = Math.floor(n / 7) * on.length + on.filter((d) => (d + 3) % 7 < n % 7).length;
+  return pool.length ? pool[turn % pool.length] : undefined;
 }
 
 // ---------- company page ----------
@@ -187,6 +194,8 @@ The picture has to stop someone scrolling on a phone. Give 3 really different pi
 - "steps": the story's own process drawn as 3 or 4 boxes in order (a payment's route, an upgrade's order, who checks what), each step a label of 1 to 4 words and an optional short value, with mark = the number of the step where it goes wrong and note = 1 or 2 red words beside it. headline = 3 to 7 words that state what goes wrong. Best when the story is about how something works or the order things happen in.
 - "paper": the story's own document drawn large (the actual form, message, report or contract the story is about, never a stand-in) with one line nobody filled in. headline = 3 to 7 words that state the problem (not a "Who ... ?" question), title = the document's name (1 or 2 words), rows = 2 or 3 lines with a label and a short value each, stamp = 1 or 2 words, blank = the label of the line nobody filled in, note = a 1 or 2 word answer written next to it in red. Never a real company's or person's name on it.
 - "quote": up to 16 exact words from a news source that are striking on their own, with a headline of 2 to 5 words and an object.
+- "photo": a real photograph of the story's own real-world scene, with a headline of 3 to 8 words over it. photo = 2 to 6 plain search words for that scene ("container ship port", "bank trading floor", "warehouse forklift pallets", "cargo plane loading"): a place or thing you could photograph, never an idea ("trust", "risk"), a brand or a person's name. Best for trade, shipping, payments and people at work.
+- "message": the actual bank message the story is about (an MT760 guarantee, an MT700 letter of credit, a pacs.008 payment), printed like the bank's copy. title = the message type and its name ("MT760 Guarantee"), fields = 2 to 5 of its real fields in order, each a tag ("40C", "77U", ":32B:" without colons) and a short value as it would be filled in, mark = the number of the field the story is about, note = 1 to 3 red words beside it. Add photo = search words for a real scene behind it (a port, a bank) when one fits. Only real tags of that message type; never a real company's or person's name.
 The "paper" and "steps" lines retell the story's own situation in miniature and add nothing to it.
 Always give a headline, and highlight = its 1 to 3 strongest words, copied exactly. Choose objects that fit the story from: ${OBJECTS.join(", ")}. Latin letters only. It must read like something a person would say out loud, with the stakes in it. The headline must make sense to someone who hasn't read the post, and mustn't repeat its first line.`;
 
@@ -202,7 +211,7 @@ export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; dat
     o.plan ? `PLAN: write about source ${o.plan.sourceId}. First line: ${o.plan.opening} Angle: ${o.plan.angle} Takeaway: ${o.plan.takeaway} Picture: ${o.plan.picture}${o.topic.promote ? ` ${o.plan.mention ? "Name the product" : "Leave the product out"}.` : ""}` : "",
     o.last && o.problems?.length ? `YOUR LAST VERSION (change only what is criticised and keep every other word; if it shows one picture, that one was chosen, so return only that one in cards):\n${JSON.stringify(o.last).slice(0, 6000)}` : "",
     o.problems?.length ? `YOUR LAST VERSION WAS REJECTED. Fix all of this:\n${o.problems.map((p) => `- ${p}`).join("\n")}` : "",
-    `Return JSON: {"text":"the post","hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote|steps","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…","steps":[{"label":"…","value":"…"}],"mark":2}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
+    `Return JSON: {"text":"the post","hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote|steps|photo|message","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…","steps":[{"label":"…","value":"…"}],"mark":2,"photo":"…","fields":[{"tag":"…","value":"…"}]}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -213,10 +222,10 @@ const URLS = /\bhttps?:\/\/[^\s)<>"']+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|a
 const bareUrl = (u: string) => u.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/.,;:!?]+$/, "").toLowerCase();
 export const LATIN = /^[\x20-\x7e -ÿ–—‘’“”•…€]*$/;
 
-const LAYOUTS = ["number", "object", "paper", "versus", "chart", "quote", "steps"] as const;
+const LAYOUTS = ["number", "object", "paper", "versus", "chart", "quote", "steps", "photo", "message"] as const;
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** Every word the picture shows. */
-export const cardText = (c: LinkedInCard) => [c.headline, c.number, ...(c.points ?? []), ...[...(c.bars ?? []), ...(c.rows ?? []), ...(c.steps ?? [])].flatMap((b) => [b.label, b.value]), c.title, c.stamp, c.blank, c.note, c.quote, c.source].filter((x): x is string => !!x);
+export const cardText = (c: LinkedInCard) => [c.headline, c.number, ...(c.points ?? []), ...[...(c.bars ?? []), ...(c.rows ?? []), ...(c.steps ?? [])].flatMap((b) => [b.label, b.value]), ...(c.fields ?? []).flatMap((f) => [f.tag, f.value]), c.title, c.stamp, c.blank, c.note, c.quote, c.source].filter((x): x is string => !!x);
 export function cleanCard(c: any): LinkedInCard {
   const layout = LAYOUTS.find((l) => l === c?.layout) ?? "object";
   let headline = str(c?.headline, 90);
@@ -231,7 +240,7 @@ export function cleanCard(c: any): LinkedInCard {
     if (o && !OBJECTS.includes(o)) throw bad(`There's no "${o}" object. Choose from: ${OBJECTS.join(", ")}`);
     return o || undefined;
   };
-  const card: LinkedInCard = { layout, headline, ...(highlight && headline.includes(highlight) ? { highlight } : {}) };
+  const card: LinkedInCard = { layout, headline, ...(highlight && headline.includes(highlight) ? { highlight } : {}), ...(THEMES.includes(c?.theme) ? { theme: c.theme } : {}) };
   const object = thing(c?.object);
   if (object) card.object = object;
   if (layout === "number") {
@@ -272,6 +281,24 @@ export function cleanCard(c: any): LinkedInCard {
       card.note = str(c?.note, 16) || undefined;
     }
     delete card.object;
+  }
+  if (layout === "photo" || layout === "message") {
+    const photo = str(c?.photo, 60);
+    if (photo && (wordCount(photo) > 6 || /[^a-z0-9 '-]/i.test(photo))) throw bad("photo = 2 to 6 plain search words for the real scene, like \"container ship port\"");
+    if (photo) card.photo = photo.toLowerCase();
+    if (layout === "photo" && !card.photo) throw bad("A photo image needs photo = search words for a real photo of the story's scene");
+    if (str(c?.photoUrl, 600).startsWith("https://")) { card.photoUrl = str(c.photoUrl, 600); card.credit = str(c?.credit, 90) || undefined; } // kept when a drawn picture is redrawn
+    delete card.object;
+  }
+  if (layout === "message") {
+    card.title = str(c?.title, 30);
+    card.fields = (Array.isArray(c?.fields) ? c.fields : []).slice(0, 5).map((f: any) => ({ tag: str(f?.tag, 6), value: str(f?.value, 30) }));
+    if (!card.title || card.fields!.length < 2 || card.fields!.some((f) => !f.tag || !f.value)) throw bad("A message image needs title = the message type (\"MT760 Guarantee\") and 2 to 5 fields, each a tag (\"40C\") and its value");
+    const mark = Math.round(Number(c?.mark));
+    if (mark >= 1 && mark <= card.fields!.length) {
+      card.mark = mark;
+      card.note = str(c?.note, 22) || undefined;
+    }
   }
   if (["number", "object", "quote"].includes(layout) && !card.object) throw bad("This image needs an object");
   if (!cardText(card).every((t) => LATIN.test(t))) throw bad("The image can only show Latin letters, so keep emoji and other scripts out of it");

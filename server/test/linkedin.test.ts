@@ -102,6 +102,14 @@ test("topics take turns by day; feeds give recent unused articles only", () => {
   const two = [TOPIC, { ...TOPIC, id: "ai", name: "AI" }];
   assert.notEqual(C.topicFor(two, "2026-12-04")!.id, C.topicFor(two, "2026-12-05")!.id);
   assert.equal(C.topicFor(two, "2026-12-04")!.id, C.topicFor(two, "2026-12-06")!.id);
+  // pillars own their weekdays; the other topics take turns on the rest (owner, 18 Dec 2026)
+  const pillars = [{ ...TOPIC, id: "trade", days: [1, 3] }, { ...TOPIC, id: "systems", days: [4] }, { ...TOPIC, id: "x" }, { ...TOPIC, id: "y" }];
+  assert.equal(C.topicFor(pillars, "2026-12-14")!.id, "trade"); // Monday
+  assert.equal(C.topicFor(pillars, "2026-12-16")!.id, "trade"); // Wednesday
+  assert.equal(C.topicFor(pillars, "2026-12-17")!.id, "systems"); // Thursday
+  assert.notEqual(C.topicFor(pillars, "2026-12-15")!.id, C.topicFor(pillars, "2026-12-18")!.id, "Tuesday and Friday share the free topics by turn");
+  assert.ok(["x", "y"].includes(C.topicFor(pillars, "2026-12-19")!.id));
+  assert.deepEqual(C.cleanSettings(C.defaultSettings("UTC"), { topics: [{ name: "Trade", days: [3, 1, 9] }] }).topics[0].days, [1, 3]);
   const items = C.parseFeed(feed([{ url: "https://a.test/1", daysAgo: 1 }, { url: "https://a.test/2", daysAgo: 2 }, { url: "https://a.test/old", daysAgo: 40 }]));
   assert.deepEqual(T.rankStories(items, new Set(["https://a.test/1"]), NOW).map((i) => i.url), ["https://a.test/2"]);
   const atom = C.parseFeed('<feed><entry><title>T</title><link rel="alternate" href="https://b.test/x"/><updated>2026-12-03T00:00:00Z</updated><summary>S</summary></entry></feed>');
@@ -169,12 +177,18 @@ test("the image is drawn on the server: 1080×1350, readable colours whatever th
     { layout: "versus", headline: "x", points: ["Paper trail", "One ledger"], object: "paperwork", object2: "phone" },
     { layout: "chart", headline: "It doubled", object: "coins", bars: [{ label: "Then", value: "1%" }, { label: "Now", value: "99%" }] },
     { layout: "quote", object: "phone", headline: "Read this", quote: "paper copies will no longer be accepted", source: "news.example.test" },
+    { layout: "photo", headline: "The port waits for one field", photo: "container ship port" },
+    { layout: "message", headline: "One field picks the rules", title: "MT760 Guarantee", fields: [{ tag: "22D", value: "DGAR" }, { tag: "40C", value: "URDG" }, { tag: "32B", value: "USD 250,000.00" }], mark: 2, note: "Not ISP98", theme: "sand" },
     { layout: "steps", headline: "The message hides the rules", steps: [{ label: "Bank sends message", value: "Swift" }, { label: "Rules typed by hand", value: "" }, { label: "Demand needed?", value: "Depends" }], mark: 2, note: "Check it" },
   ];
   for (const c of cards) {
     const m = await sharp(await I.renderCard(C.cleanCard(c), { signature: "Sample Owner", colors: { accent: "#101010", primary: "#ffffff" } })).metadata();
     assert.deepEqual([m.width, m.height, m.format], [1080, 1350, "png"], c.layout);
   }
+  assert.equal(I.nextTheme(I.nextTheme()), I.THEMES[1]);
+  assert.notEqual(I.nextTheme("teal"), "teal");
+  assert.throws(() => C.cleanCard({ layout: "message", headline: "One field", title: "MT760", fields: [{ tag: "40C", value: "" }] }), /2 to 5 fields/);
+  assert.throws(() => C.cleanCard({ layout: "photo", headline: "A port" }), /search words/);
   for (const c of [undefined, { accent: "#111111" }, { accent: "#ffffff" }, { primary: "#ffee00", accent: "#0000ff" }, { primary: "#8b1a8b" }, { primary: "#00c2a8" }]) {
     const p = I.palette(c as any);
     for (const x of [p, I.flipped(p)]) assert.ok(I.contrast(x.text, x.bg) >= 4.5 && I.contrast(x.hot, x.bg) >= 4.5, JSON.stringify([c, x]));

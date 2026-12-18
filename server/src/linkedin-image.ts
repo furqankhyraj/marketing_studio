@@ -45,8 +45,8 @@ const hue = (h: string) => {
   return ((x === r ? (g - b) / d : x === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60 + 360) % 360;
 };
 /** A bold background from the brand's own colours, always dark enough for white text, and a highlight that stands out on it. */
-export function palette(c?: Partial<BrandColors>) {
-  const own = [c?.primary, c?.accent, c?.secondary].filter((x): x is string => !!x && HEX.test(x) && vivid(x) > 60);
+export function palette(c?: Partial<BrandColors>, fixed?: string) {
+  const own = fixed ? [fixed] : [c?.primary, c?.accent, c?.secondary].filter((x): x is string => !!x && HEX.test(x) && vivid(x) > 60);
   let bg = own[0] ?? "#4f2bd9";
   while (contrast(bg, "#ffffff") < 6) bg = mix(bg, "#000000", 0.08);
   const second = own.find((x) => x !== own[0]) ?? mix(bg, "#ffffff", 0.25);
@@ -67,6 +67,73 @@ export function flipped(p: Palette): Palette {
 }
 /** Which way round: follows from the words, so redrawing the same card gives the same picture. */
 const isFlipped = (c: LinkedInCard) => c.layout === "paper" || ["number", "object"].includes(c.layout) && [...c.headline].reduce((t, ch) => t + ch.charCodeAt(0), 0) % 2 === 1;
+/** Colour themes the posts take turns with, so the feed isn't one brand colour every day (owner, 18 Dec 2026). "brand" = the brand's own colours. */
+const THEME_COLORS: Record<string, { bg: string; hot: string; light?: boolean }> = {
+  navy: { bg: "#13294b", hot: "#f2b632" },
+  sand: { bg: "#13294b", hot: "#ffffff", light: true },
+  forest: { bg: "#1f4d3a", hot: "#f4d35e" },
+  brand: { bg: "", hot: "" },
+  ink: { bg: "#1d1d21", hot: "#ff7a1a" },
+  teal: { bg: "#0f4c5c", hot: "#ffb703" },
+};
+export const THEMES = Object.keys(THEME_COLORS);
+/** The theme after the last post's, so two posts in a row never share one. */
+export const nextTheme = (last?: string) => THEMES[(THEMES.indexOf(last ?? "") + 1) % THEMES.length];
+function themed(c: LinkedInCard, colors?: Partial<BrandColors>): Palette {
+  const t = c.theme && c.theme !== "brand" ? THEME_COLORS[c.theme] : undefined;
+  if (!t) {
+    const brand = palette(colors);
+    return isFlipped(c) ? flipped(brand) : brand;
+  }
+  const p = { ...palette(undefined, t.bg), hot: t.hot };
+  return t.light ? flipped(p) : p;
+}
+
+// ---------- real photos ----------
+/** An openly licensed photo (Openverse: Wikimedia Commons, Flickr and others, commercial use allowed) for the search words, with its credit. */
+export async function findPhoto(q: string): Promise<{ url: string; credit: string } | undefined> {
+  try {
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=12&mature=false&license_type=commercial&category=photograph&size=large&aspect_ratio=tall,square`, { headers: { "User-Agent": "SocialMCPStudio/0.1" }, signal: AbortSignal.timeout(15_000) });
+    const j: any = r.ok ? await r.json() : {};
+    const x = (j.results ?? []).find((x: any) => typeof x.url === "string" && /^https:/.test(x.url) && /\.(jpe?g|png|webp)$/i.test(x.url));
+    if (x) return { url: x.url, credit: `Photo: ${ascii(x.creator) || "Openverse"}, ${String(x.license ?? "cc").toUpperCase()} ${x.license_version ?? ""}`.trim() };
+  } catch {}
+  return commonsPhoto(q); // Openverse throttles busy addresses; Wikimedia Commons is the same kind of source
+}
+const ascii = (v: unknown) => String(v ?? "").replace(/<[^>]*>/g, "").replace(/[^\x20-\x7e]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+/** A free photo from Wikimedia Commons (public domain, CC0, CC BY or CC BY-SA only), at least 1000 px wide. */
+async function commonsPhoto(q: string): Promise<{ url: string; credit: string } | undefined> {
+  try {
+    const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=15&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap`)}&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=1400`;
+    const r = await fetch(u, { headers: { "User-Agent": "SocialMCPStudio/0.1 (LinkedIn pictures)" }, signal: AbortSignal.timeout(15_000) });
+    const pages: any[] = Object.values((r.ok ? await r.json() : {})?.query?.pages ?? {}).sort((a: any, b: any) => (a.index ?? 0) - (b.index ?? 0));
+    for (const pg of pages) {
+      const i = pg.imageinfo?.[0];
+      const lic = String(i?.extmetadata?.LicenseShortName?.value ?? "");
+      if (!i || i.width < 1000 || !/^(public domain|pd|cc0|cc by(-sa)? [\d.]+)/i.test(lic) || !/\.(jpe?g|png)$/i.test(i.url ?? "")) continue;
+      return { url: i.thumburl ?? i.url, credit: `Photo: ${ascii(i.extmetadata?.Artist?.value) || "Wikimedia Commons"}, ${lic}`.slice(0, 80) };
+    }
+  } catch {}
+  return;
+}
+const photos = new Map<string, Buffer>();
+/** The photo cut to fill the picture, darkened towards the top and bottom so white words read on it. */
+async function photoBg(url?: string): Promise<string> {
+  if (!url) return "";
+  let b = photos.get(url);
+  if (!b) {
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": "SocialMCPStudio/0.1" }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) return "";
+      b = await sharp(Buffer.from(await r.arrayBuffer())).resize(W, H, { fit: "cover", position: "attention" }).modulate({ saturation: 0.9 }).jpeg({ quality: 84 }).toBuffer();
+      if (photos.size > 30) photos.delete(photos.keys().next().value!);
+      photos.set(url, b);
+    } catch {
+      return "";
+    }
+  }
+  return `<image width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice" href="data:image/jpeg;base64,${b.toString("base64")}"/><rect width="${W}" height="${H}" fill="url(#scrim)"/>`;
+}
 
 // ---------- text ----------
 interface Word { text: string; hot: boolean }
@@ -152,6 +219,7 @@ async function column(kind: "white" | "yellow", w: number, h: number): Promise<{
 const DEFS = (p: Palette) => `<defs>
 <radialGradient id="bg" cx="0.24" cy="0.16" r="1.1"><stop offset="0" stop-color="${p.from}"/><stop offset="0.45" stop-color="${p.bg}"/><stop offset="1" stop-color="${p.to}"/></radialGradient>
 <radialGradient id="disc" cx="0.35" cy="0.25" r="0.85"><stop offset="0" stop-color="${mix(p.disc, "#ffffff", 0.18)}"/><stop offset="1" stop-color="${p.disc}"/></radialGradient>
+<linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#06070b" stop-opacity="0.86"/><stop offset="0.42" stop-color="#06070b" stop-opacity="0.25"/><stop offset="0.62" stop-color="#06070b" stop-opacity="0.2"/><stop offset="1" stop-color="#06070b" stop-opacity="0.82"/></linearGradient>
 <filter id="lift" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="26"/><feOffset dx="10" dy="44"/><feComponentTransfer><feFuncA type="linear" slope="0.46"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>`;
 
@@ -306,20 +374,65 @@ async function stepsCard(c: LinkedInCard, p: Palette) {
   });
   return s;
 }
+/** A real photo of the story's own scene (a port, a trading floor, a bank branch) with the headline over it. */
+async function photoCard(c: LinkedInCard, p: Palette) {
+  const t = poster(marked(c.headline, c.highlight), { w: W - M * 2, h: 470, max: 210 });
+  const bg = await photoBg(c.photoUrl);
+  return (bg || `<rect width="${W}" height="${H}" fill="url(#bg)"/>`) + `<rect x="${M}" y="${M}" width="120" height="14" fill="${bg ? "#ffdd2d" : p.hot}"/>` + posterBlock(t, M, M + 54, "#ffffff", bg ? "#ffdd2d" : p.hot);
+}
+/** The real bank message the story is about (an MT760, a pacs.008), printed like the bank's own copy: tags on the left, the field that matters marked with a highlighter and a red note. */
+async function messageCard(c: LinkedInCard, p: Palette) {
+  const bg = await photoBg(c.photoUrl);
+  const hot = bg ? "#ffdd2d" : p.hot, text = bg ? "#ffffff" : p.text;
+  const t = poster(marked(c.headline, c.highlight), { w: W - M * 2, h: 340, max: 180 });
+  const fields = c.fields ?? [];
+  const bold = font("800"), mid = font("500"), ink = "#17121c", red = "#e0142b";
+  const pw = 920, pad = 54, rowH = 104, head = 150;
+  const ph = head + fields.length * rowH + 60;
+  const top = bg ? Math.max(M + t.h + 50, H - 110 - ph) : M + t.h + Math.max(50, (H - 110 - M - t.h - ph) / 2);
+  const line = (s: string, f: Font, w: number, max: number) => fit([{ text: s, hot: false }], f, { w, h: max * 1.2, max, min: 20, lh: 1 }).size;
+  const title = c.title ?? "";
+  let s = `<rect width="${pw}" height="${ph}" rx="10" fill="#fbfaf6" filter="url(#lift)"/><rect width="${pw}" height="${head - 40}" rx="10" fill="#e9e6de"/><rect y="${head - 50}" width="${pw}" height="10" fill="#e9e6de"/>` +
+    draw(bold, title, pad, 74, line(title, bold, pw - pad * 2, 46), ink);
+  fields.forEach((f, i) => {
+    const y = head + i * rowH + 52;
+    const bad = c.mark === i + 1;
+    const vs = line(f.value, bold, pw - pad * 2 - 190 - (bad && c.note ? 330 : 0), 44);
+    if (bad) {
+      const w = bold.getAdvanceWidth(f.value, vs);
+      s += `<path d="M${pad + 172} ${y - vs * 0.86} L${n(pad + 196 + w)} ${y - vs * 0.92} L${n(pad + 192 + w)} ${y + 16} L${pad + 176} ${y + 20} Z" fill="#ffdd2d"/>`;
+    }
+    s += draw(font("anton"), f.tag, pad, y, 46, bad ? red : "#8a8478") + draw(bold, f.value, pad + 190, y, vs, ink);
+    if (i < fields.length - 1) s += `<path d="M${pad} ${y + 42}H${pw - pad}" stroke="#d8d3c7" stroke-width="3"/>`;
+    if (bad && c.note) {
+      const note = c.note.toUpperCase();
+      const ws = line(note, font("anton"), 300, 50);
+      const nw = font("anton").getAdvanceWidth(note, ws);
+      const nx = pw - pad - nw + 10, ny = y - 22 + (ws * CAP) / 2; // a red label on the marked line's right end
+      s += `<g transform="rotate(-4 ${n(nx)} ${n(ny)})"><rect x="${n(nx - 22)}" y="${n(ny - ws * CAP - 14)}" width="${n(nw + 44)}" height="${n(ws * CAP + 28)}" rx="8" fill="${red}"/>${draw(font("anton"), note, nx, ny, ws, "#ffffff")}</g>`;
+    }
+  });
+  return (bg || `<rect width="${W}" height="${H}" fill="url(#bg)"/>`) + posterBlock(t, M, M + 6, text, hot) + `<g transform="translate(${(W - pw) / 2} ${n(top)}) rotate(-1.5 ${pw / 2} ${ph / 2})">${s}</g>`;
+}
 /** "1.2M" and "41%" as numbers, to size the bars. */
 export function barValue(s: string): number {
   const m = s.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*(k|m|bn|b|tn|t)?/i);
   return m ? Number(m[1]) * ({ k: 1e3, m: 1e6, b: 1e9, bn: 1e9, t: 1e12, tn: 1e12 }[(m[2] ?? "").toLowerCase()] ?? 1) : 0;
 }
 
-const LAYOUTS = { number: numberCard, object: objectCard, paper: paperCard, versus: versusCard, chart: chartCard, quote: quoteCard, steps: stepsCard };
+const LAYOUTS = { number: numberCard, object: objectCard, paper: paperCard, versus: versusCard, chart: chartCard, quote: quoteCard, steps: stepsCard, photo: photoCard, message: messageCard };
 export async function cardSvg(c: LinkedInCard, o: { signature: string; colors?: Partial<BrandColors> }): Promise<string> {
-  const brand = palette(o.colors);
-  const p = isFlipped(c) ? flipped(brand) : brand;
+  if ((c.layout === "photo" || c.layout === "message") && c.photo && !c.photoUrl) { // found once, then kept on the card so redrawing shows the same photo
+    const f = await findPhoto(c.photo);
+    if (f) Object.assign(c, { photoUrl: f.url, credit: f.credit });
+  }
+  const p = themed(c, o.colors);
   const body = await (LAYOUTS[c.layout] ?? objectCard)(c, p);
   const f = font("700");
-  const sign = o.signature ? draw(f, o.signature, M, H - 48, 32, p.text) : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${DEFS(p)}${body}${sign}</svg>`;
+  const onPhoto = !!c.photoUrl && body.includes("url(#scrim)");
+  const sign = o.signature ? draw(f, o.signature, M, H - 48, 32, onPhoto ? "#ffffff" : p.text) : "";
+  const credit = onPhoto && c.credit ? draw(font("500"), c.credit, W - M - font("500").getAdvanceWidth(c.credit, 20), H - 50, 20, "#d9d9d9") : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${DEFS(p)}${body}${sign}${credit}</svg>`;
 }
 export async function renderCard(c: LinkedInCard, o: { signature: string; colors?: Partial<BrandColors> }): Promise<Buffer> {
   return sharp(Buffer.from(await cardSvg(c, o)), { unlimited: true }).png().toBuffer();
