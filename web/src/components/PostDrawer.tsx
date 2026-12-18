@@ -288,7 +288,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               Approve anyway
             </Button>
           )}
-          {current.pictureReview?.status === "fail" && current.pictureReview.revision === current.revision && current.pictureCheckOverride !== current.revision && current.status !== "approved" && current.status !== "posted" && (
+          {current.pictureReview?.status === "fail" && current.pictureReview.revision === current.revision && (!current.pictureReview.media || current.pictureReview.media === current.mediaUrls[0]) && current.pictureCheckOverride !== current.revision && current.status !== "approved" && current.status !== "posted" && (
             <Button
               variant="secondary"
               loading={busy === "approve-pictures"}

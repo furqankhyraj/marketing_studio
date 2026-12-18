@@ -1897,6 +1897,7 @@ export interface PictureReview {
   revision: number;
   checkedAt: string;
   status: "pass" | "fail" | "error";
+  media?: string;               // the render it looked at (post.mediaUrls[0], with its ?v=): a new render of the same revision needs a new check
   checked: number;              // how many pictures
   problems: { n: number; where: string; src: string; problem: string }[];
   error?: string;               // status "error": the check itself couldn't run (doesn't block approval)

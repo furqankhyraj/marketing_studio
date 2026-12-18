@@ -117,6 +117,7 @@ export async function reviewPictures(postId: string): Promise<PictureReview | un
   if (!post || !post.mediaUrls?.length) return undefined;
   const pics = scenePictures(post);
   const revision = post.revision;
+  const media = post.mediaUrls[0];
   if (!pics.length) return undefined;
   if (!llmAvailable()) return undefined;
   const brand = getBrand(post.brandId);
@@ -135,14 +136,14 @@ Reply as {"pictures":[{"n":1,"ok":true},{"n":2,"ok":false,"problem":"..."}]} wit
       .map((p) => ({ p, v: got.get(p.n) }))
       .filter(({ v }) => v && v.ok === false)
       .map(({ p, v }) => ({ n: p.n, where: p.where, src: p.src, problem: String(v!.problem ?? "doesn't fit").slice(0, 200) }));
-    review = { revision, checkedAt: nowIso(), status: bad.length ? "fail" : "pass", checked: pics.length, problems: bad };
+    review = { revision, media, checkedAt: nowIso(), status: bad.length ? "fail" : "pass", checked: pics.length, problems: bad };
   } catch (e: any) {
-    review = { revision, checkedAt: nowIso(), status: "error", checked: pics.length, problems: [], error: String(e?.message ?? e).slice(0, 300) };
+    review = { revision, media, checkedAt: nowIso(), status: "error", checked: pics.length, problems: [], error: String(e?.message ?? e).slice(0, 300) };
   } finally {
     fs.rm(file, { force: true }, () => undefined);
   }
   updatePost(postId, (x) => {
-    if (x.revision !== revision) return; // edited meanwhile: the new version gets its own check
+    if (x.revision !== revision || x.mediaUrls?.[0] !== media) return; // edited or rendered again meanwhile: that one gets its own check
     x.pictureReview = review;
     const block = pictureBlock(x, true);
     if (block && x.status === "approved") {
@@ -154,6 +155,10 @@ Reply as {"pictures":[{"n":1,"ok":true},{"n":2,"ok":false,"problem":"..."}]} wit
   return review;
 }
 
+/** The stored check is for this exact render (same revision and same rendered file). */
+export const current = (p: { revision: number; mediaUrls?: string[]; pictureReview?: PictureReview }) =>
+  !!p.pictureReview && p.pictureReview.revision === p.revision && (!p.pictureReview.media || p.pictureReview.media === p.mediaUrls?.[0]);
+
 export const pictureProblemText = (r: PictureReview) => r.problems.map((p) => `${p.where}: ${p.problem}`).join("; ");
 
 /**
@@ -164,8 +169,8 @@ export function pictureBlock(p: Pick<Post, "type" | "revision" | "mediaUrls" | "
   if (p.type !== "reel" && p.type !== "story") return undefined;
   if (!p.mediaUrls?.length || !scenePictures(p).length) return undefined;
   const r = p.pictureReview;
-  if (!r || r.revision !== p.revision) return forApproval && llmAvailable() ? "The picture check is still running on this version: try again in a minute" : undefined;
-  if (r.status === "fail" && p.pictureCheckOverride !== p.revision) return `The picture check failed: ${pictureProblemText(r)}. Swap those pictures and render again`;
+  if (!current(p)) return forApproval && llmAvailable() ? "The picture check is still running on this version: try again in a minute" : undefined;
+  if (r!.status === "fail" && p.pictureCheckOverride !== p.revision) return `The picture check failed: ${pictureProblemText(r!)}. Swap those pictures and render again`;
   return undefined;
 }
 
@@ -190,7 +195,7 @@ async function drain() {
 export function sweepPictureReviews(max = 4): number {
   if (!llmAvailable()) return 0;
   const due = [...listPosts({ status: "ready" }), ...listPosts({ status: "approved" })]
-    .filter((p) => (p.type === "reel" || p.type === "story") && p.mediaUrls?.length && (!p.pictureReview || p.pictureReview.revision !== p.revision))
+    .filter((p) => (p.type === "reel" || p.type === "story") && p.mediaUrls?.length && !current(p))
     .filter((p) => scenePictures(p).length)
     .slice(0, max);
   due.forEach((p) => queuePictureReview(p.id));

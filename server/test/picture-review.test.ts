@@ -34,6 +34,8 @@ test("a failed picture check blocks approval of that version, unless the owner a
   assert.equal(pictureBlock(reel({ pictureReview: { ...fail, status: "pass", problems: [] } }) as any, true), undefined);
   // the check couldn't run: shown as a warning, never a block
   assert.equal(pictureBlock(reel({ pictureReview: { ...fail, status: "error", problems: [] } }) as any, true), undefined);
+  // rendered again since (same revision, new file): the old verdict doesn't count, a new check is due
+  assert.match(pictureBlock(reel({ pictureReview: { ...fail, media: "https://x/files/renders/a/r3/reel.mp4?v=1" }, mediaUrls: ["https://x/files/renders/a/r3/reel.mp4?v=2"] }) as any, true) ?? "still running", /still running/);
   // not rendered yet: nothing to check
   assert.equal(pictureBlock(reel({ mediaUrls: [] }) as any, true), undefined);
 });

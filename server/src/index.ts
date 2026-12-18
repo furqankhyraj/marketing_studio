@@ -1,6 +1,6 @@
 // Social MCP Studio API server (port 4300).
 import { reviewAudio } from "./audio-review.ts";
-import { pictureBlock, reviewPictures, scenePictures, startPictureReviews } from "./picture-review.ts";
+import { current as currentPictureReview, pictureBlock, reviewPictures, scenePictures, startPictureReviews } from "./picture-review.ts";
 import { wantsPage } from "./core/paging.ts";
 import { pagePosts } from "./posts-page.ts";
 import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
@@ -742,7 +742,7 @@ app.post("/api/posts/:id/approve", (req, res) => {
   if (audio) throw new HttpError(409, audio);
   // the picture check (picture-review.ts): "Approve anyway" with ignorePictureCheck covers a failed check of this version
   let pictures = x.status === "rendering" || x.status === "changes_requested" ? undefined : pictureBlock(x, true);
-  if (pictures && req.body?.ignorePictureCheck === true && x.pictureReview?.status === "fail" && x.pictureReview.revision === x.revision) {
+  if (pictures && req.body?.ignorePictureCheck === true && x.pictureReview?.status === "fail" && currentPictureReview(x)) {
     db.updatePost(x.id, (y) => void (y.pictureCheckOverride = y.revision));
     pictures = undefined;
   }
