@@ -622,12 +622,14 @@ test("after signing in, only this dashboard's own pages are opened", () => {
 });
 
 test("approving from the inbox schedules the post in the next free slot: one post a day, on posting days", () => {
-  brand("slots", { days: [2, 4], time: "08:00" });
+  brand("slots", { days: [2, 4, 6], time: "08:00" });
   const now = new Date("2026-12-14T06:00:00Z"); // Monday 11:00 in Karachi
+  assert.equal(L.nextSlot("slots", { id: "a" }, new Date("2026-12-18T06:00:00Z")), "2026-12-19T05:00:00.000Z", "after Friday's slot: Saturday, a drafting day");
+  assert.equal(L.nextSlot("slots", { id: "a" }, new Date("2026-12-19T06:00:00Z")), "2026-12-21T05:00:00.000Z", "Sunday is neither, so Monday");
   assert.equal(L.nextSlot("slots", { id: "a" }, now), "2026-12-15T05:00:00.000Z", "Tuesday 10:00 Karachi");
   const at = new Date().toISOString();
   const taken = { id: "b", brandId: "slots", date: "2026-12-15", text: "x", altText: "", hooks: [], sources: [], evidence: [], warnings: [], status: "scheduled", scheduledAt: "2026-12-15T05:00:00.000Z", contentHash: "", createdAt: at, updatedAt: at };
   db.db.prepare("INSERT INTO linkedin_drafts(id, brand_id, status, data, created_at) VALUES(?, ?, ?, ?, ?)").run("b", "slots", "scheduled", JSON.stringify(taken), at);
-  assert.equal(L.nextSlot("slots", { id: "a" }, now), "2026-12-17T05:00:00.000Z", "Tuesday is taken, so Thursday");
+  assert.equal(L.nextSlot("slots", { id: "a" }, now), "2026-12-16T05:00:00.000Z", "Tuesday is taken, so Wednesday (any working day)");
   assert.equal(L.nextSlot("slots", { id: "a", suggestedAt: "2026-12-19T09:00:00.000Z" }, now), "2026-12-19T09:00:00.000Z", "a free suggested time is kept");
 });

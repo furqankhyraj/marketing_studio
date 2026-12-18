@@ -463,8 +463,9 @@ export async function approveAndPost(brandId: string, id: string, seenHash: unkn
   log(brandId, scheduledAt ? "linkedin_scheduled" : "linkedin_approved", { draftId: id, by, contentHash: next.contentHash, scheduledAt });
   return next.status === "publishing" ? publish(a!, next, image) : next;
 }
+const WORKDAYS = [1, 2, 3, 4, 5]; // a post a day: any working day, plus the drafting days (a page drafted on Tue/Thu still posts daily from its queue)
 /** Where an approved post goes when the owner doesn't pick a time (owner, 18 Dec 2026: "I approve, Studio picks the slot, one post a day"):
- *  the suggested time if it is still free, else 2 hours after the drafting time on the next posting day that has no other post. */
+ *  the suggested time if it is still free, else 2 hours after the drafting time on the next working or drafting day that has no other post. */
 export function nextSlot(brandId: string, d: Pick<LinkedInDraft, "id" | "suggestedAt">, now = new Date()): string {
   const s = settingsOf(brandId);
   const taken = new Set(listDrafts(brandId, 60).filter((x) => x.id !== d.id && ["scheduled", "publishing", "posted", "ready"].includes(x.status)).map((x) => localDate(new Date(x.scheduledAt ?? x.postedAt ?? x.approval?.at ?? x.updatedAt), s.timezone)));
@@ -476,7 +477,7 @@ export function nextSlot(brandId: string, d: Pick<LinkedInDraft, "id" | "suggest
   for (let i = 0; i < 21; i++) {
     const date = addDays(today, i);
     const t = atLocal(date, at, s.timezone);
-    if (t.getTime() > soon && s.days.includes(weekday(date)) && !taken.has(date)) return t.toISOString();
+    if (t.getTime() > soon && (s.days.includes(weekday(date)) || WORKDAYS.includes(weekday(date))) && !taken.has(date)) return t.toISOString();
   }
   return atLocal(addDays(today, 1), at, s.timezone).toISOString();
 }
