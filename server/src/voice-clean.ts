@@ -113,3 +113,24 @@ export async function cleanVoiceFile(file: string, ffmpeg: string | undefined): 
     return file;
   }
 }
+
+/**
+ * A deeper voice for a post (spec.voicePitch, in semitones, -6..+6): the pitch moves, the pace stays, so the voice
+ * still lines up with its scenes. Gemini TTS has no pitch control and Algenib is already its deepest male voice;
+ * Furqan (18 Dec 2026) wanted a softer, deeper voice for heart-softening dhikr reels. Writes "<name>.pitch<N>.wav".
+ */
+export async function pitchVoiceFile(file: string, ffmpeg: string | undefined, semitones: number): Promise<string> {
+  const st = Math.max(-6, Math.min(6, Math.round(Number(semitones) * 2) / 2));
+  if (!ffmpeg || !st || !fs.existsSync(file)) return file;
+  const out = path.join(path.dirname(file), `${path.basename(file, path.extname(file))}.pitch${st}.wav`);
+  if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(file).mtimeMs) return out;
+  const f = Math.pow(2, st / 12);
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(ffmpeg, ["-v", "error", "-y", "-i", file, "-af", `aresample=48000,asetrate=${Math.round(48000 * f)},aresample=48000,atempo=${(1 / f).toFixed(5)}`, "-c:a", "pcm_s16le", out], { windowsHide: true });
+  if (r.status !== 0 || !fs.existsSync(out)) {
+    console.warn("[audio] voice pitch skipped:", String(r.stderr ?? "").slice(0, 300));
+    return file;
+  }
+  console.log(`[audio] voice pitch ${st} semitones: ${path.basename(out)}`);
+  return out;
+}

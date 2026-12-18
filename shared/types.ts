@@ -278,6 +278,7 @@ export interface ReelSpec {
   musicOff?: boolean;                        // true = the user removed music; auto-music will not add any
   voiceover?: { src: string };               // http URL to full narration audio
   voice?: string;                            // per-post narration voice id (overrides brand/settings voice)
+  voicePitch?: number;                       // semitones (-6..6) the narration is shifted in the mix, pace kept (e.g. -2 = deeper, softer)
   // Word-level caption timings (from whisper.cpp on the voiceover). When present, renderer uses these
   // instead of evenly spacing scene.voiceoverText words. Times are from the start of the video.
   captions?: { text: string; startMs: number; endMs: number }[];
@@ -335,6 +336,7 @@ export interface HtmlReelSpec {
   // without segments the file plays from t=0.
   voiceover?: { src: string; segments?: { startMs: number; endMs: number; atMs: number }[] };
   voice?: string;               // per-post narration voice id
+  voicePitch?: number;          // semitones (-6..6) the narration is shifted in the mix, pace kept (e.g. -2 = deeper, softer)
   // Narration lines for custom HTML (no template): synthesized, concatenated and played from t=0.
   narration?: { id: string; text: string }[];
   // The input buildFromTemplate() used, so the server can re-time scenes to the narration and rebuild the HTML.

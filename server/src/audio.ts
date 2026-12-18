@@ -461,6 +461,11 @@ export async function mixInputsFor(post: Post, rawPath: string, videoPath: strin
     // TTS thumps ("jhatka") at line ends are muted before the mix
     const { cleanVoiceFile } = await import("./voice-clean.ts");
     voiceFile = await cleanVoiceFile(voiceFile, FFMPEG);
+    const pitch = Number((spec as any).voicePitch);
+    if (pitch) {
+      const { pitchVoiceFile } = await import("./voice-clean.ts");
+      voiceFile = await pitchVoiceFile(voiceFile, FFMPEG, pitch);
+    }
   }
   return { voice: voiceFile ? { path: voiceFile, segments, delayMs } : undefined, music, sfx };
 }

@@ -34,3 +34,34 @@ test("the TTS thump (burst, digital silence, burst) is found and muted; plain sp
   assert.ok(peak < 0.05, `thump still there (${peak})`);
   assert.ok(Math.abs(x[Math.round(0.5 * SR)]) === Math.abs(speech(4)[Math.round(0.5 * SR)])); // speech untouched
 });
+
+test("voicePitch lowers the voice and keeps its length (so it stays on its scenes)", async () => {
+  const { FFMPEG } = await import("../src/audio.ts");
+  if (!FFMPEG) return; // no ffmpeg on this machine
+  const { pitchVoiceFile } = await import("../src/voice-clean.ts");
+  const { spawnSync } = await import("node:child_process");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pitch-"));
+  const src = path.join(dir, "v.wav");
+  spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=24000", src]);
+  assert.equal(await pitchVoiceFile(src, FFMPEG, 0), src);
+  const out = await pitchVoiceFile(src, FFMPEG, -9); // clamped to -6 semitones: 440 Hz -> 311 Hz
+  assert.notEqual(out, src);
+  const pcm = spawnSync(FFMPEG, ["-v", "error", "-i", out, "-f", "s16le", "-ac", "1", "-ar", "48000", "-"], { maxBuffer: 1 << 24 }).stdout as Buffer;
+  const n = pcm.length / 2;
+  assert.ok(Math.abs(n / 48000 - 2) < 0.08, `length ${n / 48000}s`);
+  let zc = 0;
+  let sign = 0; // crossings with hysteresis, so small resampling ripples near zero don't count
+  for (let i = 0; i < n; i++) {
+    const v = pcm.readInt16LE(i * 2);
+    const sg = v > 2000 ? 1 : v < -2000 ? -1 : 0;
+    if (sg && sg !== sign) {
+      if (sign) zc++;
+      sign = sg;
+    }
+  }
+  const hz = zc / 2 / (n / 48000);
+  assert.ok(Math.abs(hz - 311) < 15, `pitch ${hz} Hz`);
+});
