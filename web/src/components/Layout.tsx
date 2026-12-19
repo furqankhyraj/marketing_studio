@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
   Activity, BookOpen, Bot, Brain, Building2, CalendarDays, Check, Clapperboard, ChevronDown, ChevronRight, ClipboardCheck, Film, FlaskConical, GitBranch, Heart, Home, LayoutGrid, Lightbulb, Mail, Megaphone, Menu,
-  MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, SlidersHorizontal, Store, Sun, Target, Users, Wand2, X, Zap,
+  MessageCircle, MessageSquareReply, Moon, Palette, Pin, Plus, Radar, Rocket, Scissors, Send, Settings, SlidersHorizontal, Store, Sun, Target, Users, Wand2, X, Zap,
 } from "lucide-react";
 import { Instagram } from "./icons";
 import { api, mockEnabled } from "../lib/api";
@@ -56,6 +56,7 @@ export const NAV: NavGroup[] = [
       { to: "/instagram", label: "Instagram", icon: <Instagram className="size-4" /> },
       { to: "/channels", label: "YouTube & TikTok", icon: <Clapperboard className="size-4" /> },
       { to: "/linkedin", label: "LinkedIn", icon: <Send className="size-4" /> },
+      { to: "/whatsapp", label: "WhatsApp", icon: <MessageCircle className="size-4" /> },
       { to: "/pinterest", label: "Pinterest", icon: <Pin className="size-4" /> },
       { to: "/ads", label: "Meta Ads", icon: <Megaphone className="size-4" /> },
       { to: "/etsy", label: "Etsy shop", icon: <Store className="size-4" /> },

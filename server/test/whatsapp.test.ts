@@ -1,0 +1,258 @@
+// WhatsApp chats: the webhook handshake and signature, answers from the brand's site and from saved facts, the checks before
+// sending, team replies pausing the bot, duplicates, outages, limits, connecting the number and the inbox. Meta, Google and
+// the brand's site are stubbed; nothing real is called.
+import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "whatsapp-test-"));
+process.env.DATA_DIR = DATA;
+process.env.SERVER_URL = "https://studio.example.test";
+const W = await import("../src/whatsapp.ts");
+const db = await import("../src/db.ts");
+const express = (await import("express")).default;
+
+const SECRET = "test-app-secret";
+const PHONE = "1000000001";
+const realFetch = globalThis.fetch;
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+let sent: any[] = [];
+let overrides: any[] = [];
+let logged: any[] = [];
+let drafts: any[] = [];
+let aiCalls: any[] = [];
+let siteDown = false;
+let metaDown = false;
+let onAi: (() => void) | undefined;
+let server: any;
+let url = "";
+let n = 0;
+const brand = (name: string) => db.saveBrand({ id: name.toLowerCase().replace(" ", "-"), name, createdAt: new Date().toISOString(), status: "ready" } as any).id;
+let site = "";
+let facts = "";
+
+before(async () => {
+  globalThis.fetch = (async (input: any, init: any = {}) => {
+    const u = new URL(String(input));
+    if (u.hostname === "127.0.0.1") return realFetch(input, init);
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    if (u.hostname === "graph.facebook.com") {
+      assert.equal(init.headers.authorization, "Bearer test-token");
+      if (body?.webhook_configuration) return overrides.push(body.webhook_configuration), json({ success: true });
+      if (u.pathname.endsWith("/messages")) return metaDown ? json({ error: { message: "token expired" } }, 401) : (sent.push(body), json({ messages: [{ id: `out-${sent.length}-${++n}` }] }));
+      return json({ display_phone_number: "+92 300 0000000" });
+    }
+    if (u.hostname === "generativelanguage.googleapis.com") {
+      if (!body) return json({});
+      aiCalls.push(body);
+      onAi?.();
+      const d = drafts.shift();
+      return d ? json({ candidates: [{ content: { parts: [{ text: JSON.stringify(d) }] } }] }) : json({}, 500);
+    }
+    if (u.hostname === "shop.example.test") {
+      if (siteDown) return json({}, 503);
+      const at = init.headers["x-studio-time"];
+      assert.equal(init.headers["x-studio-signature"], crypto.createHmac("sha256", SECRET).update(`studio-bridge.${at}.${init.body}`).digest("hex"));
+      if (body.do === "log") return logged.push(...body.messages), json({ ok: true });
+      const last = body.history.at(-1).body;
+      if (body.do === "prepare") return json(last === "menu" ? { fixed: { text: "MENU TEXT" } } : { system: "SITE RULES", turns: body.history.map((h: any) => ({ role: h.sender === "person" ? "user" : "model", text: h.body })), fallback: { text: "FALLBACK", alert: true } });
+      return json(/bad/.test(body.draft.reply) ? { problem: "bad", note: " TRY AGAIN" } : { text: `${body.draft.reply} (checked)`, alert: body.draft.action === "team" });
+    }
+    throw new Error(`unexpected call to ${u.hostname}`);
+  }) as any;
+  site = brand("Site Brand");
+  facts = brand("Facts Brand");
+  W.saveAccount(site, { phoneNumberId: PHONE, bridgeUrl: "https://shop.example.test/api/bridge", token: "test-token", appSecret: SECRET, geminiKey: "k" });
+  W.saveAccount(facts, { phoneNumberId: "1000000002", facts: "Delivery costs Rs 2,500. Site: https://facts.example.test/order", token: "test-token", appSecret: SECRET, geminiKey: "k" });
+  const app = express();
+  W.registerWhatsappWebhook(app);
+  app.use(express.json());
+  W.registerWhatsappRoutes(app, (req) => {
+    if (req.get("x-actor") !== "dashboard") throw Object.assign(new Error("no"), { status: 403 });
+    return "owner";
+  });
+  app.use((e: any, _q: any, res: any, _n: any) => void res.status(e.status ?? 500).json({ error: e.message }));
+  server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => {
+  server.close();
+  globalThis.fetch = realFetch;
+});
+beforeEach(() => {
+  sent = []; overrides = []; logged = []; drafts = []; aiCalls = []; siteDown = false; metaDown = false; onAi = undefined;
+});
+
+const post = (id: string, body: unknown, secret = SECRET) => {
+  const raw = JSON.stringify(body);
+  return realFetch(`${url}/api/whatsapp/webhook/${id}`, { method: "POST", headers: { "x-hub-signature-256": `sha256=${crypto.createHmac("sha256", secret).update(raw).digest("hex")}` }, body: raw });
+};
+const wrap = (field: string, value: object, phone = PHONE) => ({ object: "whatsapp_business_account", entry: [{ changes: [{ field, value: { metadata: { phone_number_id: phone }, ...value } }] }] });
+const text = (from: string, body: string, extra: object = {}, phone = PHONE) =>
+  wrap("messages", { contacts: [{ wa_id: from, profile: { name: "Test Person" } }], messages: [{ id: `in-${++n}`, from, type: "text", text: { body }, timestamp: String(Math.floor(Date.now() / 1000)), ...extra }] }, phone);
+const echo = (to: string, body: string) => wrap("smb_message_echoes", { message_echoes: [{ id: `echo-${++n}`, to, type: "text", text: { body } }] });
+/** Sends a webhook and waits until the chat is fully answered. */
+async function deliver(id: string, body: any, contact?: string) {
+  assert.equal((await post(id, body)).status, 200);
+  if (contact) await W.answer(id, contact);
+  for (let i = 0; i < 50 && db.db.prepare("SELECT 1 FROM wa_messages WHERE brand_id = ? AND synced = 0 AND handled = 1").get(site) && !siteDown; i++) await W.syncToSite(site), await new Promise((r) => setTimeout(r, 5));
+}
+const call = (method: string, p: string, body?: unknown) => realFetch(`${url}/api/brands/${p}`, { method, headers: { "content-type": "application/json", "x-actor": "dashboard" }, body: body ? JSON.stringify(body) : undefined });
+
+test("handshake needs this brand's verify token", async () => {
+  const token = W.getAccount(site)!.verifyToken;
+  const get = (id: string, t: string) => realFetch(`${url}/api/whatsapp/webhook/${id}?hub.mode=subscribe&hub.verify_token=${t}&hub.challenge=42`);
+  assert.equal(await (await get(site, token)).text(), "42");
+  assert.equal((await get(site, "wrong")).status, 403);
+  assert.equal((await get(facts, token)).status, 403);
+  assert.equal((await get("nobody", token)).status, 403);
+});
+
+test("unsigned, wrongly signed and other numbers' messages are ignored", async () => {
+  assert.equal((await post(site, text("923000000001", "hi"), "wrong")).status, 401);
+  await deliver(site, text("923000000001", "hi", {}, "999"), "+923000000001");
+  assert.equal(sent.length, 0);
+});
+
+test("answers with the site's rules and check, saves both sides and copies them to the site once", async () => {
+  drafts = [{ reply: "Hello", action: "none" }];
+  const body = text("923000000002", "price?");
+  await deliver(site, body, "+923000000002");
+  await deliver(site, body, "+923000000002"); // Meta delivers twice
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "923000000002");
+  assert.equal(sent[0].text.body, "Hello (checked)");
+  assert.equal(aiCalls[0].systemInstruction.parts[0].text, "SITE RULES");
+  assert.deepEqual(logged.map((m) => [m.sender, m.body, m.alert]), [["person", "price?", null], ["bot", "Hello (checked)", null]]);
+  assert.equal(logged[0].name, "Test Person");
+});
+
+test("a refused draft is written again, then the standard reply goes out and the team is told", async () => {
+  drafts = [{ reply: "bad one", action: "none" }, { reply: "Good", action: "team" }];
+  await deliver(site, text("923000000003", "refund"), "+923000000003");
+  assert.equal(sent[0].text.body, "Good (checked)");
+  assert.match(aiCalls[1].systemInstruction.parts[0].text, /TRY AGAIN/);
+  assert.match(logged.find((m) => m.sender === "person").alert, /Needs the team/);
+  drafts = [{ reply: "bad", action: "none" }, { reply: "bad", action: "none" }];
+  await deliver(site, text("923000000003", "again"), "+923000000003");
+  assert.equal(sent[1].text.body, "FALLBACK");
+});
+
+test("a team reply from the phone quiets the bot, and menu brings it back", async () => {
+  await deliver(site, echo("923000000004", "I will help you"));
+  await deliver(site, text("923000000004", "ok"), "+923000000004");
+  assert.equal(sent.length, 0);
+  assert.ok(logged.some((m) => m.sender === "team" && m.body === "I will help you"));
+  await deliver(site, text("923000000004", "menu"), "+923000000004");
+  assert.equal(sent[0].text.body, "MENU TEXT");
+});
+
+test("the team answering while the reply is written wins", async () => {
+  drafts = [{ reply: "Too late", action: "none" }];
+  onAi = () => void W.receive(W.getAccount(site)!, echo("923000000005", "Team here"));
+  await deliver(site, text("923000000005", "hello"), "+923000000005");
+  assert.equal(sent.length, 0);
+});
+
+test("hidden numbers are answered by user id; edits and reactions are not answered", async () => {
+  drafts = [{ reply: "Hi", action: "none" }];
+  const body: any = text("x", "hello", { from: undefined, from_user_id: "PK.123abc" });
+  await deliver(site, body, "PK.123abc");
+  assert.equal(sent[0].recipient, "PK.123abc");
+  for (const type of ["reaction", "edit", "revoke", "system"]) await deliver(site, text("923000000006", "x", { type }), "+923000000006");
+  assert.equal(sent.length, 1);
+});
+
+test("the site being down keeps the message open, and it is answered later", async () => {
+  siteDown = true;
+  await deliver(site, text("923000000007", "hello"), "+923000000007");
+  assert.equal(sent.length, 0);
+  siteDown = false;
+  drafts = [{ reply: "Sorry for the wait", action: "none" }];
+  await W.answer(site, "+923000000007");
+  assert.equal(sent[0].text.body, "Sorry for the wait (checked)");
+});
+
+test("a failed send tells the team and shows on the page", async () => {
+  metaDown = true;
+  drafts = [{ reply: "Hi", action: "none" }];
+  await deliver(site, text("923000000008", "hello"), "+923000000008");
+  assert.match(logged.find((m) => m.sender === "person").alert, /couldn't send/);
+  assert.match((await (await call("GET", `${site}/whatsapp`)).json()).lastError, /token expired/);
+});
+
+test("a reply cut off by a restart is reported and never sent twice", async () => {
+  db.db.prepare("INSERT INTO wa_messages(brand_id, contact, ext_id, sender, body, at, handled) VALUES(?, '+923000000009', 'cut', 'person', 'hello', ?, 2)").run(site, new Date(Date.now() - 600_000).toISOString());
+  await W.whatsappTick();
+  assert.equal(sent.length, 0);
+  assert.match(logged.find((m) => m.id === "cut").alert, /restarted/);
+});
+
+test("very old messages and endless chats get no automatic reply", async () => {
+  await deliver(site, text("923000000010", "old", { timestamp: String(Math.floor(Date.now() / 1000) - 25 * 3600) }), "+923000000010");
+  const add = db.db.prepare("INSERT INTO wa_messages(brand_id, contact, ext_id, sender, body, at, synced) VALUES(?, '+923000000011', ?, 'bot', 'x', ?, 1)");
+  for (let i = 0; i < 60; i++) add.run(site, `loop-${i}`, new Date().toISOString());
+  await deliver(site, text("923000000011", "loop"), "+923000000011");
+  await deliver(site, text("923000000011", "loop"), "+923000000011");
+  assert.equal(sent.length, 0);
+  assert.equal(logged.filter((m) => /More than 60/.test(m.alert ?? "")).length, 1);
+});
+
+test("facts mode never sends a price or link that isn't in the facts", async () => {
+  assert.equal(W.factsProblem("Delivery is Rs 2500, see facts.example.test/order.", "Delivery costs Rs 2,500. https://facts.example.test/order"), null);
+  assert.match(W.factsProblem("Only Rs 999", "Rs 2,500")!, /number/);
+  assert.match(W.factsProblem("See other-shop.com", "facts.example.test")!, /link/);
+  drafts = [{ reply: "It costs Rs 999", action: "none" }, { reply: "Delivery costs Rs 2,500.", action: "none" }];
+  await deliver(facts, text("923000000012", "delivery?", {}, "1000000002"), "+923000000012");
+  assert.equal(sent[0].text.body, "Delivery costs Rs 2,500.");
+});
+
+test("connect points the number here, disconnect gives it back, and keys are never shown", async () => {
+  const on = await (await call("POST", `${site}/whatsapp/connect`)).json();
+  assert.equal(on.connected, true);
+  assert.equal(overrides[0].override_callback_uri, `https://studio.example.test/api/whatsapp/webhook/${site}`);
+  assert.equal(overrides[0].verify_token, W.getAccount(site)!.verifyToken);
+  assert.doesNotMatch(JSON.stringify(on), /test-token|test-app-secret/);
+  assert.doesNotMatch(JSON.stringify(db.db.prepare("SELECT * FROM wa_accounts").all()), /test-token|test-app-secret/);
+  assert.equal((await realFetch(`${url}/api/brands/${site}/whatsapp/connect`, { method: "POST" })).status, 403);
+  await call("POST", `${site}/whatsapp/disconnect`);
+  assert.equal(overrides[1].override_callback_uri, "");
+  siteDown = true;
+  assert.equal((await call("POST", `${site}/whatsapp/connect`)).status, 502);
+  assert.equal(overrides.length, 2, "a failed check never touches the number");
+});
+
+test("inbox: list, search, read, write, pause, delete", async () => {
+  siteDown = false;
+  await call("POST", `${site}/whatsapp/connect`);
+  const list = await (await call("GET", `${site}/whatsapp/chats?q=price&pageSize=12`)).json();
+  assert.equal(list.total, 1);
+  const p = `${site}/whatsapp/chats/${encodeURIComponent("+923000000002")}`;
+  const chat = await (await call("GET", p)).json();
+  assert.equal(chat.messages.length, 2);
+  assert.equal(chat.canWrite, true);
+  assert.equal((await call("POST", `${p}/send`, { text: "From the team" })).status, 200);
+  assert.equal(sent[0].text.body, "From the team");
+  assert.ok((await (await call("GET", p)).json()).pausedUntil);
+  await call("POST", `${p}/pause`, { on: false });
+  assert.equal((await (await call("GET", p)).json()).pausedUntil, undefined);
+  assert.equal((await call("POST", `${site}/whatsapp/chats/${encodeURIComponent("+923000000010")}/send`, { text: "late" })).status, 400);
+  await call("DELETE", p);
+  assert.equal((await call("GET", p)).status, 404);
+  assert.equal((await (await call("GET", `${facts}/whatsapp/chats`)).json()).total, 1, "another brand's chats stay apart");
+});
+
+test("bot off saves messages without answering; site copies older than 30 days go", async () => {
+  await call("POST", `${site}/whatsapp/bot`, { on: false });
+  await deliver(site, text("923000000013", "anyone?"), "+923000000013");
+  assert.equal(sent.length, 0);
+  assert.ok(logged.some((m) => m.body === "anyone?"));
+  db.db.prepare("UPDATE wa_messages SET at = ? WHERE contact = '+923000000013'").run(new Date(Date.now() - 31 * 86400_000).toISOString());
+  await W.whatsappTick();
+  assert.equal(db.db.prepare("SELECT 1 FROM wa_messages WHERE contact = '+923000000013'").get(), undefined);
+});

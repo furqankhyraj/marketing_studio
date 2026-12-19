@@ -56,6 +56,7 @@ installAuth(app); // hosted mode: login cookie or bearer token on everything but
 if (!HOSTED) app.use(cors());
 (await import("./shopify.ts")).registerShopifyWebhook(app); // before the JSON parser: Shopify's HMAC needs the raw body
 (await import("./meta-webhook.ts")).registerMetaWebhook(app); // Instagram messaging webhook (DMs, story replies/mentions → offers); raw body for the signature
+(await import("./whatsapp.ts")).registerWhatsappWebhook(app); // WhatsApp messages, one address per brand; raw body for the signature
 const jsonSmall = express.json({ limit: "10mb" });
 const jsonUpload = express.json({ limit: "42mb" }); // base64 media uploads (≤ 30 MB decoded, see fetch-asset.ts)
 app.use((req, res, next) => (/^\/api\/brands\/[^/]+\/assets\/base64$|^\/api\/company\/mail\/send$|^\/mcp$/.test(req.path) ? jsonUpload : jsonSmall)(req, res, next)); // email attachments come as base64 too, also through /mcp
@@ -1043,6 +1044,7 @@ registerLongVideoRoutes(app); // long YouTube videos made of 16:9 chapters (long
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts
 (await import("./company/routes.ts")).registerCompanyRoutes(app); // company portal: work board, agent team, approvals, GitHub clones
+(await import("./whatsapp.ts")).registerWhatsappRoutes(app, (await import("./engage.ts")).dashboardOnly); // WhatsApp chats per brand: connection, inbox, team replies
 registerLimitRoutes(app, (await import("./engage.ts")).dashboardOnly); // /api/limits: the owner tunes speeds, retries and time limits without a code change
 registerCatalogRoutes(app, (await import("./engage.ts")).dashboardOnly); // /api/catalog: the owner edits offers and email angles without a code change
 (await import("./approvals.ts")).registerApprovalRoutes(app, (await import("./engage.ts")).dashboardOnly);

@@ -21,6 +21,7 @@ import AutomationsPage from "./pages/Automations";
 import InstagramPage from "./pages/InstagramPage";
 import MetaAdsPage from "./pages/MetaAdsPage";
 import LinkedInPage from "./pages/LinkedInPage";
+import WhatsAppPage from "./pages/WhatsAppPage"; // chats on the brand's WhatsApp number
 import SettingsPage from "./pages/SettingsPage";
 import BrandSettingsPage from "./pages/BrandSettings";
 import UseInClaude from "./pages/UseInClaude";
@@ -68,6 +69,7 @@ export function App() {
               <Route path="channels" element={<VideoChannelsPage />} />
               <Route path="ads" element={<MetaAdsPage />} />
               <Route path="linkedin" element={<LinkedInPage />} />
+              <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="brand-settings" element={<BrandSettingsPage />} />
               <Route path="claude" element={<UseInClaude />} />

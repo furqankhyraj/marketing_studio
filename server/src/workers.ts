@@ -168,6 +168,7 @@ export function startWorkers() {
   startJob({ name: "ig-refresh", label: "Instagram: refresh login tokens", everyMs: 12 * 3600_000, firstMs: 30_000, keepAlive: true }, refreshTokens);
   void import("./answers.ts").then((m) => m.startAnswerWorkers()); // Facebook Page comments + website re-reads for automatic answers
   void import("./linkedin.ts").then((m) => m.startLinkedIn()); // daily LinkedIn draft + connection expiry notices
+  void import("./whatsapp.ts").then((m) => m.startWhatsapp()); // WhatsApp replies a restart or outage left open
   void import("./autopilot.ts").then((m) => m.startAutopilot()); // weekly content autopilot
   void import("./pinterest.ts").then((m) => m.startPinterestWorker()); // Pinterest pin queue
   void import("./company/routes.ts").then((m) => m.startCompanyWorkers()); // the agent team, approval emails, GitHub clone counts
