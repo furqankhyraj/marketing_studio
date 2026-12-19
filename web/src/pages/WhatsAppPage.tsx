@@ -11,7 +11,7 @@ import { cx, relTime } from "../lib/format";
 import { useListParams } from "../lib/useListParams";
 import { useToast } from "../state/toast";
 
-type Account = { saved: boolean; connected: boolean; phoneNumberId?: string; number?: string; bridgeUrl?: string; facts?: string; botOn?: boolean; followUp?: boolean; followText?: string; timezone?: string; lastError?: string; tokenSaved?: boolean; appSecretSaved?: boolean; geminiKeySaved?: boolean };
+type Account = { saved: boolean; connected: boolean; phoneNumberId?: string; number?: string; bridgeUrl?: string; facts?: string; botOn?: boolean; followUp?: boolean; followText?: string; timezone?: string; lastError?: string; tokenSaved?: boolean; appSecretSaved?: boolean; geminiKeySaved?: boolean; claudeKeySaved?: boolean };
 type ChatRow = { contact: string; name?: string; lastAt: string; lastSender: string; lastText: string; pausedUntil?: string };
 type ChatPage = { items: ChatRow[]; total: number; page: number; pageSize: number };
 type Message = { id: number; sender: "person" | "bot" | "team"; body: string; alert?: string | null; at: string };
@@ -22,7 +22,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "nu
 
 function Connection({ base, account, onChange }: { base: string; account: Account; onChange: (a: Account) => void }) {
   const { toast, fail } = useToast();
-  const blank = { phoneNumberId: account.phoneNumberId ?? "", bridgeUrl: account.bridgeUrl ?? "", facts: account.facts ?? "", token: "", appSecret: "", geminiKey: "" };
+  const blank = { phoneNumberId: account.phoneNumberId ?? "", bridgeUrl: account.bridgeUrl ?? "", facts: account.facts ?? "", token: "", appSecret: "", geminiKey: "", claudeKey: "" };
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState("");
   const [open, setOpen] = useState(!account.connected);
@@ -30,7 +30,7 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
     setBusy(key);
     try {
       onChange(await run());
-      setF((x) => ({ ...x, token: "", appSecret: "", geminiKey: "" }));
+      setF((x) => ({ ...x, token: "", appSecret: "", geminiKey: "", claudeKey: "" }));
       if (key === "connect") setOpen(false);
       toast("success", ok);
     } catch (e) {
@@ -48,7 +48,8 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
           <Field label="Phone number ID" hint="Meta app > WhatsApp > API setup"><Input value={f.phoneNumberId} inputMode="numeric" onChange={(e) => set("phoneNumberId")(e.target.value)} /></Field>
           <SecretField label="WhatsApp access token" isSet={!!account.tokenSaved} value={f.token} onChange={set("token")} />
           <SecretField label="Meta app secret" isSet={!!account.appSecretSaved} value={f.appSecret} onChange={set("appSecret")} />
-          <SecretField label="Google AI Studio key" isSet={!!account.geminiKeySaved} value={f.geminiKey} onChange={set("geminiKey")} hint="Lets the bot write its own answers. Without it, people get a standard reply." />
+          <SecretField label="Claude API key" isSet={!!account.claudeKeySaved} value={f.claudeKey} onChange={set("claudeKey")} hint="Lets Claude write the answers. Make the key in the Claude Console (platform.claude.com). Usage is paid from that account's API credit, not from your Claude plan." />
+          <SecretField label="Google AI Studio key" isSet={!!account.geminiKeySaved} value={f.geminiKey} onChange={set("geminiKey")} hint="Answers when there is no Claude key, or when Claude can't. With neither key, people get a standard reply." />
           <Field label="Website address for answers" hint="Only if your website already answers questions for Studio. Otherwise leave it empty and fill in the facts below."><Input value={f.bridgeUrl} onChange={(e) => set("bridgeUrl")(e.target.value)} placeholder="https://example.com/api/bridge" /></Field>
           {!f.bridgeUrl && <Field label="Facts the bot may use" hint="Prices, timings, address, policies, links. It never answers with a number or link that isn't here."><Textarea rows={8} value={f.facts} onChange={(e) => set("facts")(e.target.value)} /></Field>}
           <div className="flex flex-wrap gap-2">

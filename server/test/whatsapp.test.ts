@@ -25,6 +25,8 @@ let overrides: any[] = [];
 let logged: any[] = [];
 let drafts: any[] = [];
 let aiCalls: any[] = [];
+let claudeCalls: any[] = [];
+let claudeDrafts: any[] = [];
 let siteDown = false;
 let metaDown = false;
 let onAi: (() => void) | undefined;
@@ -52,6 +54,13 @@ before(async () => {
       onAi?.();
       const d = drafts.shift();
       return d ? json({ candidates: [{ content: { parts: [{ text: JSON.stringify(d) }] } }] }) : json({}, 500);
+    }
+    if (u.hostname === "api.anthropic.com") {
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer sk-ant-api03-test");
+      claudeCalls.push(body);
+      const d = claudeDrafts.shift();
+      if (!d) return json({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low" } }, 400);
+      return json({ id: "msg_1", type: "message", role: "assistant", model: body.model, stop_reason: d.stop ?? "end_turn", content: [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: JSON.stringify(d) }], usage: { input_tokens: 1, output_tokens: 1 } });
     }
     if (u.hostname === "shop.example.test") {
       if (siteDown) return json({}, 503);
@@ -86,7 +95,7 @@ after(() => {
   globalThis.fetch = realFetch;
 });
 beforeEach(() => {
-  sent = []; overrides = []; logged = []; drafts = []; aiCalls = []; siteDown = false; metaDown = false; onAi = undefined;
+  sent = []; overrides = []; logged = []; drafts = []; aiCalls = []; claudeCalls = []; claudeDrafts = []; siteDown = false; metaDown = false; onAi = undefined;
 });
 
 const post = (id: string, body: unknown, secret = SECRET) => {
@@ -292,4 +301,42 @@ test("one follow-up to people who went quiet, never when the team has the chat o
   assert.deepEqual(sent.map((m) => [m.to, m.text.body]), [["923000000021", "Still thinking about it?"]]);
   assert.equal((await call("POST", `${facts}/whatsapp/follow-up`, { on: true })).status, 400, "a brand without a site needs its own text");
   db.setSetting("timezone", old);
+});
+
+test("Claude writes the answers with the brand's own API key, and Google is the backup", async () => {
+  await call("POST", `${site}/whatsapp/bot`, { on: true });
+  const put = (claudeKey: string) => call("PUT", `${site}/whatsapp`, { claudeKey });
+  const plan = await put("sk-ant-oat01-subscription");
+  assert.equal(plan.status, 400, "a subscription token is refused");
+  assert.equal(claudeCalls.length, 0);
+  const broke = await put("sk-ant-api03-test");
+  assert.equal(broke.status, 400);
+  assert.match(((await broke.json()) as any).error, /credit balance is too low/);
+  assert.equal(W.getAccount(site)!.secrets.claudeKey, undefined, "a key that doesn't work isn't saved");
+  claudeDrafts = [{ reply: "hi" }];
+  const ok = await put("sk-ant-api03-test");
+  assert.equal(ok.status, 200);
+  const shown = await ok.text();
+  assert.match(shown, /"claudeKeySaved":true/);
+  assert.ok(!shown.includes("sk-ant"), "the key is never shown");
+
+  claudeCalls = [];
+  claudeDrafts = [{ reply: "bad one", action: "none" }, { reply: "From Claude", action: "none" }];
+  await deliver(site, text("923000000031", "price?"), "+923000000031");
+  assert.equal(sent.at(-1).text.body, "From Claude (checked)");
+  assert.equal(aiCalls.length, 0, "Google isn't asked");
+  assert.equal(claudeCalls[0].system[0].text, "SITE RULES");
+  assert.equal(claudeCalls[1].system[1].text, "TRY AGAIN");
+  assert.deepEqual(claudeCalls[0].messages.at(-1), { role: "user", content: "price?" });
+
+  drafts = [{ reply: "From Google", action: "none" }];
+  await deliver(site, text("923000000032", "price?"), "+923000000032");
+  assert.equal(sent.at(-1).text.body, "From Google (checked)");
+  claudeDrafts = [{ reply: "half", stop: "refusal" }];
+  await deliver(site, text("923000000033", "price?"), "+923000000033");
+  assert.equal(sent.at(-1).text.body, "FALLBACK");
+  assert.match(W.getAccount(site)!.lastError ?? "", /standard reply went out.*Claude/);
+  claudeDrafts = [{ reply: "Back", action: "none" }];
+  await deliver(site, text("923000000034", "price?"), "+923000000034");
+  assert.equal(W.getAccount(site)!.lastError, undefined);
 });

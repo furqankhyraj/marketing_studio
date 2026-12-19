@@ -12,6 +12,7 @@
 //    verify_token } }, an empty address goes back to the app's own webhook. messages and smb_message_echoes follow the override,
 //    account_update never does (https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override).
 import crypto from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
 import express from "express";
 import type { Express, Request } from "express";
 import { nowIso, SERVER_URL } from "./config.ts";
@@ -36,6 +37,7 @@ for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 
 
 const API = () => `https://graph.facebook.com/${/^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION ?? "") ? process.env.WHATSAPP_API_VERSION : "v26.0"}`;
 const MODELS = () => [...new Set([process.env.GEMINI_CHAT_MODEL || "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
+const CLAUDE_MODEL = () => process.env.CLAUDE_CHAT_MODEL || "claude-haiku-5-5";
 const HOUR = 3600_000;
 /** How long the bot stays quiet with someone after the team writes to them. */
 const TEAM_PAUSE = 3 * HOUR;
@@ -50,7 +52,7 @@ const WAITING = "Thank you for your message. Our team will reply here soon.";
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-type Secrets = { token?: string; appSecret?: string; geminiKey?: string };
+type Secrets = { token?: string; appSecret?: string; geminiKey?: string; claudeKey?: string };
 export interface WaAccount {
   brandId: string;
   phoneNumberId: string;
@@ -118,7 +120,8 @@ async function bridge<T>(a: WaAccount, body: Record<string, unknown>): Promise<T
 
 // ---------- writing the answer ----------
 type Draft = { reply?: unknown; action?: unknown };
-type Answer = { text: string; alert: boolean };
+/** `aiError`: the AI could not be reached, so this is the standard reply. Shown on the Connection card. */
+type Answer = { text: string; alert: boolean; aiError?: string };
 type Prepared = { fixed?: { text: string; alert?: boolean }; system?: string; turns?: { role: "user" | "model"; text: string }[]; fallback?: { text: string; alert?: boolean } };
 
 async function askAi(key: string, model: string, system: string, turns: { role: string; text: string }[]): Promise<Draft> {
@@ -140,6 +143,33 @@ async function askAi(key: string, model: string, system: string, turns: { role: 
   if (!res.ok) throw new Error(`${model} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j: any = await res.json();
   return JSON.parse((j?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? "").join("")) as Draft;
+}
+
+// Customer chats need the brand's own Claude API key (Claude Console). A Claude subscription may not answer for other people.
+const claude = (key: string) => new Anthropic({ apiKey: key, authToken: null, timeout: 20_000, maxRetries: 1 });
+async function askClaude(key: string, system: string, note: string, turns: { role: string; text: string }[]): Promise<Draft> {
+  const res = await claude(key).messages.create({
+    model: CLAUDE_MODEL(),
+    max_tokens: 4000,
+    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }, ...(note.trim() ? [{ type: "text" as const, text: note.trim() }] : [])],
+    messages: turns.map((t) => ({ role: t.role === "user" ? ("user" as const) : ("assistant" as const), content: t.text })),
+    output_config: {
+      effort: "low",
+      format: { type: "json_schema", schema: { type: "object", properties: { reply: { type: "string" }, action: { type: "string", enum: ["none", "team", "register"] } }, required: ["reply", "action"], additionalProperties: false } },
+    },
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped early (${res.stop_reason})`);
+  return JSON.parse(res.content.map((b) => (b.type === "text" ? b.text : "")).join("")) as Draft;
+}
+const claudeError = (e: any) => `Claude: ${String(e?.error?.error?.message ?? e?.message ?? e).slice(0, 200)}`;
+/** One tiny message, because only a real call shows that the key works and has credit. */
+async function checkClaudeKey(key: string) {
+  if (!/^sk-ant-api/.test(key)) throw httpErr(400, "That isn't a Claude API key. Make one in the Claude Console (platform.claude.com); it starts with sk-ant-api.");
+  try {
+    await claude(key).messages.create({ model: CLAUDE_MODEL(), max_tokens: 16, output_config: { effort: "low" }, messages: [{ role: "user", content: "Say hi" }] });
+  } catch (e) {
+    throw httpErr(400, claudeError(e));
+  }
 }
 
 /** For a brand without a site bridge: links and numbers must come from its facts, so prices and phone numbers can't be made up. */
@@ -181,20 +211,28 @@ async function writeAnswer(a: WaAccount, history: Turn[], allowAi: boolean): Pro
   const p = await prepare(a, history);
   if (p.fixed) return { text: p.fixed.text, alert: !!p.fixed.alert };
   const fallback = { text: p.fallback?.text || WAITING, alert: p.fallback?.alert ?? true };
-  const key = a.secrets.geminiKey;
-  if (!allowAi || !key || !p.system || !p.turns?.length) return fallback;
+  const { system, turns } = p;
+  if (!allowAi || !system || !turns?.length) return fallback;
+  const { claudeKey, geminiKey } = a.secrets;
+  // Claude first when the brand has a key, Google as the backup. Each gets a second try with the reason it was refused.
+  const writers: [string, (note: string) => Promise<Draft>][] = [
+    ...(claudeKey ? [1, 2].map((): [string, (note: string) => Promise<Draft>] => ["Claude", (n) => askClaude(claudeKey, system, n, turns).catch((e) => Promise.reject(new Error(claudeError(e))))]) : []),
+    ...(geminiKey ? MODELS().map((m): [string, (note: string) => Promise<Draft>] => [m, (n) => askAi(geminiKey, m, system + n, turns)]) : []),
+  ];
   let note = "";
-  for (const model of MODELS()) {
+  let failed: string | undefined;
+  for (const [model, write] of writers) {
     try {
-      const out = await check(a, history, await askAi(key, model, p.system + note, p.turns));
+      const out = await check(a, history, await write(note));
       if (out.text) return { text: out.text, alert: !!out.alert };
       console.warn(`[whatsapp] ${a.brandId}: ${model} reply refused: ${out.problem}`);
       note = out.note ?? "";
     } catch (e: any) {
+      failed ??= String(e?.message ?? e);
       console.warn(`[whatsapp] ${a.brandId}: ${e?.message ?? e}`);
     }
   }
-  return fallback;
+  return { ...fallback, aiError: failed };
 }
 
 // ---------- saved chats ----------
@@ -302,7 +340,7 @@ async function answerOne(m: Message) {
   if (!sql.prepare("UPDATE wa_messages SET handled = 2 WHERE id = ? AND handled = 0").run(m.id).changes) return;
   try {
     const extId = await sendText(a, m.contact, out.text);
-    if (a.lastError) setError(m.brand_id, null);
+    if (out.aiError || a.lastError) setError(m.brand_id, out.aiError ? `The AI couldn't answer, so a standard reply went out. ${out.aiError}` : null);
     save(m.brand_id, { contact: m.contact, extId, sender: "bot", body: out.text });
     if (out.alert) flag(a, m.id, "Needs the team. The bot has replied and keeps answering.");
   } catch (e: any) {
@@ -453,7 +491,7 @@ export function view(brandId: string) {
   if (!a) return { saved: false, connected: false };
   return {
     saved: true, connected: !!a.connectedAt, connectedAt: a.connectedAt, phoneNumberId: a.phoneNumberId, number: a.number, bridgeUrl: a.bridgeUrl, facts: a.facts, botOn: a.botOn, followUp: a.followUp, followText: a.followText, timezone: db.timezone(), lastError: a.lastError,
-    tokenSaved: !!a.secrets.token, appSecretSaved: !!a.secrets.appSecret, geminiKeySaved: !!a.secrets.geminiKey,
+    tokenSaved: !!a.secrets.token, appSecretSaved: !!a.secrets.appSecret, geminiKeySaved: !!a.secrets.geminiKey, claudeKeySaved: !!a.secrets.claudeKey,
   };
 }
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -466,7 +504,7 @@ export function saveAccount(brandId: string, b: Record<string, unknown>) {
   if (bridgeUrl && !(/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/[^\s?#]*$/i.test(bridgeUrl) || (!SERVER_URL.startsWith("https://") && /^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(bridgeUrl)))) throw httpErr(400, "The website address must start with https:// and include the path");
   const facts = b.facts === undefined ? (old?.facts ?? "") : str(b.facts, 20_000);
   const secrets: Secrets = { ...old?.secrets };
-  for (const k of ["token", "appSecret", "geminiKey"] as const) if (str(b[k], 2000)) secrets[k] = str(b[k], 2000);
+  for (const k of ["token", "appSecret", "geminiKey", "claudeKey"] as const) if (str(b[k], 2000)) secrets[k] = str(b[k], 2000);
   sql
     .prepare(
       `INSERT INTO wa_accounts(brand_id, phone_number_id, bridge_url, facts, secrets, verify_token, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?)
@@ -519,8 +557,10 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
     return c;
   };
   app.get(base, (req, res) => void res.json(view(brandOf(req))));
-  app.put(base, (req, res) => {
+  app.put(base, async (req, res) => {
     const id = changing(req);
+    const claudeKey = str(req.body?.claudeKey, 2000);
+    if (claudeKey) await checkClaudeKey(claudeKey);
     saveAccount(id, req.body ?? {});
     db.logEvent({ brandId: id, action: "whatsapp_settings" });
     res.json(view(id));
