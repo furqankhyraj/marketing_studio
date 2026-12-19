@@ -489,6 +489,9 @@ export function receive(a: WaAccount, body: any): string[] {
         const contact = contactKey(e?.to, e?.to_user_id);
         if (!contact || !e?.id) continue;
         if (!SILENT.has(e.type)) save(a.brandId, { contact, extId: String(e.id), sender: "team", body: bodyOf(e), media: mediaOf(e) });
+        // The team wrote first (no message from the person in the last day): the bot still answers when they reply.
+        const ids = [contact, typeof e.to_user_id === "string" ? e.to_user_id : contact];
+        if (!ids.some((c) => contactRow(a.brandId, c)?.last_person_at > ago(WINDOW))) continue;
         pauseForTeam(a.brandId, contact);
         if (typeof e.to_user_id === "string") pauseForTeam(a.brandId, e.to_user_id); // known by this id before Meta shared the number
       }
@@ -507,6 +510,9 @@ export function receive(a: WaAccount, body: any): string[] {
     }
   return [...open];
 }
+
+// Short pauses from before that rule, for people who never wrote. A longer pause set in the dashboard stays.
+sql.prepare("UPDATE wa_contacts SET paused_until = NULL WHERE last_person_at IS NULL AND paused_until <= ?").run(new Date(Date.now() + TEAM_PAUSE).toISOString());
 
 /** Registered BEFORE the JSON parser (the signature is over the raw body). Public path (hosted.ts). */
 export function registerWhatsappWebhook(app: Express) {

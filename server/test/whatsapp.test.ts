@@ -160,6 +160,9 @@ test("a refused draft is written again, then the standard reply goes out and the
 });
 
 test("a team reply from the phone quiets the bot, and menu brings it back", async () => {
+  drafts = [{ reply: "Hello", action: "none" }];
+  await deliver(site, text("923000000004", "hi"), "+923000000004");
+  sent = [];
   await deliver(site, echo("923000000004", "I will help you"));
   await deliver(site, text("923000000004", "ok"), "+923000000004");
   assert.equal(sent.length, 0);
@@ -452,4 +455,18 @@ test("pictures and files are fetched once, shown only for their own brand, and r
 
   await call("DELETE", `${site}/whatsapp/chats/${encodeURIComponent(`+${person}`)}`);
   assert.equal(fs.readdirSync(dir).length, 0);
+});
+
+test("when the team writes first, the bot answers the reply; a team reply to a question still pauses it", async () => {
+  const person = "923000000091";
+  await post(site, echo(person, "Salam, you asked about the course"));
+  drafts = [];
+  claudeDrafts = [{ reply: "Happy to help", action: "none" }, { reply: "never sent", action: "none" }];
+  await deliver(site, text(person, "yes, the price?"), `+${person}`);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].text.body, "Happy to help (checked)");
+  assert.match(JSON.stringify(claudeCalls[0].messages), /you asked about the course/, "the bot knows what the team wrote");
+  await post(site, echo(person, "I will call you"));
+  await deliver(site, text(person, "ok"), `+${person}`);
+  assert.equal(sent.length, 1);
 });
