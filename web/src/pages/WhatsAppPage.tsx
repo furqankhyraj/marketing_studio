@@ -31,6 +31,7 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
     try {
       onChange(await run());
       setF((x) => ({ ...x, token: "", appSecret: "", geminiKey: "" }));
+      if (key === "connect") setOpen(false);
       toast("success", ok);
     } catch (e) {
       fail(e, key === "connect" ? "Couldn't connect" : undefined);
@@ -40,7 +41,7 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
   };
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
-    <Section icon={<Link2 className="size-5" />} title="Connection" desc={account.connected ? `${account.number ?? "Your number"} sends its messages here, so the bot can answer.` : "Save the details, then connect. Nothing changes on the number until you press Connect."}>
+    <Section icon={<Link2 className="size-5" />} title="Connection" desc={account.connected ? `${account.number ?? "Your number"} sends its messages here, so the bot can answer.` : "Nothing changes on the number until you connect it."}>
       {account.lastError && <p className="flex gap-2 text-sm text-red-600 dark:text-red-400"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{account.lastError}</p>}
       {open ? (
         <>
@@ -52,8 +53,8 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
           {!f.bridgeUrl && <Field label="Facts the bot may use" hint="Prices, timings, address, policies, links. It never answers with a number or link that isn't here."><Textarea rows={8} value={f.facts} onChange={(e) => set("facts")(e.target.value)} /></Field>}
           <div className="flex flex-wrap gap-2">
             <Button loading={busy === "save"} disabled={!!busy} onClick={() => act("save", () => request<Account>("PUT", base, f), "Saved")}>Save</Button>
-            {!account.connected && account.saved && (
-              <Button variant="primary" loading={busy === "connect"} disabled={!!busy} onClick={() => act("connect", () => request<Account>("POST", `${base}/connect`), "Connected")}>Connect the number</Button>
+            {!account.connected && (
+              <Button variant="primary" loading={busy === "connect"} disabled={!!busy} onClick={() => act("connect", async () => { onChange(await request<Account>("PUT", base, f)); return request<Account>("POST", `${base}/connect`); }, "Connected")}>Save and connect the number</Button>
             )}
             {account.connected && <Button variant="ghost" onClick={() => setOpen(false)}>Close</Button>}
           </div>
