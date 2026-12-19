@@ -31,6 +31,9 @@ CREATE INDEX IF NOT EXISTS idx_wa_messages_open ON wa_messages(handled, synced);
 CREATE INDEX IF NOT EXISTS idx_wa_contacts_last ON wa_contacts(brand_id, last_at);
 `);
 
+for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "follow_text TEXT"], ["wa_contacts", "followed_at TEXT"]])
+  if (!(sql.prepare(`PRAGMA table_info(${table})`).all() as Row[]).some((c) => c.name === col.split(" ")[0])) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
+
 const API = () => `https://graph.facebook.com/${/^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION ?? "") ? process.env.WHATSAPP_API_VERSION : "v26.0"}`;
 const MODELS = () => [...new Set([process.env.GEMINI_CHAT_MODEL || "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
 const HOUR = 3600_000;
@@ -56,6 +59,8 @@ export interface WaAccount {
   facts?: string;
   verifyToken: string;
   botOn: boolean;
+  followUp: boolean;
+  followText?: string;
   connectedAt?: string;
   lastError?: string;
   secrets: Secrets;
@@ -74,7 +79,7 @@ export function getAccount(brandId: string): WaAccount | undefined {
   } catch {
     console.warn(`[whatsapp] ${brandId}: the saved keys can't be opened with this server's key, enter them again`);
   }
-  return { brandId, phoneNumberId: r.phone_number_id, number: r.number ?? undefined, bridgeUrl: r.bridge_url ?? undefined, facts: r.facts ?? undefined, verifyToken: r.verify_token, botOn: !!r.bot_on, connectedAt: r.connected_at ?? undefined, lastError: r.last_error ?? undefined, secrets };
+  return { brandId, phoneNumberId: r.phone_number_id, number: r.number ?? undefined, bridgeUrl: r.bridge_url ?? undefined, facts: r.facts ?? undefined, verifyToken: r.verify_token, botOn: !!r.bot_on, followUp: !!r.follow_up, followText: r.follow_text ?? undefined, connectedAt: r.connected_at ?? undefined, lastError: r.last_error ?? undefined, secrets };
 }
 const setError = (brandId: string, e: string | null) => void sql.prepare("UPDATE wa_accounts SET last_error = ? WHERE brand_id = ?").run(e?.slice(0, 300) ?? null, brandId);
 
@@ -378,6 +383,47 @@ export function registerWhatsappWebhook(app: Express) {
   });
 }
 
+// ---------- follow-up ----------
+const hourIn = (at: number) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: db.timezone() }).format(at));
+/** The next day, between 10am and 9pm, while WhatsApp still allows a free reply. Earlier the same day only when tomorrow would be too late. */
+export function followUpDue(lastPersonAt: number, now: number, hour: (at: number) => number = hourIn): boolean {
+  const age = now - lastPersonAt;
+  const end = lastPersonAt + 23.5 * HOUR;
+  const open = (at: number) => hour(at) >= 10 && hour(at) < 21;
+  if (age < 8 * HOUR || now >= end || !open(now)) return false;
+  if (age >= 18 * HOUR) return true;
+  for (let at = lastPersonAt + 18 * HOUR; at < end; at += HOUR / 4) if (open(at)) return false; // a better time is still to come
+  return true;
+}
+/** One message to people who asked something and went quiet. Never when the team has the chat, and at most once in 7 days. */
+async function followUps(a: WaAccount) {
+  const rows = sql
+    .prepare(
+      `SELECT * FROM wa_contacts c WHERE brand_id = ? AND last_person_at > ? AND last_person_at < ? AND (paused_until IS NULL OR paused_until < ?) AND (followed_at IS NULL OR followed_at < ?)
+         AND (SELECT sender FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact ORDER BY id DESC LIMIT 1) = 'bot'
+         AND NOT EXISTS (SELECT 1 FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact AND m.at > ? AND (m.sender = 'team' OR m.alert IS NOT NULL))`,
+    )
+    .all(a.brandId, ago(23.5 * HOUR), ago(8 * HOUR), nowIso(), ago(7 * 24 * HOUR), ago(3 * 24 * HOUR)) as Row[];
+  for (const c of rows) {
+    if (!followUpDue(Date.parse(c.last_person_at), Date.now()) || busy.has(`${a.brandId}|${c.contact}`)) continue;
+    let text = a.followText ?? null;
+    if (a.bridgeUrl) {
+      const history = (sql.prepare("SELECT sender, body FROM wa_messages WHERE brand_id = ? AND contact = ? ORDER BY id DESC LIMIT 15").all(a.brandId, c.contact) as unknown as Turn[]).reverse().map((t) => ({ sender: t.sender, body: t.body.slice(0, 1500) }));
+      text = (await bridge<{ text: string | null }>(a, { do: "followup", contact: c.contact, history })).text;
+    }
+    // Claimed before sending, so nobody gets it twice. Also when there is nothing to send: one look per person is enough.
+    // Nothing goes out if they or the team wrote in the meantime.
+    const now = nowIso();
+    if (!sql.prepare("UPDATE wa_contacts SET followed_at = ? WHERE brand_id = ? AND contact = ? AND followed_at IS ? AND last_at = ? AND paused_until IS ?").run(now, a.brandId, c.contact, c.followed_at, c.last_at, c.paused_until).changes || !text) continue;
+    try {
+      save(a.brandId, { contact: c.contact, extId: await sendText(a, c.contact, text), sender: "bot", body: text });
+    } catch (e: any) {
+      setError(a.brandId, String(e?.message ?? e));
+      return; // the token or Meta has a problem: the next person would fail too
+    }
+  }
+}
+
 /** Every minute: messages a restart or an outage left open, copies the site hasn't got yet, and old copies to delete. */
 export async function whatsappTick() {
   const open = sql.prepare("SELECT DISTINCT brand_id, contact FROM wa_messages WHERE handled = 0 AND at <= ?").all(ago(90_000)) as Row[];
@@ -389,6 +435,8 @@ export async function whatsappTick() {
     sql.prepare("UPDATE wa_messages SET handled = 1 WHERE id = ?").run(r.id);
   }
   for (const r of sql.prepare("SELECT brand_id, bridge_url FROM wa_accounts").all() as Row[]) {
+    const a = getAccount(r.brand_id);
+    if (a?.connectedAt && a.botOn && a.followUp) await followUps(a).catch((e) => console.warn(`[whatsapp] ${r.brand_id}: follow-ups wait: ${e?.message ?? e}`));
     if (!r.bridge_url) continue;
     await syncToSite(r.brand_id);
     const old = ago(COPY_DAYS * 24 * HOUR);
@@ -404,7 +452,7 @@ export function view(brandId: string) {
   const a = getAccount(brandId);
   if (!a) return { saved: false, connected: false };
   return {
-    saved: true, connected: !!a.connectedAt, connectedAt: a.connectedAt, phoneNumberId: a.phoneNumberId, number: a.number, bridgeUrl: a.bridgeUrl, facts: a.facts, botOn: a.botOn, lastError: a.lastError,
+    saved: true, connected: !!a.connectedAt, connectedAt: a.connectedAt, phoneNumberId: a.phoneNumberId, number: a.number, bridgeUrl: a.bridgeUrl, facts: a.facts, botOn: a.botOn, followUp: a.followUp, followText: a.followText, timezone: db.timezone(), lastError: a.lastError,
     tokenSaved: !!a.secrets.token, appSecretSaved: !!a.secrets.appSecret, geminiKeySaved: !!a.secrets.geminiKey,
   };
 }
@@ -493,6 +541,16 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
     const id = changing(req);
     sql.prepare("UPDATE wa_accounts SET bot_on = ? WHERE brand_id = ?").run(req.body?.on ? 1 : 0, id);
     db.logEvent({ brandId: id, action: req.body?.on ? "whatsapp_bot_on" : "whatsapp_bot_off" });
+    res.json(view(id));
+  });
+  app.post(`${base}/follow-up`, (req, res) => {
+    const id = changing(req);
+    const a = getAccount(id);
+    if (!a) throw httpErr(404, "WhatsApp isn't set up for this brand");
+    const text = req.body?.text === undefined ? (a.followText ?? "") : str(req.body.text, 1000);
+    if (req.body?.on && !a.bridgeUrl && !text) throw httpErr(400, "Write the follow-up message first");
+    sql.prepare("UPDATE wa_accounts SET follow_up = ?, follow_text = ? WHERE brand_id = ?").run(req.body?.on ? 1 : 0, text || null, id);
+    db.logEvent({ brandId: id, action: req.body?.on ? "whatsapp_follow_up_on" : "whatsapp_follow_up_off" });
     res.json(view(id));
   });
   app.get(`${base}/chats`, (req, res) => {

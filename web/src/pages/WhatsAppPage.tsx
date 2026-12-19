@@ -1,6 +1,6 @@
 // The brand's WhatsApp number: connection, the bot switch, and every chat with a reply box for the team.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Link2, MessageCircle, Send, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clock, Link2, MessageCircle, Send, Trash2, Unplug } from "lucide-react";
 import { NeedBrand } from "../components/media";
 import { SearchBox } from "../components/Paged";
 import { Pagination } from "../components/Pagination";
@@ -11,7 +11,7 @@ import { cx, relTime } from "../lib/format";
 import { useListParams } from "../lib/useListParams";
 import { useToast } from "../state/toast";
 
-type Account = { saved: boolean; connected: boolean; phoneNumberId?: string; number?: string; bridgeUrl?: string; facts?: string; botOn?: boolean; lastError?: string; tokenSaved?: boolean; appSecretSaved?: boolean; geminiKeySaved?: boolean };
+type Account = { saved: boolean; connected: boolean; phoneNumberId?: string; number?: string; bridgeUrl?: string; facts?: string; botOn?: boolean; followUp?: boolean; followText?: string; timezone?: string; lastError?: string; tokenSaved?: boolean; appSecretSaved?: boolean; geminiKeySaved?: boolean };
 type ChatRow = { contact: string; name?: string; lastAt: string; lastSender: string; lastText: string; pausedUntil?: string };
 type ChatPage = { items: ChatRow[]; total: number; page: number; pageSize: number };
 type Message = { id: number; sender: "person" | "bot" | "team"; body: string; alert?: string | null; at: string };
@@ -66,6 +66,34 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
           <Button size="sm" variant="ghost" icon={<Unplug className="size-4" />} disabled={!!busy} onClick={() => confirm("Disconnect this number from Studio? New messages stop coming here, so this bot stops answering them. The chats already here stay.") && act("off", () => request<Account>("POST", `${base}/disconnect`), "Disconnected")}>Disconnect</Button>
         </div>
       )}
+    </Section>
+  );
+}
+
+function FollowUp({ base, account, onChange }: { base: string; account: Account; onChange: (a: Account) => void }) {
+  const { toast, fail } = useToast();
+  const [text, setText] = useState(account.followText ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (on: boolean) => {
+    setBusy(true);
+    try {
+      onChange(await request<Account>("POST", `${base}/follow-up`, account.bridgeUrl ? { on } : { on, text }));
+      toast("success", on ? "Follow-up is on" : "Follow-up is off");
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section icon={<Clock className="size-5" />} title="Follow-up" desc={`Someone asks and then goes quiet? They get one message, usually the next day, between 10am and 9pm (${account.timezone ?? "Studio time"}), at most once a week. Not when the team has the chat.`}>
+      {!account.bridgeUrl && <Field label="Message"><Textarea rows={3} dir="auto" value={text} onChange={(e) => setText(e.target.value)} placeholder="Do you still have a question? Write here any time." /></Field>}
+      {account.bridgeUrl && <p className="text-sm text-zinc-500">Your website picks the message, and skips people who have paid or said no.</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm font-medium">Send follow-ups</span>
+        <Toggle checked={!!account.followUp} label="Send follow-ups" disabled={busy} onChange={save} />
+        {!account.bridgeUrl && text !== (account.followText ?? "") && <Button size="sm" loading={busy} onClick={() => save(!!account.followUp)}>Save message</Button>}
+      </div>
     </Section>
   );
 }
@@ -154,6 +182,7 @@ function Inner({ brandId }: { brandId: string }) {
   return (
     <div className="space-y-6">
       <Connection base={base} account={account} onChange={setAccount} />
+      {account.saved && <FollowUp base={base} account={account} onChange={setAccount} />}
       {!chats.total && !q ? (
         <EmptyState icon={<MessageCircle className="size-6" />} title="No chats yet">Messages to the connected number show up here.</EmptyState>
       ) : (

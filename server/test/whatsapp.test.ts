@@ -58,6 +58,7 @@ before(async () => {
       const at = init.headers["x-studio-time"];
       assert.equal(init.headers["x-studio-signature"], crypto.createHmac("sha256", SECRET).update(`studio-bridge.${at}.${init.body}`).digest("hex"));
       if (body.do === "log") return logged.push(...body.messages), json({ ok: true });
+      if (body.do === "followup") return json({ text: /not now/.test(body.history[0].body) ? null : "Still thinking about it?" });
       const last = body.history.at(-1).body;
       if (body.do === "prepare") return json(last === "menu" ? { fixed: { text: "MENU TEXT" } } : { system: "SITE RULES", turns: body.history.map((h: any) => ({ role: h.sender === "person" ? "user" : "model", text: h.body })), fallback: { text: "FALLBACK", alert: true } });
       return json(/bad/.test(body.draft.reply) ? { problem: "bad", note: " TRY AGAIN" } : { text: `${body.draft.reply} (checked)`, alert: body.draft.action === "team" });
@@ -255,4 +256,40 @@ test("bot off saves messages without answering; site copies older than 30 days g
   db.db.prepare("UPDATE wa_messages SET at = ? WHERE contact = '+923000000013'").run(new Date(Date.now() - 31 * 86400_000).toISOString());
   await W.whatsappTick();
   assert.equal(db.db.prepare("SELECT 1 FROM wa_messages WHERE contact = '+923000000013'").get(), undefined);
+});
+
+test("follow-up time: the next day between 10am and 9pm, never after WhatsApp's 24 hours", () => {
+  const at = (h: number) => h * 3600_000;
+  const hour = (t: number) => Math.floor(t / 3600_000) % 24;
+  const due = (asked: number) => { for (let t = asked; t < asked + 48; t += 0.25) if (W.followUpDue(at(asked), at(t), hour)) return t; };
+  assert.equal(due(17), 24 + 11); // asked 5pm → 11am
+  assert.equal(due(22.5), 24 + 16.5);
+  assert.equal(due(9), 17); // tomorrow 10am would be too late
+  assert.equal(due(3), 11);
+  for (let h = 0; h < 24; h += 0.25) { const d = due(h); assert.ok(d && d - h < 23.5 && d % 24 >= 10 && d % 24 < 21, `asked at ${h}`); }
+});
+
+test("one follow-up to people who went quiet, never when the team has the chat or the site says no", async () => {
+  const old = db.getSetting("timezone");
+  const hourNow = new Date().getUTCHours();
+  const shift = 14 - hourNow; // a fixed-offset zone where it is 2pm now
+  db.setSetting("timezone", shift === 0 ? "UTC" : `Etc/GMT${shift > 0 ? "-" : "+"}${Math.abs(shift)}`);
+  await call("POST", `${site}/whatsapp/bot`, { on: true });
+  const asked = new Date(Date.now() - 20 * 3600_000).toISOString();
+  const chat = (c: string, rows: [string, string, string?][]) => {
+    db.db.prepare("INSERT INTO wa_contacts(brand_id, contact, first_at, last_at, last_person_at) VALUES(?, ?, ?, ?, ?)").run(site, c, asked, asked, asked);
+    for (const [sender, body, alert] of rows) db.db.prepare("INSERT INTO wa_messages(brand_id, contact, ext_id, sender, body, alert, at, synced) VALUES(?, ?, ?, ?, ?, ?, ?, 1)").run(site, c, `f-${++n}`, sender, body, alert ?? null, asked);
+  };
+  chat("+923000000021", [["person", "price?"], ["bot", "Rs"]]);
+  chat("+923000000022", [["person", "price?"], ["bot", "Rs"], ["team", "Call me"]]);
+  chat("+923000000023", [["person", "refund", "Needs the team"], ["bot", "ok"]]);
+  chat("+923000000024", [["person", "not now"], ["bot", "ok"]]);
+  await W.whatsappTick();
+  assert.equal(sent.length, 0, "off until it is switched on");
+  await call("POST", `${site}/whatsapp/follow-up`, { on: true });
+  await W.whatsappTick();
+  await W.whatsappTick();
+  assert.deepEqual(sent.map((m) => [m.to, m.text.body]), [["923000000021", "Still thinking about it?"]]);
+  assert.equal((await call("POST", `${facts}/whatsapp/follow-up`, { on: true })).status, 400, "a brand without a site needs its own text");
+  db.setSetting("timezone", old);
 });
