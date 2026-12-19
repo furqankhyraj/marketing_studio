@@ -134,6 +134,11 @@ THIS IS THE AUTHOR'S OWN PROFILE, read by the AUDIENCE, who know their field wel
 - The extra room is for the reader's side and the take, never for more of the story. Tell the source's fact in one or two sentences exactly as it says it (who, what, when) and nothing more from it. Everything after that is clearly the author's reading ("For a payments ops team, that means ..."), never put in the source's or a person's mouth and never widening what they said.
 - One takeaway is still the rule: the concrete step is it. No second lesson.`;
 
+/** Added to every profile post (news or past project): its readers know their field, so pictures must be this story's own. */
+export const PROFILE_PICTURE = `
+
+THE PICTURE on this profile shows this story and no other: its own figure ("number" or "chart"), its process ("steps", "versus"), the real bank message ("message") or a real photo of its scene ("photo"). Never the "object" layout: a stock icon (a chip, a bank, a receipt) could sit on any post. Test each picture: could it sit on another post of this topic unchanged? Then it is wrong.`;
+
 /** Word range for a post: past projects, company pages and profile posts each have their own. */
 export const postWords = (topic: LinkedInTopic, company = false): readonly [number, number] => (topic.cases?.length ? CASE_WORDS : company ? [40, 70] : PROFILE_WORDS);
 
@@ -190,7 +195,7 @@ export function parseFeed(xml: string): FeedItem[] {
     .filter((i) => i.title && /^https:\/\//.test(i.url));
 }
 // ---------- prompt ----------
-export interface WrittenPost { text: string; altText: string; hooks: string[]; card: LinkedInCard; evidence: LinkedInEvidence[]; pictures: { card: LinkedInCard; altText: string }[] } // pictures: every idea that passed, card is the chosen one
+export interface WrittenPost { text: string; altText: string; hooks: string[]; card: LinkedInCard; evidence: LinkedInEvidence[]; pictures: { card: LinkedInCard; altText: string }[]; tags?: string[] } // tags: chosen from the finished post; pictures: every idea that passed, card is the chosen one
 
 export const POST_SYSTEM = `You write one short LinkedIn post for the personal profile of an independent software developer, plus the words on its picture. People scroll past lectures. They stop for one surprising fact.
 
@@ -214,7 +219,8 @@ The post: 40 to 70 words in total.
 - If the PLAN says to name the PRODUCT, do it in one short, true sentence about what it lets people do, as part of the takeaway. Never claim or imply it would have prevented what happened in the story. Otherwise leave it out.
 - Write about ONE story: the one in the PLAN. The plan is the strategist's advice on the angle, the takeaway and the picture. Improve its wording freely, but state only what the sources say.
 - Compare exactly what the source compares (a raise isn't pay, a survey answer isn't behaviour). No abbreviation or term the AUDIENCE wouldn't use themselves.
-- Short lines with blank lines between them. Plain spoken English, as if telling a colleague. No lists, no advice series, no "My position", "In my view" or "Here's why". No em dashes, no emoji, no markdown, no @mentions, no "It's not X, it's Y", no buzzwords. No hashtags: they are added afterwards.
+- "tags": 3 hashtags chosen from the finished post: what it is mainly about (not a word it mentions in passing), the reader's field, and the reader's job or process. Each must use a word the post itself uses.
+- Short lines with blank lines between them. Plain spoken English, as if telling a colleague. No lists, no advice series, no "My position", "In my view" or "Here's why". No em dashes, no emoji, no markdown, no @mentions, no "It's not X, it's Y", no buzzwords. No hashtags in "text": they go in "tags".
 
 The picture has to stop someone scrolling on a phone. Give 3 really different pictures in "cards", each with its own layout; the best one is chosen after they are drawn. One follows the PLAN's picture idea. Each picture must show this post's own subject (its product, system, document or figure), so a reader who sees only the picture knows what the post is about: never a generic form or object that could sit on any post. The object must show the problem itself (never a pile of cash for someone who wasn't paid). Layouts:
 - The picture's words must make a complete thought at first sight: "59% of small firms are owed money late", never "73% collections unlock cash". Leave out the survey's name.
@@ -237,12 +243,12 @@ export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; dat
     `AUDIENCE: ${o.audience || "founders and technology leaders"}`,
     o.topic.promote ? `PRODUCT: ${o.topic.promote.name} (${o.topic.promote.url})${o.topic.promote.about ? `. ${o.topic.promote.about}` : ""}` : "",
     o.recent.length ? `RECENT POSTS (choose a different opening and a different picture layout):\n${o.recent.map((r) => `- ${r}`).join("\n")}` : "",
-    o.looks?.layouts.length ? `THE LAST POSTS' PICTURES (never repeat them): layouts ${o.looks.layouts.join(", ")}${o.looks.objects.length ? `; objects ${o.looks.objects.join(", ")}` : ""}${o.looks.openers.length ? `; headlines starting "${o.looks.openers.join('", "')}"` : ""}` : "",
+    o.looks?.layouts.length ? `THE LAST POSTS' PICTURES: choose the layout that shows this story best, even one used before, but never yesterday's picture again (${o.looks.layouts[0]}${o.looks.last?.object ? ` with ${o.looks.last.object}` : ""})${o.looks.objects.length ? `; never these objects: ${o.looks.objects.join(", ")}` : ""}${o.looks.openers.length ? `; never headlines starting "${o.looks.openers.join('", "')}"` : ""}` : "",
     `SOURCES:\n${o.sources.map((s) => `<source id="${s.id}" kind="${s.kind}" title="${s.title.replace(/"/g, "'")}"${s.url ? ` url="${s.url}"` : ""}>\n${s.text}\n</source>`).join("\n\n")}`,
     o.plan ? `PLAN: write about source ${o.plan.sourceId}. First line: ${o.plan.opening} Angle: ${o.plan.angle} Takeaway: ${o.plan.takeaway} Picture: ${o.plan.picture}${o.topic.promote ? ` ${o.plan.mention ? "Name the product" : "Leave the product out"}.` : ""}` : "",
     o.last && o.problems?.length ? `YOUR LAST VERSION (change only what is criticised and keep every other word; if it shows one picture, that one was chosen, so return only that one in cards):\n${JSON.stringify(o.last).slice(0, 6000)}` : "",
     o.problems?.length ? `YOUR LAST VERSION WAS REJECTED. Fix all of this:\n${o.problems.map((p) => `- ${p}`).join("\n")}` : "",
-    `Return JSON: {"text":"the post","hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote|steps|photo|message","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…","steps":[{"label":"…","value":"…"}],"mark":2,"photo":"…","fields":[{"tag":"…","value":"…"}]}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
+    `Return JSON: {"text":"the post","tags":["3 hashtags without #"],"hooks":["two other first lines"],"cards":[{"altText":"one sentence describing the picture","layout":"number|object|paper|versus|chart|quote|steps|photo|message","headline":"…","highlight":"…","number":"…","object":"…","object2":"…","points":["before","after"],"bars":[{"label":"…","value":"…"}],"title":"…","rows":[{"label":"…","value":"…"}],"stamp":"…","blank":"…","note":"…","quote":"…","steps":[{"label":"…","value":"…"}],"mark":2,"photo":"…","fields":[{"tag":"…","value":"…"}]}],"evidence":[{"claim":"…","sourceId":"…","quote":"exact words"}]}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -340,17 +346,30 @@ const proseWords = (t: string) => wordCount(t.replace(/(^|\s)#\w+/g, " ").replac
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type Checked = { post?: WrittenPost; problems: string[] };
 /** How the brand's last posts looked: a new picture may not repeat their layout, object or headline opening. */
-export interface RecentLooks { layouts: string[]; objects: string[]; openers: string[] }
+export interface RecentLooks { layouts: string[]; objects: string[]; openers: string[]; last?: { layout: string; object?: string } }
 const opener = (headline: string) => headline.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
 export function recentLooks(cards: LinkedInCard[]): RecentLooks {
-  return { layouts: [...new Set(cards.map((c) => c.layout))], objects: [...new Set(cards.flatMap((c) => c.object ?? []))], openers: [...new Set(cards.map((c) => opener(c.headline)).filter((o) => o.includes(" ")))] };
+  return { layouts: [...new Set(cards.map((c) => c.layout))], objects: [...new Set(cards.flatMap((c) => c.object ?? []))], openers: [...new Set(cards.map((c) => opener(c.headline)).filter((o) => o.includes(" ")))], ...(cards[0] ? { last: { layout: cards[0].layout, ...(cards[0].object ? { object: cards[0].object } : {}) } } : {}) };
 }
 /** Why a picture looks like the last posts, or nothing. */
 export function lookAlike(c: LinkedInCard, r?: RecentLooks): string | undefined {
   if (!r) return;
-  if (r.layouts.includes(c.layout)) return `The last posts already used the "${c.layout}" picture, so the feed looks the same every day: use another layout (not ${r.layouts.join(", ")})`;
+  // the best layout for the story wins (owner, 19 Dec 2026: a "no layout from the last 3 posts" rule pushed a strong figure card off to a stock chip); only yesterday's exact picture is out
+  const last = r.last ?? (r.layouts[0] ? { layout: r.layouts[0] } : undefined);
+  if (last && c.layout === last.layout && (c.object ?? "") === (last.object ?? "")) return `Yesterday's post already had a "${c.layout}" picture${last.object ? ` with the ${last.object}` : ""}: show this story another way`;
   if (c.object && r.objects.includes(c.object)) return `The last posts already showed the "${c.object}" object: choose another one (not ${r.objects.join(", ")})`;
   if (r.openers.includes(opener(c.headline))) return `The picture's headline starts like a recent one ("${opener(c.headline)} ..."): word it differently`;
+}
+/** The profile's readers know their field: a stock icon (a chip, a bank, a receipt) could sit on any post. */
+export const ICON_BAN = 'No "object" picture on this profile: a stock icon could sit on any post. Show this story\'s own figure, chart, steps, bank message or a real photo of its scene';
+const STEM = (w: string) => w.replace(/s$/, "").slice(0, 6);
+/** 3 hashtags taken from the finished post: each must carry a word the post itself uses, or the reason it's wrong. */
+export function cleanTags(v: unknown, text: string): string[] | string {
+  const tags = [...new Map((Array.isArray(v) ? v : []).map((t) => String(t ?? "").trim().replace(/^#/, "")).filter((t) => /^[A-Za-z][A-Za-z0-9]{1,29}$/.test(t)).map((t) => [t.toLowerCase(), t])).values()];
+  if (tags.length < 3) return "Give exactly 3 different hashtags, letters and digits only";
+  const words = [...new Set((text.toLowerCase().match(/[a-z]{4,}/g) ?? []).map(STEM))];
+  const off = tags.slice(0, 3).filter((t) => !words.some((w) => t.toLowerCase().includes(w)));
+  return off.length ? `These hashtags name things the post doesn't talk about: ${off.map((t) => `#${t}`).join(", ")}. Take each from the post's own main subject` : tags.slice(0, 3);
 }
 type CheckOptions = { sources: SourceText[]; topic: LinkedInTopic; mention?: boolean; company?: boolean; recent?: RecentLooks };
 /** Everything wrong with a written post; empty = it may be shown for approval. Pictures that don't pass are dropped, as long as one does. */
@@ -382,6 +401,7 @@ function checkOne(raw: any, o: CheckOptions): Checked {
     card = cleanCard(raw?.card);
     const same = lookAlike(card, o.recent);
     if (same) problems.push(same);
+    if (!o.company && card.layout === "object") problems.push(ICON_BAN);
   } catch (e: any) {
     problems.push(e.message);
   }
@@ -410,7 +430,9 @@ function checkOne(raw: any, o: CheckOptions): Checked {
   const allowed = [...o.sources.map((s) => s.url), o.topic.promote?.url].filter((u): u is string => !!u).map(bareUrl);
   const links = (text.match(URLS) ?? []).map(bareUrl).filter((u) => !allowed.some((a) => a === u || a.split("/")[0] === u));
   if (links.length) problems.push(`These links aren't from the sources: ${links.join(", ")}`);
+  const tags = raw?.tags === undefined ? undefined : cleanTags(raw.tags, [text, ...(card ? cardText(card) : [])].join(" "));
+  if (typeof tags === "string") problems.push(tags);
   if (problems.length) return { problems };
   const altText = str(raw?.altText, 400) || card!.headline;
-  return { problems, post: { text, altText, pictures: [{ card: card!, altText }], hooks: (Array.isArray(raw?.hooks) ? raw.hooks : []).map((h: unknown) => str(h, 250)).filter(Boolean).slice(0, 3), card: card!, evidence } };
+  return { problems, post: { text, altText, pictures: [{ card: card!, altText }], hooks: (Array.isArray(raw?.hooks) ? raw.hooks : []).map((h: unknown) => str(h, 250)).filter(Boolean).slice(0, 3), card: card!, evidence, ...(Array.isArray(tags) ? { tags } : {}) } };
 }

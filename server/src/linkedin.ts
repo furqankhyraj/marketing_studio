@@ -28,7 +28,7 @@ import { moreSources, readStory, search } from "./web/news.ts";
 import { pageText, politeGet } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, exchangePageCode, LinkedInError, PAGE_SCOPES, publishImagePost, publishPagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
-import { buildPostPrompt, CASE_POST, PROFILE_POST, readerOf, VIEW_TITLE, CASE_RULES, checkPost, recentLooks, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { buildPostPrompt, CASE_POST, PROFILE_PICTURE, PROFILE_POST, readerOf, VIEW_TITLE, CASE_RULES, checkPost, recentLooks, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { nextTheme, OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
@@ -265,7 +265,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   let others: Picture[] = []; // the pictures that weren't chosen, for the owner to swap in
   for (let attempt = 0, reviews = 0; attempt < 6 && reviews < REVIEWS && !(attempt >= 3 && !reviews); attempt++) {
     step(attempt ? "Improving the post" : "Writing the post and drawing the picture");
-    last = await deps.ask(POST_SYSTEM + (topic.cases?.length ? CASE_POST : extra ? "" : PROFILE_POST) + extra, buildPostPrompt({ topic, audience: readerOf(topic, s.audience), date, sources, recent, plan, last, problems, looks }));
+    last = await deps.ask(POST_SYSTEM + (topic.cases?.length ? CASE_POST : extra ? "" : PROFILE_POST) + (extra ? "" : PROFILE_PICTURE) + extra, buildPostPrompt({ topic, audience: readerOf(topic, s.audience), date, sources, recent, plan, last, problems, looks }));
     const r = checkPost(last, { sources, topic, mention: plan.mention, company: !!extra, recent: attempt < 2 ? looks : undefined }); // a look-alike picture gets one more try, then a post beats no post
     if (!r.post) {
       problems = r.problems;
@@ -278,7 +278,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
     reviews++;
     let v: Verdict;
     try {
-      v = await deps.agent("reviewer", reviewJob({ post: r.post, tags: plan.tags, topic, audience: readerOf(topic, s.audience), sources, extra, images: await Promise.all(images.map((i) => sharp(i).resize(720).jpeg({ quality: 85 }).toBuffer())) }));
+      v = await deps.agent("reviewer", reviewJob({ post: r.post, tags: r.post.tags ?? plan.tags, topic, audience: readerOf(topic, s.audience), sources, extra, images: await Promise.all(images.map((i) => sharp(i).resize(720).jpeg({ quality: 85 }).toBuffer())) }));
     } catch (e: any) {
       const why = String(e?.message ?? e).slice(0, 200);
       console.warn(`[linkedin] review: ${why}`);
@@ -344,7 +344,7 @@ async function draftFrom(brandId: string, topic: LinkedInTopic, date: string, or
     ...(f.unreviewed ? [`The reviewer couldn't check this post (${f.unreviewed})`] : []),
   ];
   const d = save({
-    id: nanoid(12), brandId, date, topicId: topic.id, topicName: topic.name, text: `${post.text}\n\n${plan.tags.map((t) => `#${t}`).join(" ")}`, altText: post.altText, card: post.card, ...(await storeImage(f.image)), pictures: await Promise.all((f.others.length ? [{ card: post.card, altText: post.altText, image: f.image }, ...f.others] : []).map(async (p) => ({ card: p.card, altText: p.altText, imageUrl: (await storeImage(await sharp(p.image).resize(432).png().toBuffer())).imageUrl }))), hooks: post.hooks,
+    id: nanoid(12), brandId, date, topicId: topic.id, topicName: topic.name, text: `${post.text}\n\n${(post.tags ?? plan.tags).map((t) => `#${t}`).join(" ")}`, altText: post.altText, card: post.card, ...(await storeImage(f.image)), pictures: await Promise.all((f.others.length ? [{ card: post.card, altText: post.altText, image: f.image }, ...f.others] : []).map(async (p) => ({ card: p.card, altText: p.altText, imageUrl: (await storeImage(await sharp(p.image).resize(432).png().toBuffer())).imageUrl }))), hooks: post.hooks,
     sources: sources.filter((x) => cited.has(x.id)).map(({ text: _t, ...x }) => x), evidence: post.evidence, warnings,
     ...(story ? { trend: { title: story.title, url: story.url, why: heat(story), discussion: story.discussion } } : {}), origin,
     team: { research: f.findings?.summary, considered: [...new Map([...stories.values()].map((x) => [x.url, { title: x.title, url: x.url }])).values()], angle: plan.angle, why: plan.why, review: f.review?.checked, rewrites: f.rewrites }, status: "pending", contentHash: "", createdAt: at, updatedAt: at,

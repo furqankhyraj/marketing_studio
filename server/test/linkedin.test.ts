@@ -158,15 +158,18 @@ test("checks: quotes must be word for word, figures must come from news or notes
   assert.deepEqual(C.cleanCard({ layout: "steps", headline: "Who checks it", object: "lock", steps: [{ label: "Send" }, { label: "Check" }, { label: "Pay" }], mark: 9, note: "x" }).mark, undefined, "a mark outside the steps is dropped");
 });
 
-test("a new picture never looks like the last posts': layout, object and headline opening", () => {
+test("a new picture never repeats yesterday's, nor recent objects or headline openings; no stock icons on the profile", () => {
   const sources = [{ id: "news1", kind: "news" as const, title: "T", url: "https://news.example.test/invoices", text: ARTICLE }];
   const recent = C.recentLooks([{ layout: "paper", headline: "Who owns this?", title: "x", rows: [], blank: "x", note: "x" }, { layout: "number", headline: "of firms lose invoices", number: "60%", object: "paperwork" }]);
   const run = (card: any) => C.checkPost({ ...good(), card }, { sources, topic: TOPIC, recent }).problems.join(" | ");
-  assert.match(run(good().card), /already used the "number" picture/);
-  assert.match(run({ layout: "object", headline: "Your invoice is now a record", object: "paperwork" }), /already showed the "paperwork"/);
-  assert.match(run({ layout: "object", headline: "Who owns the invoice now", object: "lock" }), /starts like a recent one/);
-  assert.equal(run({ layout: "object", headline: "Your invoice is now a record", object: "lock" }), "");
-  assert.match(C.buildPostPrompt({ topic: TOPIC, audience: "", date: "2026-01-01", sources, recent: [], looks: recent }), /never repeat them\): layouts paper, number; objects paperwork; headlines starting "who owns", "of firms"/);
+  const chart = (headline: string, object: string) => ({ layout: "chart", headline, object, bars: [{ label: "July", value: "4,200" }, { label: "Now", value: "4,200" }] });
+  assert.equal(run(good().card), "", "the best layout for the story may come back after a day (owner, 19 Dec 2026)");
+  assert.match(run({ layout: "paper", headline: "Nobody filled this in", title: "Invoice", rows: [{ label: "To", value: "x" }, { label: "Sum", value: "y" }], blank: "Signed", note: "Nobody" }), /Yesterday's post already had a "paper" picture/);
+  assert.match(run(chart("Your invoice is now a record", "paperwork")), /already showed the "paperwork"/);
+  assert.match(run(chart("Who owns the invoice now", "lock")), /starts like a recent one/);
+  assert.equal(run(chart("Your invoice is now a record", "lock")), "");
+  assert.match(run({ layout: "object", headline: "Your invoice is now a record", object: "lock" }), /No "object" picture/, "a stock icon could sit on any post");
+  assert.match(C.buildPostPrompt({ topic: TOPIC, audience: "", date: "2026-01-01", sources, recent: [], looks: recent }), /never yesterday's picture again \(paper\); never these objects: paperwork; never headlines starting "who owns", "of firms"/);
 });
 
 test("the image is drawn on the server: 1080×1350, readable colours whatever the brand's are", async () => {
@@ -226,6 +229,17 @@ test("a profile pillar writes for its own reader and takes its opinion from the 
   assert.doesNotMatch(sys, /shop owner/);
 });
 
+test("hashtags come from the finished post: each names something it talks about (owner, 19 Dec 2026)", () => {
+  const text = "Banks spend a third of AI money on defence. Payments operations teams should count it.";
+  assert.deepEqual(C.cleanTags(["#AIinBanking", "PaymentsOperations", "AIDefence"], text), ["AIinBanking", "PaymentsOperations", "AIDefence"]);
+  assert.match(C.cleanTags(["AIinBanking", "CashManagement", "Payments"], text) as string, /#CashManagement/);
+  assert.match(C.cleanTags(["One", "one"], text) as string, /exactly 3/);
+  const sources = [{ id: "news1", kind: "news" as const, title: "T", url: "https://news.example.test/invoices", text: ARTICLE }];
+  const p = C.checkPost({ ...good(), tags: ["Invoices", "FinanceTeams", "Paperless"] }, { sources, topic: TOPIC });
+  assert.deepEqual(p.post?.tags, ["Invoices", "FinanceTeams", "Paperless"]);
+  assert.match(C.checkPost({ ...good(), tags: ["Invoices", "Crypto", "Paperless"] }, { sources, topic: TOPIC }).problems.join(), /#Crypto/);
+});
+
 test("daily run: one draft after the set time, emailed with the full text and image; retries are spaced; three failures are reported", async () => {
   brand("r1", { enabled: true, time: "08:00" });
   const early = new Date("2026-12-04T02:00:00Z"); // 07:00 in Karachi
@@ -271,7 +285,7 @@ test("the team: the researcher's own stories are used, the reviewer sends work b
   const forget = (id: string) => db.db.prepare("UPDATE linkedin_drafts SET data = json_remove(data, '$.card') WHERE brand_id = ?").run(id);
   // several picture ideas: the ones that fail a check are dropped, and the reviewer's choice is used
   const { card, ...words } = good();
-  answers = [{ ...words, cards: [card, { ...card, object: "unicorn" }, { layout: "object", headline: "Paper is over", object: "receipt", altText: "Second" }] }];
+  answers = [{ ...words, cards: [card, { ...card, object: "unicorn" }, { layout: "steps", headline: "Paper is over", steps: [{ label: "Quote" }, { label: "Invoice" }, { label: "Tax record" }], altText: "Second" }] }];
   research.leads = [lead(5), lead(6)];
   reviews = [{ best: "2", reaction: "", wrong: [], weak: [], checked: "" }];
   forget("t1"); // these check picture choice, not how pictures differ from the last posts'
@@ -280,7 +294,7 @@ test("the team: the researcher's own stories are used, the reviewer sends work b
   assert.deepEqual(p.pictures!.map((x) => x.card.headline), ["Paper is over", card.headline], "the other good picture can be swapped in, and back");
 
   // a picture that doesn't show the post's subject is never used, even if it was picked; if none does, they're drawn again
-  answers = [{ ...words, cards: [card, { layout: "object", headline: "Paper is over", object: "receipt", altText: "Second" }] }];
+  answers = [{ ...words, cards: [card, { layout: "steps", headline: "Paper is over", steps: [{ label: "Quote" }, { label: "Invoice" }, { label: "Tax record" }], altText: "Second" }] }];
   research.leads = [lead(10), lead(11)];
   reviews = [{ best: "2", offTopic: ["2"], reaction: "", wrong: [], weak: [], checked: "" }];
   forget("t1"); // these check picture choice, not how pictures differ from the last posts'
@@ -654,7 +668,7 @@ test("a past-project post gets room for its lesson and must end on a question fo
   const sources = [{ id: "note1", kind: "note" as const, title: "Owner's past project: x", text: note }];
   const topic = { ...TOPIC, cases: [note] };
   const story = (end: string) => `Enrollment and payment were two separate steps.\n\nFor an online education business, I built a custom learning platform that joined them into one smooth flow. It took 10 weeks.\n\nThe client said: "The enrollment and payment process is much more convenient for both our team and our students."\n\nSometimes the biggest improvement isn't a new feature. It's removing a step that never needed to be there in the first place.\n\n${end}`;
-  const run = (text: string) => C.checkPost({ ...good(), text, card: { layout: "object", headline: "Sign-up and payment in one step", object: "card" }, altText: "A card", evidence: [{ claim: "10 weeks", sourceId: "note1", quote: "It took 10 weeks" }] }, { sources, topic }).problems.join(" | ");
+  const run = (text: string) => C.checkPost({ ...good(), text, card: { layout: "steps", headline: "Sign-up and payment in one step", steps: [{ label: "Enroll" }, { label: "Pay" }, { label: "Start" }] }, altText: "A card", evidence: [{ claim: "10 weeks", sourceId: "note1", quote: "It took 10 weeks" }] }, { sources, topic }).problems.join(" | ");
   assert.equal(run(story("A question for business owners: where in your customer journey do people have to leave your platform to pay? That's often your easiest win.")), "");
   assert.match(run(story("That's often your easiest win for conversions and for customer experience.")), /question/);
   assert.match(run("Enrollment and payment were two steps. I joined them. It took 10 weeks. Where do your customers leave to pay?"), /write 80 to 150/);
