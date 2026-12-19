@@ -470,3 +470,17 @@ test("when the team writes first, the bot answers the reply; a team reply to a q
   await deliver(site, text(person, "ok"), `+${person}`);
   assert.equal(sent.length, 1);
 });
+
+test("old chats can start from a chosen day", async () => {
+  const id = "923000000095";
+  const ago = (hours: number) => Math.floor(Date.now() / 1000) - hours * 3600;
+  const ask = (from: unknown) => call("POST", `${site}/whatsapp/history`, { from });
+  await call("POST", `${site}/whatsapp/connect`);
+  assert.equal((await ask("not a date")).status, 400);
+  assert.equal((await ask(new Date(Date.now() + 86_400_000).toISOString())).status, 400);
+  assert.equal((await ask(new Date(Date.now() - 10 * 3600_000).toISOString())).status, 200);
+  const msg = (mid: string, hours: number) => ({ from: id, id: mid, timestamp: String(ago(hours)), type: "text", text: { body: mid } });
+  await post(site, wrap("history", { history: [{ threads: [{ id, messages: [msg("before-the-day", 11), msg("on-the-day", 9)] }] }] }));
+  const chat = await (await call("GET", `${site}/whatsapp/chats/${encodeURIComponent(`+${id}`)}`)).json();
+  assert.deepEqual(chat.messages.map((m: any) => m.body), ["on-the-day"]);
+});

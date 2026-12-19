@@ -34,7 +34,7 @@ CREATE INDEX IF NOT EXISTS idx_wa_messages_open ON wa_messages(handled, synced);
 CREATE INDEX IF NOT EXISTS idx_wa_contacts_last ON wa_contacts(brand_id, last_at);
 `);
 
-for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "follow_text TEXT"], ["wa_contacts", "followed_at TEXT"], ["wa_messages", "old INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "history_at TEXT"], ["wa_messages", "media TEXT"], ["wa_messages", "media_tries INTEGER NOT NULL DEFAULT 0"]])
+for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "follow_text TEXT"], ["wa_contacts", "followed_at TEXT"], ["wa_messages", "old INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "history_at TEXT"], ["wa_accounts", "history_from TEXT"], ["wa_messages", "media TEXT"], ["wa_messages", "media_tries INTEGER NOT NULL DEFAULT 0"]])
   if (!(sql.prepare(`PRAGMA table_info(${table})`).all() as Row[]).some((c) => c.name === col.split(" ")[0])) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
 
 const API = () => `https://graph.facebook.com/${/^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION ?? "") ? process.env.WHATSAPP_API_VERSION : "v26.0"}`;
@@ -70,6 +70,7 @@ export interface WaAccount {
   connectedAt?: string;
   lastError?: string;
   historyAt?: string;
+  historyFrom?: string;
   secrets: Secrets;
 }
 type Sender = "person" | "bot" | "team";
@@ -95,7 +96,7 @@ export function getAccount(brandId: string): WaAccount | undefined {
   } catch {
     console.warn(`[whatsapp] ${brandId}: the saved keys can't be opened with this server's key, enter them again`);
   }
-  return { brandId, phoneNumberId: r.phone_number_id, number: r.number ?? undefined, bridgeUrl: r.bridge_url ?? undefined, facts: r.facts ?? undefined, verifyToken: r.verify_token, botOn: !!r.bot_on, followUp: !!r.follow_up, followText: r.follow_text ?? undefined, connectedAt: r.connected_at ?? undefined, lastError: r.last_error ?? undefined, historyAt: r.history_at ?? undefined, secrets };
+  return { brandId, phoneNumberId: r.phone_number_id, number: r.number ?? undefined, bridgeUrl: r.bridge_url ?? undefined, facts: r.facts ?? undefined, verifyToken: r.verify_token, botOn: !!r.bot_on, followUp: !!r.follow_up, followText: r.follow_text ?? undefined, connectedAt: r.connected_at ?? undefined, lastError: r.last_error ?? undefined, historyAt: r.history_at ?? undefined, historyFrom: r.history_from ?? undefined, secrets };
 }
 const setError = (brandId: string, e: string | null) => void sql.prepare("UPDATE wa_accounts SET last_error = ? WHERE brand_id = ?").run(e?.slice(0, 300) ?? null, brandId);
 
@@ -321,7 +322,7 @@ function removeMessages(where: string, ...args: (string | number)[]) {
 /** Old chats Meta sends after the number is connected with "share history". Saved as read: never answered, no alerts. */
 function importHistory(a: WaAccount, v: any) {
   const own = String(v?.metadata?.display_phone_number ?? a.number ?? "").replace(/\D/g, "");
-  const oldest = Date.now() - COPY_DAYS * 24 * HOUR;
+  const oldest = Math.max(Date.now() - COPY_DAYS * 24 * HOUR, Date.parse(a.historyFrom ?? "") || 0);
   const list = (x: unknown): any[] => (Array.isArray(x) ? x : []);
   sql.exec("BEGIN");
   try {
@@ -699,6 +700,10 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
     const id = changing(req);
     const a = getAccount(id);
     if (!a?.connectedAt) throw httpErr(400, "Connect the number first");
+    const from = req.body?.from === undefined ? null : Date.parse(str(req.body.from, 40));
+    if (from !== null && !(from <= Date.now())) throw httpErr(400, "Pick a start date that isn't in the future");
+    // Saved first: Meta can start sending before it has answered the request.
+    sql.prepare("UPDATE wa_accounts SET history_from = ? WHERE brand_id = ?").run(from === null ? null : new Date(from).toISOString(), id);
     try {
       await graph(a, `${a.phoneNumberId}/smb_app_data`, { method: "POST", body: { messaging_product: "whatsapp", sync_type: "history" } });
     } catch (e: any) {

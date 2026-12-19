@@ -21,11 +21,15 @@ type Chat = { contact: string; name?: string; hidden: boolean; pausedUntil?: str
 const WHO: Record<string, string> = { person: "", bot: "Bot: ", team: "Team: " };
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
+/** The date some days ago, as the date field wants it. */
+const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toLocaleDateString("en-CA");
+
 function Connection({ base, account, onChange }: { base: string; account: Account; onChange: (a: Account) => void }) {
   const { toast, fail } = useToast();
   const blank = { phoneNumberId: account.phoneNumberId ?? "", bridgeUrl: account.bridgeUrl ?? "", facts: account.facts ?? "", token: "", appSecret: "", geminiKey: "", claudeKey: "" };
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState("");
+  const [from, setFrom] = useState(day(30));
   const [open, setOpen] = useState(!account.connected);
   const act = async (key: string, run: () => Promise<Account>, ok: string) => {
     setBusy(key);
@@ -66,7 +70,8 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
           <span className="text-sm font-medium">Bot answers</span>
           <Toggle checked={!!account.botOn} label="Bot answers" onChange={(on) => act("bot", () => request<Account>("POST", `${base}/bot`, { on }), on ? "The bot answers again" : "The bot is off. Messages are still saved.")} />
           <Button size="sm" onClick={() => setOpen(true)}>Change details</Button>
-          <Button size="sm" loading={busy === "history"} disabled={!!busy} onClick={() => confirm("Bring in the last 30 days of chats from the WhatsApp Business app? This covers everyone who wrote to this number, but not groups. WhatsApp allows it once, within 24 hours of connecting the number.") && act("history", () => request<Account>("POST", `${base}/history`), "Asked WhatsApp for the old chats. They can take a few minutes.")}>Bring in old chats</Button>
+          <Button size="sm" loading={busy === "history"} disabled={!!busy || !from} onClick={() => confirm(`Bring in the chats since ${new Date(`${from}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })} from the WhatsApp Business app? This covers everyone who wrote to this number, but not groups. WhatsApp allows it once, within 24 hours of connecting the number.`) && act("history", () => request<Account>("POST", `${base}/history`, { from: new Date(`${from}T00:00`).toISOString() }), "Asked WhatsApp for the old chats. They can take a few minutes.")}>Bring in old chats</Button>
+          <label className="flex items-center gap-2 text-sm">since <Input type="date" className="w-40" min={day(30)} max={day(0)} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <Button size="sm" variant="ghost" icon={<Unplug className="size-4" />} disabled={!!busy} onClick={() => confirm("Disconnect this number from Studio? New messages stop coming here, so this bot stops answering them. The chats already here stay.") && act("off", () => request<Account>("POST", `${base}/disconnect`), "Disconnected")}>Disconnect</Button>
           {account.historyAt && <p className="w-full text-sm text-zinc-500">Old chats asked for on {when(account.historyAt)}. {account.oldChats ? `${account.oldChats} ${account.oldChats === 1 ? "chat" : "chats"} here so far.` : "None have arrived yet."}</p>}
         </div>
