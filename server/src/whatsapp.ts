@@ -72,12 +72,18 @@ type Turn = { sender: Sender; body: string };
 type Row = Record<string, any>;
 type Message = { id: number; brand_id: string; contact: string; ext_id: string; sender: Sender; body: string; alert: string | null; at: string };
 
+/** A Claude key pasted in the Google field goes where it belongs, and is never sent to Google. */
+function sortKeys(s: Secrets): Secrets {
+  if (!s.geminiKey?.startsWith("sk-ant-")) return s;
+  const { geminiKey, ...rest } = s;
+  return geminiKey.startsWith("sk-ant-api") ? { ...rest, claudeKey: rest.claudeKey ?? geminiKey } : rest;
+}
 export function getAccount(brandId: string): WaAccount | undefined {
   const r = sql.prepare("SELECT * FROM wa_accounts WHERE brand_id = ?").get(brandId) as Row | undefined;
   if (!r) return undefined;
   let secrets: Secrets = {};
   try {
-    secrets = JSON.parse(unseal(r.secrets));
+    secrets = sortKeys(JSON.parse(unseal(r.secrets)));
   } catch {
     console.warn(`[whatsapp] ${brandId}: the saved keys can't be opened with this server's key, enter them again`);
   }
@@ -561,6 +567,7 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
     const id = changing(req);
     const claudeKey = str(req.body?.claudeKey, 2000);
     if (claudeKey) await checkClaudeKey(claudeKey);
+    if (str(req.body?.geminiKey, 2000).startsWith("sk-ant-")) throw httpErr(400, "That is a Claude key. Put it in the Claude API key field.");
     saveAccount(id, req.body ?? {});
     db.logEvent({ brandId: id, action: "whatsapp_settings" });
     res.json(view(id));

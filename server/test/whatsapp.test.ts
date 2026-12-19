@@ -340,3 +340,14 @@ test("Claude writes the answers with the brand's own API key, and Google is the 
   await deliver(site, text("923000000034", "price?"), "+923000000034");
   assert.equal(W.getAccount(site)!.lastError, undefined);
 });
+
+test("a Claude key in the Google field is used for Claude and never sent to Google", async () => {
+  const misplaced = brand("Misplaced Key");
+  W.saveAccount(misplaced, { phoneNumberId: "1000000003", facts: "Open daily", token: "test-token", appSecret: SECRET, geminiKey: "sk-ant-api03-test" });
+  const s = W.getAccount(misplaced)!.secrets;
+  assert.equal(s.claudeKey, "sk-ant-api03-test");
+  assert.equal(s.geminiKey, undefined);
+  W.saveAccount(misplaced, { facts: "Open daily, 9 to 5" });
+  assert.equal(W.getAccount(misplaced)!.secrets.claudeKey, "sk-ant-api03-test", "and it stays after the next save");
+  assert.equal((await call("PUT", `${misplaced}/whatsapp`, { geminiKey: "sk-ant-api03-test" })).status, 400);
+});
