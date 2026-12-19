@@ -349,5 +349,8 @@ test("a Claude key in the Google field is used for Claude and never sent to Goog
   assert.equal(s.geminiKey, undefined);
   W.saveAccount(misplaced, { facts: "Open daily, 9 to 5" });
   assert.equal(W.getAccount(misplaced)!.secrets.claudeKey, "sk-ant-api03-test", "and it stays after the next save");
+  const other = brand("Other Prefix");
+  W.saveAccount(other, { phoneNumberId: "1000000004", facts: "Open daily", token: "test-token", appSecret: SECRET, geminiKey: "sk-ant-usr-test" });
+  assert.equal(W.getAccount(other)!.secrets.claudeKey, "sk-ant-usr-test", "Console keys can start with sk-ant-usr");
   assert.equal((await call("PUT", `${misplaced}/whatsapp`, { geminiKey: "sk-ant-api03-test" })).status, 400);
 });

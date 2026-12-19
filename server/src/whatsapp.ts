@@ -72,11 +72,13 @@ type Turn = { sender: Sender; body: string };
 type Row = Record<string, any>;
 type Message = { id: number; brand_id: string; contact: string; ext_id: string; sender: Sender; body: string; alert: string | null; at: string };
 
+/** Console keys have several prefixes (sk-ant-api, sk-ant-usr). Subscription sign-ins (oat, ort) and admin keys can't be used here. */
+const isApiKey = (key: string) => /^sk-ant-(?!oat|ort|admin)/.test(key);
 /** A Claude key pasted in the Google field goes where it belongs, and is never sent to Google. */
 function sortKeys(s: Secrets): Secrets {
   if (!s.geminiKey?.startsWith("sk-ant-")) return s;
   const { geminiKey, ...rest } = s;
-  return geminiKey.startsWith("sk-ant-api") ? { ...rest, claudeKey: rest.claudeKey ?? geminiKey } : rest;
+  return isApiKey(geminiKey) ? { ...rest, claudeKey: rest.claudeKey ?? geminiKey } : rest;
 }
 export function getAccount(brandId: string): WaAccount | undefined {
   const r = sql.prepare("SELECT * FROM wa_accounts WHERE brand_id = ?").get(brandId) as Row | undefined;
@@ -170,7 +172,7 @@ async function askClaude(key: string, system: string, note: string, turns: { rol
 const claudeError = (e: any) => `Claude: ${String(e?.error?.error?.message ?? e?.message ?? e).slice(0, 200)}`;
 /** One tiny message, because only a real call shows that the key works and has credit. */
 async function checkClaudeKey(key: string) {
-  if (!/^sk-ant-api/.test(key)) throw httpErr(400, "That isn't a Claude API key. Create one in the Claude Console (platform.claude.com). It should start with sk-ant-api.");
+  if (!isApiKey(key)) throw httpErr(400, "That isn't a Claude API key. Create one in the Claude Console (platform.claude.com).");
   try {
     await claude(key).messages.create({ model: CLAUDE_MODEL(), max_tokens: 16, output_config: { effort: "low" }, messages: [{ role: "user", content: "Say hi" }] });
   } catch (e) {
