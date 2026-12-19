@@ -164,7 +164,7 @@ async function askClaude(key: string, system: string, note: string, turns: { rol
 const claudeError = (e: any) => `Claude: ${String(e?.error?.error?.message ?? e?.message ?? e).slice(0, 200)}`;
 /** One tiny message, because only a real call shows that the key works and has credit. */
 async function checkClaudeKey(key: string) {
-  if (!/^sk-ant-api/.test(key)) throw httpErr(400, "That isn't a Claude API key. Make one in the Claude Console (platform.claude.com); it starts with sk-ant-api.");
+  if (!/^sk-ant-api/.test(key)) throw httpErr(400, "That isn't a Claude API key. Create one in the Claude Console (platform.claude.com). It should start with sk-ant-api.");
   try {
     await claude(key).messages.create({ model: CLAUDE_MODEL(), max_tokens: 16, output_config: { effort: "low" }, messages: [{ role: "user", content: "Say hi" }] });
   } catch (e) {
@@ -340,7 +340,7 @@ async function answerOne(m: Message) {
   if (!sql.prepare("UPDATE wa_messages SET handled = 2 WHERE id = ? AND handled = 0").run(m.id).changes) return;
   try {
     const extId = await sendText(a, m.contact, out.text);
-    if (out.aiError || a.lastError) setError(m.brand_id, out.aiError ? `The AI couldn't answer, so a standard reply went out. ${out.aiError}` : null);
+    if (out.aiError || a.lastError) setError(m.brand_id, out.aiError ? `The AI couldn't answer, so a standard reply was sent. ${out.aiError}` : null);
     save(m.brand_id, { contact: m.contact, extId, sender: "bot", body: out.text });
     if (out.alert) flag(a, m.id, "Needs the team. The bot has replied and keeps answering.");
   } catch (e: any) {

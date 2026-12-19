@@ -335,7 +335,7 @@ test("Claude writes the answers with the brand's own API key, and Google is the 
   claudeDrafts = [{ reply: "half", stop: "refusal" }];
   await deliver(site, text("923000000033", "price?"), "+923000000033");
   assert.equal(sent.at(-1).text.body, "FALLBACK");
-  assert.match(W.getAccount(site)!.lastError ?? "", /standard reply went out.*Claude/);
+  assert.match(W.getAccount(site)!.lastError ?? "", /standard reply was sent.*Claude/);
   claudeDrafts = [{ reply: "Back", action: "none" }];
   await deliver(site, text("923000000034", "price?"), "+923000000034");
   assert.equal(W.getAccount(site)!.lastError, undefined);
