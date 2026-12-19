@@ -249,7 +249,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   if (topic.promote && !sources.some((x) => x.kind === "product")) throw httpErr(409, `${topic.promote.url} couldn't be read, so ${topic.promote.name} can't be described from its own page`);
   const recent = recentLines(brandId);
   const extra = extraRules(brandId);
-  const looks = recentLooks(listDrafts(brandId, 10).flatMap((d) => d.card ?? []).slice(0, 3)); // the feed shouldn't look the same every day
+  const looks = recentLooks(listDrafts(brandId, 10).flatMap((d) => d.card ?? []).slice(0, 4)); // the last 4 designs: with stock icons out, 4 of 8 layouts stay free
   const theme = nextTheme(listDrafts(brandId, 10).find((d) => d.card?.theme)?.card?.theme); // nor the same colours
 
   step("Choosing the story and the angle");

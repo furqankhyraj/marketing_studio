@@ -243,7 +243,7 @@ export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; dat
     `AUDIENCE: ${o.audience || "founders and technology leaders"}`,
     o.topic.promote ? `PRODUCT: ${o.topic.promote.name} (${o.topic.promote.url})${o.topic.promote.about ? `. ${o.topic.promote.about}` : ""}` : "",
     o.recent.length ? `RECENT POSTS (choose a different opening and a different picture layout):\n${o.recent.map((r) => `- ${r}`).join("\n")}` : "",
-    o.looks?.layouts.length ? `THE LAST POSTS' PICTURES: choose the layout that shows this story best, even one used before, but never yesterday's picture again (${o.looks.layouts[0]}${o.looks.last?.object ? ` with ${o.looks.last.object}` : ""})${o.looks.objects.length ? `; never these objects: ${o.looks.objects.join(", ")}` : ""}${o.looks.openers.length ? `; never headlines starting "${o.looks.openers.join('", "')}"` : ""}` : "",
+    o.looks?.layouts.length ? `THE LAST POSTS' PICTURES (never repeat them): layouts ${o.looks.layouts.join(", ")}${o.looks.objects.length ? `; objects ${o.looks.objects.join(", ")}` : ""}${o.looks.openers.length ? `; headlines starting "${o.looks.openers.join('", "')}"` : ""}. Of the layouts left, choose the one that shows this story best` : "",
     `SOURCES:\n${o.sources.map((s) => `<source id="${s.id}" kind="${s.kind}" title="${s.title.replace(/"/g, "'")}"${s.url ? ` url="${s.url}"` : ""}>\n${s.text}\n</source>`).join("\n\n")}`,
     o.plan ? `PLAN: write about source ${o.plan.sourceId}. First line: ${o.plan.opening} Angle: ${o.plan.angle} Takeaway: ${o.plan.takeaway} Picture: ${o.plan.picture}${o.topic.promote ? ` ${o.plan.mention ? "Name the product" : "Leave the product out"}.` : ""}` : "",
     o.last && o.problems?.length ? `YOUR LAST VERSION (change only what is criticised and keep every other word; if it shows one picture, that one was chosen, so return only that one in cards):\n${JSON.stringify(o.last).slice(0, 6000)}` : "",
@@ -346,17 +346,16 @@ const proseWords = (t: string) => wordCount(t.replace(/(^|\s)#\w+/g, " ").replac
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type Checked = { post?: WrittenPost; problems: string[] };
 /** How the brand's last posts looked: a new picture may not repeat their layout, object or headline opening. */
-export interface RecentLooks { layouts: string[]; objects: string[]; openers: string[]; last?: { layout: string; object?: string } }
+export interface RecentLooks { layouts: string[]; objects: string[]; openers: string[] }
 const opener = (headline: string) => headline.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).join(" ");
 export function recentLooks(cards: LinkedInCard[]): RecentLooks {
-  return { layouts: [...new Set(cards.map((c) => c.layout))], objects: [...new Set(cards.flatMap((c) => c.object ?? []))], openers: [...new Set(cards.map((c) => opener(c.headline)).filter((o) => o.includes(" ")))], ...(cards[0] ? { last: { layout: cards[0].layout, ...(cards[0].object ? { object: cards[0].object } : {}) } } : {}) };
+  return { layouts: [...new Set(cards.map((c) => c.layout))], objects: [...new Set(cards.flatMap((c) => c.object ?? []))], openers: [...new Set(cards.map((c) => opener(c.headline)).filter((o) => o.includes(" ")))] };
 }
 /** Why a picture looks like the last posts, or nothing. */
 export function lookAlike(c: LinkedInCard, r?: RecentLooks): string | undefined {
   if (!r) return;
-  // the best layout for the story wins (owner, 19 Dec 2026: a "no layout from the last 3 posts" rule pushed a strong figure card off to a stock chip); only yesterday's exact picture is out
-  const last = r.last ?? (r.layouts[0] ? { layout: r.layouts[0] } : undefined);
-  if (last && c.layout === last.layout && (c.object ?? "") === (last.object ?? "")) return `Yesterday's post already had a "${c.layout}" picture${last.object ? ` with the ${last.object}` : ""}: show this story another way`;
+  // every post's picture is a design the last posts didn't have (owner, 19 Dec 2026: a steps card 3 days after another looked the same). Stock icons are out on the profile, so a story always has other layouts to choose from
+  if (r.layouts.includes(c.layout)) return `The last posts already used the "${c.layout}" design, so the feed looks the same: show this story with another layout (not ${r.layouts.join(", ")})`;
   if (c.object && r.objects.includes(c.object)) return `The last posts already showed the "${c.object}" object: choose another one (not ${r.objects.join(", ")})`;
   if (r.openers.includes(opener(c.headline))) return `The picture's headline starts like a recent one ("${opener(c.headline)} ..."): word it differently`;
 }

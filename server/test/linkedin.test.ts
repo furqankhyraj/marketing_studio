@@ -158,18 +158,17 @@ test("checks: quotes must be word for word, figures must come from news or notes
   assert.deepEqual(C.cleanCard({ layout: "steps", headline: "Who checks it", object: "lock", steps: [{ label: "Send" }, { label: "Check" }, { label: "Pay" }], mark: 9, note: "x" }).mark, undefined, "a mark outside the steps is dropped");
 });
 
-test("a new picture never repeats yesterday's, nor recent objects or headline openings; no stock icons on the profile", () => {
+test("a new picture never repeats the last posts' layout, object or headline opening; no stock icons on the profile", () => {
   const sources = [{ id: "news1", kind: "news" as const, title: "T", url: "https://news.example.test/invoices", text: ARTICLE }];
   const recent = C.recentLooks([{ layout: "paper", headline: "Who owns this?", title: "x", rows: [], blank: "x", note: "x" }, { layout: "number", headline: "of firms lose invoices", number: "60%", object: "paperwork" }]);
   const run = (card: any) => C.checkPost({ ...good(), card }, { sources, topic: TOPIC, recent }).problems.join(" | ");
   const chart = (headline: string, object: string) => ({ layout: "chart", headline, object, bars: [{ label: "July", value: "4,200" }, { label: "Now", value: "4,200" }] });
-  assert.equal(run(good().card), "", "the best layout for the story may come back after a day (owner, 19 Dec 2026)");
-  assert.match(run({ layout: "paper", headline: "Nobody filled this in", title: "Invoice", rows: [{ label: "To", value: "x" }, { label: "Sum", value: "y" }], blank: "Signed", note: "Nobody" }), /Yesterday's post already had a "paper" picture/);
+  assert.match(run(good().card), /already used the "number" design/, "no design from the last posts comes back (owner, 19 Dec 2026)");
   assert.match(run(chart("Your invoice is now a record", "paperwork")), /already showed the "paperwork"/);
   assert.match(run(chart("Who owns the invoice now", "lock")), /starts like a recent one/);
   assert.equal(run(chart("Your invoice is now a record", "lock")), "");
   assert.match(run({ layout: "object", headline: "Your invoice is now a record", object: "lock" }), /No "object" picture/, "a stock icon could sit on any post");
-  assert.match(C.buildPostPrompt({ topic: TOPIC, audience: "", date: "2026-01-01", sources, recent: [], looks: recent }), /never yesterday's picture again \(paper\); never these objects: paperwork; never headlines starting "who owns", "of firms"/);
+  assert.match(C.buildPostPrompt({ topic: TOPIC, audience: "", date: "2026-01-01", sources, recent: [], looks: recent }), /never repeat them\): layouts paper, number; objects paperwork; headlines starting "who owns", "of firms"/);
 });
 
 test("the image is drawn on the server: 1080×1350, readable colours whatever the brand's are", async () => {
