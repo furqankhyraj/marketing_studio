@@ -58,7 +58,7 @@ after(() => {
 const NOW = new Date();
 const ARTICLE = "The tax authority said on Monday that 4,200 companies must send structured invoices from July. Officials said paper copies will no longer be accepted for business sales after the switch, and that corrections must reference the original document.";
 const feed = (items: { url: string; daysAgo: number }[]) => `<rss><channel>${items.map((i) => `<item><title>Invoice rules</title><link>${i.url}</link><pubDate>${new Date(NOW.getTime() - i.daysAgo * 86400_000).toUTCString()}</pubDate><description>short</description></item>`).join("")}</channel></rss>`;
-const BODY = "Paper invoices are ending faster than most finance teams expect.\n\nThe tax authority says 4,200 companies must send structured invoices from July, and paper copies stop counting.\n\nLedgerly lets you keep quotes and invoices together, so the switch is one job. #fintech";
+const BODY = "Paper invoices are ending faster than most finance teams expect.\n\nThe tax authority says 4,200 companies must send structured invoices from July, and paper copies stop counting.\n\nFor a finance team that means every sale leaves the building as data, not as a printout someone can fix by hand later. A wrong customer name or a missing reference is now a rejected document, not a small typo.\n\nThe teams that cope best treat the invoice as a record from the first quote, not as paperwork at the end of the month.\n\nThis week, pick last month's ten oldest corrections and check that each one points back to the invoice it changes.\n\nLedgerly lets you keep quotes and invoices together, so the switch is one job.\n\nFinance leads, which step in your own process still depends on paper? #fintech";
 const good = () => ({ text: BODY, altText: "Card saying your invoice is now a tax record", hooks: ["Another opening"], card: { layout: "number", number: "4,200", headline: "companies lose the paper invoice", highlight: "paper invoice", object: "receipt" }, evidence: [{ claim: "4,200 companies", sourceId: "news1", quote: "4,200 companies must send structured invoices from July" }] });
 let answers: any[] = [];
 let prompts: string[] = [];
@@ -142,7 +142,7 @@ test("checks: quotes must be word for word, figures must come from news or notes
   assert.match(run({ card: { layout: "object", object: "cash", headline: "قرض" } }), /Latin/);
   assert.match(run({ text: "Too short." }), /words/);
   assert.deepEqual(C.cleanCard({ layout: "number", number: "$4.2", headline: "million stolen on cards", highlight: "million stolen", object: "card" }), { layout: "number", number: "$4.2M", headline: "stolen on cards", highlight: "stolen", object: "card" });
-  assert.match(run({ text: `${BODY}\n\n${"This goes on and on like a lecture. ".repeat(6)}` }), /write 40 to 70/);
+  assert.match(run({ text: `${BODY}\n\n${"This goes on and on like a lecture. ".repeat(12)}` }), /write 120 to 200/);
   assert.match(run({ text: BODY.replace("Ledgerly lets you", "Ledgerly says you can") }), /own product/);
   assert.match(run({ text: BODY.replace("Ledgerly", "My position: Ledgerly") }), /My position/);
   assert.match(run({ text: BODY.replace("\n\nLedgerly", "\n\n1. Ledgerly") }), /No lists/);
@@ -209,6 +209,21 @@ test("a rejected version is rewritten with the reasons; the draft keeps its sour
   L.addNote("w1", { text: "Shipped a payroll correction screen for our own product this week." });
   answers = [{ ...good(), text: BODY, evidence: [] }, {}, {}];
   await assert.rejects(L.createDraft("w1", { origin: "manual" }), /failed its fact and style checks/);
+});
+
+test("a profile pillar writes for its own reader and takes its opinion from the owner's views (owner, 19 Dec 2026)", async () => {
+  const view = "On bank projects I have seen the second approver skipped when a release date gets close.";
+  brand("pv1", { audience: "Founders", topics: [{ ...TOPIC, reader: "Head of Payments Ops at a mid-size bank", views: [view, "short"] }] });
+  assert.deepEqual(L.settingsOf("pv1").topics[0].views, [view], "a view needs a sentence");
+  let sys = "";
+  const ask = L.deps.ask;
+  L.deps.ask = async (s, u) => { if (!s.startsWith(A.STRATEGY_SYSTEM)) sys = s; return ask(s, u); };
+  try { await L.createDraft("pv1", { origin: "manual" }); } finally { L.deps.ask = ask; }
+  const u = prompts.at(-1)!;
+  assert.match(u, /AUDIENCE: Head of Payments Ops at a mid-size bank/);
+  assert.match(u, new RegExp(`<source id="view1" kind="note" title="Owner's view: Fintech">\\n${view}`));
+  assert.match(sys, /120 to 200 words/);
+  assert.doesNotMatch(sys, /shop owner/);
 });
 
 test("daily run: one draft after the set time, emailed with the full text and image; retries are spaced; three failures are reported", async () => {

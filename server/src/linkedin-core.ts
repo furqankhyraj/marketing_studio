@@ -91,7 +91,9 @@ export function cleanSettings(cur: LinkedInSettings, b: any, page = false): Link
       const p = t?.promote;
       const cases = (Array.isArray(t?.cases) ? t.cases : []).map((c: unknown) => str(c, 1500)).filter((c: string) => c.length >= 20).slice(0, 40);
       const days = EVERY_DAY.filter((d) => Array.isArray(t?.days) && t.days.includes(d));
-      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(days.length ? { days } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
+      const reader = str(t?.reader, 200);
+      const views = (Array.isArray(t?.views) ? t.views : []).map((c: unknown) => str(c, 800)).filter((c: string) => c.length >= 20).slice(0, 12);
+      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(days.length ? { days } : {}), ...(reader ? { reader } : {}), ...(views.length ? { views } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
     });
   }
   if (typeof b?.enabled === "boolean") s.enabled = b.enabled;
@@ -115,6 +117,23 @@ THIS POST TELLS ONE OF THE AUTHOR'S OWN PAST PROJECTS, not a news story. Where t
 - In this order, each part on its own short lines: the problem as it was (first line, under 12 words); what was built and, if the note gives it, how long it took; the client's own words, quoted exactly; one line with the lesson a reader can take to their own business (what the project shows in general, e.g. that removing a step can beat adding a feature); then a question that names who it is for ("A question for clinic owners: ...") about where the same problem sits in their own business; optionally one short line on why that matters to them.
 - The lesson and the question are the author's own view and need no source, but they must follow from the story and claim no figures or results.
 - No outlet to name: the note is the author's own.`;
+
+/** Who a topic's posts talk to: the pillar's own reader, else the account's audience. */
+export const readerOf = (topic: LinkedInTopic, audience: string) => topic.reader || audience;
+export const VIEW_TITLE = "Owner's view: ";
+
+/** A profile post about the news is the author's take for one named reader, not a news summary (owner, 19 Dec 2026: "bohat generic"). */
+export const PROFILE_WORDS = [120, 200] as const;
+export const PROFILE_POST = `
+
+THIS IS THE AUTHOR'S OWN PROFILE, read by the AUDIENCE, who know their field well. A post that only repeats the news, or tells them what they already do, is generic. Where these rules differ from the ones above, these win:
+- ${PROFILE_WORDS[0]} to ${PROFILE_WORDS[1]} words in total. Write for the AUDIENCE alone: one reader in one job. Every line must make sense from their desk, never half for them and half for someone else (a vendor, a founder, a consultant).
+- In this order, each part on its own short lines: the first line; the fact and where it comes from; what it means in that reader's own day-to-day work (their system, their team, their process, named in their field's own words); the author's take; one concrete thing to check or change, specific enough to do this week (a step, a field, a control, a who-signs-what), never advice they already follow; then a question to that reader, naming their job, about their own setup.
+- The author's take comes from a source titled "${VIEW_TITLE}..." when one fits the story, told in the first person as the note tells it, without new facts. When none fits, give the take as a clear stand on the question the story raises, without claiming experience.
+- One takeaway is still the rule: the concrete step is it. No second lesson.`;
+
+/** Word range for a post: past projects, company pages and profile posts each have their own. */
+export const postWords = (topic: LinkedInTopic, company = false): readonly [number, number] => (topic.cases?.length ? CASE_WORDS : company ? [40, 70] : PROFILE_WORDS);
 
 export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 /** A topic with its own days (a content pillar) always gets them; the other topics take turns on the remaining posting days,
@@ -192,7 +211,7 @@ The post: 40 to 70 words in total.
 - Then one takeaway for the reader, in one sentence. Stop there.
 - If the PLAN says to name the PRODUCT, do it in one short, true sentence about what it lets people do, as part of the takeaway. Never claim or imply it would have prevented what happened in the story. Otherwise leave it out.
 - Write about ONE story: the one in the PLAN. The plan is the strategist's advice on the angle, the takeaway and the picture. Improve its wording freely, but state only what the sources say.
-- Compare exactly what the source compares (a raise isn't pay, a survey answer isn't behaviour). No abbreviation or term a shop owner wouldn't know.
+- Compare exactly what the source compares (a raise isn't pay, a survey answer isn't behaviour). No abbreviation or term the AUDIENCE wouldn't use themselves.
 - Short lines with blank lines between them. Plain spoken English, as if telling a colleague. No lists, no advice series, no "My position", "In my view" or "Here's why". No em dashes, no emoji, no markdown, no @mentions, no "It's not X, it's Y", no buzzwords. No hashtags: they are added afterwards.
 
 The picture has to stop someone scrolling on a phone. Give 3 really different pictures in "cards", each with its own layout; the best one is chosen after they are drawn. One follows the PLAN's picture idea. Each picture must show this post's own subject (its product, system, document or figure), so a reader who sees only the picture knows what the post is about: never a generic form or object that could sit on any post. The object must show the problem itself (never a pile of cash for someone who wasn't paid). Layouts:
@@ -343,9 +362,9 @@ function checkOne(raw: any, o: CheckOptions): Checked {
   const problems: string[] = [];
   const text = str(raw?.text, 5000).replace(/(?:\s+#\w+)+\s*$/, ""); // hashtags come from the plan
   const words = proseWords(text);
-  const [lo, hi] = o.topic.cases?.length ? CASE_WORDS : [40, 70]; // a past project needs room for its lesson
+  const [lo, hi] = postWords(o.topic, o.company); // a past project or a take needs room for its lesson
   if (words < lo - 10 || words > hi + 5) problems.push(`The post has ${words} words; write ${lo} to ${hi}`);
-  if (o.topic.cases?.length && !text.includes("?")) problems.push("End with a question that names who it is for, about the same problem in their business");
+  if ((o.topic.cases?.length || !o.company) && !text.includes("?")) problems.push("End with a question that names who it is for, about the same problem in their own work");
   const first = text.split("\n")[0];
   if (wordCount(first) > 14) problems.push("The first line is too long; keep it under 12 words");
   if (/^\s*(?:\d+[.)]|[-•*])\s/m.test(text)) problems.push("No lists");

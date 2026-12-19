@@ -1784,6 +1784,8 @@ export interface LinkedInTopic {
   pages?: string[];             // company page: the company's own pages its posts are about
   cases?: string[];             // "Our work": the owner's past projects; each post tells one, least recently used first, with no news (owner, 14 Dec 2026)
   days?: number[];              // weekdays this topic owns (0 = Sunday): a content pillar with its fixed day. Topics without days take turns on the other days
+  reader?: string;              // who exactly this pillar's posts talk to ("Head of Payments Ops at a mid-size bank"); default: the settings' audience
+  views?: string[];             // the owner's own standing takes and first-hand experience on this pillar; the profile post's opinion comes from one of these (owner, 19 Dec 2026)
 }
 export interface LinkedInSettings {
   enabled: boolean;             // write drafts on the chosen days (nothing is ever posted without approval)

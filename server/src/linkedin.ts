@@ -28,7 +28,7 @@ import { moreSources, readStory, search } from "./web/news.ts";
 import { pageText, politeGet } from "./web/read.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { authorizeUrl, exchangeCode, exchangePageCode, LinkedInError, PAGE_SCOPES, publishImagePost, publishPagePost, redirectUri, SCOPES } from "./linkedin-api.ts";
-import { buildPostPrompt, CASE_POST, CASE_RULES, checkPost, recentLooks, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { buildPostPrompt, CASE_POST, PROFILE_POST, readerOf, VIEW_TITLE, CASE_RULES, checkPost, recentLooks, nextCase, cleanCard, cleanSettings, companyPath, contentHash, defaultSettings, MAX_TEXT, pageRules, parseFeed, POST_SYSTEM, STARTER_TOPICS, topicFor, weekday, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { nextTheme, OBJECTS, renderCard } from "./linkedin-image.ts";
 import { checkPlan, researchJob, reviewJob, runRole, STRATEGY_SYSTEM, strategyPrompt, type Findings, type Plan, type Verdict } from "./linkedin-team.ts";
 import { discussed, heat, hnUrl, parseHn, rankStories, RESEARCH_SYSTEM, researchPrompt, sameStory, type Story } from "./linkedin-trends.ts";
@@ -171,7 +171,7 @@ export async function research(brandId: string, topic: LinkedInTopic, now = new 
   let missed: string;
   let searched = false;
   try {
-    const findings = await deps.agent("researcher", { onSearch: () => (searched = true), ...researchJob({ topic, audience: s.audience, date: localDate(now, s.timezone), recent, stories, used, told, readable: async (u) => (await readPage(u)).length >= 400, extra: extraRules(brandId) }) });
+    const findings = await deps.agent("researcher", { onSearch: () => (searched = true), ...researchJob({ topic, audience: readerOf(topic, s.audience), date: localDate(now, s.timezone), recent, stories, used, told, readable: async (u) => (await readPage(u)).length >= 400, extra: extraRules(brandId) }) });
     return {
       findings,
       missed: searched ? undefined : "no web search worked",
@@ -185,7 +185,7 @@ export async function research(brandId: string, topic: LinkedInTopic, now = new 
     console.warn(`[linkedin] web research: ${missed}`);
   }
   if (!stories.length) return { stories, missed };
-  const ask = researchPrompt({ topic: topic.name, brief: topic.brief, audience: s.audience, product: topic.promote && { name: topic.promote.name, about: topic.promote.about || productPage.slice(0, 400) }, recent, stories });
+  const ask = researchPrompt({ topic: topic.name, brief: topic.brief, audience: readerOf(topic, s.audience), product: topic.promote && { name: topic.promote.name, about: topic.promote.about || productPage.slice(0, 400) }, recent, stories });
   const r = await deps.ask(RESEARCH_SYSTEM + extraRules(brandId), ask).catch(quiet("research")) as any;
   const picks = (Array.isArray(r?.picks) ? r.picks : []).map((p: any) => stories.find((x) => x.id === p?.id)).filter((x: Story | undefined): x is Story => !!x).slice(0, 4).sort((a: Story, b: Story) => Number(discussed(b)) - Number(discussed(a)));
   // the topic's own feeds are the fallback: they're on subject even when nothing popular is
@@ -229,7 +229,8 @@ export async function gatherSources(brandId: string, topic: LinkedInTopic, now =
     }
   }
   const notes = listNotes(brandId).filter((n) => !n.topicId || n.topicId === topic.id).slice(0, 8).map((n, i): SourceText => ({ id: `note${i + 1}`, kind: "note", title: `Owner's note, ${n.createdAt.slice(0, 10)}`, text: n.text }));
-  const sources = [...news, ...notes, ...(isPage(brandId) ? await ownPages(brandId, topic) : [])];
+  const views = (topic.views ?? []).map((v, i): SourceText => ({ id: `view${i + 1}`, kind: "note", title: `${VIEW_TITLE}${topic.name}`, text: v })); // the owner's standing takes: where the post's opinion comes from
+  const sources = [...news, ...notes, ...(isPage(brandId) ? await ownPages(brandId, topic) : []), ...(news.length || notes.length ? views : [])];
   if (topic.promote && product) sources.push({ id: "product", kind: "product", title: topic.promote.name, url: topic.promote.url, text: product });
   return { sources, stories, findings: found.findings, missed: found.missed };
 }
@@ -254,7 +255,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   step("Choosing the story and the angle");
   let plan: Plan | undefined;
   let problem: string | undefined;
-  for (let i = 0; i < 3 && !plan; i++) ({ plan, problem } = checkPlan(await deps.ask(STRATEGY_SYSTEM + extra, strategyPrompt({ topic, audience: s.audience, date, sources, recent, findings: m.findings, problem })), sources, !!topic.promote && !i));
+  for (let i = 0; i < 3 && !plan; i++) ({ plan, problem } = checkPlan(await deps.ask(STRATEGY_SYSTEM + extra, strategyPrompt({ topic, audience: readerOf(topic, s.audience), date, sources, recent, findings: m.findings, problem })), sources, !!topic.promote && !i));
   if (!plan) throw httpErr(502, `Couldn't plan the post: ${problem}`);
 
   let problems: string[] = [];
@@ -264,7 +265,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
   let others: Picture[] = []; // the pictures that weren't chosen, for the owner to swap in
   for (let attempt = 0, reviews = 0; attempt < 6 && reviews < REVIEWS && !(attempt >= 3 && !reviews); attempt++) {
     step(attempt ? "Improving the post" : "Writing the post and drawing the picture");
-    last = await deps.ask(POST_SYSTEM + (topic.cases?.length ? CASE_POST : "") + extra, buildPostPrompt({ topic, audience: s.audience, date, sources, recent, plan, last, problems, looks }));
+    last = await deps.ask(POST_SYSTEM + (topic.cases?.length ? CASE_POST : extra ? "" : PROFILE_POST) + extra, buildPostPrompt({ topic, audience: readerOf(topic, s.audience), date, sources, recent, plan, last, problems, looks }));
     const r = checkPost(last, { sources, topic, mention: plan.mention, company: !!extra, recent: attempt < 2 ? looks : undefined }); // a look-alike picture gets one more try, then a post beats no post
     if (!r.post) {
       problems = r.problems;
@@ -277,7 +278,7 @@ export async function writePost(brandId: string, topic: LinkedInTopic, date: str
     reviews++;
     let v: Verdict;
     try {
-      v = await deps.agent("reviewer", reviewJob({ post: r.post, tags: plan.tags, topic, audience: s.audience, sources, extra, images: await Promise.all(images.map((i) => sharp(i).resize(720).jpeg({ quality: 85 }).toBuffer())) }));
+      v = await deps.agent("reviewer", reviewJob({ post: r.post, tags: plan.tags, topic, audience: readerOf(topic, s.audience), sources, extra, images: await Promise.all(images.map((i) => sharp(i).resize(720).jpeg({ quality: 85 }).toBuffer())) }));
     } catch (e: any) {
       const why = String(e?.message ?? e).slice(0, 200);
       console.warn(`[linkedin] review: ${why}`);

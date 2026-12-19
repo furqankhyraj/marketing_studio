@@ -6,7 +6,7 @@ import type { CompanyRun } from "../../shared/company.ts";
 import type { LinkedInCard, LinkedInTopic } from "../../shared/types.ts";
 import { runAgent, type AgentJob } from "./company/agent.ts";
 import { nowIso } from "./config.ts";
-import { CASE_WORDS, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { postWords, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { heat, type Story } from "./linkedin-trends.ts";
 
 /** One agent run. Its use counts towards the agents' daily limit, like the company's other agents. */
@@ -86,7 +86,8 @@ export interface Plan { sourceId: string; opening: string; angle: string; why: s
 export const STRATEGY_SYSTEM = `You are the strategist for one person's LinkedIn profile. From the researched SOURCES, choose the ONE story for today's post and how to tell it.
 - Choose the story whose main fact would make a busy reader stop and tell someone. Judge what the article really says, not its headline. Leave out funding news, press releases and a company's claims about its own product.
 - Write 4 possible first lines, from at least 2 different stories, each under 12 words. Read each as a busy stranger. Drop the ones answered with "of course" or "so what?" (a share of managers who agree with something is always one of these). Keep the one that makes them wince, laugh or doubt it's true: usually money lost, someone caught out, or a number far from what they'd guess.
-- The angle is the most surprising true thing in it, from the reader's side: what it costs them, what could happen to them, what they can do.
+- The angle is the most surprising true thing in it, from the reader's side: what it costs them, what could happen to them, what they can do. READERS is one job: choose the story that matters most in that job's own day-to-day work, and never an angle that is really for someone else (a vendor, a founder, a consultant).
+- The takeaway is one concrete thing those readers can check or change this week, in their field's own words, that they aren't already doing. When a source titled "Owner's view" fits the story, the takeaway follows that view.
 - When there is a PRODUCT, the post names it. So choose the strongest story about a problem it really helps with, as its own page describes it, even if another story is more dramatic. Never stretch, and never imply it would have prevented what happened. Set mention to false only if it honestly fits none of the stories.
 - The picture is one simple idea that shows the problem at a glance: a real photo of the story's real-world scene (a port, a warehouse, a bank floor), the real document or bank message involved, or one giant figure. Real-world beats drawn.
 - Hashtags: exactly 3, each one word or joined words. One broad tag for the field, one for the reader's job or interest, one for this story's exact subject. For a past project (a note titled "Owner's past project"), the field is the client's industry and the subject is what was built, never the topic's or the readers' usual field (an education client's payment flow gets #EdTech, never #FinTech). Choose from HASHTAGS when they fit. They must match what the post says, and shouldn't be the same 3 as a recent post.
@@ -118,14 +119,15 @@ export function reviewJob(o: { post: WrittenPost; tags: string[]; topic: LinkedI
   const notes = (v: string[]) => v.map((x) => clip(x, 300)).filter(Boolean).slice(0, 5);
   const cited = new Set(o.post.evidence.map((e) => e.sourceId));
   const words = (c: LinkedInCard) => JSON.stringify(c);
+  const words0 = postWords(o.topic, !!o.extra);
   return {
     system: `You review a LinkedIn post before its author sees it. You didn't write it. The author rejected earlier posts for being long, lecturing and plain.
 Put in "wrong" anything that isn't true to the sources: a claim, figure, name or comparison they don't support, an accusation told as fact, or a picture that misleads.
 Look at every picture first, without the post. For each, ask: from this picture alone, would a reader name this post's subject (the TOPIC and the story, e.g. "an FCC upgrade", "unowned AI agents")? In "offTopic", put the numbers of pictures that fail: a generic form, joke or object that could sit on any post, or one that points to a different subject. In "best", put the number of the one most likely to stop a thumb among those that pass: the subject and the problem are clear in one second and the object fits the meaning. In "misleading", put the numbers of pictures that state something false. Everything after this is about the post and the best picture only: never ask for changes to the others.
-Then write "reaction": what a busy founder really thinks in the second they see the picture and the first line, before reading on. If that is "of course", "so what?" or "I don't get it", it is weak: name the stronger fact from the sources to open with, or the clearer words for the picture. Don't be polite.
+Then write "reaction": what a busy reader from READERS really thinks in the second they see the picture and the first line, before reading on. If that is "of course", "so what?" or "I don't get it", it is weak: name the stronger fact from the sources to open with, or the clearer words for the picture. Don't be polite.
 Put in "weak" only what would make a busy reader scroll past: a first line that isn't surprising or isn't clear on its own, jargon, a lecturing tone, an ending that says nothing useful, a forced product mention, hashtags that don't fit, a picture that is hard to read on a phone, has text covered or cut off, or whose idea isn't clear in one second.
 For each, say exactly what to change, in one sentence. Don't ask for matters of taste: if the post is good, return both lists empty.
-The post must stay at ${o.topic.cases?.length ? `${CASE_WORDS[0]} to ${CASE_WORDS[1]} words and keep its lesson line and its closing question for a named reader` : "40 to 70 words"}, hashtags aside. Hashtags must fit this post's own story (for a past project, the client's industry and what was built), not just the topic's field. The drawings are illustrations: an object, or the example lines on a drawn document, need no source. The figures and the headline do. ${DATA}
+The post must stay at ${words0[0]} to ${words0[1]} words${o.topic.cases?.length || !o.extra ? " and keep its lesson or take, its concrete step and its closing question for a named reader" : ""}, hashtags aside.${o.extra || o.topic.cases?.length ? "" : " This profile is read by people who know their field: put in \"weak\" a post that speaks to anyone other than READERS (even one line), that only repeats the news, or whose step is something those readers already do."} Hashtags must fit this post's own story (for a past project, the client's industry and what was built), not just the topic's field. The drawings are illustrations: an object, or the example lines on a drawn document, need no source. The figures and the headline do. ${DATA}
 Hand in with save_work.${o.extra ?? ""}`,
     prompt: [
       `TOPIC: ${o.topic.name}`,
