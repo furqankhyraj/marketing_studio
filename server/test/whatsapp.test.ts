@@ -46,7 +46,13 @@ before(async () => {
       assert.equal(init.headers.authorization, "Bearer test-token");
       if (body?.webhook_configuration) return overrides.push(body.webhook_configuration), json({ success: true });
       if (u.pathname.endsWith("/messages")) return metaDown ? json({ error: { message: "token expired" } }, 401) : (sent.push(body), json({ messages: [{ id: `out-${sent.length}-${++n}` }] }));
+      const media = u.pathname.split("/").at(-1)!.match(/^(pic|page|huge|evil)1$/)?.[1];
+      if (media) return json({ url: `https://${media === "evil" ? "evil.example.test" : "lookaside.fbsbx.com"}/${media}`, mime_type: media === "page" ? "text/html" : "image/jpeg", file_size: media === "huge" ? 90_000_000 : 8 });
       return json({ display_phone_number: "+92 300 0000000" });
+    }
+    if (u.hostname === "lookaside.fbsbx.com") {
+      assert.equal(init.headers.authorization, "Bearer test-token");
+      return new Response("JPEGDATA");
     }
     if (u.hostname === "generativelanguage.googleapis.com") {
       if (!body) return json({});
@@ -353,4 +359,97 @@ test("a Claude key in the Google field is used for Claude and never sent to Goog
   W.saveAccount(other, { phoneNumberId: "1000000004", facts: "Open daily", token: "test-token", appSecret: SECRET, geminiKey: "sk-ant-usr-test" });
   assert.equal(W.getAccount(other)!.secrets.claudeKey, "sk-ant-usr-test", "Console keys can start with sk-ant-usr");
   assert.equal((await call("PUT", `${misplaced}/whatsapp`, { geminiKey: "sk-ant-api03-test" })).status, 400);
+});
+
+test("old chats from the phone are saved with their own time, never answered, and copied to the site", async () => {
+  const person = "923000000071";
+  const at = (minutes: number) => String(Math.floor(Date.now() / 1000) - minutes * 60);
+  const part = (value: any) => ({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "history", value: { metadata: { phone_number_id: PHONE, display_phone_number: "923000000000" }, ...value } }] }] });
+  const thread = (id: string, messages: any[]) => part({ history: [{ metadata: { phase: 0, chunk_order: 1, progress: 100 }, threads: [{ id, context: { wa_id: id }, messages }] }] });
+  const msg = (from: string, id: string, minutes: number, body: string) => ({ from, id, timestamp: at(minutes), type: "text", text: { body }, history_context: { status: "READ" } });
+
+  claudeDrafts = [{ reply: "Live answer", action: "none" }];
+  await deliver(site, text(person, "live question"), `+${person}`);
+  const sentBefore = sent.length;
+  logged = [];
+  const old = [
+    msg(person, "h1", 300, "I saw your ad"),
+    msg("923000000000", "h2", 290, "Welcome!"),
+    { from: person, id: "h3", timestamp: at(280), type: "media_placeholder", history_context: { status: "READ" } },
+    msg(person, "h4", 60 * 24 * 40, "too old"),
+    msg(person, "h5", 0, "live question"), // the live one again, under another id
+  ];
+  assert.equal((await post(site, thread(person, old))).status, 200);
+  assert.equal((await post(site, thread(person, old))).status, 200, "the same part twice");
+  await W.syncToSite(site);
+  const chat = await (await call("GET", `${site}/whatsapp/chats/${encodeURIComponent(`+${person}`)}`)).json();
+  assert.deepEqual(chat.messages.map((m: any) => `${m.sender}:${m.body}`), ["person:I saw your ad", "team:Welcome!", "person:[media]", "person:live question", "bot:Live answer (checked)"]);
+  assert.equal(chat.pausedUntil, undefined);
+  assert.equal(sent.length, sentBefore, "nobody gets a reply to an old message");
+  assert.deepEqual(logged.filter((m) => m.old).map((m) => [m.id, m.sender, m.alert]), [["h1", "person", null], ["h2", "team", null], ["h3", "person", null]]);
+  assert.ok(Date.parse(logged.find((m) => m.id === "h1").at) < Date.now() - 4 * 3600_000);
+
+  // the photo's caption comes later, also for one the business sent: it must not pause the bot
+  await post(site, part({ messages: [{ from: person, id: "h3", type: "image", image: { caption: "my work" }, timestamp: at(280) }], message_echoes: [{ to: person, id: "x9", type: "image", image: {} }] }));
+  const after = await (await call("GET", `${site}/whatsapp/chats/${encodeURIComponent(`+${person}`)}`)).json();
+  assert.equal(after.messages[2].body, "[image] my work");
+  assert.equal(after.pausedUntil, undefined);
+
+  // the next question is answered with the old chat in mind, and is the last turn
+  claudeDrafts = [{ reply: "Again", action: "none" }];
+  await deliver(site, text(person, "and the price?"), `+${person}`);
+  const turns = claudeCalls.at(-1).messages;
+  assert.match(JSON.stringify(turns[0]), /I saw your ad/);
+  assert.match(JSON.stringify(turns.at(-1)), /and the price\?/);
+
+  // someone only in the old chats: shown in the inbox, but WhatsApp allows no free message to them
+  await post(site, thread("923000000072", [msg("923000000072", "h6", 30, "Is it online?")]));
+  const other = await (await call("GET", `${site}/whatsapp/chats/${encodeURIComponent("+923000000072")}`)).json();
+  assert.equal(other.canWrite, false);
+  await post(site, part({ history: [{ errors: [{ code: 2593109, message: "off", error_data: { details: "History sharing is turned off by the business" } }] }] }));
+  assert.match(W.getAccount(site)!.lastError ?? "", /History sharing is turned off/);
+});
+
+test("pictures and files are fetched once, shown only for their own brand, and removed with the chat", async () => {
+  const person = "923000000081";
+  const file = (type: string, id: string, extra: object = {}) =>
+    wrap("messages", { messages: [{ id: `in-${++n}`, from: person, type, [type]: { id, ...extra }, timestamp: String(Math.floor(Date.now() / 1000)) }] });
+  const chat = async () => (await (await call("GET", `${site}/whatsapp/chats/${encodeURIComponent(`+${person}`)}`)).json()).messages.filter((m: any) => m.media);
+  const until = async (ok: (m: any[]) => boolean) => {
+    for (let i = 0; i < 100; i++) {
+      const m = await chat();
+      if (ok(m)) return m;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error(`still ${JSON.stringify(await chat())}`);
+  };
+  await deliver(site, file("image", "pic1", { caption: "payment" }), `+${person}`);
+  const [pic] = await until((m) => m[0]?.media.state === "show");
+  assert.equal(pic.body, "[image] payment");
+  const got = await call("GET", `${site}/whatsapp/media/${pic.id}`);
+  assert.equal(got.headers.get("content-type"), "image/jpeg");
+  assert.match(got.headers.get("content-security-policy") ?? "", /sandbox/);
+  assert.equal(await got.text(), "JPEGDATA");
+  assert.equal((await call("GET", `${facts}/whatsapp/media/${pic.id}`)).status, 404, "another brand can't open it");
+  const dir = path.join(DATA, "whatsapp-media");
+  assert.equal(fs.readdirSync(dir).length, 1);
+
+  // a web page sent as a file is only ever a download
+  await deliver(site, file("document", "page1", { filename: "bill.html" }), `+${person}`);
+  const doc = (await until((m) => m[1]?.media.state === "download"))[1];
+  const dl = await call("GET", `${site}/whatsapp/media/${doc.id}`);
+  assert.equal(dl.headers.get("content-type"), "application/octet-stream");
+  assert.match(dl.headers.get("content-disposition") ?? "", /^attachment; filename="?bill\.html"?$/);
+
+  // too large, and an address that isn't Meta's (the token must not go there)
+  await deliver(site, file("video", "huge1"), `+${person}`);
+  await until((m) => m[2]?.media.state === "missing");
+  await deliver(site, file("image", "evil1"), `+${person}`);
+  await new Promise((r) => setTimeout(r, 30));
+  for (let i = 0; i < 6; i++) await W.whatsappTick();
+  assert.equal((await chat())[3].media.state, "missing");
+  assert.equal(fs.readdirSync(dir).length, 2);
+
+  await call("DELETE", `${site}/whatsapp/chats/${encodeURIComponent(`+${person}`)}`);
+  assert.equal(fs.readdirSync(dir).length, 0);
 });

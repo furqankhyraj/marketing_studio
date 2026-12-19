@@ -11,10 +11,11 @@ import { cx, relTime } from "../lib/format";
 import { useListParams } from "../lib/useListParams";
 import { useToast } from "../state/toast";
 
-type Account = { saved: boolean; connected: boolean; phoneNumberId?: string; number?: string; bridgeUrl?: string; facts?: string; botOn?: boolean; followUp?: boolean; followText?: string; timezone?: string; lastError?: string; tokenSaved?: boolean; appSecretSaved?: boolean; geminiKeySaved?: boolean; claudeKeySaved?: boolean };
+type Account = { saved: boolean; connected: boolean; phoneNumberId?: string; number?: string; bridgeUrl?: string; facts?: string; botOn?: boolean; followUp?: boolean; followText?: string; timezone?: string; lastError?: string; tokenSaved?: boolean; appSecretSaved?: boolean; geminiKeySaved?: boolean; claudeKeySaved?: boolean; historyAt?: string; oldChats?: number };
 type ChatRow = { contact: string; name?: string; lastAt: string; lastSender: string; lastText: string; pausedUntil?: string };
 type ChatPage = { items: ChatRow[]; total: number; page: number; pageSize: number };
-type Message = { id: number; sender: "person" | "bot" | "team"; body: string; alert?: string | null; at: string };
+type Media = { kind: string; name?: string; state: "show" | "download" | "loading" | "missing" };
+type Message = { id: number; sender: "person" | "bot" | "team"; body: string; alert?: string | null; at: string; media?: Media };
 type Chat = { contact: string; name?: string; hidden: boolean; pausedUntil?: string; canWrite: boolean; messages: Message[] };
 
 const WHO: Record<string, string> = { person: "", bot: "Bot: ", team: "Team: " };
@@ -65,7 +66,9 @@ function Connection({ base, account, onChange }: { base: string; account: Accoun
           <span className="text-sm font-medium">Bot answers</span>
           <Toggle checked={!!account.botOn} label="Bot answers" onChange={(on) => act("bot", () => request<Account>("POST", `${base}/bot`, { on }), on ? "The bot answers again" : "The bot is off. Messages are still saved.")} />
           <Button size="sm" onClick={() => setOpen(true)}>Change details</Button>
+          <Button size="sm" loading={busy === "history"} disabled={!!busy} onClick={() => confirm("Bring in the last 30 days of chats from the WhatsApp Business app? This covers everyone who wrote to this number, but not groups. WhatsApp allows it once, within 24 hours of connecting the number.") && act("history", () => request<Account>("POST", `${base}/history`), "Asked WhatsApp for the old chats. They can take a few minutes.")}>Bring in old chats</Button>
           <Button size="sm" variant="ghost" icon={<Unplug className="size-4" />} disabled={!!busy} onClick={() => confirm("Disconnect this number from Studio? New messages stop coming here, so this bot stops answering them. The chats already here stay.") && act("off", () => request<Account>("POST", `${base}/disconnect`), "Disconnected")}>Disconnect</Button>
+          {account.historyAt && <p className="w-full text-sm text-zinc-500">Old chats asked for on {when(account.historyAt)}. {account.oldChats ? `${account.oldChats} ${account.oldChats === 1 ? "chat" : "chats"} here so far.` : "None have arrived yet."}</p>}
         </div>
       )}
     </Section>
@@ -99,6 +102,23 @@ function FollowUp({ base, account, onChange }: { base: string; account: Account;
     </Section>
   );
 }
+
+const NAMES: Record<string, string> = { image: "Picture", sticker: "Sticker", audio: "Voice note", video: "Video", document: "File" };
+/** A picture, voice note, video or file in a chat, with its caption underneath. */
+function Attachment({ src, media, onReady }: { src: string; media: Media; onReady: () => void }) {
+  const name = media.name ?? NAMES[media.kind] ?? "File";
+  if (media.state === "loading") return <p className="text-sm italic">{name} is loading…</p>;
+  if (media.state === "missing") return <p className="text-sm italic">{name}: open it in the WhatsApp Business app</p>;
+  if (media.state === "show" && (media.kind === "image" || media.kind === "sticker"))
+    return <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={`${name} from this chat`} onLoad={onReady} className="max-h-80 min-h-16 max-w-full rounded-xl object-contain" /></a>;
+  if (media.state === "show" && media.kind === "audio") return <audio src={src} controls preload="metadata" aria-label={name} className="h-11 w-60 max-w-full" />;
+  if (media.state === "show" && media.kind === "video") return <video src={src} controls playsInline preload="metadata" aria-label={name} className="max-h-80 max-w-full rounded-xl" />;
+  return <a href={src} download={name} className="break-all underline">Download {media.name ?? "the file"}</a>;
+}
+/** Meta sends what was in an old file only when it is less than two weeks old. */
+const OLD_FILE = "Picture, voice note or file: open it in the WhatsApp Business app";
+/** "[image] my caption" is how a file is saved as text; next to the file itself only the caption is needed. */
+const caption = (m: Message) => (m.media ? m.body.replace(/^\[\w+\]\s*/, "").replace(m.media.name ?? "\0", "").trim() : m.body === "[media]" ? OLD_FILE : m.body);
 
 function ChatView({ base, contact, onBack, onGone }: { base: string; contact: string; onBack: () => void; onGone: () => void }) {
   const { toast, fail } = useToast();
@@ -147,7 +167,10 @@ function ChatView({ base, contact, onBack, onGone }: { base: string; contact: st
       <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         {chat.messages.map((m) => (
           <div key={m.id} className={cx("flex flex-col", m.sender === "person" ? "items-start" : "items-end")}>
-            <div dir="auto" className={cx("max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm", m.sender === "person" ? "bg-zinc-100 dark:bg-zinc-800" : m.sender === "bot" ? "bg-violet-600 text-white" : "bg-emerald-700 text-white")}>{m.body}</div>
+            <div dir="auto" className={cx("max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm", m.sender === "person" ? "bg-zinc-100 dark:bg-zinc-800" : m.sender === "bot" ? "bg-violet-600 text-white" : "bg-emerald-700 text-white")}>
+              {m.media && <Attachment src={`${base}/media/${m.id}`} media={m.media} onReady={() => m.id === last && end.current?.scrollIntoView({ block: "nearest" })} />}
+              {caption(m) && <div className={m.media && "mt-2"}>{caption(m)}</div>}
+            </div>
             <div className="mt-1 text-xs text-zinc-500">{m.sender === "person" ? "" : m.sender === "bot" ? "Bot · " : "Team · "}{when(m.at)}</div>
             {m.alert && <div className="mt-0.5 max-w-[85%] text-xs text-amber-700 dark:text-amber-300">{m.alert}</div>}
           </div>

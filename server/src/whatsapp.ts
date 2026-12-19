@@ -12,10 +12,12 @@
 //    verify_token } }, an empty address goes back to the app's own webhook. messages and smb_message_echoes follow the override,
 //    account_update never does (https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override).
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import express from "express";
 import type { Express, Request } from "express";
-import { nowIso, SERVER_URL } from "./config.ts";
+import { DATA_DIR, nowIso, SERVER_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { pageArgs } from "./core/paging.ts";
 import { startJob } from "./core/jobs.ts";
@@ -32,7 +34,7 @@ CREATE INDEX IF NOT EXISTS idx_wa_messages_open ON wa_messages(handled, synced);
 CREATE INDEX IF NOT EXISTS idx_wa_contacts_last ON wa_contacts(brand_id, last_at);
 `);
 
-for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "follow_text TEXT"], ["wa_contacts", "followed_at TEXT"]])
+for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "follow_text TEXT"], ["wa_contacts", "followed_at TEXT"], ["wa_messages", "old INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "history_at TEXT"], ["wa_messages", "media TEXT"], ["wa_messages", "media_tries INTEGER NOT NULL DEFAULT 0"]])
   if (!(sql.prepare(`PRAGMA table_info(${table})`).all() as Row[]).some((c) => c.name === col.split(" ")[0])) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
 
 const API = () => `https://graph.facebook.com/${/^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION ?? "") ? process.env.WHATSAPP_API_VERSION : "v26.0"}`;
@@ -47,6 +49,8 @@ const REPLIES_PER_HOUR = 60;
 const REPLIES_PER_DAY = 3000;
 /** The brand's site keeps the full history, so Studio's copy goes after this many days. */
 const COPY_DAYS = 30;
+/** Saved for an old photo, voice note or file. */
+const MEDIA = "[media]";
 const WAITING = "Thank you for your message. Our team will reply here soon.";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -65,12 +69,14 @@ export interface WaAccount {
   followText?: string;
   connectedAt?: string;
   lastError?: string;
+  historyAt?: string;
   secrets: Secrets;
 }
 type Sender = "person" | "bot" | "team";
 type Turn = { sender: Sender; body: string };
 type Row = Record<string, any>;
-type Message = { id: number; brand_id: string; contact: string; ext_id: string; sender: Sender; body: string; alert: string | null; at: string };
+type Media = { id: string; kind: string; name?: string; mime?: string; file?: string };
+type Message = { id: number; brand_id: string; contact: string; ext_id: string; sender: Sender; body: string; alert: string | null; at: string; old: number };
 
 /** Console keys have several prefixes (sk-ant-api, sk-ant-usr). Subscription sign-ins (oat, ort) and admin keys can't be used here. */
 const isApiKey = (key: string) => /^sk-ant-(?!oat|ort|admin)/.test(key);
@@ -89,7 +95,7 @@ export function getAccount(brandId: string): WaAccount | undefined {
   } catch {
     console.warn(`[whatsapp] ${brandId}: the saved keys can't be opened with this server's key, enter them again`);
   }
-  return { brandId, phoneNumberId: r.phone_number_id, number: r.number ?? undefined, bridgeUrl: r.bridge_url ?? undefined, facts: r.facts ?? undefined, verifyToken: r.verify_token, botOn: !!r.bot_on, followUp: !!r.follow_up, followText: r.follow_text ?? undefined, connectedAt: r.connected_at ?? undefined, lastError: r.last_error ?? undefined, secrets };
+  return { brandId, phoneNumberId: r.phone_number_id, number: r.number ?? undefined, bridgeUrl: r.bridge_url ?? undefined, facts: r.facts ?? undefined, verifyToken: r.verify_token, botOn: !!r.bot_on, followUp: !!r.follow_up, followText: r.follow_text ?? undefined, connectedAt: r.connected_at ?? undefined, lastError: r.last_error ?? undefined, historyAt: r.history_at ?? undefined, secrets };
 }
 const setError = (brandId: string, e: string | null) => void sql.prepare("UPDATE wa_accounts SET last_error = ? WHERE brand_id = ?").run(e?.slice(0, 300) ?? null, brandId);
 
@@ -245,9 +251,9 @@ async function writeAnswer(a: WaAccount, history: Turn[], allowAi: boolean): Pro
 
 // ---------- saved chats ----------
 /** Returns the row id, or undefined when this message was already saved (Meta can deliver one twice). */
-function save(brandId: string, m: { contact: string; extId: string; sender: Sender; body: string; name?: string; alert?: string; handled?: boolean; at?: string }): number | undefined {
+function save(brandId: string, m: { contact: string; extId: string; sender: Sender; body: string; name?: string; alert?: string; handled?: boolean; at?: string; media?: Media }): number | undefined {
   const at = m.at ?? nowIso();
-  const r = sql.prepare("INSERT OR IGNORE INTO wa_messages(brand_id, contact, ext_id, sender, body, alert, at, handled) VALUES(?, ?, ?, ?, ?, ?, ?, ?)").run(brandId, m.contact, m.extId, m.sender, m.body.slice(0, 4000), m.alert ?? null, at, m.handled === false ? 0 : 1);
+  const r = sql.prepare("INSERT OR IGNORE INTO wa_messages(brand_id, contact, ext_id, sender, body, alert, at, handled, media) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)").run(brandId, m.contact, m.extId, m.sender, m.body.slice(0, 4000), m.alert ?? null, at, m.handled === false ? 0 : 1, m.media ? JSON.stringify(m.media) : null);
   if (!r.changes) return undefined;
   sql
     .prepare(
@@ -256,6 +262,101 @@ function save(brandId: string, m: { contact: string; extId: string; sender: Send
     )
     .run(brandId, m.contact, m.name ?? null, at, at, m.sender === "person" ? at : null);
   return Number(r.lastInsertRowid);
+}
+// ---------- pictures, voice notes and files ----------
+/** Payment screenshots and other private files: outside /files, so only someone who may see the brand can open them. */
+const MEDIA_DIR = path.join(DATA_DIR, "whatsapp-media");
+const MEDIA_MAX = 16 * 1024 * 1024;
+const MEDIA_TRIES = 5;
+const KINDS = ["image", "audio", "video", "document", "sticker"];
+/** Shown on the page. Anything else is only offered as a download. */
+const SHOWN = /^(image\/(jpeg|png|webp|gif)|audio\/(aac|amr|mpeg|mp4|ogg)|video\/(mp4|3gpp))$/;
+function mediaOf(m: any): Media | undefined {
+  const kind = KINDS.find((k) => m?.type === k);
+  const id = kind && m[kind]?.id;
+  return id ? { id: String(id), kind: kind!, ...(m[kind!].filename ? { name: String(m[kind!].filename).slice(0, 150) } : {}) } : undefined;
+}
+/** Meta keeps a received file for 7 days, so Studio takes its copy straight away. The minute job tries again after a problem. */
+const fetching = new Set<number>();
+async function fetchMedia(brandId: string) {
+  const a = getAccount(brandId);
+  if (!a?.secrets.token) return;
+  const rows = sql.prepare("SELECT id, media FROM wa_messages WHERE brand_id = ? AND media IS NOT NULL AND json_extract(media, '$.file') IS NULL AND media_tries < ? ORDER BY at DESC LIMIT 20").all(brandId, MEDIA_TRIES) as Row[];
+  for (const r of rows) {
+    if (fetching.has(r.id)) continue;
+    fetching.add(r.id);
+    let tries = MEDIA_TRIES;
+    try {
+      const media = JSON.parse(r.media) as Media;
+      const info = await graph(a, `${encodeURIComponent(media.id)}?phone_number_id=${a.phoneNumberId}`);
+      const from = new URL(String(info?.url));
+      if (from.protocol !== "https:" || !/(^|\.)(fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/.test(from.hostname)) throw new Error(`unexpected address ${from.hostname}`); // the token goes only to Meta
+      if (Number(info.file_size) <= MEDIA_MAX) {
+        const res = await fetch(from, { headers: { authorization: `Bearer ${a.secrets.token}`, "user-agent": "Studio/1.0" }, signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bytes = Buffer.from(await res.arrayBuffer());
+        if (bytes.length > MEDIA_MAX) throw new Error("too large");
+        fs.mkdirSync(MEDIA_DIR, { recursive: true });
+        const file = `${r.id}-${crypto.randomUUID()}`;
+        fs.writeFileSync(path.join(MEDIA_DIR, file), bytes, { mode: 0o600 });
+        const mime = String(info.mime_type ?? "").split(";")[0].trim().toLowerCase();
+        // Deleted while it was loading: don't leave the file behind.
+        if (!sql.prepare("UPDATE wa_messages SET media = ? WHERE id = ?").run(JSON.stringify({ ...media, mime, file }), r.id).changes) fs.rmSync(path.join(MEDIA_DIR, file), { force: true });
+      }
+    } catch (e: any) {
+      tries = 1;
+      console.warn(`[whatsapp] ${brandId}: a file waits: ${e?.message ?? e}`);
+    } finally {
+      fetching.delete(r.id);
+    }
+    sql.prepare("UPDATE wa_messages SET media_tries = media_tries + ? WHERE id = ?").run(tries, r.id);
+  }
+}
+/** Removes messages together with their files. */
+function removeMessages(where: string, ...args: (string | number)[]) {
+  for (const r of sql.prepare(`SELECT json_extract(media, '$.file') AS file FROM wa_messages WHERE media IS NOT NULL AND ${where}`).all(...args) as Row[]) if (r.file) fs.rmSync(path.join(MEDIA_DIR, path.basename(r.file)), { force: true });
+  sql.prepare(`DELETE FROM wa_messages WHERE ${where}`).run(...args);
+}
+
+/** Old chats Meta sends after the number is connected with "share history". Saved as read: never answered, no alerts. */
+function importHistory(a: WaAccount, v: any) {
+  const own = String(v?.metadata?.display_phone_number ?? a.number ?? "").replace(/\D/g, "");
+  const oldest = Date.now() - COPY_DAYS * 24 * HOUR;
+  const list = (x: unknown): any[] => (Array.isArray(x) ? x : []);
+  sql.exec("BEGIN");
+  try {
+    for (const h of list(v?.history)) {
+      if (list(h?.errors).length) setError(a.brandId, `WhatsApp didn't share the old chats: ${String(h.errors[0]?.error_data?.details ?? h.errors[0]?.message ?? "no reason given").slice(0, 200)}`);
+      for (const t of list(h?.threads)) {
+        const contact = contactKey(t?.context?.wa_id ?? t?.id, t?.context?.user_id);
+        if (!contact) continue;
+        for (const m of list(t?.messages)) {
+          const sent = Number(m?.timestamp) * 1000;
+          if (!m?.id || SILENT.has(m.type) || !(sent >= oldest && sent <= Date.now())) continue;
+          const sender: Sender = own && String(m.from ?? "").replace(/\D/g, "") === own ? "team" : "person";
+          const body = m.type === "media_placeholder" ? MEDIA : bodyOf(m);
+          const at = new Date(sent).toISOString();
+          // The same message may already be here from the live webhook, under another id.
+          const near = sql
+            .prepare("SELECT 1 FROM wa_messages WHERE brand_id = ? AND contact = ? AND (sender = 'person') = ? AND body = ? AND ext_id <> ? AND old = 0 AND at BETWEEN ? AND ?")
+            .get(a.brandId, contact, sender === "person" ? 1 : 0, body, String(m.id), new Date(sent - 120_000).toISOString(), new Date(sent + 120_000).toISOString());
+          if (near) continue;
+          if (!sql.prepare("INSERT OR IGNORE INTO wa_messages(brand_id, contact, ext_id, sender, body, at, old) VALUES(?, ?, ?, ?, ?, ?, 1)").run(a.brandId, contact, String(m.id), sender, body.slice(0, 4000), at).changes) continue;
+          // last_person_at stays as it is: these messages don't open WhatsApp's 24 hours for a free reply.
+          sql
+            .prepare("INSERT INTO wa_contacts(brand_id, contact, first_at, last_at) VALUES(?, ?, ?, ?) ON CONFLICT(brand_id, contact) DO UPDATE SET first_at = min(first_at, excluded.first_at), last_at = max(last_at, excluded.last_at)")
+            .run(a.brandId, contact, at, at);
+        }
+      }
+    }
+    // What a recent photo or file was comes later, with the same message id.
+    for (const m of [...list(v?.messages), ...list(v?.message_echoes)])
+      if (m?.id) sql.prepare("UPDATE wa_messages SET body = ?, media = ?, synced = 0 WHERE brand_id = ? AND ext_id = ? AND old = 1 AND body = ?").run(bodyOf(m).slice(0, 4000), mediaOf(m) ? JSON.stringify(mediaOf(m)) : null, a.brandId, String(m.id), MEDIA);
+    sql.exec("COMMIT");
+  } catch (e) {
+    sql.exec("ROLLBACK");
+    throw e;
+  }
 }
 const contactRow = (brandId: string, contact: string) => sql.prepare("SELECT * FROM wa_contacts WHERE brand_id = ? AND contact = ?").get(brandId, contact) as Row | undefined;
 function pause(brandId: string, contact: string, until: string | null) {
@@ -286,7 +387,7 @@ export async function syncToSite(brandId: string): Promise<void> {
       // A person's message waits until it is answered, so an alert on it travels with it.
       const rows = sql.prepare("SELECT * FROM wa_messages WHERE brand_id = ? AND synced = 0 AND handled = 1 ORDER BY id LIMIT 20").all(brandId) as unknown as Message[];
       if (!rows.length) return;
-      await bridge(a, { do: "log", messages: rows.map((m) => ({ id: m.ext_id, contact: m.contact, name: contactRow(brandId, m.contact)?.name ?? null, sender: m.sender, body: m.body, flagged: !!m.alert, alert: m.alert })) });
+      await bridge(a, { do: "log", messages: rows.map((m) => ({ id: m.ext_id, contact: m.contact, name: contactRow(brandId, m.contact)?.name ?? null, sender: m.sender, body: m.body, flagged: !!m.alert, alert: m.alert, ...(m.old ? { old: true, at: m.at } : {}) })) });
       sql.prepare(`UPDATE wa_messages SET synced = 1 WHERE id IN (${rows.map(() => "?").join(",")})`).run(...rows.map((m) => m.id));
     }
   } catch (e: any) {
@@ -332,7 +433,7 @@ async function answerOne(m: Message) {
     if (hour === REPLIES_PER_HOUR && !sql.prepare("SELECT 1 FROM wa_messages WHERE brand_id = ? AND contact = ? AND sender = 'person' AND alert LIKE 'More than%' AND at > ?").get(m.brand_id, m.contact, ago(HOUR))) flag(a, m.id, `More than ${REPLIES_PER_HOUR} messages in an hour, so the bot stopped answering this chat for now.`);
     return done();
   }
-  const history = (sql.prepare("SELECT sender, body FROM wa_messages WHERE brand_id = ? AND contact = ? AND id <= ? AND at > ? ORDER BY id DESC LIMIT 15").all(m.brand_id, m.contact, m.id, ago(14 * 24 * HOUR)) as unknown as Turn[]).reverse().map((t) => ({ sender: t.sender, body: t.body.slice(0, 1500) }));
+  const history = (sql.prepare("SELECT sender, body FROM wa_messages WHERE brand_id = ? AND contact = ? AND id < ? AND at > ? ORDER BY at DESC, id DESC LIMIT 14").all(m.brand_id, m.contact, m.id, ago(14 * 24 * HOUR)) as unknown as Turn[]).reverse().concat(m).map((t) => ({ sender: t.sender, body: t.body.slice(0, 1500) }));
   let out: Answer;
   try {
     out = await writeAnswer(a, history, repliesSince(m.brand_id, ago(24 * HOUR)) < REPLIES_PER_DAY);
@@ -380,10 +481,14 @@ export function receive(a: WaAccount, body: any): string[] {
     for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
       const v = change?.value ?? {};
       if (v.metadata?.phone_number_id && String(v.metadata.phone_number_id) !== a.phoneNumberId) continue; // another number on the same app
+      if (change?.field === "history") {
+        importHistory(a, v);
+        continue;
+      }
       for (const e of Array.isArray(v.message_echoes) ? v.message_echoes : []) {
         const contact = contactKey(e?.to, e?.to_user_id);
         if (!contact || !e?.id) continue;
-        if (!SILENT.has(e.type)) save(a.brandId, { contact, extId: String(e.id), sender: "team", body: bodyOf(e) });
+        if (!SILENT.has(e.type)) save(a.brandId, { contact, extId: String(e.id), sender: "team", body: bodyOf(e), media: mediaOf(e) });
         pauseForTeam(a.brandId, contact);
         if (typeof e.to_user_id === "string") pauseForTeam(a.brandId, e.to_user_id); // known by this id before Meta shared the number
       }
@@ -395,7 +500,7 @@ export function receive(a: WaAccount, body: any): string[] {
         const who = (Array.isArray(v.contacts) ? v.contacts : []).find((c: any) => (m.from ? c?.wa_id === m.from : c?.user_id === m.from_user_id));
         const sent = Number(m.timestamp) * 1000;
         const at = sent > 0 && sent < Date.now() ? new Date(sent).toISOString() : nowIso();
-        if (save(a.brandId, { contact, extId: String(m.id), sender: "person", body: bodyOf(m), name: who?.profile?.name ? String(who.profile.name).slice(0, 80) : undefined, handled: false, at })) open.add(contact);
+        if (save(a.brandId, { contact, extId: String(m.id), sender: "person", body: bodyOf(m), media: mediaOf(m), name: who?.profile?.name ? String(who.profile.name).slice(0, 80) : undefined, handled: false, at })) open.add(contact);
         const other = typeof m.from_user_id === "string" && m.from_user_id !== contact ? contactRow(a.brandId, m.from_user_id)?.paused_until : undefined;
         if (other && other > nowIso() && !contactRow(a.brandId, contact)?.paused_until) pause(a.brandId, contact, other);
       }
@@ -426,6 +531,7 @@ export function registerWhatsappWebhook(app: Express) {
     res.json({ ok: true });
     for (const c of open) void db.outsideUser(() => answer(a.brandId, c));
     if (!open.length) void syncToSite(a.brandId);
+    void fetchMedia(a.brandId).catch((e) => console.warn(`[whatsapp] ${a.brandId}: files wait: ${e?.message ?? e}`));
   });
 }
 
@@ -446,7 +552,7 @@ async function followUps(a: WaAccount) {
   const rows = sql
     .prepare(
       `SELECT * FROM wa_contacts c WHERE brand_id = ? AND last_person_at > ? AND last_person_at < ? AND (paused_until IS NULL OR paused_until < ?) AND (followed_at IS NULL OR followed_at < ?)
-         AND (SELECT sender FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact ORDER BY id DESC LIMIT 1) = 'bot'
+         AND (SELECT sender FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact ORDER BY at DESC, id DESC LIMIT 1) = 'bot'
          AND NOT EXISTS (SELECT 1 FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact AND m.at > ? AND (m.sender = 'team' OR m.alert IS NOT NULL))`,
     )
     .all(a.brandId, ago(23.5 * HOUR), ago(8 * HOUR), nowIso(), ago(7 * 24 * HOUR), ago(3 * 24 * HOUR)) as Row[];
@@ -454,7 +560,7 @@ async function followUps(a: WaAccount) {
     if (!followUpDue(Date.parse(c.last_person_at), Date.now()) || busy.has(`${a.brandId}|${c.contact}`)) continue;
     let text = a.followText ?? null;
     if (a.bridgeUrl) {
-      const history = (sql.prepare("SELECT sender, body FROM wa_messages WHERE brand_id = ? AND contact = ? ORDER BY id DESC LIMIT 15").all(a.brandId, c.contact) as unknown as Turn[]).reverse().map((t) => ({ sender: t.sender, body: t.body.slice(0, 1500) }));
+      const history = (sql.prepare("SELECT sender, body FROM wa_messages WHERE brand_id = ? AND contact = ? ORDER BY at DESC, id DESC LIMIT 15").all(a.brandId, c.contact) as unknown as Turn[]).reverse().map((t) => ({ sender: t.sender, body: t.body.slice(0, 1500) }));
       text = (await bridge<{ text: string | null }>(a, { do: "followup", contact: c.contact, history })).text;
     }
     // Claimed before sending, so nobody gets it twice. Also when there is nothing to send: one look per person is enough.
@@ -483,10 +589,11 @@ export async function whatsappTick() {
   for (const r of sql.prepare("SELECT brand_id, bridge_url FROM wa_accounts").all() as Row[]) {
     const a = getAccount(r.brand_id);
     if (a?.connectedAt && a.botOn && a.followUp) await followUps(a).catch((e) => console.warn(`[whatsapp] ${r.brand_id}: follow-ups wait: ${e?.message ?? e}`));
+    await fetchMedia(r.brand_id).catch((e) => console.warn(`[whatsapp] ${r.brand_id}: files wait: ${e?.message ?? e}`));
     if (!r.bridge_url) continue;
     await syncToSite(r.brand_id);
     const old = ago(COPY_DAYS * 24 * HOUR);
-    sql.prepare("DELETE FROM wa_messages WHERE brand_id = ? AND synced = 1 AND at < ?").run(r.brand_id, old);
+    removeMessages("brand_id = ? AND synced = 1 AND at < ?", r.brand_id, old);
     sql.prepare("DELETE FROM wa_contacts WHERE brand_id = ? AND last_at < ?").run(r.brand_id, old);
   }
 }
@@ -499,6 +606,7 @@ export function view(brandId: string) {
   if (!a) return { saved: false, connected: false };
   return {
     saved: true, connected: !!a.connectedAt, connectedAt: a.connectedAt, phoneNumberId: a.phoneNumberId, number: a.number, bridgeUrl: a.bridgeUrl, facts: a.facts, botOn: a.botOn, followUp: a.followUp, followText: a.followText, timezone: db.timezone(), lastError: a.lastError,
+    historyAt: a.historyAt, oldChats: Number((sql.prepare("SELECT count(DISTINCT contact) AS n FROM wa_messages WHERE brand_id = ? AND old = 1").get(brandId) as Row).n),
     tokenSaved: !!a.secrets.token, appSecretSaved: !!a.secrets.appSecret, geminiKeySaved: !!a.secrets.geminiKey, claudeKeySaved: !!a.secrets.claudeKey,
   };
 }
@@ -580,6 +688,20 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
     db.logEvent({ brandId: id, action: "whatsapp_connected" });
     res.json(view(id));
   });
+  // Meta gives the old chats once per connection, within 24 hours of connecting. They arrive on the webhook.
+  app.post(`${base}/history`, async (req, res) => {
+    const id = changing(req);
+    const a = getAccount(id);
+    if (!a?.connectedAt) throw httpErr(400, "Connect the number first");
+    try {
+      await graph(a, `${a.phoneNumberId}/smb_app_data`, { method: "POST", body: { messaging_product: "whatsapp", sync_type: "history" } });
+    } catch (e: any) {
+      throw httpErr(502, String(e?.message ?? e));
+    }
+    sql.prepare("UPDATE wa_accounts SET history_at = ?, last_error = NULL WHERE brand_id = ?").run(nowIso(), id);
+    db.logEvent({ brandId: id, action: "whatsapp_history_requested" });
+    res.json(view(id));
+  });
   app.post(`${base}/disconnect`, async (req, res) => {
     const id = changing(req);
     await disconnect(id);
@@ -612,7 +734,7 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
     const p = Math.min(page, pages);
     const rows = sql
       .prepare(
-        `SELECT c.*, (SELECT sender || ':' || substr(body, 1, 120) FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact ORDER BY id DESC LIMIT 1) AS last
+        `SELECT c.*, (SELECT sender || ':' || substr(body, 1, 120) FROM wa_messages m WHERE m.brand_id = c.brand_id AND m.contact = c.contact ORDER BY at DESC, id DESC LIMIT 1) AS last
            FROM wa_contacts c WHERE ${where} ORDER BY c.last_at DESC LIMIT ? OFFSET ?`,
       )
       .all(id, find, find, find, pageSize, (p - 1) * pageSize) as Row[];
@@ -625,8 +747,25 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
   app.get(`${base}/chats/:contact`, (req, res) => {
     const id = brandOf(req);
     const c = chatOf(id, req);
-    const messages = (sql.prepare("SELECT id, sender, body, alert, at FROM wa_messages WHERE brand_id = ? AND contact = ? ORDER BY id DESC LIMIT 200").all(id, c.contact) as Row[]).reverse();
+    const messages = (sql.prepare("SELECT id, sender, body, alert, at, media, media_tries FROM wa_messages WHERE brand_id = ? AND contact = ? ORDER BY at DESC, id DESC LIMIT 200").all(id, c.contact) as Row[]).reverse().map(({ media, media_tries, ...m }) => {
+      if (!media) return m;
+      const f = JSON.parse(media) as Media;
+      return { ...m, media: { kind: f.kind, name: f.name, state: f.file ? (SHOWN.test(f.mime ?? "") ? "show" : "download") : media_tries < MEDIA_TRIES ? "loading" : "missing" } };
+    });
     res.json({ contact: c.contact, name: c.name ?? undefined, hidden: isUserId(c.contact), pausedUntil: c.paused_until && c.paused_until > nowIso() ? c.paused_until : undefined, canWrite: !!c.last_person_at && c.last_person_at > ago(WINDOW), messages });
+  });
+  app.get(`${base}/media/:message`, (req, res) => {
+    const id = brandOf(req);
+    const r = sql.prepare("SELECT media FROM wa_messages WHERE brand_id = ? AND id = ?").get(id, Number(req.params.message) || 0) as Row | undefined;
+    const f = r?.media ? (JSON.parse(r.media) as Media) : undefined;
+    if (!f?.file) throw httpErr(404, "File not found");
+    const show = SHOWN.test(f.mime ?? "");
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Content-Type", show ? f.mime! : "application/octet-stream");
+    if (!show) res.attachment(f.name ?? "file").setHeader("Content-Type", "application/octet-stream");
+    res.sendFile(path.join(MEDIA_DIR, path.basename(f.file)), { dotfiles: "allow" }, (e) => void (e && !res.headersSent && res.status(404).json({ error: "File not found" })));
   });
   app.post(`${base}/chats/:contact/pause`, (req, res) => {
     const id = changing(req);
@@ -657,7 +796,7 @@ export function registerWhatsappRoutes(app: Express, dashboardOnly: (req: Reques
   app.delete(`${base}/chats/:contact`, (req, res) => {
     const id = changing(req);
     const c = chatOf(id, req);
-    sql.prepare("DELETE FROM wa_messages WHERE brand_id = ? AND contact = ?").run(id, c.contact);
+    removeMessages("brand_id = ? AND contact = ?", id, c.contact);
     sql.prepare("DELETE FROM wa_contacts WHERE brand_id = ? AND contact = ?").run(id, c.contact);
     res.json({ ok: true });
   });
