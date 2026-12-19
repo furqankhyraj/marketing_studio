@@ -71,6 +71,14 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
     } catch (err) { fail(err, "Couldn't save settings"); } finally { setSaving(false); }
   };
 
+  const removeKey = async () => {
+    setSaving(true);
+    try {
+      q.setData(await api.updateSettings({ anthropicApiKey: "" }));
+      toast("success", "Key removed");
+    } catch (err) { fail(err, "Couldn't remove the key"); } finally { setSaving(false); }
+  };
+
   if (q.loading) return <div className="space-y-4"><Skeleton className="h-10 w-48" /><Skeleton className="h-56" /><Skeleton className="h-56" /></div>;
   if (!s)
     return (
@@ -95,6 +103,11 @@ function StudioSettings({ tabs, hosted }: { tabs: React.ReactNode; hosted: boole
           <SecretField label="Claude subscription token (Pro/Max)" isSet={!!s.claudeSubscriptionSet} value={secrets.claudeOauthToken} onChange={(v) => setSecrets({ ...secrets, claudeOauthToken: v })} placeholder="sk-ant-oat01-…" />
           <p className="-mt-2 text-xs text-zinc-500">Uses your Claude subscription instead of API billing. In a terminal run <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono dark:bg-zinc-800">claude setup-token</code>, sign in, and paste the token here. Needs Claude Code installed on this PC.</p>
           <SecretField label="Anthropic API key (pay as you go)" isSet={s.anthropicApiKeySet} value={secrets.anthropicApiKey} onChange={(v) => setSecrets({ ...secrets, anthropicApiKey: v })} placeholder="sk-ant-…" />
+          {s.anthropicApiKeySet && (
+            <button type="button" className="-mt-2 block text-xs text-zinc-500 underline" disabled={saving} onClick={() => confirm("Remove the saved Anthropic API key from Studio? It stays in the Claude Console.") && void removeKey()}>
+              Remove this key
+            </button>
+          )}
           <Field label="Use">
             <Select value={provider} onChange={(e) => setProvider(e.target.value as typeof provider)}>
               <option value="auto">Automatic — subscription if set, otherwise API key</option>
