@@ -129,7 +129,8 @@ export const PROFILE_POST = `
 THIS IS THE AUTHOR'S OWN PROFILE, read by the AUDIENCE, who know their field well. A post that only repeats the news, or tells them what they already do, is generic. Where these rules differ from the ones above, these win:
 - ${PROFILE_WORDS[0]} to ${PROFILE_WORDS[1]} words in total. Write for the AUDIENCE alone: one reader in one job. Every line must make sense from their desk, never half for them and half for someone else (a vendor, a founder, a consultant).
 - In this order, each part on its own short lines: the first line; the fact and where it comes from; what it means in that reader's own day-to-day work (their system, their team, their process, named in their field's own words); the author's take; one concrete thing to check or change, specific enough to do this week (a step, a field, a control, a who-signs-what), never advice they already follow; then a question to that reader, naming their job, about their own setup.
-- The author's take comes from a source titled "${VIEW_TITLE}..." when one fits the story, told in the first person as the note tells it, without new facts. When none fits, give the take as a clear stand on the question the story raises, without claiming experience.
+- The author's take comes from a source titled "${VIEW_TITLE}..." when one fits the story, told in the first person as the note tells it, without new facts. When none fits, give the take as a clear stand on the question the story raises, without claiming experience. State it plainly ("Four-eyes rules were written for people, not agents."), never introduced with "My take", "My position", "In my view" or "Here's why".
+- No dates, years or deadlines the sources don't give: "this week" or "before your next release" instead.
 - One takeaway is still the rule: the concrete step is it. No second lesson.`;
 
 /** Word range for a post: past projects, company pages and profile posts each have their own. */
