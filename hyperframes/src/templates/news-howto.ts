@@ -10,9 +10,10 @@ const PHONE_H = 1230;
 
 function newsSection(ctx: Ctx, s: TimedScene): string {
   const kicker = plain(s.panel?.label || "");
-  return `<section id="s${s.idx}" class="clip scene nw" data-start="${s.start}" data-duration="${s.dur}" data-track-index="1">
-  ${s.m ? `<div class="nbg">${mediaTag(s, "cover")}</div>` : ""}
-  <div class="lines"></div>
+  // with a clip/screen the story's real picture fills the frame (sharp) and the card sits on top of it; the paper
+  // background used to be painted over the clip, hiding it (20 Dec 2026)
+  return `<section id="s${s.idx}" class="clip scene nw${s.m ? " has-m" : ""}" data-start="${s.start}" data-duration="${s.dur}" data-track-index="1">
+  ${s.m ? `<div class="nbg">${mediaTag(s, "cover")}</div>` : `<div class="lines"></div>`}
   <div class="ncard">
     <div class="ntop"><span class="live"><i></i>NEWS</span>${kicker ? `<span class="kick">${esc(kicker)}</span>` : ""}</div>
     <h1 style="font-size:${fit(s.headline, 104, 64, 22)}px">${rich(s.headline)}</h1>
@@ -64,7 +65,9 @@ export const newsHowto: TemplateDef = {
     const css = `
 .scene{color:#0B1220}
 .scene .lines{position:absolute;inset:0;background:#F4F1EA;background-image:repeating-linear-gradient(0deg, transparent 0 58px, ${rgba("#0B1220", 0.06)} 58px 60px)}
-.nw .nbg{position:absolute;inset:0;filter:blur(18px) brightness(.55);transform:scale(1.1)}
+.nw .nbg{position:absolute;inset:0;background:#0B1220}
+.nw .nbg .cover{width:100%;height:100%;object-fit:cover}
+.nw.has-m .ncard{top:330px}
 .nw .ncard{position:absolute;left:${SAFE.left - 20}px;right:${SAFE.right - 60}px;top:520px;background:#FFFFFF;border-radius:28px;padding:56px 54px 60px;box-shadow:0 40px 90px rgba(0,0,0,.28);border-top:18px solid ${red}}
 .nw .ntop{display:flex;align-items:center;gap:22px;margin-bottom:34px}
 .nw .live{display:inline-flex;align-items:center;gap:14px;background:${red};color:#fff;font:900 36px/1 var(--fb);letter-spacing:.2em;padding:16px 24px;border-radius:10px}
