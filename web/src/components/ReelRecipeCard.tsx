@@ -110,6 +110,14 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
           <option value="6">Every 6th reel, the rest save / send</option>
         </Select>
       </Field>
+      <Field label="Real pictures needed" hint="A reel that is mostly text cards waits outside Approvals. Studio first adds pictures to its empty scenes itself.">
+        <Select value={String(r.pictureGate ?? 0)} onChange={(e) => set("pictureGate", Number(e.target.value) || undefined)}>
+          <option value="0">Off</option>
+          <option value="0.5">Scene 1 + half the scenes</option>
+          <option value="0.75">Scene 1 + three quarters of the scenes</option>
+          <option value="1">Every scene</option>
+        </Select>
+      </Field>
       {r.realMusic && (
         <Field label="Music sound" hint="Search words for the kind of music, e.g. epic energetic trailer. Empty = from each reel's mood.">
           <Input value={r.musicQuery ?? ""} onChange={(e) => set("musicQuery", e.target.value)} placeholder="epic energetic trailer" />

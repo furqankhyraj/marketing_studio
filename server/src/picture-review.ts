@@ -70,6 +70,75 @@ export function scenePictures(post: Pick<Post, "type" | "spec" | "title">): Scen
   return out;
 }
 
+// ---- coverage: a reel that is mostly text cards (Furqan, 20 Dec 2026: "reels totally text hain, viewer jab tak real
+// screen nahi dekhta nahi rukta"). With reelRecipe.pictureGate set, scene 1 and that share of scenes must show a real
+// picture or clip; Studio first fills the empty scenes itself (brand picture, else stock), then holds the reel.
+const URL_IN = /https?:\/\/\S+/i;
+const scenesOf = (spec: any): any[] => (spec?.engine === "hyperframes" ? spec?.templateInput?.scenes ?? [] : Array.isArray(spec?.scenes) ? spec.scenes : []);
+/** Does this scene show a real picture or clip (its media, or a picture/clip URL in its panel items)? */
+export function scenePictured(s: any): boolean {
+  if (s?.media?.src) return true;
+  return (s?.panel?.items ?? []).some((it: unknown) => URL_IN.test(String(it ?? "")));
+}
+export function pictureCoverage(post: Pick<Post, "spec">): { scenes: number; pictured: number; first: boolean; empty: number[] } {
+  const spec = post.spec as any;
+  const sc = scenesOf(spec);
+  const empty = sc.map((s, i) => (scenePictured(s) ? -1 : i)).filter((i) => i >= 0);
+  const first = !!spec?.opener?.media?.src || (sc.length > 0 && scenePictured(sc[0]));
+  return { scenes: sc.length, pictured: sc.length - empty.length, first, empty };
+}
+/** Why the reel fails the brand's picture gate, or undefined (no gate, not a reel, or enough pictures). */
+export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: string }): string | undefined {
+  if (post.type !== "reel") return undefined;
+  const gate = post.brandId ? getBrand(post.brandId)?.reelRecipe?.pictureGate : undefined;
+  if (!gate || !(gate > 0)) return undefined;
+  const c = pictureCoverage(post);
+  if (!c.scenes) return undefined;
+  const need = Math.ceil(c.scenes * gate);
+  if (c.first && c.pictured >= need) return undefined;
+  return `Too much text, too few real pictures: ${c.pictured} of ${c.scenes} scenes show a picture or clip${c.first ? "" : " and scene 1 shows none"} (needs scene 1 + ${need}). Add real screens or pictures to scenes ${c.empty.map((i) => i + 1).join(", ")}`;
+}
+
+/**
+ * Fill the empty scenes of a reel that fails the picture gate (brand picture, else stock, by the scene's search words or
+ * headline), then render again. Uses the same rounds as fixPictures; returns the scenes filled, or undefined.
+ */
+export async function fillEmptyScenes(postId: string, find?: Finder, rerender?: (id: string) => unknown): Promise<string[] | undefined> {
+  const post = getPost(postId);
+  if (!post || !coverageGap(post)) return undefined;
+  if (post.status !== "ready" && post.status !== "approved") return undefined;
+  const round = (post.pictureFixes ?? 0) + 1;
+  if (round > MAX_FIXES) return undefined;
+  find ??= (await import("./planner.ts")).replacementPicture;
+  const spec = structuredClone(post.spec) as any;
+  const sc = scenesOf(spec);
+  const exclude = new Set([...(post.pictureRejected ?? []), ...sc.map((s) => String(s?.media?.src ?? "").split("?")[0]).filter(Boolean)]);
+  const done: string[] = [];
+  for (const i of pictureCoverage(post).empty) {
+    const s = sc[i];
+    const query = String(s?.mediaQuery || plainWords(s?.headline) || "").trim();
+    if (!query) continue;
+    const m = await find(post.brandId, query, exclude).catch(() => undefined);
+    if (!m) continue;
+    exclude.add(m.src.split("?")[0]);
+    s.media = m;
+    done.push(`scene ${i + 1} (${query})`);
+  }
+  if (!done.length) return undefined;
+  const updated = updatePost(postId, (x) => {
+    x.spec = spec;
+    x.pictureFixes = round;
+    if (x.status === "approved") x.status = "ready";
+    x.error = `Adding real pictures to text-only scenes (round ${round} of ${MAX_FIXES}): ${done.join("; ")}`;
+  });
+  console.log(`[picture-fill] ${postId} round ${round}: ${done.join("; ")}`);
+  if (updated) await (rerender ?? (async (id: string) => (await import("./render.ts")).enqueueRender(id, "picture gate fill")))(postId);
+  return done;
+}
+/** Posts whose current version already had a fill attempt (so the sweep doesn't search again every 10 minutes). */
+const fillTried = new Set<string>();
+const plainWords = (s: unknown) => String(s ?? "").replace(/\*/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 5).join(" ");
+
 async function pictureBytes(src: string): Promise<Buffer | undefined> {
   const local = localPathForUrl(src);
   if (local && fs.existsSync(local)) return fs.readFileSync(local);
@@ -123,6 +192,17 @@ For each picture give ok and, when not ok, the problem in a few plain words and 
 export async function reviewPictures(postId: string): Promise<PictureReview | undefined> {
   const post = getPost(postId);
   if (!post || !post.mediaUrls?.length) return undefined;
+  const gap = coverageGap(post);
+  if (gap) {
+    fillTried.add(`${post.id}:${post.revision}`);
+    // fill the empty scenes first (the new render is checked again); when nothing fits, it waits with the reason
+    const filled = await fillEmptyScenes(postId).catch((e) => (console.warn("[picture-fill]", postId, e?.message ?? e), undefined));
+    if (!filled) updatePost(postId, (x) => {
+      if (x.status === "approved") x.status = "ready";
+      if (x.status === "ready") x.error = gap;
+    });
+    return undefined;
+  }
   const pics = scenePictures(post);
   const revision = post.revision;
   const media = post.mediaUrls[0];
@@ -245,8 +325,12 @@ export const pictureHeld = (p: Parameters<typeof pictureBlock>[0]) => !!pictureB
  * Why this post can't be approved because of its pictures, or undefined. No check yet (and one can run) blocks approval
  * while it runs; a check that couldn't run doesn't block (it is shown as a warning), so a Claude outage never stops posting.
  */
-export function pictureBlock(p: Pick<Post, "type" | "revision" | "mediaUrls" | "spec" | "title"> & { pictureReview?: PictureReview; pictureCheckOverride?: number }, forApproval: boolean): string | undefined {
+export function pictureBlock(p: Pick<Post, "type" | "revision" | "mediaUrls" | "spec" | "title"> & { brandId?: string } & { pictureReview?: PictureReview; pictureCheckOverride?: number }, forApproval: boolean): string | undefined {
   if (p.type !== "reel" && p.type !== "story") return undefined;
+  if (p.mediaUrls?.length && p.pictureCheckOverride !== p.revision) {
+    const gap = coverageGap(p);
+    if (gap) return gap;
+  }
   if (!p.mediaUrls?.length || !scenePictures(p).length) return undefined;
   const r = p.pictureReview;
   if (!current(p)) return forApproval && llmAvailable() ? "The picture check is still running on this version: try again in a minute" : undefined;
@@ -275,8 +359,8 @@ async function drain() {
 export function sweepPictureReviews(max = 4): number {
   if (!llmAvailable()) return 0;
   const due = [...listPosts({ status: "ready" }), ...listPosts({ status: "approved" })]
-    .filter((p) => (p.type === "reel" || p.type === "story") && p.mediaUrls?.length && !current(p))
-    .filter((p) => scenePictures(p).length)
+    .filter((p) => (p.type === "reel" || p.type === "story") && p.mediaUrls?.length)
+    .filter((p) => (!current(p) && scenePictures(p).length && !coverageGap(p)) || (coverageGap(p) && !fillTried.has(`${p.id}:${p.revision}`) && (p.pictureFixes ?? 0) < MAX_FIXES))
     .slice(0, max);
   due.forEach((p) => queuePictureReview(p.id));
   return due.length;

@@ -29,6 +29,7 @@ export interface ReelRecipe {
   realMusic?: boolean;
   stockPictures?: boolean;      // false = only the brand's own pictures (no internet stock); default on
   keywordCtaEvery?: number;     // 2-6: only 1 reel in N asks for a comment keyword, the rest ask for a save or a send (course/offer reels always ask); empty = every reel
+  pictureGate?: number;         // 0.3-1: a reel waits outside Approvals until scene 1 and at least this share of its scenes show a real picture or clip (Studio fills the empty scenes itself first); empty = off
   musicQuery?: string;          // with realMusic: what the music should sound like, as search words (e.g. "epic energetic trailer"); empty = from the reel's mood          // auto-music uses real recorded tracks (CC BY / CC0 from Openverse, credited in the caption) instead of Studio-made beds
 }
 
@@ -90,6 +91,7 @@ export function normalizeReelRecipe(v: unknown): ReelRecipe {
     ...(x.realMusic === true ? { realMusic: true } : {}),
     ...(x.stockPictures === false ? { stockPictures: false } : {}),
     ...(Number(x.keywordCtaEvery) >= 2 ? { keywordCtaEvery: Math.min(6, Math.round(Number(x.keywordCtaEvery))) } : {}),
+    ...(Number(x.pictureGate) > 0 ? { pictureGate: Math.max(0.3, Math.min(1, Math.round(Number(x.pictureGate) * 100) / 100)) } : {}),
     ...(typeof x.musicQuery === "string" && x.musicQuery.trim() ? { musicQuery: x.musicQuery.replace(/\s+/g, " ").trim().slice(0, 60) } : {}),
     ...(ctaText ? { cta: { text: ctaText, ...(kw ? { keyword: kw } : {}) } } : {}),
   };
