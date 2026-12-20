@@ -156,8 +156,11 @@ test("an email that fails a check goes to Rewriting, never to the owner: written
   await fixing("Bravo Eyes", /isn't on their website/);
   facts({ aboutThem: "no", quote: "" }, 1); // the checker may not wave through a sentence that starts with "Your"
   await fixing("Charlie Eyes", /isn't on their website/);
-  facts({ offer: "yes" }, 2); // the first email only asks: a question that pitches is written again
-  await fixing("Delta Eyes", /pitches a service/);
+  facts({ offer: "yes" }, 2); // the checker called a plain question about how they work now an offer: it isn't, so it is booked (20 Dec 2026)
+  const delta = lead("Delta Eyes");
+  await go();
+  assert.ok(O.get(delta).readyAt || O.get(delta).state === "sent", JSON.stringify(O.get(delta)));
+  O.change(delta, { skip: "Test data" });
   facts({ aboutThem: "yes", quote: "" }, 2); // a question states nothing, so it needs no passage on their website (61 good emails held on 15 Dec 2026)
   const echo = lead("Echo Eyes");
   await go();

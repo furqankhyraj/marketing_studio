@@ -185,14 +185,23 @@ export const touchClaims = (t: Touch) => [t.problem, t.line, t.ask === SHARE ? "
 
 /** The sentences to check: the fact, the question and the subject. The question is checked too: it may not assume anything their website doesn't show. */
 export const claims = (p: Parts) => [p.fact, p.ask, p.subject].filter(Boolean);
+/** The sentence speaks as the sender (I, we, our; je, nous, notre in French) or suggests something to them: only then can it offer our service. */
+export const offersUs = (s: string) =>
+  /\b(?:I|I'm|I've|I'd|I'll|I’m|I’ve|I’d|I’ll|We|Our|Us|Me|My)\b/.test(s) || /\b(?:we|we're|we've|we'd|we'll|we’re|we’ve|we’d|we’ll|our|ours|us|me|my)\b/.test(s) || // lower-case "us": "US" is the country
+  /\b(?:je|nous|notre|nos|moi)\b|\bj['’]/i.test(s) ||
+  /^(?:have you (?:thought|considered|tried|looked)|would you (?:like|want|be (?:open|interested))|do you want|are you (?:open|interested)|interested in|how about|what if|want me to|voulez-vous|seriez-vous|aimeriez-vous)\b/i.test(s.trim());
 /** Judges the checker's answers: why the email must wait, and the parts that passed. */
 export function judge(p: Parts, got: Checked[], site: string, name: string): { why?: string; parts: Parts } {
   const list = claims(p);
   // line two is a question (or, in style B, an offer to send ideas): it states nothing, so it has no passage on their website to match.
   // The code already refused any pitch, worry, call, number or channel their website doesn't show (writeParts); here only a service named
   // in a style A question still counts. Held for "isn't on their website" otherwise: 61 good emails on 15 Dec 2026.
-  const bad = faults(list, got, site, name).map((x, i) => (i === 1 && p.ask ? undefined : x));
-  const offers = p.style === "ask" && got.find((c) => c.n === 2)?.offer === "yes" ? `“${p.ask}” pitches a service: the first email only asks about them` : undefined; // style B offers ideas on purpose; code made sure it names no service
+  // The checker marked lines about THEIR work ("You run Meta Ads for clients") and plain questions ("Who usually makes your clients' video ads?")
+  // as offers: 41 of the 52 emails in Rewriting on 20 Dec 2026 were there for that alone. A sentence offers our service only when it speaks as us (I, we, our)
+  // or suggests something to them; the code above already refused any question that names our service.
+  const seen = got.map((c) => (c.offer === "yes" && !offersUs(list[c.n - 1] ?? "") ? { ...c, offer: "no" as const } : c));
+  const bad = faults(list, seen, site, name).map((x, i) => (i === 1 && p.ask ? undefined : x));
+  const offers = p.style === "ask" && seen.find((c) => c.n === 2)?.offer === "yes" ? `“${p.ask}” pitches a service: the first email only asks about them` : undefined; // style B offers ideas on purpose; code made sure it names no service
   return { why: bad[0] ?? bad[1] ?? offers, parts: { ...p, subject: p.subject && !bad[2] ? p.subject : "" } };
 }
 

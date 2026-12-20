@@ -146,7 +146,7 @@ const CHECKER = `You check a first email before it is sent to a business. You di
 For each number:
 - aboutThem: "yes" if the sentence says or assumes anything about the business, its customers, staff, services, places, website or what it lacks. A greeting, a question that assumes nothing, or a sentence only about the sender is "no".
 - quote: for "yes", the passage copied exactly from <website> (8 to 200 characters) that alone proves everything the sentence says about them. If no passage does, leave it empty. Something missing from the website proves nothing.
-- offer: "yes" if the sentence offers or suggests a service.
+- offer: "yes" if the sentence offers or suggests the sender's service to them. A sentence that describes a service the business itself sells, or a question about how they work now, is "no".
 - offered: "yes" if <offers> lists that service.
 - haveIt: "yes" if <website> shows the business already has what is offered.
 When unsure, choose the answer that holds the email back.`;
@@ -271,16 +271,19 @@ function schedule(now: number) {
 }
 /** Tries for a sending day: at most "Emails written a day" (Settings → Limits), so writing can run ahead of sending. */
 const writePerDay = () => lim("outreach.writePerDay"); // its own number, independent of the send limit (owner, 8 Dec 2026)
+/** A lead dropped before any email was written (nothing to offer by their website, no mail server, email with them already, the site
+ * didn't load): no Claude run, so it uses none of the day's number. On 20 Dec 2026 such drops used 155 of the 200 and only 4 emails were booked. */
+const droppedFree = (l: Lead) => !!l.skip && FREE_SKIPS.some((x) => l.skip!.startsWith(x));
 /** First emails Studio started writing today, whichever day they're for. */
-const writtenToday = () => all().filter((l) => l.forDay && l.autoAt && dayOf(l.autoAt) === today()).length;
+const writtenToday = () => all().filter((l) => l.forDay && l.autoAt && dayOf(l.autoAt) === today() && !droppedFree(l)).length;
 /** First emails Studio started writing today for this country. */
-const writtenTodayIn = (country: string) => all().filter((l) => l.country === country && l.forDay && !l.forDay.startsWith("owner:") && l.autoAt && dayOf(l.autoAt) === today()).length;
+const writtenTodayIn = (country: string) => all().filter((l) => l.country === country && l.forDay && !l.forDay.startsWith("owner:") && l.autoAt && dayOf(l.autoAt) === today() && !droppedFree(l)).length;
 /** The country still has room under its own daily number (Outreach → Sending). No numbers set: every country does. */
 const countryRoom = (country: string, cache = new Map<string, boolean>()) => {
   if (!cache.has(country)) { const q = countryQuota(country); cache.set(country, q === undefined || writtenTodayIn(country) < q); }
   return cache.get(country)!;
 };
-const triesFor = (day: string) => all().filter((l) => l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)).length;
+const triesFor = (day: string) => all().filter((l) => (l.forDay === day || (!l.forDay && l.autoAt && dayOf(l.autoAt) === day)) && !droppedFree(l)).length;
 /** A lead picked 3 times today that still isn't written or skipped: it waits until tomorrow, with the reason on it. */
 function parked(l: Lead): boolean {
   if (picksDay !== today() || (picks.get(l.id) ?? 0) < PICKS) return false;
@@ -721,6 +724,8 @@ const unread = (e: string) => `Their website couldn't be read: ${/robots|refused
 export const NO_GAP = "Nothing on their website points to something one of your services could help with, so no email was written";
 export const NO_MAIL = "Their mail server doesn't exist, so the email would bounce";
 export const NO_DNS = "Couldn't check their mail server after 3 tries";
+const MAILBOX = "There is email with this business in your mailbox already";
+const FREE_SKIPS = [NO_GAP, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
 const GONE = ["ENOTFOUND", "ENODATA"]; // a clear "no"; anything else (a timeout, a failing server) is "unsure"
 type Takes = "yes" | "no" | "unsure";
 async function hostUp(host: string): Promise<Takes> {
@@ -783,7 +788,7 @@ async function write(l: Lead, day: string) {
   if (l.signals?.pages && !bookIdea(l) && !l.signals.hiring && !match(l, l.signals, l.signals.chat)) return void change(l.id, { skip: NO_GAP });
   const domain = mailDomain(l.email);
   at("looking in the mailbox for earlier email with them");
-  if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: "There is email with this business in your mailbox already" });
+  if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: MAILBOX });
   at("checking their mail server");
   if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
   if ((CONSENT_FIRST as readonly string[]).includes(l.country)) return consentAsk(l);

@@ -456,7 +456,9 @@ function leadsToday(): OutreachView["leadsToday"] {
   return { found: 0, filled: 0, visits: 0, target };
 }
 const wrote = (l: Lead) => !!(l.readyAt || l.triedAt || l.heldAt || l.sentAt);
-const tookOn = (l: Lead, day: string) => !!l.autoAt && dayOf(l.autoAt) === day;
+/** Taken on that day for its first email. A follow-up stamps autoAt too: on 17 Dec 2026, 276 follow-up tries to leads emailed on 7-10 Dec
+ * showed as "Written" and "Booked" (their old sentAt), while only 62 emails went out that day. */
+const tookOn = (l: Lead, day: string) => !!l.autoAt && dayOf(l.autoAt) === day && !(l.sentAt && dayOf(l.sentAt) < day) && !(l.first?.sentAt && dayOf(l.first.sentAt) < day);
 /** The day's yield, lead by lead: found → usable → written (or dropped) → booked (owner, 9 Dec 2026). */
 const YIELD = {
   usable: (l: Lead, day: string) => l.source === "research" && dayOf(l.at) === day && (!l.skip || wrote(l)),
