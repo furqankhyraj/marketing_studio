@@ -49,3 +49,16 @@ test("recentOpeners lists the last reels' opener kinds, oldest first", () => {
   ];
   assert.deepEqual(recentOpeners(posts), ["comment", "spill"]);
 });
+
+test("CTA mix: a comment keyword only every Nth reel, course pillars always", async () => {
+  const { ctaModeFor, softenCta } = await import("../src/planner.ts");
+  const r3 = normalizeReelRecipe({ keywordCtaEvery: 3 });
+  const reel = (kw?: string) => ({ type: "reel", status: "ready", spec: { cta: { text: "x", ...(kw ? { keyword: kw } : {}) } } });
+  assert.equal(ctaModeFor(normalizeReelRecipe({}), "Tips", [reel("AI")]), "keyword", "no setting = every reel, as before");
+  assert.equal(ctaModeFor(r3, "Tips and tricks", [reel("AI"), reel()]), "soft");
+  assert.equal(ctaModeFor(r3, "Tips and tricks", [reel("AI"), reel(), reel()]), "keyword");
+  assert.equal(ctaModeFor(r3, "Course marketing\nLessons", [reel(), reel("AI")]), "keyword");
+  const soft = softenCta({ cta: { text: "Comment AI 👇", keyword: "AI" } }, { ctas: ["Comment AI and we'll send the details", "Save this for your first AI video"] } as any);
+  assert.deepEqual(soft.cta, { text: "Save this for your first AI video" });
+  assert.equal(softenCta({ cta: { text: "Us dost ko bhejo jo AI seekh raha hai" } }, { ctas: [] } as any).cta?.text, "Us dost ko bhejo jo AI seekh raha hai");
+});

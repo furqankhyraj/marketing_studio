@@ -207,7 +207,9 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     captionStyles: recipe.captionStyle !== "auto" ? [recipe.captionStyle] : captionStyles.map((c) => c.id),
     existingTitles: existing,
     ...(bankForPrompt(latestBank(brand.id)) ? { keywordBank: bankForPrompt(latestBank(brand.id)) } : {}),
-    ...(liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
+    ...(isCreatorTech(brand, brain) ? { demoFirst: "Scene 1 SHOWS the finished AI result this post is about (the picture, video or answer the tip produces), before any explanation; how it was made comes after. Its mediaQuery names that result. When an ownPictures entry starts with \"ai output\" and fits, use its words for scene 1." } : {}),
+    ...(ctx.ctaMode === "soft" ? { ctaNote: "This post must NOT ask for a comment keyword and must not mention, pitch or link the course or any offer. cta.keyword = \"\". cta.text = a save or send ask that fits this post, in the brand's language (e.g. \"Save karo, agli video mein kaam aayega\", \"Us dost ko bhejo jo AI seekh raha hai\"). The caption's last line is that same ask." } : {}),
+    ...(ctx.ctaMode !== "soft" && liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
     ...(ownPictures(brand.id).length ? { ownPictures: ownPictures(brand.id), ownPicturesNote: recipe.stockPictures === false ? "The brand's own pictures (what each shows). Scenes can only show these: write each mediaQuery and sticker query with words from the one that fits the scene." : "The brand's own pictures (what each shows). When one fits a scene, write its mediaQuery (and sticker query) with that picture's words so the reel shows the brand's real work; otherwise describe stock footage." } : {}),
     ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
@@ -225,7 +227,26 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
       hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : hashtagsFor(brain, String(p.title ?? "")),
       seo: normSeo(p.seo),
     }))
-    .map((p: Idea) => lockCta(p, liveCtaKeywords(brand.id)));
+    .map((p: Idea) => (ctx.ctaMode === "soft" ? softenCta(p, brain) : lockCta(p, liveCtaKeywords(brand.id))));
+}
+
+const SALES_PILLAR = /\b(course|enrol\w*|admission|offer|sale|discount|shop|buy|pricing|price|order)\b|کورس|داخلہ/i;
+const SOFT_ASK = /\b(save|send|share|bhejo|bhejein|forward|tag)\b|محفوظ|بھیج/i;
+
+/** Keyword or soft CTA for the next post: with keywordCtaEvery = N, a comment keyword only when none of the brand's last
+ *  N-1 reels asked for one; course / offer pillars always ask (owner, Dec 2026: "Comment AI" on every reel read as a pitch). */
+export function ctaModeFor(recipe: ReelRecipe, pillar: string | undefined, recent: { type: string; status: string; spec?: unknown }[]): "keyword" | "soft" {
+  const n = recipe.keywordCtaEvery ?? 0;
+  if (n < 2 || SALES_PILLAR.test(pillar?.split("\n")[0] ?? "")) return "keyword";
+  const last = recent.filter((p) => p.type === "reel" && p.status !== "failed").slice(-(n - 1));
+  return last.some((p) => (p.spec as { cta?: { keyword?: string } } | undefined)?.cta?.keyword) ? "soft" : "keyword";
+}
+
+/** A save / send ask instead of a comment keyword: the writer's own when it is one, else one from the brand brain. */
+export function softenCta<T extends { cta?: { text: string; keyword?: string } }>(idea: T, brain: BrandBrain): T {
+  const own = idea.cta?.text && !idea.cta.keyword && SOFT_ASK.test(idea.cta.text) && !/comment|کمنٹ/i.test(idea.cta.text) ? idea.cta.text : undefined;
+  const text = own ?? brain.ctas?.find((c) => SOFT_ASK.test(c) && !/comment|link|enrol|course/i.test(c)) ?? "Save this for later 🔖";
+  return { ...idea, cta: { text } };
 }
 
 // ---------- media ----------
@@ -432,7 +453,7 @@ async function ideaToSpec(
     });
     if (style === "vox" && !scenes[scenes.length - 1].stickers?.length) delete scenes[scenes.length - 1].stickers;
   }
-  const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain, liveCtaKeywords(brand.id)));
+  const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, ...(idea.cta.keyword ? { keyword: idea.cta.keyword.toUpperCase() } : {}) } : ctaFor(brain, liveCtaKeywords(brand.id)));
   // the opener fits the content: a story gets the crack of light, an Arabic dhikr is written in ink, an everyday dua arrives as a message
   const lang = brain.language ?? "";
   const devotional = isDevotional(brand, brain);
@@ -482,6 +503,8 @@ export interface PlanContext {
   avoidTitles?: string[];
   /** a fresh news story the post must be about (autopilot news pillar, e.g. a new AI tool) */
   news?: { title: string; url: string; at: string; snippet: string; host: string };
+  /** "soft": the CTA asks for a save or a send, never a comment keyword or the course (reel recipe keywordCtaEvery) */
+  ctaMode?: "keyword" | "soft";
   /** a trending format from Format lab the post is built on (autopilot) */
   format?: { id: string; name: string; summary: string; hook: string; structure: string[]; example?: string; studioStyle?: string; studioOpener?: string };
 }
@@ -512,7 +535,8 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   if (!total) return [];
   const { styles, captionStyles } = await getStyles();
   const recipe = normalizeReelRecipe(brand.reelRecipe);
-  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format };
+  const ctaMode = opts.ctaMode ?? ctaModeFor(recipe, opts.pillar, listPosts({ brandId: brand.id }));
+  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format, ctaMode };
   // heuristic brain variant that talks about the pillar
   const hBrain: BrandBrain = opts.pillar ? { ...brain, products: [opts.pillar, ...(brain.products ?? [])] } : brain;
 
@@ -538,6 +562,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
     }
     final.push(...ofType);
   }
+  if (ctaMode === "soft") for (let k = 0; k < final.length; k++) if (final[k].cta?.keyword) final[k] = softenCta(final[k], brain);
   if (counts.image) {
     const imgs = await planImageIdeas(brand, brain, counts.image, offset + final.length, { existingTitles: [...seen], pillar: opts.pillar, occasion: opts.occasion });
     final.push(...imgs.map((x): Idea => ({ type: "image", title: x.title, hook: x.hook, caption: x.caption, hashtags: x.hashtags, image: x.image, usePhoto: x.usePhoto, seo: x.seo })));

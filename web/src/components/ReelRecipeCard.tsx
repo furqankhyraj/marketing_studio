@@ -101,6 +101,15 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
         <Switch label="Stock pictures" hint="Off: reels use only your own pictures (Brand brain), never internet stock. On: stock fills scenes none of your pictures fit." checked={r.stockPictures !== false} onChange={(v) => set("stockPictures", v)} />
         <Switch label="Real music" hint="Recorded tracks (CC BY / CC0, credit added to the caption) instead of Studio-made music" checked={!!r.realMusic} onChange={(v) => set("realMusic", v)} />
       </div>
+      <Field label="Comment-keyword ask" hint="New accounts grow on saves and sends. Course or offer reels always ask for the keyword.">
+        <Select value={String(r.keywordCtaEvery ?? 0)} onChange={(e) => set("keywordCtaEvery", Number(e.target.value) || undefined)}>
+          <option value="0">Every reel ("Comment AI")</option>
+          <option value="2">Every 2nd reel, the rest save / send</option>
+          <option value="3">Every 3rd reel, the rest save / send</option>
+          <option value="4">Every 4th reel, the rest save / send</option>
+          <option value="6">Every 6th reel, the rest save / send</option>
+        </Select>
+      </Field>
       {r.realMusic && (
         <Field label="Music sound" hint="Search words for the kind of music, e.g. epic energetic trailer. Empty = from each reel's mood.">
           <Input value={r.musicQuery ?? ""} onChange={(e) => set("musicQuery", e.target.value)} placeholder="epic energetic trailer" />
