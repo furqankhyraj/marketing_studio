@@ -61,3 +61,13 @@ test("{{desireLine}}: filled from the owner's line, the line is dropped when emp
   assert.equal(renderCaption(t, { textUr: "متن", speakerUr: "امام", desireLine: "آپ کے لیے" }), "متن\nآپ کے لیے\n— امام");
   assert.equal(renderCaption(t, { textUr: "متن", speakerUr: "امام", desireLine: "" }), "متن\n— امام");
 });
+
+test("pickLibraryItem: unused item that fits the desire, else the first unused, else none", async () => {
+  const { pickLibraryItem } = await import("../src/desire.ts");
+  const it = (id: string, tags: string[], virtue = "") => ({ id, title: id, text: "متن", tags, virtue });
+  const items = [it("a", ["zikr"]), it("b", ["rizq"]), it("c", ["protection"], "nazar se hifazat")];
+  assert.equal(pickLibraryItem(items, "make money", new Set())?.id, "b");
+  assert.equal(pickLibraryItem(items, "reduce risk", new Set())?.id, "c");
+  assert.equal(pickLibraryItem(items, "make money", new Set(["b"]))?.id, "a");
+  assert.equal(pickLibraryItem(items, "earn status", new Set(["a", "b", "c"])), undefined);
+});

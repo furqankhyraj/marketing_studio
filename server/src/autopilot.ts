@@ -4,13 +4,14 @@
 // queue, a couple at a time. approval "manual" (default) → posts land in "Waiting for your yes";
 // approval "auto" (explicit opt-in) → approved automatically and published at their time when autoPublish is on.
 import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
-import type { AutopilotDigest, AutopilotNewsPillar, AutopilotSettings, Brand, Post, PostType } from "../../shared/types.ts";
+import type { AutopilotDigest, AutopilotNewsPillar, AutopilotSettings, Brand, LibraryItem, Post, PostType } from "../../shared/types.ts";
 import { DEFAULT_BEST_TIMES, nowIso } from "./config.ts";
 import { getBrand, getSettings, listBrands, listPosts, updateBrand, updatePost } from "./db.ts";
 import { ensureBrain, parseSlot } from "./brain.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
-import { recentDesires } from "./desire.ts";
+import { pickLibraryItem, recentDesires } from "./desire.ts";
+import { libraryBrief, libraryItems, referenceLine } from "./library.ts";
 import { nextDesire, normDesire, type Desire } from "../../shared/desire.ts";
 import { scoutTopic, topicBrief, topicLeads, usedTopics, type TopicLead } from "./topic-scout.ts";
 import { isDevotional } from "./reel-craft.ts";
@@ -408,6 +409,10 @@ export async function runAutopilot(
   const takenLeads: string[] = listPosts({ brandId }).flatMap((p) => (p.topic ? [p.topic.text] : []));
   // understand the WHY (owner, 20 Dec 2026): each post speaks to one viewer desire, the pillar's or the least used lately
   const desires = recentDesires(listPosts({ brandId }));
+  // devotional brands with a verified library: every non-occasion post carries one real item (text + reference), never an invented one
+  const useLibrary = isDevotional(brand, brain) && !!brand.libraryUrl;
+  let library: LibraryItem[] | undefined;
+  const usedItems = new Set(listPosts({ brandId }).filter((p) => p.libraryItemId && Date.parse(p.createdAt) > now.getTime() - 30 * 86400000).map((p) => p.libraryItemId!));
   for (const it of items) {
     try {
       const desire = pillarDesireOf(ap, it.pillar) ?? nextDesire(desires, undefined, desires.length);
@@ -422,6 +427,13 @@ export async function runAutopilot(
       }
       const news = !topic && ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
       if (news) usedNews.add(news.url).add(normT(news.title));
+      let item: LibraryItem | undefined;
+      if (useLibrary && !it.occasion) {
+        library ??= await libraryItems(brand).catch(() => []);
+        item = pickLibraryItem(library, desire, usedItems);
+        if (!item) throw new Error("the brand's library has no unused item to make this post about (devotional posts never invent a text)");
+        usedItems.add(item.id);
+      }
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };
       // each reel is built on a trending format nobody used yet (Format lab research used to sit unread, Dec 2026)
       const format = it.type === "reel" && ap.formatLab !== false ? nextFormat(brandId, usedFormats) : undefined;
@@ -430,14 +442,16 @@ export async function runAutopilot(
         ...counts,
         slots: [it.slot],
         render: false,
-        pillar: topic ? topicBrief(it.pillar, topic.picked, topic.research) : it.pillar,
+        pillar: [item ? libraryBrief(item) : "", topic ? topicBrief(it.pillar, topic.picked, topic.research) : it.pillar].filter(Boolean).join("\n"),
         occasion: it.occasion,
         news,
         format,
         desire,
         avoidTitles: avoid,
-        extra: { autopilot: true, ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}), ...(news ? { newsSource: { title: news.title, url: news.url } } : {}) },
+        extra: { autopilot: true, ...(item ? { libraryItemId: item.id } : {}), ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}), ...(news ? { newsSource: { title: news.title, url: news.url } } : {}) },
       });
+      const ref = item ? referenceLine(item) : undefined;
+      if (p && ref && !p.caption.includes(ref)) updatePost(p.id, (x) => void (x.caption = `${x.caption.trim()}\n\n${ref}`));
       if (p) {
         created.push(p);
         avoid.push(p.title, p.hook);

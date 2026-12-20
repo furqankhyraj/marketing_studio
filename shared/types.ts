@@ -1003,6 +1003,7 @@ export interface Post {
   newsSource?: { title: string; url: string }; // the news story a news-pillar post is about (autopilot never picks it twice)
   trendFormat?: { id: string; name: string }; // the Format lab format an autopilot reel was built on
   topic?: { text: string; source: string; url?: string }; // the real lead an autopilot post is about (topic scout; never picked again within 30 days)
+  libraryItemId?: string;       // the brand library item (verified text + reference) a devotional autopilot post is about; not reused for 30 days
   desire?: import("./desire.ts").PostDesire; // the viewer desire the post speaks to ("understand the WHY", shared/desire.ts); "none" = it promises the viewer nothing
   payoff?: string;              // one line: what the viewer gets from it, in the brand's language
 }
