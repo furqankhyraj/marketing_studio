@@ -111,7 +111,7 @@ function bubble(m: Msg): string {
       inner = `<div class="pic"><img src="${m.src}" alt="" /></div>${time}`;
       break;
     case "vid":
-      inner = `<div class="pic"><video src="${m.src}" muted playsinline data-start="${m.t}" data-duration="${round(Math.max(0.5, m.scene.end + 8 - m.t))}" data-track-index="3"></video></div>${time}`;
+      inner = `<div class="pic"><video id="cv${m.k}" src="${m.src}" muted playsinline data-start="${m.t}" data-duration="${round(Math.max(0.5, m.scene.end + 8 - m.t))}" data-track-index="3"></video></div>${time}`;
       break;
     case "ai":
       inner = `<div class="fwd">&#8618; Forwarded &middot; AI</div><div class="ai">${esc(m.text)}</div>${time}`;
