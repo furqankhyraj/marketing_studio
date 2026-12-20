@@ -37,13 +37,15 @@ export type RunSummary = {
   lines: number;
 };
 export type Run = Omit<RunSummary, "lastLine" | "lines"> & { log: LogLine[]; logDropped?: number };
-export type WorkerInfo = { name: string; commit?: string; platform?: string; lastSeenAt: string; upSince?: string; updatingTo?: string; updateAskedAt?: string; busyWith?: string; lastJobAt?: string };
+export type WorkerInfo = { name: string; commit?: string; platform?: string; lastSeenAt: string; upSince?: string; updatingTo?: string; updateAskedAt?: string; busyWith?: string; lastJobAt?: string; backup?: boolean };
 export type Overview = {
   mode: "remote" | "worker" | "local";
   server: { commit?: string; builtAt?: string; startedAt?: string };
   workerOnline: boolean;
   workerSeenAt?: string;
   workers: WorkerInfo[];
+  /** The server's own render worker, which steps in when the render PC is away for 2 hours. */
+  fallback?: { active: boolean; busy: boolean; waiting: number; since?: string; primarySeenAt: string; takesOverAt?: string };
   thisWorker?: { configured: boolean; busy: boolean; lastOkAt?: string; lastError?: string };
   active: { postId: string; worker: string; since: string; lastHeardAt: string; progress: number; run?: RunSummary }[];
   queued: { position: number; postId: string; run?: RunSummary }[];
@@ -122,13 +124,24 @@ export function Renders() {
 }
 
 // ---------- render PCs + numbers ----------
+/** When the server steps in for an offline render PC, if it will. */
+const takeover = (d: Overview) => {
+  if (d.fallback?.active) return "The server is taking these until the Mac is back.";
+  const at = d.fallback?.takesOverAt;
+  if (!at) return undefined;
+  return Date.parse(at) > Date.now() ? `If it stays offline, the server renders waiting jobs from ${clock(at)} PKT.` : "The server starts on waiting jobs shortly.";
+};
 function WorkerStrip({ d }: { d: Overview }) {
   const live = short(d.server.commit);
-  const w = d.workers[0];
+  const server = d.workers.find((x) => x.backup);
+  const w = d.workers.find((x) => !x.backup);
+  const pcOnline = d.workerOnline && !!w && Date.now() - Date.parse(w.lastSeenAt) < 60_000;
   let pc: ReactNode;
   if (d.mode !== "remote") pc = <Stat icon={<Cpu className="size-3.5" />} label="Renders on" value="This machine" sub={d.thisWorker?.configured ? (d.thisWorker.lastError ? `Can't reach the hosted Studio: ${d.thisWorker.lastError}` : `Also renders for the hosted Studio${d.thisWorker.lastOkAt ? `, last asked ${relTime(d.thisWorker.lastOkAt)}` : ""}`) : "Local Studio"} tone={d.thisWorker?.lastError ? "red" : undefined} />;
-  else if (!w || !d.workerOnline)
-    pc = <Stat icon={<Cpu className="size-3.5" />} label="Render PC" value="Offline" tone="red" sub={w ? `${w.name} last seen ${relTime(w.lastSeenAt)} (${clock(w.lastSeenAt)} PKT). Jobs wait until it is back.` : "No render PC has asked for work since the server started. Is the Mac on and the worker running?"} />;
+  else if (d.fallback?.active && !pcOnline)
+    pc = <Stat icon={<Cpu className="size-3.5" />} label="Rendering on the server" tone="amber" value={server?.busyWith ? "Rendering" : server && Date.now() - Date.parse(server.lastSeenAt) < 60_000 ? "Ready, no job running" : "Starting"} sub={`The Mac has been offline since ${clock(d.fallback.primarySeenAt)} PKT. The server renders until it is back.${server?.commit ? ` Code ${short(server.commit)}.` : ""}`} />;
+  else if (!w || !pcOnline)
+    pc = <Stat icon={<Cpu className="size-3.5" />} label="Render PC" value="Offline" tone="red" sub={w ? `${w.name} last seen ${relTime(w.lastSeenAt)} (${clock(w.lastSeenAt)} PKT). ${takeover(d) ?? "Jobs wait until it is back."}` : "No render PC has asked for work since the server started. Is the Mac on and the worker running?"} />;
   else {
     const behind = w.commit && live && short(w.commit) !== live;
     pc = (
@@ -209,7 +222,7 @@ function Queue({ d, onLog, onPost }: { d: Overview; onLog: (id: string) => void;
   return (
     <section>
       <SectionTitle>Waiting ({d.queued.length})</SectionTitle>
-      {!d.workerOnline && d.mode === "remote" && <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">The render PC is offline: these wait until it is back.</div>}
+      {(!d.workerOnline || d.fallback?.active) && d.mode === "remote" && <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">The Mac is offline. {takeover(d) ?? "These wait until it is back."} Long videos always wait for the Mac.</div>}
       <Card className="overflow-x-auto p-0">
         <table className="w-full min-w-[44rem] text-left text-sm">
           <thead className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800">

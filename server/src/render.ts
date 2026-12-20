@@ -71,6 +71,14 @@ export function queueState() {
 const leases = new Map<string, { worker: string; at: number; since: number }>();
 const took = (since: number) => `${((Date.now() - since) / 60_000).toFixed(1)} min`;
 const LEASE_MS = 120_000; // a claimed job with no progress report for this long goes back to the queue
+/** Long videos and their chapters are too heavy for the server: they wait for the render PC. */
+export const backupCanRender = (p: Post) => !p.chapterOf && !isLongSpec(p.spec);
+export const backupWaiting = () => queue.filter((id) => { const p = getPost(id); return p?.status === "rendering" && backupCanRender(p); }).length;
+const backupWorkers = new Set<string>();
+/** Names the server's own backup worker, so its jobs can be told from the render PC's. */
+export const markBackup = (worker: string) => void backupWorkers.add(worker);
+export const isBackup = (worker: string) => backupWorkers.has(worker);
+export const backupBusy = () => [...leases.values()].some((l) => backupWorkers.has(l.worker));
 let workerSeenAt = 0;
 export const workerOnline = () => Date.now() - workerSeenAt < 45_000;
 function expireLeases() {

@@ -18,13 +18,14 @@ import type { AudioReview, Brand, Post } from "../../shared/types.ts";
 import { DATA_DIR, HOSTED, SERVER_URL } from "./config.ts";
 import * as db from "./db.ts";
 import { cloudConfig } from "./cloud-config.ts";
-import { claimRemote, enqueueRender, queueState, remoteComplete, remoteFail, remoteProgress, remoteTouch } from "./render.ts";
+import { backupCanRender, claimRemote, enqueueRender, isBackup, markBackup, queueState, remoteComplete, remoteFail, remoteProgress, remoteTouch } from "./render.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
 import { startJob } from "./core/jobs.ts";
 import { runLines } from "./render-runs.ts";
 import { format } from "node:util";
 import { asBrandOwner } from "./core/user-settings.ts";
+import { fallbackState, primaryContact } from "./render-fallback.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 /** The audio check a worker sends with a render: kept only when it has the shape the gate reads. */
@@ -106,9 +107,9 @@ export function coverUrlOf(postId: string, v: unknown): string | undefined {
 
 // Render workers seen polling this server (in memory; they poll every few seconds), so the dashboard can show which
 // commit each render PC runs next to the server's own.
-const seenWorkers = new Map<string, { commit?: string; lastSeenAt: number; firstSeenAt: number; updatingTo?: string; updateAskedAt?: number; platform?: string; busyWith?: string; lastJobAt?: number }>();
+const seenWorkers = new Map<string, { commit?: string; lastSeenAt: number; firstSeenAt: number; updatingTo?: string; updateAskedAt?: number; platform?: string; busyWith?: string; lastJobAt?: number; backup?: boolean }>();
 const hostOf = (id: string) => id.replace(/-\d+$/, "") || "worker"; // WORKER_ID is hostname-pid: one row per machine
-function noteWorker(id: string, commit: string, platform?: unknown) {
+function noteWorker(id: string, commit: string, platform?: unknown, backup?: boolean) {
   const host = hostOf(id);
   const c = commit.trim().toLowerCase();
   const prev = seenWorkers.get(host);
@@ -116,6 +117,7 @@ function noteWorker(id: string, commit: string, platform?: unknown) {
   seenWorkers.set(host, {
     ...prev,
     commit: sha,
+    backup,
     lastSeenAt: Date.now(),
     firstSeenAt: prev && Date.now() - prev.lastSeenAt < 5 * 60_000 ? prev.firstSeenAt : Date.now(),
     ...(typeof platform === "string" ? { platform: platform.slice(0, 20) } : {}),
@@ -149,6 +151,7 @@ export function workersDetail() {
       name,
       commit: w.commit,
       platform: w.platform,
+      ...(w.backup ? { backup: true } : {}),
       lastSeenAt: t(w.lastSeenAt)!,
       upSince: t(w.firstSeenAt),
       updatingTo: w.updatingTo,
@@ -173,21 +176,29 @@ export function registerWorkerRoutes(app: Express) {
   const worker = (req: Request) => String(req.body?.worker ?? req.query.worker ?? "").slice(0, 80) || "worker";
 
   app.post("/api/worker/claim", async (req, res) => {
-    noteWorker(worker(req), String(req.body?.commit ?? ""), req.body?.capabilities?.platform);
+    const backup = req.body?.role === "backup";
+    noteWorker(worker(req), String(req.body?.commit ?? ""), req.body?.capabilities?.platform, backup);
+    if (backup) markBackup(worker(req));
+    else primaryContact();
     const caps = req.body?.capabilities;
-    if (caps && typeof caps === "object") {
+    if (caps && typeof caps === "object" && !backup) {
       const json = JSON.stringify({ styles: caps.styles, captionStyles: caps.captionStyles, htmlTemplates: caps.htmlTemplates, voices: caps.voices });
       if (json.length < 400_000 && json !== db.getSetting("workerCaps")) db.setSetting("workerCaps", json);
     }
     // a worker that can update itself and runs other code than this server gets no job: it updates first, then claims
     const live = serverCommit();
+    // the server's backup worker: only while the render PC is away, and only on exactly this server's code
+    if (backup) {
+      const commit = String(req.body?.commit ?? "").trim().toLowerCase();
+      if (!/^[0-9a-f]{7,40}$/.test(commit) || !live.startsWith(commit) || !fallbackState().active) return void res.json({ job: null });
+    }
     const theirs = String(req.body?.commit ?? "").trim().toLowerCase();
     if (live && theirs && req.body?.autoUpdate === true && theirs !== live) {
       const w = seenWorkers.get(hostOf(worker(req)));
       if (w && w.updatingTo !== live) Object.assign(w, { updatingTo: live, updateAskedAt: Date.now() });
       return void res.json({ job: null, update: live });
     }
-    const claimed = claimRemote(worker(req));
+    const claimed = claimRemote(worker(req), backup ? backupCanRender : undefined);
     noteBusy(worker(req), claimed?.id);
     if (!claimed) return void res.json({ job: null });
     // music and sound pack are picked here, where every earlier video of the brand is known (the PC has only this job)
@@ -208,9 +219,13 @@ export function registerWorkerRoutes(app: Express) {
     });
   });
 
+  // the start/stop script on the server asks this every minute (scripts/render-fallback)
+  app.get("/api/worker/fallback", (_req, res) => void res.json({ ...fallbackState(), commit: serverCommit() || undefined }));
+
   app.post("/api/worker/jobs/:id/progress", (req, res) => {
     const id = String(req.params.id);
     noteBusy(worker(req), id);
+    if (!isBackup(worker(req))) primaryContact();
     const keep = remoteProgress(id, worker(req), Number(req.body?.progress) || 0);
     if (keep) runLines(id, req.body?.lines); // what the render PC printed since its last report
     res.json({ keep });
@@ -226,6 +241,7 @@ export function registerWorkerRoutes(app: Express) {
     // checked again after resolving, so "renders/<id>/../<other>/" can't write into another post's folder
     if (!abs.startsWith(path.resolve(DATA_DIR, "renders", id) + path.sep)) throw httpErr(400, "Files of a job go under its own render folder");
     remoteTouch(id, worker(req));
+    if (!isBackup(worker(req)) && worker(req) !== "worker") primaryContact();
     const size = await receiveFile(req, abs);
     remoteTouch(id, worker(req)); // a big part over a slow line can take a while: count the job alive when it lands
     res.json({ ok: true, size });
@@ -243,6 +259,7 @@ export function registerWorkerRoutes(app: Express) {
     }
     runLines(String(req.params.id), b.lines);
     noteBusy(worker(req), undefined);
+    if (!isBackup(worker(req))) primaryContact(true);
     const out = remoteComplete(String(req.params.id), worker(req), {
       revision: Number(b.revision) || 0,
       spec: b.spec && typeof b.spec === "object" ? b.spec : undefined,
@@ -513,8 +530,8 @@ async function tick() {
   if (q.running || q.queued.length) return; // this machine's own renders first
   busy = true;
   try {
-    const mine = localCommit();
-    const r = await call<{ job: { post: Post; brand?: Brand; base: string; geminiApiKey?: string } | null; update?: string }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, capabilities: await capabilities(), ...(mine ? { commit: mine, autoUpdate: autoUpdateOn() && !updateFailedFor } : {}) });
+    const mine = localCommit() || serverCommit(); // the worker image has no git checkout: its commit comes as STUDIO_COMMIT
+    const r = await call<{ job: { post: Post; brand?: Brand; base: string; geminiApiKey?: string } | null; update?: string }>(cfg, "POST", "/api/worker/claim", { worker: WORKER_ID, ...(process.env.WORKER_ROLE === "backup" ? { role: "backup" } : {}), capabilities: await capabilities(), ...(mine ? { commit: mine, autoUpdate: autoUpdateOn() && !updateFailedFor } : {}) });
     lastOkAt = Date.now();
     if (lastError) console.log("[render-worker] connected to the hosted Studio again");
     lastError = "";

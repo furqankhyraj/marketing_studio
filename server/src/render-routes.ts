@@ -6,6 +6,7 @@ import { HOSTED } from "./config.ts";
 import { activeJobs, queueState, workerOnline } from "./render.ts";
 import { buildInfo, renderWorkerState, workersDetail } from "./remote-render.ts";
 import { getRun, listRuns, runStats, sweepRuns } from "./render-runs.ts";
+import { fallbackState } from "./render-fallback.ts";
 import { workerMode } from "./cloud-config.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -30,6 +31,7 @@ export function rendersOverview() {
     workerOnline: HOSTED ? workerOnline() : true,
     workerSeenAt: "workerSeenAt" in q ? q.workerSeenAt : undefined,
     workers: HOSTED ? workersDetail() : [],
+    ...(HOSTED ? { fallback: fallbackState() } : {}),
     // a render PC (or a local Studio) reports its own connection to the hosted Studio
     ...(HOSTED ? {} : { thisWorker: renderWorkerState() }),
     active,

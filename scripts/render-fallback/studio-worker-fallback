@@ -1,0 +1,62 @@
+#!/bin/bash
+# Runs the Studio render worker on this server only while Studio asks for it: the owner's render PC has been away for
+# 2 hours and jobs wait (server/src/render-fallback.ts decides). Cron runs it every minute.
+#  - needed: brings the worker to the live Studio commit (studio-worker-autoupdate builds it if it has to) and starts it
+#  - no longer needed: lets a running render finish, then stops it
+#  - Studio slow or not answering three minutes in a row while the worker runs: stops it for 30 minutes
+# Pause (together with auto-deploy): touch /root/.studio-autodeploy-off      Dry run: DRY=1 studio-worker-fallback
+set -uo pipefail
+exec 8>/var/lock/studio-worker-fallback.lock
+flock -n 8 || exit 0
+
+APP=omgpfomfpzso0x92hblbkdm2
+ENV_FILE=/root/studio-worker.env
+STATE=/var/lib/studio-autodeploy
+LOG=/var/log/studio-worker-fallback.log
+mkdir -p "$STATE"
+log() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
+running() { [ "$(docker inspect -f '{{.State.Running}}' studio-worker 2>/dev/null)" = "true" ]; }
+halt() { docker update --restart=no studio-worker >/dev/null 2>&1; docker stop -t 30 studio-worker >/dev/null; }
+
+[ -e /root/.studio-autodeploy-off ] && exit 0
+url=$(grep -m1 '^CLOUD_URL=' "$ENV_FILE" | cut -d= -f2- | tr -d '\r')
+token=$(grep -m1 '^CLOUD_WORKER_TOKEN=' "$ENV_FILE" | cut -d= -f2- | tr -d '\r')
+[ -n "$url" ] && [ -n "$token" ] || { log "CLOUD_URL or CLOUD_WORKER_TOKEN missing in $ENV_FILE"; exit 1; }
+
+# the token goes in through stdin, so it never shows in the process list
+answer=$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS -m 5 -K - "$url/api/worker/fallback" 2>/dev/null)
+read -r active busy < <(printf '%s' "$answer" | python3 -c '
+import sys,json
+d=json.load(sys.stdin); print(str(d["active"] is True).lower(), str(d["busy"] is True).lower())' 2>/dev/null)
+
+if [ -z "${active:-}" ]; then # slow (over 5 s) or no answer
+  running || exit 0
+  n=$(( $(cat "$STATE/fallback-slow" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$STATE/fallback-slow"
+  if [ "$n" -ge 3 ]; then
+    [ -n "${DRY:-}" ] && { echo "would stop the worker: Studio is slow"; exit 0; }
+    log "Studio slow or not answering $n times in a row: worker stopped for 30 minutes"
+    halt; rm -f "$STATE/fallback-slow"; date +%s > "$STATE/fallback-cooldown"
+  fi
+  exit 0
+fi
+rm -f "$STATE/fallback-slow"
+
+if [ "$active" = true ]; then
+  [ $(( $(date +%s) - $(cat "$STATE/fallback-cooldown" 2>/dev/null || echo 0) )) -ge 1800 ] || exit 0
+  if [ -n "${DRY:-}" ]; then echo "needed: would run the worker on the live commit"; exit 0; fi
+  /usr/local/bin/studio-worker-autoupdate # builds and swaps when the commit differs, restarts a hung render
+  live=$(docker ps --format '{{.Image}}' | grep "^$APP:" | head -1); live=${live##*:}
+  have=$(docker inspect studio-worker --format '{{.Config.Image}}' 2>/dev/null | cut -d: -f2)
+  if [ -n "$live" ] && [ "$have" = "${live:0:7}" ] && ! running; then
+    docker start studio-worker >/dev/null && log "worker started on $have"
+  fi
+  exit 0
+fi
+
+if running; then
+  [ "$busy" = true ] && exit 0
+  if [ -n "${DRY:-}" ]; then echo "not needed: would stop the worker"; exit 0; fi
+  halt && log "not needed any more: worker stopped"
+elif [ -n "${DRY:-}" ]; then echo "not needed, worker is off"; fi
+exit 0

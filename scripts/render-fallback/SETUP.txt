@@ -1,0 +1,18 @@
+# Backup rendering on the server
+
+The Mac renders. When it has been offline for 2 hours and posts wait, the server renders until the Mac is back.
+Studio decides (server/src/render-fallback.ts); studio-worker-fallback starts and stops the `studio-worker` container.
+
+## Setup (once, as root on the server)
+1. Copy studio-worker-fallback to /usr/local/bin/ (mode 755).
+2. /usr/local/bin/studio-worker-run, in its `docker run` line: `--restart no` in place of `--restart always`, and add
+   `--hostname studio-server -e WORKER_ROLE=backup -e STUDIO_COMMIT="$tag"`. In its rollback branch, `--restart=no` in
+   place of `--restart=always`. Without WORKER_ROLE the server would count as the render PC; without STUDIO_COMMIT it gets no jobs.
+   Keep the limits: 1 CPU, 3 GB, cpu-shares 256.
+3. /etc/cron.d/studio-autodeploy: add `* * * * * root /usr/local/bin/studio-worker-fallback`. Leave the
+   studio-worker-autoupdate line off: the fallback script calls it when the worker is needed, so a push alone builds nothing.
+
+## Checking it
+- DRY=1 /usr/local/bin/studio-worker-fallback says what it would do. Log: /var/log/studio-worker-fallback.log
+- Studio: Company → Renders shows who renders and when the server would take over.
+- Turn it off: remove the cron line and `docker stop studio-worker`.

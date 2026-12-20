@@ -252,6 +252,7 @@ function mockRenders() {
     workerOnline: true,
     workerSeenAt: ago(0.1),
     workers: [{ name: "Furqans-MacBook", platform: "darwin", commit: "1e79a70c0ffee", lastSeenAt: ago(0.1), upSince: ago(240), busyWith: "p-m901", lastJobAt: ago(0.1) }],
+    fallback: { active: false, busy: false, waiting: 1, primarySeenAt: ago(0.1) },
     active: [{ postId: "p-m901", worker: "Furqans-MacBook-4411", since: ago(3.4), lastHeardAt: ago(0.05), progress: 0.62, run: run("m901", "Saqqa: 3 AI tools jo photo ko video banate hain", "rendering", { brandName: "Saqqa", startedAt: ago(3.4), worker: "Furqans-MacBook-4411", progress: 0.62, startedBy: by("chat", "claude-mcp", "Saqqa reels thread"), lastLine: "[render] frames 1120/1800 (62%)" }) }],
     queued: [
       { position: 1, postId: "p-m902", run: run("m902", "Rajab ki fazilat: 13 Rajab", "queued", { queuedAt: ago(2), startedBy: by("autopilot", "system", undefined) }) },
