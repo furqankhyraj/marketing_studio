@@ -425,6 +425,7 @@ async function ideaToSpec(
       ...(s.bullets?.length ? { bullets: s.bullets.slice(0, 4) } : {}),
       ...(s.voiceoverText ? { voiceoverText: s.voiceoverText } : {}),
       ...(s.captionText ? { captionText: s.captionText } : {}),
+      ...(q ? { mediaQuery: q.slice(0, 80) } : {}),
       ...(m && !(style === fit?.style && fit?.backdrop) ? { media: m } : {}),
       ...(style === fit?.style && fit?.backdrop ? { backdrop: fit.backdrop } : {}),
       ...(style === "vox" ? { stickers: await stickersFor(s.stickers, media.stock ? await media.stock() : media) } : {}),

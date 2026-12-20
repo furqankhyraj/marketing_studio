@@ -135,6 +135,7 @@ export interface Scene {
   subtext?: string;
   bullets?: string[];
   media?: MediaRef;
+  mediaQuery?: string;          // the words the picture was searched with (planner); the picture library's shopping list reads it
   voiceoverText?: string;       // narration line for this scene (also used for captions)
   captionText?: string;         // optional on-screen caption text when it differs from voiceoverText (e.g. Roman Urdu transliteration of Urdu-script narration)
   stickers?: Sticker[];         // Explainer (vox) style: 1-3 objects shown as paper cut-out stickers that pop in
