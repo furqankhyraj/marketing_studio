@@ -196,9 +196,12 @@ export interface SceneSfx {
  *  - "dm":        a phone; items "them|text" / "me|text" arrive one by one (typing dots first); title = the sender's name
  *  - any estate panel can set code: true (its drawing code types in, then the shot opens out of it) and codeOut: true
  *    (the code takes the screen back at the scene's end, so a reel that opens with code loops seamlessly)
+ * Chat skit template (HyperFrames "chat-skit"; one chat that keeps growing across scenes, then a brand reveal):
+ *  - "chat":      title = the friend's name; items one message each, same "them|text" / "me|text" as "dm", plus
+ *                 "them|img" / "me|vid" (scene media or img:/vid:<url>), "them|ai:<text>" (forwarded AI answer), "me|prompt:<text>"
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm" | "letter" | "screen" | "flag";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm" | "letter" | "screen" | "flag" | "chat";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;
