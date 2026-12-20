@@ -119,6 +119,10 @@ async function saveToLibrary(brandId: string, url: string, about: string, name: 
     } else {
       const m = await sharp(tmp).metadata();
       if (!m.width || !m.height || Math.min(m.width, m.height) < MIN_SIDE) return undefined;
+      // a page decoration (blurred colour blob, blank banner) is not a screen: real UI shots measured entropy 6.3-7.6,
+      // sharpness 2-3; Remipop's yellow glow 3.3 / 0.08 (20 Dec 2026)
+      const st = await sharp(tmp).resize(400, 400, { fit: "inside" }).greyscale().stats();
+      if (!plainPicture(st)) return undefined;
       file = path.join(dir, `${nanoid(10)}.jpg`);
       await sharp(tmp).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 86 }).toFile(file);
     }
@@ -204,12 +208,17 @@ const scenesOf = (spec: any): any[] => (spec?.engine === "hyperframes" ? spec?.t
 /** Put the screens on the reel: scene 1 always (a real screen first), then the scenes with no picture, in order. */
 export function placeScreens(spec: any, screens: MediaRef[]): number {
   const sc = scenesOf(spec);
-  if (!sc.length || !screens.length) return 0;
+  const used = new Set(sc.slice(1).map((s) => s?.media?.src).filter(Boolean));
+  const fresh = screens.filter((m, i) => !used.has(m.src) && screens.findIndex((x) => x.src === m.src) === i); // one picture, one scene
+  if (!sc.length || !fresh.length) return 0;
   let k = 0;
-  sc[0].media = screens[k++];
-  for (let i = 1; i < sc.length && k < screens.length; i++) if (!sc[i]?.media?.src) sc[i].media = screens[k++];
+  sc[0].media = fresh[k++];
+  for (let i = 1; i < sc.length && k < fresh.length; i++) if (!sc[i]?.media?.src) sc[i].media = fresh[k++];
   return k;
 }
+
+/** Enough detail to be a screen or photo, not a blank or blurred decoration (sharp greyscale stats). */
+export const plainPicture = (st: { entropy: number; sharpness: number }) => st.entropy >= 4.5 && st.sharpness >= 0.4;
 
 /** Fetch the tool's screens for a post that has a topic and put them on its scenes. Returns how many were placed. */
 export async function addToolScreens(postId: string, deps: Partial<ScreenDeps> = {}, extraLinks: string[] = []): Promise<number> {

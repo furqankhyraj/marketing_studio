@@ -54,3 +54,17 @@ test("from a news lead, the site linked in the article gives the screens; they g
   const sc = (db.getPost("p1")!.spec as any).scenes;
   assert.deepEqual(sc.map((s: any) => s.media?.src), ["https://studio/1", "https://studio/2", "https://x/own.jpg", "https://studio/3"]);
 });
+
+test("a picture already on a scene is not placed on a second scene", async () => {
+  const { placeScreens } = await import("../src/tool-screens.ts");
+  const spec: any = { scenes: [{ media: { src: "v.mp4" } }, { media: { src: "a.jpg" } }, {}, {}] };
+  const n = placeScreens(spec, [{ src: "v.mp4" }, { src: "a.jpg" }, { src: "b.jpg" }, { src: "b.jpg" }] as any);
+  assert.deepEqual(spec.scenes.map((s: any) => s.media?.src), ["v.mp4", "a.jpg", "b.jpg", undefined]);
+  assert.equal(n, 2);
+});
+
+test("a blurred colour blob is not a screen", async () => {
+  const { plainPicture } = await import("../src/tool-screens.ts");
+  assert.equal(plainPicture({ entropy: 3.26, sharpness: 0.08 }), false);
+  assert.equal(plainPicture({ entropy: 6.35, sharpness: 3.03 }), true);
+});
