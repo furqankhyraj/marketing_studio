@@ -339,6 +339,7 @@ export interface HtmlReelSpec {
   durationSec: number;
   html: string;                 // full HyperFrames composition (index.html contents)
   template?: string;            // template id it was generated from, if any
+  htmlHash?: string;            // sha1 of `html` as the template built it: same hash = not hand-edited, so it may be rebuilt from templateInput
   assets?: { name: string; src: string }[]; // http URLs downloaded next to index.html as ./assets/<name>
   brand?: BrandStyleRef;
   // Audio (muxed into the MP4 by the server after the HTML render)

@@ -7,6 +7,7 @@
 // HyperFrames through HYPERFRAMES_FFMPEG_PATH / HYPERFRAMES_FFPROBE_PATH (+ PATH for child processes).
 // Chrome: HyperFrames' own chrome-headless-shell (downloaded by puppeteer on install into ~/.cache/puppeteer).
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync, copyFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -86,8 +87,12 @@ export function buildFromTemplate(
 ): HtmlReelSpec {
   const def = getTemplate(templateId);
   if (!def) throw new Error(`Unknown HyperFrames template "${templateId}". Available: ${TEMPLATES.map((t) => t.id).join(", ")}`);
-  return buildSpec(def, input);
+  const spec = buildSpec(def, input);
+  return { ...spec, htmlHash: htmlHash(spec.html) };
 }
+
+/** Fingerprint of a template-built composition: a spec whose html still has it was not edited by hand. */
+export const htmlHash = (html: string) => createHash("sha1").update(html).digest("hex");
 
 // ---------------------------------------------------------------- validation
 export const MAX_HTML_BYTES = 2_000_000;

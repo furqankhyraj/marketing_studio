@@ -80,3 +80,9 @@ test("the automatic music pick skips a track this brand rejected for its music",
   const mood = pickMood(db.getBrand(brandId), post);
   assert.ok((await listTracks(brandId)).some((t) => t.mood === mood));
 });
+
+test("an Urdu AI reel is not given Islamic music just for being in Urdu script", () => {
+  const mood = pickMood(undefined, { title: "Remipop: browser mein free AI video", hook: "Catch sirf ek", caption: "حوالہ جات / References: AI tool launch" });
+  assert.notEqual(mood.startsWith("islamic"), true);
+  assert.equal(pickMood(undefined, { title: "صبح کی دعا", hook: "", caption: "" }).startsWith("islamic"), true);
+});

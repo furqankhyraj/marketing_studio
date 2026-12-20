@@ -281,7 +281,7 @@ const MOOD_RULES: [string, RegExp, number][] = [
   ["calm", /\b(calm|wellness|yoga|spa|meditat|sleep|nature|tea|mindful|peace|peaceful|soft|gentle|organic|natural|slow|herbal|self-care|selfcare)\w*/g, 1.2],
 ];
 
-const ISLAMIC = /\b(islam\w*|muslim|allah|quran|qur'an|dhikr|zikr|azkaar|adhkar|azkar|tasbih|tasbeeh|dua|hadith|sunnah|nabi|prophet|imam|masjid|mosque|ramadan|muharram|subhanallah|alhamdulillah|hasbunallah|astaghfirullah|naat|nasheed)\b|[\u0600-\u06FF]/i;
+const ISLAMIC = /\b(islam\w*|muslim|allah|quran|qur'an|dhikr|zikr|azkaar|adhkar|azkar|tasbih|tasbeeh|dua|hadith|sunnah|nabi|prophet|imam|masjid|mosque|ramadan|muharram|subhanallah|alhamdulillah|hasbunallah|astaghfirullah|naat|nasheed)\b|اللہ|الله|قرآن|دعا|ذکر|حدیث|نبی|امام/i; // any Urdu script used to count, so every Urdu AI reel got Islamic beds (20 Dec 2026)
 
 export function hashStr(s: string): number {
   let h = 2166136261;

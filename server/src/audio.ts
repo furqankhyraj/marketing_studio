@@ -15,6 +15,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import type { HtmlReelSpec, MusicRef, Post, ReelSpec, Scene } from "../../shared/types.ts";
 import { openerSeconds } from "../../shared/opener.ts";
@@ -334,19 +335,49 @@ async function configureVoiceModule(v: { configure?: (o: any) => void }) {
  * Template reels get their scenes stretched to the narration and the HTML rebuilt, with each scene's line
  * placed at the scene start. Persists and returns the updated spec.
  */
+/** Is this html still exactly what its template built (by fingerprint, or by building it again)? */
+function templateHtml(spec: HtmlReelSpec, h: HyperframesModule): boolean {
+  if (spec.htmlHash && createHash("sha1").update(spec.html).digest("hex") === spec.htmlHash) return true;
+  try {
+    return !!spec.template && !!spec.templateInput && h.buildFromTemplate(spec.template, spec.templateInput).html === spec.html;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A template reel whose scenes changed after it was built (tool screens, picture gate, family-safe drop) gets its html
+ * built again from the scenes, keeping their timing; before this the render showed the old, picture-less html (20 Dec 2026).
+ * Hand-edited html is left alone.
+ */
+export function syncTemplateHtml(postId: string, spec: HtmlReelSpec, h: HyperframesModule): HtmlReelSpec {
+  const ti = spec.templateInput;
+  if (!spec.template || !ti || !Array.isArray(ti.scenes) || !spec.htmlHash) return spec;
+  if (createHash("sha1").update(spec.html).digest("hex") !== spec.htmlHash) return spec; // edited by hand
+  let rebuilt: HtmlReelSpec;
+  try {
+    rebuilt = h.buildFromTemplate(spec.template, ti);
+  } catch (e: any) {
+    console.warn("[audio] couldn't rebuild the template html:", e?.message ?? e);
+    return spec;
+  }
+  if (rebuilt.html === spec.html) return spec;
+  const next: HtmlReelSpec = { ...spec, html: rebuilt.html, htmlHash: rebuilt.htmlHash, assets: rebuilt.assets, durationSec: rebuilt.durationSec };
+  updatePost(postId, (x) => void (x.spec = next));
+  console.log(`[audio] ${postId}: scenes changed since the html was built; rebuilt it from the template`);
+  return next;
+}
+
 export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDir: string, h: HyperframesModule): Promise<HtmlReelSpec> {
   const s = getSettings();
+  spec = syncTemplateHtml(postId, spec, h);
   if (!s.autoVoiceover || spec.voiceover?.src) return spec;
   const ti = spec.templateInput;
   let tplScenes: Scene[] = ti && spec.template && Array.isArray(ti.scenes) ? ti.scenes : [];
   if (tplScenes.length) {
     // Only re-time when the HTML is still exactly the template's output; never overwrite hand/LLM-edited HTML.
-    try {
-      if (h.buildFromTemplate(spec.template!, ti!).html !== spec.html) {
-        console.warn("[audio] HTML was edited after it was built from the template; not re-timing it to a voiceover");
-        tplScenes = [];
-      }
-    } catch {
+    if (!templateHtml(spec, h)) {
+      console.warn("[audio] HTML was edited after it was built from the template; not re-timing it to a voiceover");
       tplScenes = [];
     }
   }
@@ -395,6 +426,7 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
       next = {
         ...spec,
         html: rebuilt.html,
+        htmlHash: rebuilt.htmlHash,
         durationSec: rebuilt.durationSec,
         assets: rebuilt.assets,
         templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(ti!.cta ? { cta: ti!.cta } : {}), ...(ti!.series ? { series: ti!.series } : {}) },
