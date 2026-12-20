@@ -169,6 +169,13 @@ function AutopilotInner({ brandId }: { brandId: string }) {
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <div>
+                      <div className="text-sm font-medium">Topics from real sources</div>
+                      <div className="text-xs text-zinc-500">Each post is about something real: watched creators' best posts, YouTube outliers or this week's news, researched on the web. No topic twice in 30 days</div>
+                    </div>
+                    <Toggle checked={s.topicScout ?? true} onChange={(v) => setS({ ...s, topicScout: v })} label="Topics from real sources" />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
                       <div className="text-sm font-medium">Render right away</div>
                       <div className="text-xs text-zinc-500">One at a time, in the background</div>
                     </div>

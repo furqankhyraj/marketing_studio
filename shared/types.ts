@@ -957,6 +957,7 @@ export interface AutopilotSettings {
   newsPillar?: AutopilotNewsPillar; // a pillar fed by fresh stories from Studio's news index (e.g. new AI tools)
   occasions?: boolean;          // use the built-in occasion calendar (Eid, Black Friday, …) — default true
   formatLab?: boolean;          // build each reel on an unused Format lab format (saved first, then new) — default true
+  topicScout?: boolean;         // each post's topic comes from a real lead (watched creators, YouTube outliers, a daily web scan) + web research, no repeat in 30 days — default true (off for devotional brands)
   render?: boolean;             // render new posts right away (default true)
   lastRunAt?: string;           // ISO, set by the worker
   lastResult?: string;          // short human summary of the last run
@@ -994,6 +995,7 @@ export interface Post {
   occasion?: string;            // occasion it was planned for (e.g. "Eid al-Adha 2027")
   newsSource?: { title: string; url: string }; // the news story a news-pillar post is about (autopilot never picks it twice)
   trendFormat?: { id: string; name: string }; // the Format lab format an autopilot reel was built on
+  topic?: { text: string; source: string; url?: string }; // the real lead an autopilot post is about (topic scout; never picked again within 30 days)
 }
 
 // ---------- Long video → short clips (clips agent; server/src/clips.ts) ----------

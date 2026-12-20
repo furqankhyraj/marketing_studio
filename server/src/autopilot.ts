@@ -9,6 +9,8 @@ import { getBrand, getSettings, listBrands, listPosts, updateBrand, updatePost }
 import { ensureBrain, parseSlot } from "./brain.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
+import { scoutTopic, topicBrief, topicLeads, usedTopics, type TopicLead } from "./topic-scout.ts";
+import { isDevotional } from "./reel-craft.ts";
 import { listFormats, updateFormat, type TrendFormat } from "./formats.ts";
 import { enqueueRender, queueState } from "./render.ts";
 import { upcomingOccasions, type Occasion } from "./occasions.ts";
@@ -66,6 +68,7 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   if (p.newsPillar !== undefined) next.newsPillar = normNewsPillar(p.newsPillar);
   if (typeof p.occasions === "boolean") next.occasions = p.occasions;
   if (typeof p.formatLab === "boolean") next.formatLab = p.formatLab;
+  if (typeof p.topicScout === "boolean") next.topicScout = p.topicScout;
   if (typeof p.render === "boolean") next.render = p.render;
   const total = FORMATS.reduce((s, f) => s + next.postsPerWeek[f], 0);
   if (next.enabled && total === 0) throw httpErr(400, "Set at least one post per week before turning autopilot on");
@@ -373,10 +376,22 @@ export async function runAutopilot(
   const errors: string[] = [];
   const usedFormats = new Set<string>();
   const usedNews = new Set(listPosts({ brandId }).flatMap((p) => (p.newsSource ? [p.newsSource.url, normT(p.newsSource.title)] : [])));
+  // topic scout: each post starts from a real lead, not the writer's guess (owner, Dec 2026: "content ka masla hai")
+  const brain = ensureBrain(brand);
+  const scout = ap.topicScout ?? !isDevotional(brand, brain);
+  let leads: TopicLead[] | undefined;
+  const used = usedTopics(listPosts({ brandId }), now.getTime());
+  const takenLeads: string[] = listPosts({ brandId }).flatMap((p) => (p.topic ? [p.topic.text] : []));
   for (const it of items) {
     try {
       const news = ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
       if (news) usedNews.add(news.url).add(normT(news.title));
+      let topic: Awaited<ReturnType<typeof scoutTopic>>;
+      if (scout && !news && !it.occasion && !SALES_PILLAR.test(it.pillar?.split("\n")[0] ?? "")) {
+        leads ??= await topicLeads(brand, brain, now).catch(() => []);
+        topic = await scoutTopic(brand, brain, it.pillar, leads, used, takenLeads);
+        if (topic) used.push(topic.picked.topic), takenLeads.push(topic.picked.lead.text);
+      }
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };
       // each reel is built on a trending format nobody used yet (Format lab research used to sit unread, Dec 2026)
       const format = it.type === "reel" && ap.formatLab !== false ? nextFormat(brandId, usedFormats) : undefined;
@@ -385,7 +400,7 @@ export async function runAutopilot(
         ...counts,
         slots: [it.slot],
         render: false,
-        pillar: it.pillar,
+        pillar: topic ? topicBrief(it.pillar, topic.picked, topic.research) : it.pillar,
         occasion: it.occasion,
         news,
         format,
@@ -395,6 +410,13 @@ export async function runAutopilot(
       if (p) {
         created.push(p);
         avoid.push(p.title, p.hook);
+        if (topic) {
+          const lead = topic.picked.lead;
+          updatePost(p.id, (x) => {
+            x.topic = { text: topic.picked.topic, source: lead.source, ...(lead.url ? { url: lead.url } : {}) };
+            if (topic.research) x.research = topic.research;
+          });
+        }
         if (format) {
           updateFormat(format.id, { usedIn: p.id });
           updatePost(p.id, (x) => void (x.trendFormat = { id: format.id, name: format.name }));
@@ -429,6 +451,9 @@ export function nextFormat(brandId: string, skip: Set<string> = new Set()): Tren
     .filter((f) => (f.status === "saved" || f.status === "new") && !f.usedIn?.length && !skip.has(f.id))
     .sort((a, b) => rank(a) - rank(b) || a.createdAt.localeCompare(b.createdAt))[0];
 }
+
+/** Course / offer pillars are about the brand's own product: no outside topic. */
+const SALES_PILLAR = /\b(course|enrol\w*|admission|offer|sale|discount|shop|buy|order)\b|کورس|داخلہ/i;
 
 const normT = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
