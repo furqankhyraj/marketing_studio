@@ -805,6 +805,18 @@ export interface TrialReelOptions {
   graduation: TrialGraduation;  // MANUAL = graduate in the IG app; SS_PERFORMANCE = auto-graduate if it performs well
 }
 
+/** Brand setting: every approved Instagram reel also goes out as a trial reel (server/src/trial-twin.ts). The trial copy
+ * gets the best other hook (an A/B test) and is posted leadHours before the normal reel, because Instagram gives a trial
+ * less reach when it has already seen the same content. It goes to Instagram only (no Facebook, YouTube, TikTok). */
+export interface TrialTwinSettings {
+  enabled: boolean;
+  leadHours: number;            // trial goes out this many hours before the normal reel (0-24, default 3)
+  graduation: TrialGraduation;  // MANUAL (default) keeps it off the grid until you share it, so the grid has no duplicate
+}
+export interface Brand {
+  trialTwin?: TrialTwinSettings; // undefined = off
+}
+
 export interface HookScores {
   curiosity: number;            // 1-10
   specificity: number;          // 1-10
@@ -828,6 +840,8 @@ export interface Post {
   coverRevision?: number;       // post.revision the cover was rendered for
   coverThumbOffsetMs?: number;  // fallback cover frame (thumb_offset) when no public cover URL; default 1000
   trial?: TrialReelOptions;     // reels only: publish as a trial reel (trial_params)
+  twinOf?: ID;                  // this is the trial-reel copy of that post (trial-twin.ts)
+  trialTwinId?: ID;             // the trial-reel copy made of this post
   collaborators?: string[];     // up to 3 IG usernames (reels, feed images, carousels; not stories)
   seo?: PostSeo;                // search words for this post (caption keyword line, YouTube title)
   audioName?: string;           // reels: rename the original audio (once). undefined = "<Brand> original audio", "" = don't send

@@ -73,12 +73,13 @@ export function reelContainerExtras(post: Pick<Post, "type" | "trial" | "collabo
   const x: Record<string, unknown> = {};
   if (post.coverUrl && o.publicBaseUrl && !off(o, "cover_url")) x.cover_url = toPublic(post.coverUrl, o.publicBaseUrl);
   else if (!off(o, "thumb_offset")) x.thumb_offset = Math.max(0, Math.round(post.coverThumbOffsetMs ?? DEFAULT_THUMB_OFFSET_MS));
+  const trial = !!post.trial?.enabled && !off(o, "trial_params");
   const collab = cleanCollaborators(post.collaborators);
-  if (collab.length && !off(o, "collaborators")) x.collaborators = collab;
+  if (collab.length && !off(o, "collaborators") && !trial) x.collaborators = collab; // trial reels can't have collaborators
   const audio = post.audioName === undefined ? cleanAudioName(o.brandName ? `${o.brandName} original audio` : undefined) : cleanAudioName(post.audioName);
   if (audio && !off(o, "audio_name")) x.audio_name = audio;
-  if (post.trial?.enabled && !off(o, "trial_params")) {
-    x.trial_params = { graduation_strategy: post.trial.graduation === "SS_PERFORMANCE" ? "SS_PERFORMANCE" : "MANUAL" };
+  if (trial) {
+    x.trial_params = { graduation_strategy: post.trial?.graduation === "SS_PERFORMANCE" ? "SS_PERFORMANCE" : "MANUAL" };
   }
   return x;
 }

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ExternalLink, Heart, KeyRound, LogOut, MessageCircle, Users } from "lucide-react";
 import { Instagram } from "../components/icons";
 import { api, request, type IgAuthMode } from "../lib/api";
+import type { TrialTwinSettings } from "../lib/types";
 import { fmtDate } from "../lib/format";
 import { useApi } from "../lib/useApi";
 import { useBrands } from "../state/brand";
@@ -50,6 +51,12 @@ function InstagramInner({ brandId }: { brandId: string }) {
     if (!confirm(`Disconnect the Facebook Page from ${brand?.name}? Posts won't go to it until you connect it again.`)) return;
     setBusy("fbdisconnect");
     try { fbPage.setData(await api.facebookPageDisconnect(brandId)); toast("success", "Facebook Page disconnected"); } catch (e) { fail(e); } finally { setBusy(null); }
+  };
+
+  const twin = { enabled: !!brand?.trialTwin?.enabled, leadHours: brand?.trialTwin?.leadHours ?? 3, graduation: brand?.trialTwin?.graduation ?? "MANUAL" };
+  const saveTwin = async (b: Partial<TrialTwinSettings>) => {
+    setBusy("twin");
+    try { upsert(await api.updateBrand(brandId, { trialTwin: b })); toast("success", "Saved"); } catch (e) { fail(e, "Couldn't save"); } finally { setBusy(null); }
   };
 
   const oauth = async () => {
@@ -103,6 +110,30 @@ function InstagramInner({ brandId }: { brandId: string }) {
               </Field>
             </Card>
           )}
+          <Card className="space-y-3 p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="font-semibold">Also post every reel as a trial reel</div>
+                <div className="text-xs text-zinc-500">When you approve a reel, Studio makes a copy with the best other hook and posts it as a trial reel (shown to non-followers first) before the normal reel, so you see which hook works better. Your approval of the reel covers its trial copy. The copy goes to Instagram only, without collaborators. Instagram allows trial reels on public professional accounts with 200+ followers.</div>
+              </div>
+              <Toggle checked={twin.enabled} disabled={busy !== null} label="Also post every reel as a trial reel" onChange={(v) => saveTwin({ enabled: v })} />
+            </div>
+            {twin.enabled && (
+              <div className="flex flex-wrap gap-4">
+                <Field label="Trial goes out" hint="Instagram gives a trial less reach if it has already seen the same video">
+                  <Select value={String(twin.leadHours)} disabled={busy !== null} onChange={(e) => saveTwin({ leadHours: Number(e.target.value) })}>
+                    {[1, 2, 3, 6, 12, 24].map((h) => <option key={h} value={h}>{h} hour{h === 1 ? "" : "s"} before the reel</option>)}
+                  </Select>
+                </Field>
+                <Field label="After the trial" hint="Sharing it to followers puts it on your grid next to the normal reel">
+                  <Select value={twin.graduation} disabled={busy !== null} onChange={(e) => saveTwin({ graduation: e.target.value as TrialTwinSettings["graduation"] })}>
+                    <option value="MANUAL">I share it myself in the Instagram app</option>
+                    <option value="SS_PERFORMANCE">Instagram shares it if it does well</option>
+                  </Select>
+                </Field>
+              </div>
+            )}
+          </Card>
           <div className="grid gap-4 sm:grid-cols-2">
             {insights.loading ? <><Skeleton className="h-24" /><Skeleton className="h-24" /></> : (
               <>

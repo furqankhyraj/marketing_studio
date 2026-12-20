@@ -213,7 +213,7 @@ export function requeueVoiceQuotaFailures(now = new Date(), everyMs = 3600_000):
 export function autopilotStatus(brand: Brand, now = new Date(), override: Partial<AutopilotSettings> = {}): AutopilotStatus {
   const ap = { ...autopilotOf(brand), ...override };
   const until = new Date(now.getTime() + ap.leadDays * 86400000);
-  const upcoming = listPosts({ brandId: brand.id }).filter((p) => p.scheduledAt && ACTIVE(p) && Date.parse(p.scheduledAt) > now.getTime() && Date.parse(p.scheduledAt) <= until.getTime());
+  const upcoming = listPosts({ brandId: brand.id }).filter((p) => p.scheduledAt && ACTIVE(p) && !p.twinOf && Date.parse(p.scheduledAt) > now.getTime() && Date.parse(p.scheduledAt) <= until.getTime());
   const targets = {} as Record<Format, number>;
   const scheduled = {} as Record<Format, number>;
   const deficit = {} as Record<Format, number>;

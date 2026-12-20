@@ -249,7 +249,8 @@ test("reel extras: cover_url only with publicBaseUrl, else thumb_offset; trial +
   assert.equal(withPub.cover_url, "https://tunnel.example.com/files/renders/p/r1/cover.jpg?v=1");
   assert.equal(withPub.thumb_offset, undefined);
   assert.deepEqual(withPub.trial_params, { graduation_strategy: "SS_PERFORMANCE" });
-  assert.deepEqual(withPub.collaborators, ["some.user", "two", "three"]);
+  assert.equal(withPub.collaborators, undefined, "trial reels can't have collaborators");
+  assert.deepEqual(igp.reelContainerExtras({ type: "reel", collaborators: ["@Some.User", "two", "three", "four"] }).collaborators, ["some.user", "two", "three"]);
   assert.equal(withPub.audio_name, "Saqqa original audio");
   const noPub = igp.reelContainerExtras({ ...base, audioName: "" }, { brandName: "Saqqa" });
   assert.equal(noPub.cover_url, undefined);
@@ -272,7 +273,7 @@ test("heuristic alt text describes each slide", () => {
 });
 
 // ---------- full publish flow with stubbed fetch ----------
-test("publish reel: resumable container carries trial_params, collaborators, audio_name, cover_url; ≤5 hashtags", async () => {
+test("publish reel: resumable container carries trial_params, audio_name, cover_url (no collaborators on a trial); ≤5 hashtags", async () => {
   calls = [];
   db.setSetting("publicBaseUrl", "https://tunnel.example.com");
   const p = mkPost({
@@ -288,7 +289,7 @@ test("publish reel: resumable container carries trial_params, collaborators, aud
   assert.equal(c.body.media_type, "REELS");
   assert.equal(c.body.upload_type, "resumable");
   assert.deepEqual(c.body.trial_params, { graduation_strategy: "MANUAL" });
-  assert.deepEqual(c.body.collaborators, ["friend.one"]);
+  assert.equal(c.body.collaborators, undefined, "Instagram doesn't allow collaborators on trial reels");
   assert.equal(c.body.audio_name, "Saqqa Academy original audio");
   assert.equal(c.body.cover_url, "https://tunnel.example.com/files/renders/p/r1/cover.jpg");
   assert.equal(c.body.thumb_offset, undefined);
@@ -362,7 +363,7 @@ test("publish story: no growth params", async () => {
 test("rejected optional param → retried once without growth params, warning recorded", async () => {
   calls = [];
   failFirstMediaWith = "Invalid parameter: collaborators";
-  const p = mkPost({ id: "reel3", collaborators: ["friend.one"], trial: { enabled: true, graduation: "MANUAL" } });
+  const p = mkPost({ id: "reel3", collaborators: ["friend.one"] });
   const out = await ig.publishPost(p.id);
   const m = mediaCalls();
   assert.equal(m.length, 2);

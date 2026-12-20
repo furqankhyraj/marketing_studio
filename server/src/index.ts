@@ -48,6 +48,7 @@ import { decodeBase64Upload, downloadPublic, safeName } from "./fetch-asset.ts";
 import { IG_AUTH_MODES, parseState, type IgAuthMode } from "./igauth.ts";
 import { startWorkers } from "./workers.ts";
 import { registerGrowthRoutes } from "./growth.ts";
+import { normalizeTrialTwin } from "./trial-twin.ts";
 import { registerVoiceProfileRoutes } from "./voice-profile.ts";
 
 assertHostedConfig();
@@ -240,6 +241,7 @@ app.patch("/api/brands/:id", (req, res) => {
       x.libraryUrl = u;
     }
     if (b.instagramHandle !== undefined) x.instagramHandle = optStr(b.instagramHandle)?.replace(/^@/, "");
+    if (b.trialTwin !== undefined) x.trialTwin = b.trialTwin === null ? undefined : normalizeTrialTwin(x.trialTwin, b.trialTwin);
     if (b.reelRecipe !== undefined) x.reelRecipe = b.reelRecipe === null ? undefined : normalizeReelRecipe({ ...(x.reelRecipe ?? {}), ...b.reelRecipe });
     if (b.brain !== undefined) {
       if (b.brain === null) x.brain = undefined;

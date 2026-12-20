@@ -580,7 +580,7 @@ export async function runPinterest(brandId: string, o: { force?: boolean } = {})
     const have = new Set(pins.map((p) => p.sourcePostId).filter(Boolean));
     const posts = db
       .listPosts({ brandId })
-      .filter((p) => (p.status === "approved" || p.status === "posted") && p.mediaUrls?.length && !have.has(p.id))
+      .filter((p) => (p.status === "approved" || p.status === "posted") && !p.twinOf && p.mediaUrls?.length && !have.has(p.id))
       .slice(0, 6);
     for (const p of posts) {
       try {
