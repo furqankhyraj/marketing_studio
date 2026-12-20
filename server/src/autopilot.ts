@@ -410,7 +410,7 @@ export async function runAutopilot(
   const desires = recentDesires(listPosts({ brandId }));
   for (const it of items) {
     try {
-      const desire = pillarDesireOf(ap, it.pillar) ?? nextDesire(desires);
+      const desire = pillarDesireOf(ap, it.pillar) ?? nextDesire(desires, undefined, desires.length);
       desires.unshift(desire);
       // the scout goes first (its web scan finds this week's launches; the news index matched finance stories like
       // "Ramp raises $3bn" for "new AI tool"); the news pillar's story is the fallback

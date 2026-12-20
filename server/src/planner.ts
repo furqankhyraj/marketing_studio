@@ -21,8 +21,8 @@ import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { usableAsset } from "./image-safety.ts";
 import { assetWords, bestMatch } from "./asset-match.ts";
-import { desireForPrompt, readDesire, WHY_RULE } from "./desire.ts";
-import type { Desire, PostDesire } from "../../shared/desire.ts";
+import { desireForPrompt, readDesire, recentDesires, WHY_RULE } from "./desire.ts";
+import { DESIRES, nextDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
 
 export interface Idea {
   type: PostType;
@@ -266,7 +266,8 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     ...(rejectedForPrompt(brand.id).length ? { rejectedBefore: rejectedForPrompt(brand.id) } : {}), // what the owner rejected, and why
     make: { reel: counts.reel, carousel: counts.carousel, story: counts.story },
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
-    ...desireForPrompt(brand, brain, ctx.desire),
+    // no desire given (manual planning): suggest the one the brand used least lately, so it isn't always "earn status"
+    ...desireForPrompt(brand, brain, ctx.desire, ctx.desire ? undefined : nextDesire(recentDesires(listPosts({ brandId: brand.id })), DESIRES, listPosts({ brandId: brand.id }).length)),
     ...(ctx.news ? { news: ctx.news, newsNote: "Make the post about the one new thing in this story (e.g. the new tool): say its exact name, what it does and how to try it, using only facts from the story. If the story names no tool or product, cover what changed for the audience. Never invent prices, features or results." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),
     ...(ctx.format ? { format: { name: ctx.format.name, whatViewerSees: ctx.format.summary, hook: ctx.format.hook, beats: ctx.format.structure, ...(ctx.format.example ? { idea: ctx.format.example } : {}) } } : {}),

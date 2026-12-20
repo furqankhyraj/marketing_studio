@@ -20,6 +20,9 @@ test("nextDesire: the one used least lately, list order on ties", () => {
   assert.equal(nextDesire([]), "make money");
   assert.equal(nextDesire(["make money", "save money", "save time", "reduce effort", "earn status"]), "reduce risk");
   assert.equal(nextDesire(["reduce risk", "reduce risk", "none", undefined], ["reduce risk", "save time"]), "save time");
+  // a new brand: ties rotate with the seed instead of always starting at the first desire
+  assert.equal(nextDesire([], DESIRES, 2), "save time");
+  assert.equal(nextDesire([], DESIRES, 6), "make money");
 });
 
 test("desireMix counts every desire, none and unset", () => {

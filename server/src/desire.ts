@@ -6,14 +6,14 @@ import type { Brand, BrandBrain, Post } from "../../shared/types.ts";
 import { DESIRES, DESIRE_MEANING, DEVOTIONAL_DESIRE_MEANING, normDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
 import { isDevotional } from "./reel-craft.ts";
 
-export const WHY_RULE = `Understand the WHY (owner's rule): people follow for what THEY want, not for "value". Before the concepts, pick the one desire from "desires" this post serves (use "desire" when it is given) and write "payoff": one line (<= 12 words, the brand's language) of what the viewer gets. The hook and scene 1 (or slide 1) promise that payoff in the viewer's own words; the post then delivers it. An occasion, story or news post still names what the viewer gets (e.g. a lesson to use, a mistake to avoid, a reward to earn). Only when nothing honest fits, set "desire": "none". Never promise income, results or a reward the facts or the source do not state.`;
+export const WHY_RULE = `Understand the WHY (owner's rule): people follow for what THEY want, not for "value". Before the concepts, pick the one desire from "desires" this post serves (use "desire" when it is given; otherwise take "suggestedDesire" unless it truly can't fit this pillar) and write "payoff": one line (<= 12 words, the brand's language) of what the viewer gains in their own life (a client, money kept, an hour saved, peace, rizq, respect, a loss avoided), never a feature of the app or product. The hook and scene 1 (or slide 1) promise that payoff in the viewer's own words; the post then delivers it. An occasion, story or news post still names what the viewer gets (e.g. a lesson to use, a mistake to avoid, a reward to earn). Only when nothing honest fits, set "desire": "none". Never promise income, results or a reward the facts or the source do not state.`;
 
 /** The writer's input for the WHY rule: the six desires in this brand's terms, and the one to use when it is set. */
-export function desireForPrompt(brand: Brand, brain: BrandBrain, target?: Desire): { desires: Record<Desire, string>; desire?: Desire; desireNote?: string } {
+export function desireForPrompt(brand: Brand, brain: BrandBrain, target?: Desire, suggested?: Desire): { desires: Record<Desire, string>; desire?: Desire; desireNote?: string; suggestedDesire?: Desire } {
   const meaning = isDevotional(brand, brain) ? DEVOTIONAL_DESIRE_MEANING : DESIRE_MEANING;
   return {
     desires: Object.fromEntries(DESIRES.map((d) => [d, meaning[d]])) as Record<Desire, string>,
-    ...(target ? { desire: target, desireNote: `This post speaks to "${target}" (${meaning[target]}).` } : {}),
+    ...(target ? { desire: target, desireNote: `This post speaks to "${target}" (${meaning[target]}).` } : suggested ? { suggestedDesire: suggested } : {}),
   };
 }
 

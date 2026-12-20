@@ -44,14 +44,16 @@ export function normDesire(v: unknown): PostDesire | undefined {
 
 /**
  * The desire for the next post when its pillar sets none: the one the brand's recent posts used least
- * (ties keep the list order), so a brand is not all "save time" or all "reduce risk".
+ * (ties rotate with seed), so a brand is not all "save time" or all "reduce risk".
  */
-export function nextDesire(recent: (PostDesire | undefined)[], allowed: readonly Desire[] = DESIRES): Desire {
+export function nextDesire(recent: (PostDesire | undefined)[], allowed: readonly Desire[] = DESIRES, seed = 0): Desire {
   const pool = allowed.length ? allowed : DESIRES;
   const count = new Map<Desire, number>(pool.map((d) => [d, 0]));
   for (const d of recent) if (d && d !== "none" && count.has(d)) count.set(d, count.get(d)! + 1);
-  let best = pool[0];
-  for (const d of pool) if (count.get(d)! < count.get(best)!) best = d;
+  // ties start at a different desire each time (seed, e.g. the brand's post count), so a new brand doesn't always get the first one
+  const order = pool.map((_, i) => pool[(i + Math.abs(Math.floor(seed))) % pool.length]);
+  let best = order[0];
+  for (const d of order) if (count.get(d)! < count.get(best)!) best = d;
   return best;
 }
 

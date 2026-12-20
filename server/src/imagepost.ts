@@ -2,7 +2,7 @@
 // rule-based change requests and chat helpers. Rendering is a Remotion still (renderer renderImagePost → image.jpg).
 import type { Brand, BrandBrain, ImageDesign, ImageOption, ImageSpec, MediaRef, Post, StyleMeta } from "../../shared/types.ts";
 import { brandStyleRef, ensureBrain, isHex } from "./brain.ts";
-import { listAssets } from "./db.ts";
+import { listAssets, listPosts } from "./db.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { loadRenderer } from "./engines.ts";
 import { fileUrlFor } from "./config.ts";
@@ -10,8 +10,8 @@ import { brandLanguage, languageGuide } from "./language.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { brandKind, capHashtags, heuristicHashtags, keywordFirstCaption, normSeo, SEO_RULE, shortTopic, smartLower, type BrandKind, type Seo } from "./hashtags.ts";
 import { ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
-import { desireForPrompt, readDesire, WHY_RULE } from "./desire.ts";
-import type { Desire, PostDesire } from "../../shared/desire.ts";
+import { desireForPrompt, readDesire, recentDesires, WHY_RULE } from "./desire.ts";
+import { DESIRES, nextDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
 
 export const IMAGE_DESIGNS: ImageDesign[] = ["quote", "tip", "product", "offer", "testimonial", "question", "before-after", "fact"];
 export const IMAGE_DESIGN_INFO: Record<ImageDesign, string> = {
@@ -294,7 +294,7 @@ export async function llmImageIdeas(
     topic: ctx.topic,
     facts: ctx.facts,
     keywordBank: bankForPrompt(latestBank(brand.id)),
-    ...desireForPrompt(brand, brain, ctx.desire),
+    ...desireForPrompt(brand, brain, ctx.desire, ctx.desire ? undefined : nextDesire(recentDesires(listPosts({ brandId: brand.id })), DESIRES, listPosts({ brandId: brand.id }).length)),
   };
   const system = `${ownVoiceForPrompt(brain) ? `${IMAGE_SYSTEM}\n${OWN_VOICE_RULE}` : IMAGE_SYSTEM}\n${WHY_RULE}\nAlso return "desire" (one of the keys of desires, or "none") and "payoff" on each post.`;
   const out = await askJson<{ posts: any[] }>(guide ? `${system}\n${guide.replace(/"voiceoverText"/g, '"headline"')}` : system, JSON.stringify(input), 6000);
