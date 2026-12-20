@@ -1,0 +1,23 @@
+# A normal Chromium you use yourself, running on the server: sites see the server's address and location, not yours.
+# Separate from the research browser in ../compose.yaml. Nothing is open to the internet: it listens on the server's
+# own 127.0.0.1 only, and you reach it through an SSH tunnel (see README.md here).
+services:
+  desktop-browser:
+    image: lscr.io/linuxserver/chromium:latest
+    container_name: desktop-browser
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: ${TZ:-Etc/UTC} # set to the server's own time zone, so the clock matches its location
+      TITLE: Server browser
+      CHROME_CLI: --lang=en-US --force-webrtc-ip-handling-policy=default_public_interface_only
+    volumes:
+      - ./config:/config # the browser profile: logins and bookmarks stay after a restart
+    ports:
+      - "127.0.0.1:3000:3000" # tunnel only, never 0.0.0.0
+    shm_size: "512m"
+    mem_limit: 1500m
+    cpus: 1.0
+    pids_limit: 500
+    security_opt: ["seccomp=unconfined"] # Chromium's own sandbox needs it inside Docker
+    restart: unless-stopped

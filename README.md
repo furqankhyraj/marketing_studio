@@ -415,6 +415,7 @@ This needs LinkedIn's Community Management API, which LinkedIn reviews and gives
 - *Page reader:* follows robots.txt, reads each site slowly, and skips logins, paywalls, blocks and human checks with the reason. If the site published the article's text in its own feed, that text is used instead. It only opens public https addresses.
 - *Browser (optional):* pages that need JavaScript open in Chromium, a separate service in `browser/`. It has no logins, saved cookies, downloads or form submission. `browser/compose.yaml` runs it on a closed network (tested on Docker 29): it can't reach the server, the database or other apps, and pages load only through a small filter that allows public https addresses. Put Studio on its `studio` network, set `BROWSER_URL=http://door:4400`, and the same long random `BROWSER_TOKEN` on both. `BLOCK` lists the server's own public addresses, which the filter also refuses.
 - *MCP tools:* `news_search`, `news_trending`, `read_web_page` (owner only).
+- *Server browser for you:* `browser/desktop/` runs a normal Chromium on the server that you open from your Mac through an SSH tunnel, so sites see the server's IP and location, not yours. See its README.
 
 **Instagram growth.** Keyword comment → public reply + DM with the link, automation per post, hashtag strategy, alt text, insights, best-time learning.
 
