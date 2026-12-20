@@ -6,7 +6,7 @@ import type { CompanyRun } from "../../shared/company.ts";
 import type { LinkedInCard, LinkedInTopic } from "../../shared/types.ts";
 import { runAgent, type AgentJob } from "./company/agent.ts";
 import { nowIso } from "./config.ts";
-import { postWords, type SourceText, type WrittenPost } from "./linkedin-core.ts";
+import { postWords, readerWants, type SourceText, type WrittenPost } from "./linkedin-core.ts";
 import { heat, type Story } from "./linkedin-trends.ts";
 
 /** One agent run. Its use counts towards the agents' daily limit, like the company's other agents. */
@@ -97,6 +97,7 @@ export const strategyPrompt = (o: { topic: LinkedInTopic; audience: string; date
     `DATE: ${o.date}`,
     `TOPIC: ${o.topic.name}. ${o.topic.brief}`,
     `READERS: ${o.audience || "founders and technology leaders"}`,
+    readerWants(o.topic),
     o.topic.promote ? `PRODUCT: ${o.topic.promote.name}${o.topic.promote.about ? `. ${o.topic.promote.about}` : ""}` : "",
     o.findings ? `WHAT THE RESEARCHER FOUND: ${o.findings.summary}\n${o.findings.leads.map((l) => `- ${l.title}: ${l.fact} ${l.whyNow}`).join("\n")}\nHASHTAGS: ${o.findings.tags.join(", ")}` : "",
     o.recent.length ? `RECENT POSTS:\n${o.recent.map((r) => `- ${r}`).join("\n")}` : "",

@@ -156,6 +156,7 @@ function Approval({ i, done, stale }: { i: ApprovalItem; done: (l: ApprovalItem[
         {i.about && <div className="mt-5 text-sm font-semibold">Your reply</div>}
         {i.kind === "plan" ? <Doc>{i.text}</Doc> : draft === undefined ? <Text className="mt-3">{i.text}</Text> : <Textarea autoFocus dir="auto" className="content-text mt-3 min-h-48" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Your reply, without the signature" />}
         {i.goesTo && <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Goes to: {i.goesTo}</p>}
+        {i.why && <p dir="auto" className={i.why.ok ? "mt-1 text-sm text-zinc-600 dark:text-zinc-400" : "mt-1 text-sm text-amber-800 dark:text-amber-300"}>{i.why.text}</p>}
         {i.warning && <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">{i.warning}</p>}
         {i.audio && <AudioCheck review={i.audio} className="mt-3" />}
         {note !== undefined && <Textarea autoFocus className="mt-4" placeholder="What should change?" value={note} onChange={(e) => setNote(e.target.value)} aria-label="What should change?" />}

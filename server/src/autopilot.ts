@@ -10,6 +10,8 @@ import { getBrand, getSettings, listBrands, listPosts, updateBrand, updatePost }
 import { ensureBrain, parseSlot } from "./brain.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
+import { recentDesires } from "./desire.ts";
+import { nextDesire, normDesire, type Desire } from "../../shared/desire.ts";
 import { scoutTopic, topicBrief, topicLeads, usedTopics, type TopicLead } from "./topic-scout.ts";
 import { isDevotional } from "./reel-craft.ts";
 import { listFormats, updateFormat, type TrendFormat } from "./formats.ts";
@@ -66,6 +68,7 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   if (p.minPerDay !== undefined) next.minPerDay = clampInt(p.minPerDay, 0, 3, cur.minPerDay ?? 0);
   if (p.pillars !== undefined) next.pillars = Array.isArray(p.pillars) ? p.pillars.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 12) : undefined;
   if (p.pillarCaps !== undefined) next.pillarCaps = normCaps(p.pillarCaps);
+  if (p.pillarDesires !== undefined) next.pillarDesires = normPillarDesires(p.pillarDesires);
   if (p.newsPillar !== undefined) next.newsPillar = normNewsPillar(p.newsPillar);
   if (typeof p.occasions === "boolean") next.occasions = p.occasions;
   if (typeof p.formatLab === "boolean") next.formatLab = p.formatLab;
@@ -90,6 +93,26 @@ function normCaps(v: any): Record<string, number> | undefined {
     if (name && n !== null && n !== "" && Number.isFinite(Number(n))) out[name] = clampInt(n, 0, 21, 1);
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** pillar name → desire; unknown desires and "none" are dropped (a pillar with no desire takes the least-used one). */
+function normPillarDesires(v: any): Record<string, Desire> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: Record<string, Desire> = {};
+  for (const [k, d] of Object.entries(v)) {
+    const name = pillarName(String(k));
+    const desire = normDesire(d);
+    if (name && desire && desire !== "none") out[name] = desire;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The desire set for a pillar, if any (matched by name, any case). */
+export function pillarDesireOf(ap: AutopilotSettings, pillar?: string): Desire | undefined {
+  if (!pillar) return undefined;
+  const map = ap.pillarDesires ?? {};
+  const k = Object.keys(map).find((x) => samePillar(x, pillar));
+  return k === undefined ? undefined : map[k];
 }
 
 function normNewsPillar(v: any): AutopilotNewsPillar | undefined {
@@ -383,8 +406,12 @@ export async function runAutopilot(
   let leads: TopicLead[] | undefined;
   const used = usedTopics(listPosts({ brandId }), now.getTime());
   const takenLeads: string[] = listPosts({ brandId }).flatMap((p) => (p.topic ? [p.topic.text] : []));
+  // understand the WHY (owner, 20 Dec 2026): each post speaks to one viewer desire, the pillar's or the least used lately
+  const desires = recentDesires(listPosts({ brandId }));
   for (const it of items) {
     try {
+      const desire = pillarDesireOf(ap, it.pillar) ?? nextDesire(desires);
+      desires.unshift(desire);
       // the scout goes first (its web scan finds this week's launches; the news index matched finance stories like
       // "Ramp raises $3bn" for "new AI tool"); the news pillar's story is the fallback
       let topic: Awaited<ReturnType<typeof scoutTopic>>;
@@ -407,6 +434,7 @@ export async function runAutopilot(
         occasion: it.occasion,
         news,
         format,
+        desire,
         avoidTitles: avoid,
         extra: { autopilot: true, ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}), ...(news ? { newsSource: { title: news.title, url: news.url } } : {}) },
       });

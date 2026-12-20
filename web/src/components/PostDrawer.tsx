@@ -10,6 +10,7 @@ import { useToast } from "../state/toast";
 import { AssetThumb, isHtmlSpec, PostPreview } from "./media";
 import { RebrandEditor } from "./RebrandEditor";
 import { GrowthPanel } from "./GrowthPanel";
+import { DesireField } from "./DesireField";
 import { Badge, Button, Card, ChipInput, Drawer, Field, Input, Segmented, Select, StatusBadge, Textarea } from "./ui";
 import { PostChat } from "./chat/PostChat";
 import { MusicPicker } from "./MusicPicker";
@@ -182,7 +183,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
 
   const dirty = useMemo(() => {
     if (!draft || !current) return false;
-    const pick = (p: Post) => JSON.stringify([p.title, p.hook, p.caption, p.firstComment ?? "", p.hashtags, p.seo ?? null, p.spec, p.scheduledAt ?? null]);
+    const pick = (p: Post) => JSON.stringify([p.title, p.hook, p.caption, p.firstComment ?? "", p.hashtags, p.seo ?? null, p.spec, p.scheduledAt ?? null, p.desire ?? null, p.payoff ?? ""]);
     return pick(draft) !== pick(current);
   }, [draft, current]);
 
@@ -215,6 +216,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
   const save = async () => {
     const p = await api.updatePost(current.id, {
       title: draft.title, hook: draft.hook, caption: draft.caption, firstComment: draft.firstComment ?? "", hashtags: draft.hashtags, seo: draft.seo ?? null, spec: draft.spec, scheduledAt: draft.scheduledAt,
+      desire: draft.desire ?? null, payoff: draft.payoff ?? "",
     });
     apply(p);
     return p;
@@ -499,6 +501,7 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
             </Field>
           </div>
           <Field label="Hook"><Input value={draft.hook} onChange={(e) => setDraft({ ...draft, hook: e.target.value })} /></Field>
+          <DesireField draft={draft} setDraft={setDraft} />
           <Field label="Caption" right={<span className="text-xs font-normal text-zinc-400">{draft.caption.length}/2200</span>}>
             <Textarea value={draft.caption} maxLength={2200} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} className="min-h-28" />
           </Field>

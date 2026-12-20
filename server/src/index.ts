@@ -1,4 +1,5 @@
 // Social MCP Studio API server (port 4300).
+import { DESIRES, normDesire } from "../../shared/desire.ts";
 import { reviewAudio } from "./audio-review.ts";
 import { current as currentPictureReview, pictureBlock, reviewPictures, scenePictures, startPictureReviews } from "./picture-review.ts";
 import { wantsPage } from "./core/paging.ts";
@@ -642,6 +643,16 @@ app.patch("/api/posts/:id", (req, res) => {
     if (body.occasion === null && x.occasion) { x.occasion = undefined; changed.push("occasion"); }
     else if (typeof body.occasion === "string" && body.occasion.trim() && body.occasion.trim() !== x.occasion) { x.occasion = body.occasion.trim().slice(0, 120); changed.push("occasion"); }
     if (typeof body.caption === "string" && body.caption !== x.caption) { x.caption = body.caption; changed.push("caption"); }
+    // the viewer desire it speaks to + its payoff (understand the WHY): a tag for planning and the post check; null clears it
+    if (body.desire !== undefined) {
+      const d = body.desire === null ? undefined : normDesire(body.desire);
+      if (body.desire !== null && !d) throw bad(`desire must be one of: ${[...DESIRES, "none"].join(", ")}`);
+      if (d !== x.desire) { if (d) x.desire = d; else delete x.desire; changed.push("desire"); }
+    }
+    if (body.payoff !== undefined) {
+      const v = typeof body.payoff === "string" ? body.payoff.trim().slice(0, 140) : "";
+      if (v !== (x.payoff ?? "")) { if (v) x.payoff = v; else delete x.payoff; changed.push("payoff"); }
+    }
     if (typeof body.firstComment === "string" && body.firstComment.trim() !== (x.firstComment ?? "")) {
       x.firstComment = body.firstComment.trim().slice(0, 2200) || undefined;
       x.firstCommentId = undefined; // a new text can be posted again
@@ -670,8 +681,8 @@ app.patch("/api/posts/:id", (req, res) => {
     // Approval is tied to the exact words and media that were approved: any edit after approval sends the post back to
     // review. Moving only the time (Calendar drag, Reschedule) keeps the approval: the owner chose the new time.
     const onlyMoved = changed.length === 1 && changed[0] === "scheduledAt" && !!x.scheduledAt && Date.parse(x.scheduledAt) > Date.now();
-    // the occasion tag is bookkeeping for autopilot: it doesn't change what gets posted, so approval stays
-    const content = changed.filter((f) => f !== "occasion");
+    // the occasion and desire tags are bookkeeping: they don't change what gets posted, so approval stays
+    const content = changed.filter((f) => f !== "occasion" && f !== "desire" && f !== "payoff");
     if (wasApproved && content.length && !onlyMoved) {
       if (x.status === "approved") x.status = "ready";
       delete x.approvedPending;

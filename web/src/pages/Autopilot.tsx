@@ -10,6 +10,7 @@ import { useToast } from "../state/toast";
 import { NeedBrand } from "../components/media";
 import { Badge, Button, Card, ChipInput, Field, Input, PageHeader, Skeleton, Toggle } from "../components/ui";
 import { AutopilotDigestCard } from "../components/AutopilotDigestCard";
+import { DESIRES, DESIRE_MEANING, type Desire } from "../../../shared/desire.ts";
 
 const FORMATS: { key: keyof AutopilotSettings["postsPerWeek"]; label: string; hint: string; icon: React.ReactNode }[] = [
   { key: "reel", label: "Reels", hint: "9:16 videos · best for reach", icon: <Film className="size-5" /> },
@@ -251,8 +252,36 @@ function PillarRules({ s, setS, pillars }: { s: AutopilotSettings; setS: (v: Aut
     else next[name] = Math.max(0, Math.min(21, Math.round(Number(v)) || 0));
     setS({ ...s, pillarCaps: next });
   };
+  const wants = s.pillarDesires ?? {};
+  const setWant = (name: string, v: string) => {
+    const next = { ...wants };
+    if (!v) delete next[name];
+    else next[name] = v as Desire;
+    setS({ ...s, pillarDesires: next });
+  };
   return (
     <div className="space-y-3">
+      <Field label="Viewer desire per pillar" hint="Understand the WHY: what the viewer wants from this pillar's posts. The hook and first scene promise it. Auto = the desire your recent posts used least.">
+        <div className="space-y-1.5">
+          {pillars.map((p) => {
+            const name = pName(p);
+            return (
+              <div key={name} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate" title={p}>{name}</span>
+                <select
+                  className="w-40 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                  value={wants[name] ?? ""}
+                  onChange={(e) => setWant(name, e.target.value)}
+                  aria-label={`${name} viewer desire`}
+                >
+                  <option value="">Auto (balance)</option>
+                  {DESIRES.map((d) => <option key={d} value={d} title={DESIRE_MEANING[d]}>{d[0].toUpperCase() + d.slice(1)}</option>)}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      </Field>
       <Field label="Pillar limits" hint="Most posts of a pillar per week (Mon–Sun). Empty = no limit. A full pillar is skipped until next week.">
         <div className="space-y-1.5">
           {pillars.map((p) => {

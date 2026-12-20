@@ -25,6 +25,7 @@ import {
   singleImageExtras, imageContainerBody, MAX_ALT_TEXT, type IgParamOptions,
 } from "./igparams.ts";
 import { startJob } from "./core/jobs.ts";
+import { whyCheck } from "./desire.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
 function postOr404(id: string): Post {
@@ -433,7 +434,7 @@ export function registerGrowthRoutes(app: Express) {
     // caption: advisory warnings on the caption as published; they never change "clean"
     const brand = getBrand(p.brandId);
     const suggestions = suggestForPost(p, specLanguage(p.spec as { language?: string }, brand), { keep: brand?.brain?.wordsWeKeep });
-    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")), caption: checkCaption(fullCaption(p)), suggestions });
+    res.json({ hook: { text: p.hook, ...scoreHookHeuristic(p.hook) }, ...lintCopy(parts.filter(Boolean).join("\n")), caption: checkCaption(fullCaption(p)), suggestions, why: whyCheck(p) });
   });
   // timed beat sheet for a reel: estimates before a render, real scene lengths after it. Advice only.
   app.get("/api/posts/:id/beats", (req, res) => {

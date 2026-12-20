@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import type { RecurringSeries, SeriesItem, Weekday } from "../../shared/types.ts";
 import { tzParts, zonedTime } from "./schedule.ts";
+import { DESIRES, type Desire, type PostDesire } from "../../shared/desire.ts";
 
 export const WEEKDAYS: Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]; // JS getUTCDay order
 export const DEFAULT_LEAD_DAYS = 7;
@@ -48,6 +49,26 @@ export function missingFields(template: string, item: Record<string, unknown>): 
   const out = new Set<string>();
   for (const m of template.matchAll(PLACEHOLDER)) for (const k of m[1].split("|").map((x) => x.trim())) if (!fieldText(item, k)) out.add(k);
   return [...out];
+}
+
+/**
+ * The viewer desire of a feed item (understand the WHY): the first desire whose topics include one of the item's
+ * topics, with the owner's line for it. undefined when no desires are set (the job works as before); "none" when
+ * they are set but no topic matches.
+ */
+export function feedDesire(
+  item: Record<string, unknown>,
+  topicsField = "topics",
+  desires?: Partial<Record<Desire, { topics: string[]; line?: string }>>,
+): { desire: PostDesire; line?: string } | undefined {
+  if (!desires || !Object.values(desires).some((d) => d?.topics?.length)) return undefined;
+  const norm = (t: unknown) => String(t ?? "").toLowerCase().replace(/^#+/, "").trim();
+  const topics = new Set((topicsField && Array.isArray(item[topicsField]) ? (item[topicsField] as unknown[]) : []).map(norm).filter(Boolean));
+  for (const d of DESIRES) {
+    const want = desires[d];
+    if (want?.topics?.some((t) => topics.has(norm(t)))) return { desire: d, ...(want.line?.trim() ? { line: want.line.trim() } : {}) };
+  }
+  return { desire: "none" };
 }
 
 export function cleanTag(t: unknown): string {

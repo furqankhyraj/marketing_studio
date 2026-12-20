@@ -3,6 +3,7 @@
 // Facts rule: every factual claim carries an exact quote from a source, and every figure in the post or on the image
 // must be in a quote from news or from the owner's notes. A product's own page may describe what the product does, but
 // never supplies figures (marketing pages carry sample numbers).
+import { DESIRE_MEANING, normDesire } from "../../shared/desire.ts";
 import * as cheerio from "cheerio";
 import type { LinkedInCard, LinkedInDraft, LinkedInEvidence, LinkedInSettings, LinkedInSource, LinkedInTopic } from "../../shared/types.ts";
 import { textsHash } from "./engage-core.ts";
@@ -92,8 +93,9 @@ export function cleanSettings(cur: LinkedInSettings, b: any, page = false): Link
       const cases = (Array.isArray(t?.cases) ? t.cases : []).map((c: unknown) => str(c, 1500)).filter((c: string) => c.length >= 20).slice(0, 40);
       const days = EVERY_DAY.filter((d) => Array.isArray(t?.days) && t.days.includes(d));
       const reader = str(t?.reader, 200);
+      const desire = normDesire(t?.desire);
       const views = (Array.isArray(t?.views) ? t.views : []).map((c: unknown) => str(c, 800)).filter((c: string) => c.length >= 20).slice(0, 12);
-      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(days.length ? { days } : {}), ...(reader ? { reader } : {}), ...(views.length ? { views } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
+      return { id, name, brief: str(t?.brief, 600), feeds, ...(cases.length ? { cases } : {}), ...(days.length ? { days } : {}), ...(reader ? { reader } : {}), ...(views.length ? { views } : {}), ...(desire && desire !== "none" ? { desire } : {}), ...(str(p?.name, 80) ? { promote: { name: str(p.name, 80), url: httpsUrl(p.url, `${name}: product link`), about: str(p.about, 400) || undefined } } : {}), ...(page ? { pages } : {}) };
     });
   }
   if (typeof b?.enabled === "boolean") s.enabled = b.enabled;
@@ -117,6 +119,10 @@ THIS POST TELLS ONE OF THE AUTHOR'S OWN PAST PROJECTS, not a news story. Where t
 - In this order, each part on its own short lines: the problem as it was (first line, under 12 words); what was built and, if the note gives it, how long it took; the client's own words, quoted exactly; one line with the lesson a reader can take to their own business (what the project shows in general, e.g. that removing a step can beat adding a feature); then a question that names who it is for ("A question for clinic owners: ...") about where the same problem sits in their own business; optionally one short line on why that matters to them.
 - The lesson and the question are the author's own view and need no source, but they must follow from the story and claim no figures or results.
 - No outlet to name: the note is the author's own.`;
+
+/** What the reader wants from this pillar (understand the WHY): the first line and the takeaway speak to it. */
+export const readerWants = (topic: LinkedInTopic) =>
+  topic.desire ? `THE READER WANTS: to ${topic.desire} (${DESIRE_MEANING[topic.desire]}). The first line names what they gain or avoid, and the takeaway helps them get it. Never promise a figure the sources don't give.` : "";
 
 /** Who a topic's posts talk to: the pillar's own reader, else the account's audience. */
 export const readerOf = (topic: LinkedInTopic, audience: string) => topic.reader || audience;
@@ -241,6 +247,7 @@ export function buildPostPrompt(o: { topic: LinkedInTopic; audience: string; dat
     `DATE: ${o.date}`,
     `TOPIC: ${o.topic.name}. ${o.topic.brief}`,
     `AUDIENCE: ${o.audience || "founders and technology leaders"}`,
+    readerWants(o.topic),
     o.topic.promote ? `PRODUCT: ${o.topic.promote.name} (${o.topic.promote.url})${o.topic.promote.about ? `. ${o.topic.promote.about}` : ""}` : "",
     o.recent.length ? `RECENT POSTS (choose a different opening and a different picture layout):\n${o.recent.map((r) => `- ${r}`).join("\n")}` : "",
     o.looks?.layouts.length ? `THE LAST POSTS' PICTURES (never repeat them): layouts ${o.looks.layouts.join(", ")}${o.looks.objects.length ? `; objects ${o.looks.objects.join(", ")}` : ""}${o.looks.openers.length ? `; headlines starting "${o.looks.openers.join('", "')}"` : ""}. Of the layouts left, choose the one that shows this story best` : "",

@@ -10,6 +10,8 @@ import { brandLanguage, languageGuide } from "./language.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { brandKind, capHashtags, heuristicHashtags, keywordFirstCaption, normSeo, SEO_RULE, shortTopic, smartLower, type BrandKind, type Seo } from "./hashtags.ts";
 import { ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
+import { desireForPrompt, readDesire, WHY_RULE } from "./desire.ts";
+import type { Desire, PostDesire } from "../../shared/desire.ts";
 
 export const IMAGE_DESIGNS: ImageDesign[] = ["quote", "tip", "product", "offer", "testimonial", "question", "before-after", "fact"];
 export const IMAGE_DESIGN_INFO: Record<ImageDesign, string> = {
@@ -122,6 +124,8 @@ export interface ImageIdea {
   image: Partial<ImageSpec> & { design: ImageDesign; headline: string };
   usePhoto?: boolean;
   seo?: Seo;
+  desire?: PostDesire;          // the viewer desire it speaks to (WHY_RULE)
+  payoff?: string;
 }
 
 /** Heuristic rotation (no testimonials: we never invent reviews). */
@@ -277,7 +281,7 @@ export async function llmImageIdeas(
   brand: Brand,
   brain: BrandBrain,
   n: number,
-  ctx: { existingTitles?: string[]; pillar?: string; occasion?: { name: string; date: string; angle?: string }; facts?: string; topic?: string } = {},
+  ctx: { existingTitles?: string[]; pillar?: string; occasion?: { name: string; date: string; angle?: string }; facts?: string; topic?: string; desire?: Desire } = {},
 ): Promise<ImageIdea[]> {
   const guide = languageGuide(brandLanguage(brand));
   const input = {
@@ -290,8 +294,9 @@ export async function llmImageIdeas(
     topic: ctx.topic,
     facts: ctx.facts,
     keywordBank: bankForPrompt(latestBank(brand.id)),
+    ...desireForPrompt(brand, brain, ctx.desire),
   };
-  const system = ownVoiceForPrompt(brain) ? `${IMAGE_SYSTEM}\n${OWN_VOICE_RULE}` : IMAGE_SYSTEM;
+  const system = `${ownVoiceForPrompt(brain) ? `${IMAGE_SYSTEM}\n${OWN_VOICE_RULE}` : IMAGE_SYSTEM}\n${WHY_RULE}\nAlso return "desire" (one of the keys of desires, or "none") and "payoff" on each post.`;
   const out = await askJson<{ posts: any[] }>(guide ? `${system}\n${guide.replace(/"voiceoverText"/g, '"headline"')}` : system, JSON.stringify(input), 6000);
   const posts = Array.isArray(out?.posts) ? out.posts : [];
   return posts
@@ -306,6 +311,7 @@ export async function llmImageIdeas(
         hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : heuristicHashtags(brain, String(p.title ?? p.headline)),
         usePhoto: !!p.usePhoto,
         seo: normSeo(p.seo),
+        ...readDesire(p, ctx.desire),
         image: {
           design,
           headline: String(p.headline),
@@ -329,7 +335,7 @@ export async function planImageIdeas(
   brain: BrandBrain,
   n: number,
   offset: number,
-  ctx: { existingTitles?: string[]; pillar?: string; occasion?: { name: string; date: string; angle?: string }; design?: ImageDesign; topic?: string } = {},
+  ctx: { existingTitles?: string[]; pillar?: string; occasion?: { name: string; date: string; angle?: string }; design?: ImageDesign; topic?: string; desire?: Desire } = {},
 ): Promise<ImageIdea[]> {
   if (n <= 0) return [];
   let ideas: ImageIdea[] = [];

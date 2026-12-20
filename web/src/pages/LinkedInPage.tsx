@@ -8,6 +8,7 @@ import { relTime } from "../lib/format";
 import type { LinkedInCard, LinkedInDraft, LinkedInNote, LinkedInSettings, LinkedInTopic } from "../lib/types";
 import { useBrands } from "../state/brand";
 import { useToast } from "../state/toast";
+import { DESIRES, DESIRE_MEANING, type Desire } from "../../../shared/desire.ts";
 
 type View = {
   settings: LinkedInSettings; starterTopics: LinkedInTopic[]; page: { name: string; adminUrl?: string } | null; byHand: boolean; appReady: boolean; redirectUri: string; scopes: string[];
@@ -295,6 +296,12 @@ function Daily({ v, base, onChange }: { v: View; base: string; onChange: () => P
               </fieldset>
               <Field label="What makes a good post"><Textarea value={t.brief} onChange={(e) => topic(i, { brief: e.target.value })} className="min-h-16" /></Field>
               <Field label="Written for (this topic)" hint="One reader in one job. Empty = the account's audience."><Input value={t.reader ?? ""} onChange={(e) => topic(i, { reader: e.target.value || undefined })} placeholder="Head of Payments Ops at a mid-size bank" /></Field>
+              <Field label="What the reader wants (the WHY)" hint="The first line names what they gain or avoid; the takeaway helps them get it.">
+                <select className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" value={t.desire ?? ""} onChange={(e) => topic(i, { desire: (e.target.value || undefined) as Desire | undefined })} aria-label={`${t.name || "Topic"}: what the reader wants`}>
+                  <option value="">Not set</option>
+                  {DESIRES.map((d) => <option key={d} value={d} title={DESIRE_MEANING[d]}>{d[0].toUpperCase() + d.slice(1)}</option>)}
+                </select>
+              </Field>
               {!v.page && <Field label="Your own views and experience (separate each with a line of ---)" hint="Your take on this topic, in your own words. Each post's opinion comes from one of these, so posts sound like you instead of a news summary. Never anything you haven't really seen or done.">
                 <Textarea value={(t.views ?? []).join("\n---\n")} onChange={(e) => topic(i, { views: e.target.value ? e.target.value.split(/\n-{3,}\n/) : undefined })} className="min-h-20 text-xs" placeholder={"On bank projects I've seen four-eyes approval skipped when a release deadline gets close. …\n---\n…"} />
               </Field>}

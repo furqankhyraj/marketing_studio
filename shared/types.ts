@@ -960,6 +960,7 @@ export interface AutopilotSettings {
   minPerDay?: number;           // no empty days: at least this many posts on every day of the window, on top of the weekly targets (0 = off)
   pillars?: string[];           // content pillars to rotate (default: brand.brain.contentPillars). A line break after the name adds a note for the writer
   pillarCaps?: Record<string, number>; // pillar name → most posts of it per week (Mon–Sun, brand time zone), e.g. { "Course": 1 }; a capped pillar is skipped once its week is full
+  pillarDesires?: Record<string, import("./desire.ts").Desire>; // pillar name → the viewer desire its posts speak to (shared/desire.ts); a pillar without one takes the desire the brand's recent posts used least
   newsPillar?: AutopilotNewsPillar; // a pillar fed by fresh stories from Studio's news index (e.g. new AI tools)
   occasions?: boolean;          // use the built-in occasion calendar (Eid, Black Friday, …) — default true
   formatLab?: boolean;          // build each reel on an unused Format lab format (saved first, then new) — default true
@@ -1002,6 +1003,8 @@ export interface Post {
   newsSource?: { title: string; url: string }; // the news story a news-pillar post is about (autopilot never picks it twice)
   trendFormat?: { id: string; name: string }; // the Format lab format an autopilot reel was built on
   topic?: { text: string; source: string; url?: string }; // the real lead an autopilot post is about (topic scout; never picked again within 30 days)
+  desire?: import("./desire.ts").PostDesire; // the viewer desire the post speaks to ("understand the WHY", shared/desire.ts); "none" = it promises the viewer nothing
+  payoff?: string;              // one line: what the viewer gets from it, in the brand's language
 }
 
 // ---------- Long video → short clips (clips agent; server/src/clips.ts) ----------
@@ -1545,6 +1548,7 @@ export interface FeedJob {
   captionTemplate?: string;     // {{field}} or {{first|fallback}}; a line whose fields are all empty is dropped
   hashtags?: string[];          // fixed hashtags (no '#'); topic hashtags are added up to Instagram's 5
   topicsField?: string;         // list field turned into hashtags (default "topics"; "" = none)
+  desires?: Partial<Record<import("./desire.ts").Desire, { topics: string[]; line?: string }>>; // understand the WHY: item topics → the viewer desire its post speaks to; "line" (the owner's own words) fills {{desireLine}} in the caption template
   leadDays?: number;            // drafts kept ready for the next N days (default 7)
   slot?: string;                // "HH:MM" local posting time (default "18:00")
   timezone?: string;            // default Settings → timezone
@@ -1562,6 +1566,7 @@ export interface SeriesItem {
   sha256: string;               // of the image file when it was set: the post must be byte-identical
   caption: string;              // exact caption (hashtags included as written)
   altText?: string;
+  desire?: import("./desire.ts").PostDesire; // the viewer desire this weekday's post speaks to (a tag; not part of the approved content)
 }
 export interface RecurringSeries {
   id: string;                   // "A", "B", …
@@ -1811,6 +1816,7 @@ export interface LinkedInTopic {
   days?: number[];              // weekdays this topic owns (0 = Sunday): a content pillar with its fixed day. Topics without days take turns on the other days
   reader?: string;              // who exactly this pillar's posts talk to ("Head of Payments Ops at a mid-size bank"); default: the settings' audience
   views?: string[];             // the owner's own standing takes and first-hand experience on this pillar; the profile post's opinion comes from one of these (owner, 19 Dec 2026)
+  desire?: import("./desire.ts").Desire; // what the reader wants from this pillar's posts (understand the WHY): the takeaway serves it
 }
 export interface LinkedInSettings {
   enabled: boolean;             // write drafts on the chosen days (nothing is ever posted without approval)

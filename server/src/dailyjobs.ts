@@ -23,10 +23,11 @@ import { composeCaption } from "./hashtags.ts";
 import { downloadPublic, safeName } from "./fetch-asset.ts";
 import {
   DEFAULT_FAJR_OFFSET, DEFAULT_FEED_TEMPLATE, DEFAULT_LEAD_DAYS, DEFAULT_SLOT, WEEKDAYS, addDays, atLocal, fajrFromResponse,
-  fallbackFajr, feedHashtags, feedList, localDate, missingFields, parseHm, pickNextItem, renderCaption, seriesContentHash,
+  fallbackFajr, feedDesire, feedHashtags, feedList, localDate, missingFields, parseHm, pickNextItem, renderCaption, seriesContentHash,
   seriesIndexFor, sha256File, slotDates, weekdayOf,
 } from "./dailyjobs-core.ts";
 import { startJob } from "./core/jobs.ts";
+import { normDesire } from "../../shared/desire.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
 
 const httpErr = (status: number, msg: string) => Object.assign(new Error(msg), { status });
@@ -44,6 +45,7 @@ export function feedOf(b: Brand): FeedJob {
     captionTemplate: f?.captionTemplate || DEFAULT_FEED_TEMPLATE,
     hashtags: f?.hashtags ?? [],
     topicsField: f?.topicsField ?? "topics",
+    ...(f?.desires ? { desires: f.desires } : {}),
     leadDays: Math.max(1, Math.min(30, Number(f?.leadDays) || DEFAULT_LEAD_DAYS)),
     slot: f?.slot && /^\d{1,2}:\d{2}$/.test(f.slot) ? f.slot : DEFAULT_SLOT,
     timezone: f?.timezone || db.timezone(),
@@ -108,6 +110,20 @@ const tzOk = (v: unknown) => {
   }
 };
 
+/** desire → { topics, line }: unknown desires dropped, topics trimmed (max 30 each), line max 200 characters. */
+function normFeedDesires(v: any): FeedJob["desires"] {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: NonNullable<FeedJob["desires"]> = {};
+  for (const [k, x] of Object.entries(v)) {
+    const d = normDesire(k);
+    if (!d || d === "none" || !x || typeof x !== "object") continue;
+    const topics = (Array.isArray((x as any).topics) ? (x as any).topics : []).map((t: unknown) => String(t).replace(/^#+/, "").trim()).filter(Boolean).slice(0, 30);
+    const line = typeof (x as any).line === "string" ? (x as any).line.trim().slice(0, 200) : "";
+    if (topics.length || line) out[d] = { topics, ...(line ? { line } : {}) };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function setFeed(brandId: string, body: any): Brand {
   brandOr404(brandId);
   const src = httpsUrl(body?.sourceUrl, "sourceUrl");
@@ -124,6 +140,7 @@ export function setFeed(brandId: string, body: any): Brand {
     if (slot) f.slot = slot;
     if (tz) f.timezone = tz;
     if (body?.missed === "skip" || body?.missed === "roll") f.missed = body.missed;
+    if (body?.desires !== undefined) f.desires = normFeedDesires(body.desires);
   });
 }
 
@@ -210,8 +227,9 @@ export async function runFeed(brandId: string, now = new Date()): Promise<FeedRu
       }
       const id = String(item[f.idField!]);
       const asset = await downloadImage(brandId, String(item[f.imageField!]));
-      const caption = renderCaption(f.captionTemplate!, item);
-      for (const k of missingFields(f.captionTemplate!, item)) if (!out.missingFields.includes(k)) out.missingFields.push(k);
+      const why = feedDesire(item, f.topicsField, f.desires);
+      const caption = renderCaption(f.captionTemplate!, { ...item, desireLine: why?.line ?? "" });
+      for (const k of missingFields(f.captionTemplate!, item)) if (k !== "desireLine" && !out.missingFields.includes(k)) out.missingFields.push(k);
       const p = await createPhotoPost(brandId, {
         mediaAssetIds: [asset.id],
         caption,
@@ -219,7 +237,11 @@ export async function runFeed(brandId: string, now = new Date()): Promise<FeedRu
         scheduledAt: slot.at,
         title: `Daily ${slot.date}: ${String(item[f.idField!])}`,
       });
-      db.updatePost(p.id, (x) => void (x.daily = { kind: "feed", date: slot.date, itemId: id }));
+      db.updatePost(p.id, (x) => {
+        x.daily = { kind: "feed", date: slot.date, itemId: id };
+        if (why) x.desire = why.desire;
+        if (why?.line) x.payoff = why.line;
+      });
       db.logEvent({ postId: p.id, brandId, action: "daily_draft", detail: { date: slot.date, itemId: id, needsApproval: true }, actor: "system" });
       used.add(id);
       taken.add(slot.date);
@@ -301,7 +323,7 @@ export async function setSeriesItem(brandId: string, body: any): Promise<Brand> 
       throw httpErr(400, `Couldn't add the image: ${e?.message ?? e}`);
     }
   } else throw httpErr(400, "Give assetId (an image in the library) or url (a public https image)");
-  const item: SeriesItem = { weekday, assetId: asset.id, url: asset.url, sha256: sha256File(fs.readFileSync(asset.path)), caption, ...(typeof body?.altText === "string" && body.altText.trim() ? { altText: body.altText.trim().slice(0, 1000) } : {}) };
+  const item: SeriesItem = { weekday, assetId: asset.id, url: asset.url, sha256: sha256File(fs.readFileSync(asset.path)), caption, ...(typeof body?.altText === "string" && body.altText.trim() ? { altText: body.altText.trim().slice(0, 1000) } : {}), ...(normDesire(body?.desire) ? { desire: normDesire(body.desire) } : {}) };
   return saveJobs(b.id, (j) => {
     const s = (j.series = j.series ?? { enabled: false, series: [], timing: { mode: "fajr" } });
     let set = s.series.find((x) => x.id === seriesId);
@@ -393,6 +415,7 @@ export async function runSeries(brandId: string, now = new Date()): Promise<{ cr
     db.updatePost(p.id, (x) => {
       x.daily = { kind: "series", date, seriesId: pick.set.id, weekday: pick.item.weekday, contentHash: s.approval!.contentHash };
       x.status = "approved"; // pre-approved: the owner approved this exact image + caption as part of the series
+      if (pick.item.desire) x.desire = pick.item.desire;
     });
     db.logEvent({ postId: p.id, brandId, action: "series_instance", detail: { date, seriesId: pick.set.id, weekday: pick.item.weekday, at: when.at.toISOString(), timeSource: when.source, ...(when.note ? { note: when.note } : {}), approvedBy: s.approval!.by, approvedAt: s.approval!.at }, actor: "system" });
     out.created.push({ postId: p.id, date, seriesId: pick.set.id, at: when.at.toISOString() });

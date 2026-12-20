@@ -1,0 +1,41 @@
+/**
+ * "Understand the WHY" for the writers (owner, 20 Dec 2026): every planned post names the viewer desire it speaks to
+ * and the payoff the viewer gets, and the hook says that payoff. The levers and their meanings are in shared/desire.ts.
+ */
+import type { Brand, BrandBrain, Post } from "../../shared/types.ts";
+import { DESIRES, DESIRE_MEANING, DEVOTIONAL_DESIRE_MEANING, normDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
+import { isDevotional } from "./reel-craft.ts";
+
+export const WHY_RULE = `Understand the WHY (owner's rule): people follow for what THEY want, not for "value". Before the concepts, pick the one desire from "desires" this post serves (use "desire" when it is given) and write "payoff": one line (<= 12 words, the brand's language) of what the viewer gets. The hook and scene 1 (or slide 1) promise that payoff in the viewer's own words; the post then delivers it. An occasion, story or news post still names what the viewer gets (e.g. a lesson to use, a mistake to avoid, a reward to earn). Only when nothing honest fits, set "desire": "none". Never promise income, results or a reward the facts or the source do not state.`;
+
+/** The writer's input for the WHY rule: the six desires in this brand's terms, and the one to use when it is set. */
+export function desireForPrompt(brand: Brand, brain: BrandBrain, target?: Desire): { desires: Record<Desire, string>; desire?: Desire; desireNote?: string } {
+  const meaning = isDevotional(brand, brain) ? DEVOTIONAL_DESIRE_MEANING : DESIRE_MEANING;
+  return {
+    desires: Object.fromEntries(DESIRES.map((d) => [d, meaning[d]])) as Record<Desire, string>,
+    ...(target ? { desire: target, desireNote: `This post speaks to "${target}" (${meaning[target]}).` } : {}),
+  };
+}
+
+/** The writer's desire + payoff, cleaned (an unknown desire is dropped; the target wins over "none" only when the writer gave none). */
+export function readDesire(raw: { desire?: unknown; payoff?: unknown }, target?: Desire): { desire?: PostDesire; payoff?: string } {
+  const desire = normDesire(raw.desire) ?? target;
+  const payoff = typeof raw.payoff === "string" && raw.payoff.trim() ? raw.payoff.trim().slice(0, 140) : undefined;
+  return { ...(desire ? { desire } : {}), ...(payoff ? { payoff } : {}) };
+}
+
+/** The brand's last posts' desires, newest first (for balancing the next one). */
+export function recentDesires(posts: Post[], n = 12): (PostDesire | undefined)[] {
+  return posts
+    .filter((p) => p.status !== "failed")
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+    .slice(0, n)
+    .map((p) => p.desire);
+}
+
+/** The post check's WHY line: advice only, it never blocks a post. */
+export function whyCheck(p: Pick<Post, "desire" | "payoff" | "occasion">): { ok: boolean; desire?: PostDesire; payoff?: string; note?: string } {
+  if (!p.desire) return { ok: false, note: "No viewer desire set: which of make money, save money, save time, reduce effort, earn status or reduce risk does this post speak to?" };
+  if (p.desire === "none") return { ok: false, desire: "none", note: p.occasion ? "Occasion post with no viewer desire: say what the viewer gets from it (a lesson, a reward, a mistake to avoid)." : "This post promises the viewer nothing they want. Give the hook a payoff, or pick another angle." };
+  return { ok: true, desire: p.desire, ...(p.payoff ? { payoff: p.payoff } : {}) };
+}

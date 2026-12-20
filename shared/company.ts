@@ -132,6 +132,7 @@ export interface ApprovalItem {
   draft?: string;               // the part of text the owner may edit first
   fileUrl?: string;             // a file to look at before approving, like the e-book's PDF
   audio?: AudioReview;          // reels: the audio reviewer's verdict on this render
+  why?: { ok: boolean; text: string }; // posts: the viewer desire it speaks to + payoff, or a warning when it has none (understand the WHY)
 }
 
 export interface CompanyState {

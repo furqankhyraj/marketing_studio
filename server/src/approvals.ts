@@ -13,9 +13,15 @@ import { fullCaption } from "./posts.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { postHash, recordApproval, sha } from "./company/guard.ts";
 import { describeTargets, platformsForApproval, targetsOf } from "./video-channels.ts";
+import { whyCheck } from "./desire.ts";
 /** What the owner sees on the card: the post, its time and where it goes. */
 const cardHash = (p: Post, when?: string) => sha([postHash(p, when), describeTargets(p, platformsForApproval(p))]);
 /** Nothing connected that this post could go to. */
+/** The approval card's WHY line (advice only). */
+function whyLine(p: Post): { ok: boolean; text: string } {
+  const w = whyCheck(p);
+  return w.ok ? { ok: true, text: `Viewer desire: ${w.desire}${w.payoff ? ` (${w.payoff})` : ""}` } : { ok: false, text: w.note ?? "No viewer desire" };
+}
 function postWarning(p: Post): string | undefined {
   const pictures = pictureBlock(p, true) ?? (currentPictureReview(p) && p.pictureReview!.status === "error" ? `The picture check couldn't run (${p.pictureReview!.error ?? "unknown error"}): look at every picture yourself` : undefined);
   if (pictures) return pictures;
@@ -114,7 +120,7 @@ registerApprovalSource({
       const when = postTime(p);
       return {
         source: "post", id: p.id, brandId: p.brandId, kind: "publish" as const, title: p.title, text: `${fullCaption(p)}${p.altText?.some(Boolean) ? `\n\nImage description: ${p.altText.join(" / ")}` : ""}`,
-        imageUrls: p.mediaUrls, when, warning: postWarning(p), goesTo: describeTargets(p, platformsForApproval(p)),
+        imageUrls: p.mediaUrls, when, warning: postWarning(p), goesTo: describeTargets(p, platformsForApproval(p)), why: whyLine(p),
         contentHash: cardHash(p, when), createdAt: p.createdAt, detailUrl: `/library?post=${p.id}`, canSendBack: !!p.companyTaskId,
         ...(p.audioReview && p.audioReview.revision === p.revision ? { audio: p.audioReview } : {}),
       };
@@ -175,7 +181,7 @@ const KIND: Record<ApprovalItem["kind"], string> = { publish: "Publish", spend: 
 export function approvalEmail(items: ApprovalItem[]) {
   const subject = items.length === 1 ? `Needs your approval: ${items[0].title}` : `${items.length} things need your approval`;
   const meta = (i: ApprovalItem) => [KIND[i.kind], i.brandName, when(i.when)].filter(Boolean).join(" · ");
-  const text = items.map((i) => `${i.title}\n${meta(i)}\n\n${i.text}${i.goesTo ? `\n\nGoes to: ${i.goesTo}` : ""}${i.warning ? `\n\nNote: ${i.warning}` : ""}${i.imageUrls.map((u) => `\nImage: ${u}`).join("")}\n\nOpen: ${approvalLink(i)}`).join("\n\n----------\n\n");
+  const text = items.map((i) => `${i.title}\n${meta(i)}\n\n${i.text}${i.goesTo ? `\n\nGoes to: ${i.goesTo}` : ""}${i.why ? `\n${i.why.text}` : ""}${i.warning ? `\n\nNote: ${i.warning}` : ""}${i.imageUrls.map((u) => `\nImage: ${u}`).join("")}\n\nOpen: ${approvalLink(i)}`).join("\n\n----------\n\n");
   const html = `<div style="font:16px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;color:#18181b">${items
     .map(
       (i) => `<div style="border:1px solid #e4e4e7;border-radius:12px;padding:20px;margin:0 0 16px"><div style="color:#71717a;font-size:14px">${esc(meta(i))}</div><h2 style="font-size:18px;margin:4px 0 12px">${esc(i.title)}</h2>${i.imageUrls

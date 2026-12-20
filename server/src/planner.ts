@@ -21,6 +21,8 @@ import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { usableAsset } from "./image-safety.ts";
 import { assetWords, bestMatch } from "./asset-match.ts";
+import { desireForPrompt, readDesire, WHY_RULE } from "./desire.ts";
+import type { Desire, PostDesire } from "../../shared/desire.ts";
 
 export interface Idea {
   type: PostType;
@@ -40,6 +42,9 @@ export interface Idea {
   usePhoto?: boolean;
   /** the writer's pick for the hook opener (non-devotional brands) */
   opener?: OpenerAsk;
+  /** the viewer desire the post speaks to and its one-line payoff (WHY_RULE) */
+  desire?: PostDesire;
+  payoff?: string;
 }
 
 const pick = <T>(arr: T[], i: number): T => arr[((i % arr.length) + arr.length) % arr.length];
@@ -149,6 +154,7 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)},
  "seo": {"keyword": string, "alt": string[]},
+ "desire": one of the keys of desires, or "none", "payoff": string (<= 12 words: what the viewer gets),
  "concepts": [ {"shape": string (the script shape, e.g. "myth vs fact", "POV story", "split-screen test", "quiz", "one-object demo"), "visual": string (what the viewer SEES, scene by scene, in one line), "typicality": number (0-1: how often reels in this niche look like this)} ] (4 clearly different concepts, written BEFORE the post; build the post from the least typical one that still fits the brand and its pillar),
  "opener": {"kind": one of openerKinds, "text"?: string (quiz: the question; search: what is typed; others: the first line), "options"?: string[] (quiz: 2-4 answers; search: 1-4 suggestions), "answer"?: number (quiz: index of the right answer)} (reels only, when openerKinds is given),
  "reelShape"?: string (reels only, when shapes is given: the id of one shape; each scene then also gets "panel" as that shape says) } ] }
@@ -158,6 +164,7 @@ ${DHIKR_VISUAL_RULE}
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
 No repeats (owner's firm rule): recentReels lists the brand's last reels (hook, opener, script beats). A new post must not reuse their script shape (e.g. question hook → "Wajah 1/2/3" or "Fix 1/2" list → comment CTA), their opener kind, or their first-scene idea. Every scene names something that can be SHOWN (a hand with six fingers, a misspelled poster, a phone screen), so the mediaQuery finds a real picture of it; never a scene that is only words.
 When "format" is given, build the post on that trending format: its hook, its beats and its visual idea, adapted to this brand's pillar in your own words.
+${WHY_RULE}
 ${REEL_STRUCTURE}
 ${COPY_RULES}
 ${OWN_VOICE_RULE}
@@ -259,6 +266,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     ...(rejectedForPrompt(brand.id).length ? { rejectedBefore: rejectedForPrompt(brand.id) } : {}), // what the owner rejected, and why
     make: { reel: counts.reel, carousel: counts.carousel, story: counts.story },
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
+    ...desireForPrompt(brand, brain, ctx.desire),
     ...(ctx.news ? { news: ctx.news, newsNote: "Make the post about the one new thing in this story (e.g. the new tool): say its exact name, what it does and how to try it, using only facts from the story. If the story names no tool or product, cover what changed for the audience. Never invent prices, features or results." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),
     ...(ctx.format ? { format: { name: ctx.format.name, whatViewerSees: ctx.format.summary, hook: ctx.format.hook, beats: ctx.format.structure, ...(ctx.format.example ? { idea: ctx.format.example } : {}) } } : {}),
@@ -289,6 +297,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
       caption: String(p.caption ?? ""),
       hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : hashtagsFor(brain, String(p.title ?? "")),
       seo: normSeo(p.seo),
+      ...readDesire(p, ctx.desire),
     }))
     .map((p: Idea) => (ctx.ctaMode === "soft" ? softenCta(p, brain) : lockCta(p, liveCtaKeywords(brand.id))));
 }
@@ -591,6 +600,8 @@ export interface PlanContext {
   ctaMode?: "keyword" | "soft";
   /** a trending format from Format lab the post is built on (autopilot) */
   format?: { id: string; name: string; summary: string; hook: string; structure: string[]; example?: string; studioStyle?: string; studioOpener?: string };
+  /** the viewer desire the post must speak to (autopilot: the pillar's desire, else the one used least lately) */
+  desire?: Desire;
 }
 
 export interface PlanOptions extends PlanContext {
@@ -620,7 +631,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   const { styles, captionStyles } = await getStyles();
   const recipe = normalizeReelRecipe(brand.reelRecipe);
   const ctaMode = opts.ctaMode ?? ctaModeFor(recipe, opts.pillar, listPosts({ brandId: brand.id }));
-  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format, ctaMode };
+  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format, ctaMode, desire: opts.desire };
   // heuristic brain variant that talks about the pillar
   const hBrain: BrandBrain = opts.pillar ? { ...brain, products: [opts.pillar, ...(brain.products ?? [])] } : brain;
 
@@ -648,8 +659,8 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   }
   if (ctaMode === "soft") for (let k = 0; k < final.length; k++) if (final[k].cta?.keyword) final[k] = softenCta(final[k], brain);
   if (counts.image) {
-    const imgs = await planImageIdeas(brand, brain, counts.image, offset + final.length, { existingTitles: [...seen], pillar: opts.pillar, occasion: opts.occasion });
-    final.push(...imgs.map((x): Idea => ({ type: "image", title: x.title, hook: x.hook, caption: x.caption, hashtags: x.hashtags, image: x.image, usePhoto: x.usePhoto, seo: x.seo })));
+    const imgs = await planImageIdeas(brand, brain, counts.image, offset + final.length, { existingTitles: [...seen], pillar: opts.pillar, occasion: opts.occasion, desire: opts.desire });
+    final.push(...imgs.map((x): Idea => ({ type: "image", title: x.title, hook: x.hook, caption: x.caption, hashtags: x.hashtags, image: x.image, usePhoto: x.usePhoto, seo: x.seo, desire: x.desire, payoff: x.payoff })));
   }
 
   const from = opts.startDate && !isNaN(Date.parse(opts.startDate)) ? new Date(opts.startDate) : new Date();
@@ -673,7 +684,8 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
       scheduledAt: slots[k],
       seo: idea.seo,
     });
-    if (opts.extra) p = savePost({ ...p, ...opts.extra });
+    const why = { ...(idea.desire ? { desire: idea.desire } : {}), ...(idea.payoff ? { payoff: idea.payoff } : {}) };
+    if (opts.extra || why.desire) p = savePost({ ...p, ...why, ...opts.extra });
     posts.push(p);
   }
   if (opts.render !== false) return posts.map((p) => enqueueRender(p.id, "planner") ?? p);

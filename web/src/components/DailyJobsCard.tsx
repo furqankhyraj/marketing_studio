@@ -4,7 +4,8 @@ import { request } from "../lib/api";
 import { fmtDateTime, mediaUrl, relTime } from "../lib/format";
 import type { FeedJob, SeriesJob, Weekday } from "../lib/types";
 import { useToast } from "../state/toast";
-import { Badge, Button, Card, Field, Input, Select, Toggle } from "./ui";
+import { Badge, Button, Card, ChipInput, Field, Input, Select, Textarea, Toggle } from "./ui";
+import { DESIRES, DEVOTIONAL_DESIRE_MEANING, type Desire } from "../../../shared/desire.ts";
 
 type Status = {
   feed: { settings: FeedJob; queue: { postId: string; date: string; itemId?: string; status: string; scheduledAt?: string; error?: string }[]; usedCount: number };
@@ -60,6 +61,8 @@ export function DailyJobsCard({ brandId }: { brandId: string }) {
           </Field>
           <div className="text-xs text-zinc-500 sm:pt-6">{s.feed.usedCount} used{f.lastRunAt ? ` · checked ${relTime(f.lastRunAt)}` : ""}</div>
         </div>
+        <CaptionTemplate value={f.captionTemplate ?? ""} busy={busy !== null} onSave={(captionTemplate) => act("template", () => request("PATCH", `${base}/feed`, { captionTemplate }), "Saved")} />
+        <FeedDesires desires={f.desires} busy={busy !== null} onSave={(desires) => act("desires", () => request("PATCH", `${base}/feed`, { desires }), "Saved")} />
         {f.exhaustedAt && <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle className="size-3.5" />Every item from the source has been used. No new drafts until it has new ones.</p>}
         {f.lastError && <p className="mt-2 text-xs text-rose-600">Last run: {f.lastError}</p>}
         {s.feed.queue.length > 0 && (
@@ -132,5 +135,50 @@ export function DailyJobsCard({ brandId }: { brandId: string }) {
       </div>
       <Button size="sm" variant="ghost" icon={<Play className="size-4" />} loading={busy === "run"} disabled={!f.enabled && !se.enabled} onClick={() => act("run", () => request("POST", `${base}/run`, {}), "Checked")}>Check now</Button>
     </Card>
+  );
+}
+
+/**
+ * Understand the WHY for the daily feed: which item topics speak to which viewer desire, and the owner's own line for
+ * it ({{desireLine}} in the caption template). Nothing is made up per item: the line is the owner's words.
+ */
+function FeedDesires({ desires, busy, onSave }: { desires: FeedJob["desires"]; busy: boolean; onSave: (d: FeedJob["desires"]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [d, setD] = useState<NonNullable<FeedJob["desires"]>>(desires ?? {});
+  useEffect(() => setD(desires ?? {}), [desires]);
+  const set = (k: Desire, v: { topics: string[]; line?: string }) => setD({ ...d, [k]: v });
+  const count = Object.values(desires ?? {}).filter((x) => x?.topics?.length).length;
+  return (
+    <div className="mt-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+      <button type="button" className="flex w-full items-center justify-between text-left text-sm font-medium" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span>Viewer desire by topic (the WHY)</span>
+        <span className="text-xs font-normal text-zinc-500">{count ? `${count} set` : "not set"}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-zinc-500">Each day's item gets the first desire whose topics it has (else "none"). Your line for that desire goes where the caption template says {"{{desireLine}}"}; a line left empty is dropped.</p>
+          {DESIRES.map((k) => (
+            <div key={k} className="grid gap-2 sm:grid-cols-[9rem_1fr_1fr] sm:items-start">
+              <div className="pt-2 text-sm" title={DEVOTIONAL_DESIRE_MEANING[k]}>{k[0].toUpperCase() + k.slice(1)}</div>
+              <ChipInput value={d[k]?.topics ?? []} onChange={(v) => set(k, { ...d[k], topics: v })} placeholder="topics, e.g. rizq" />
+              <Input dir="auto" value={d[k]?.line ?? ""} maxLength={200} placeholder="Your line, e.g. رزق کی فکر ہو تو یہ حدیث یاد رکھیں" onChange={(e) => set(k, { topics: d[k]?.topics ?? [], line: e.target.value })} />
+            </div>
+          ))}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(d)}>Save desires</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The feed's caption template: {{field}} takes the item's field, {{a|b}} the first that is set, {{desireLine}} your line for its desire. */
+function CaptionTemplate({ value, busy, onSave }: { value: string; busy: boolean; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <Field label="Caption template" hint="{{field}} = the item's field, {{a|b}} = the first one that is set, {{desireLine}} = your line for the item's viewer desire. A line whose fields are all empty is dropped.">
+      <Textarea dir="auto" className="content-text min-h-24 font-mono text-xs" value={v} maxLength={2200} onChange={(e) => setV(e.target.value)} />
+      <Button className="mt-2" size="sm" variant="secondary" disabled={busy || v === value} onClick={() => onSave(v)}>Save template</Button>
+    </Field>
   );
 }
