@@ -1,6 +1,6 @@
 // Family-safe pictures: every picture a post shows is checked before it renders (CLIP zero-shot on the render machine,
 // voice/src/clip.ts). A picture that fails (bare shoulders, low necklines, swimwear, lingerie, sensual poses, kissing…)
-// is swapped for another picture of the same post, and the brand's asset is marked so the planner never picks it again.
+// leaves its reel scene (or, outside reel scenes, is swapped for another picture of the same post), and the brand's asset is marked so the planner never picks it again.
 // The owner can also keep any asset out by hand (Asset.noReels). Children watch these brands (owner, 17 Dec 2026).
 import type { Asset } from "../../shared/types.ts";
 import { localPathForUrl } from "./config.ts";
@@ -32,6 +32,12 @@ export function pictureRefs(spec: unknown): { ref: Record<string, any> }[] {
   return out;
 }
 
+/** The scenes of a reel spec (HyperFrames keeps them in templateInput). */
+const sceneList = (spec: any): any[] => (spec?.engine === "hyperframes" ? spec?.templateInput?.scenes ?? [] : Array.isArray(spec?.scenes) ? spec.scenes : []);
+/** A HyperFrames asset entry: rebuilt from the scenes at render, so it is dropped rather than swapped. */
+const rebuilt = (spec: any) => spec?.engine === "hyperframes" && !!spec.template && Array.isArray(spec.templateInput?.scenes) && !spec.voiceover?.src;
+const isTemplateAsset = (spec: any, ref: unknown) => rebuilt(spec) && Array.isArray(spec.assets) && spec.assets.includes(ref);
+
 /** Mark the brand's assets behind these pictures with their verdicts (server side: the planner reads them). */
 export function rememberVerdicts(brandId: string, verdicts: Record<string, Verdict>): number {
   let bad = 0;
@@ -48,9 +54,30 @@ export function rememberVerdicts(brandId: string, verdicts: Record<string, Verdi
 }
 
 /**
- * Check a post's pictures; swap any that fail for a picture of the same post that passed. Returns the new spec (or the
+ * Take failing pictures out of a spec (in place, also returned): a reel scene whose picture fails loses it (the picture
+ * gate then finds a fitting one or holds the reel); a picture elsewhere (slides, image designs) is swapped for another
+ * picture of the post that passed. Swapping inside reels showed one off-topic frame in three scenes (Saqqa, 20 Dec 2026).
+ * Throws when a picture outside the scenes fails and no picture passed.
+ */
+export function dropFailedScenePictures<T>(spec: T, bad: string[]): T {
+  const out = spec as any;
+  const srcs = [...new Set(pictureRefs(out).map((r) => r.ref.src as string))];
+  let dropped = 0;
+  for (const sc of sceneList(out)) if (sc?.media?.src && bad.includes(sc.media.src)) (delete sc.media, dropped++);
+  const left = pictureRefs(out).filter(({ ref }) => bad.includes(ref.src) && !isTemplateAsset(out, ref));
+  const good = srcs.filter((s) => !bad.includes(s));
+  if (left.length && !good.length) throw new Error(`Every picture in this post failed the family-safe check (${bad.length}): pick other pictures`);
+  let k = 0;
+  for (const { ref } of left) ref.src = good[k++ % good.length];
+  if (rebuilt(out) && Array.isArray(out.assets)) out.assets = out.assets.filter((a: any) => !bad.includes(a?.src)); // rebuilt from the scenes at render
+  console.warn(`[image-safety] ${bad.length} picture(s) failed the family-safe check: ${dropped} scene(s) left without, ${left.length} swapped`);
+  return spec;
+}
+
+/**
+ * Check a post's pictures and take out any that fail (dropFailedScenePictures). Returns the new spec (or the
  * same object when nothing changed) with `mediaSafety` set to the verdicts. Without the checker (voice engine missing),
- * the spec is returned untouched. Throws when every picture fails: better no reel than an immodest one.
+ * the spec is returned untouched. Throws when a picture outside reel scenes fails and none passed.
  */
 export async function guardSpecPictures<T>(brandId: string, spec: T): Promise<T> {
   const refs = pictureRefs(spec);
@@ -73,11 +100,7 @@ export async function guardSpecPictures<T>(brandId: string, spec: T): Promise<T>
   const out = structuredClone(spec) as any;
   out.mediaSafety = verdicts;
   if (bad.length) {
-    const good = srcs.filter((s) => !bad.includes(s));
-    if (!good.length) throw new Error(`Every picture in this post failed the family-safe check (${bad.length}): pick other pictures`);
-    let k = 0;
-    for (const { ref } of pictureRefs(out)) if (bad.includes(ref.src)) ref.src = good[k++ % good.length];
-    console.warn(`[image-safety] swapped ${bad.length} picture(s) that failed the family-safe check`);
+    dropFailedScenePictures(out, bad);
   }
   rememberVerdicts(brandId, verdicts);
   return out as T;
