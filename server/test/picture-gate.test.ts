@@ -85,3 +85,8 @@ test("a before/after reel with the same picture twice is held", () => {
   assert.match(R.coverageGap(q as any) ?? "", /two different/);
   assert.equal(R.sameProof({ ...q, title: "Prompt tips" } as any), undefined);
 });
+
+test("a chat skit is a phone screen, not a text-card reel", () => {
+  reel("chat", "b1", [], { engine: "hyperframes", template: "chat-skit", templateInput: { scenes: [text("a"), text("b")] } });
+  assert.equal(R.coverageGap(db.getPost("chat")!), undefined);
+});
