@@ -384,14 +384,16 @@ export async function runAutopilot(
   const takenLeads: string[] = listPosts({ brandId }).flatMap((p) => (p.topic ? [p.topic.text] : []));
   for (const it of items) {
     try {
-      const news = ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
-      if (news) usedNews.add(news.url).add(normT(news.title));
+      // the scout goes first (its web scan finds this week's launches; the news index matched finance stories like
+      // "Ramp raises $3bn" for "new AI tool"); the news pillar's story is the fallback
       let topic: Awaited<ReturnType<typeof scoutTopic>>;
-      if (scout && !news && !it.occasion && !SALES_PILLAR.test(it.pillar?.split("\n")[0] ?? "")) {
+      if (scout && !it.occasion && !SALES_PILLAR.test(it.pillar?.split("\n")[0] ?? "")) {
         leads ??= await topicLeads(brand, brain, now).catch(() => []);
         topic = await scoutTopic(brand, brain, it.pillar, leads, used, takenLeads);
         if (topic) used.push(topic.picked.topic), takenLeads.push(topic.picked.lead.text);
       }
+      const news = !topic && ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
+      if (news) usedNews.add(news.url).add(normT(news.title));
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };
       // each reel is built on a trending format nobody used yet (Format lab research used to sit unread, Dec 2026)
       const format = it.type === "reel" && ap.formatLab !== false ? nextFormat(brandId, usedFormats) : undefined;
