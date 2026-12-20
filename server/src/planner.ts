@@ -255,11 +255,30 @@ interface MediaPool {
   /** Stock search only (for stickers), when the pool otherwise hands out the brand's own uploads. */
   stock?: () => Promise<MediaPool>;
 }
+/** Pictures (path, no query) the brand's last `n` reels / carousels / stories showed, stickers included. */
+export function recentPictures(brandId: string, n = 8): Set<string> {
+  const out = new Set<string>();
+  const posts = listPosts({ brandId }).filter((p) => p.type !== "image" && p.status !== "failed").slice(-n);
+  for (const p of posts) {
+    const sp = p.spec as { opener?: { media?: { src?: string } }; scenes?: { media?: { src?: string }; stickers?: { media?: { src?: string } }[] }[] } | undefined;
+    if (sp?.opener?.media?.src) out.add(sp.opener.media.src.split("?")[0]);
+    for (const sc of sp?.scenes ?? []) {
+      if (sc.media?.src) out.add(sc.media.src.split("?")[0]);
+      for (const st of sc.stickers ?? []) if (st.media?.src) out.add(st.media.src.split("?")[0]);
+    }
+  }
+  return out;
+}
+
 async function mediaPool(brand: Brand, brain: BrandBrain, recipe?: ReelRecipe): Promise<MediaPool> {
   const own = listAssets(brand.id)
     .filter((a) => (a.kind === "image" || a.kind === "video") && !/logo/i.test(a.originalName) && !/^(sfx|music|vo)[-_ ]/i.test(a.originalName) && usableAsset(a))
     .map((a) => ({ item: { src: a.url, kind: a.kind as "image" | "video" } as MediaRef, words: assetWords(a as any), key: a.id }));
   if (!own.length) return stockPool(brain);
+  // no picture twice in one post, and none the brand's last posts showed (owner, Dec 2026: the same blue course-page
+  // screenshot came back in reel after reel, "bohat martaba post ho chuka hai")
+  const recent = recentPictures(brand.id);
+  const fresh = (o: { item: MediaRef; key: string }) => !recent.has(o.item.src.split("?")[0]) && !(used.get(o.key) ?? 0);
   // each scene gets the brand picture that shows what its words say; no fitting picture → stock for those words
   // (unless the brand keeps stock out: then the least-used own picture)
   const stockOff = recipe?.stockPictures === false;
@@ -277,7 +296,7 @@ async function mediaPool(brand: Brand, brain: BrandBrain, recipe?: ReelRecipe): 
     return [...list].sort((a, b) => (used.get(a.key) ?? 0) - (used.get(b.key) ?? 0))[0]?.item;
   };
   const pick = async (q: string, kind?: "image" | "video", forSticker = false) => {
-    const pool = kind === "image" ? own.filter((o) => o.item.kind === "image") : own;
+    const pool = (kind === "image" ? own.filter((o) => o.item.kind === "image") : own).filter((o) => stockOff || fresh(o));
     const hit = bestMatch(q, pool, used);
     if (hit) return take(hit);
     if (!stockOff) {
@@ -301,7 +320,8 @@ async function mediaPool(brand: Brand, brain: BrandBrain, recipe?: ReelRecipe): 
 export async function replacementPicture(brandId: string, query: string, exclude: Set<string>): Promise<MediaRef | undefined> {
   const brand = getBrand(brandId);
   if (!brand || !query.trim()) return undefined;
-  const out = (src: string) => exclude.has(src.split("?")[0]);
+  const recent = recentPictures(brandId);
+  const out = (src: string) => exclude.has(src.split("?")[0]) || recent.has(src.split("?")[0]);
   const own = listAssets(brandId)
     .filter((a) => a.kind === "image" && !/logo/i.test(a.originalName) && usableAsset(a) && !out(a.url))
     .map((a) => ({ item: { src: a.url, kind: "image" } as MediaRef, words: assetWords(a as any), key: a.id }));
