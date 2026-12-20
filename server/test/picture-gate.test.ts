@@ -74,3 +74,14 @@ test("nothing found: nothing changes and no render", async () => {
   assert.equal(done, undefined);
   assert.deepEqual(rendered, []);
 });
+
+test("a before/after reel with the same picture twice is held", () => {
+  reel("dayone", "b1", [pic("same"), pic("same"), pic("x")].map((s, i) => ({ ...s, id: String(i) })));
+  const p = { ...db.getPost("dayone")!, title: "Day 1 vs aaj: meri AI photo" };
+  // two scenes share one picture but a third differs: fine
+  assert.equal(R.sameProof(p), undefined);
+  const q = { ...p, spec: { scenes: [pic("same"), { ...pic("same"), id: "b" }, text("Save")] } };
+  assert.match(R.sameProof(q as any) ?? "", /two different real pictures/);
+  assert.match(R.coverageGap(q as any) ?? "", /two different/);
+  assert.equal(R.sameProof({ ...q, title: "Prompt tips" } as any), undefined);
+});

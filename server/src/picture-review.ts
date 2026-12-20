@@ -88,15 +88,26 @@ export function pictureCoverage(post: Pick<Post, "spec">): { scenes: number; pic
   return { scenes: sc.length, pictured: sc.length - empty.length, first, empty };
 }
 /** Why the reel fails the brand's picture gate, or undefined (no gate, not a reel, or enough pictures). */
-export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: string }): string | undefined {
+export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: string; title?: string; hook?: string }): string | undefined {
   if (post.type !== "reel") return undefined;
   const gate = post.brandId ? getBrand(post.brandId)?.reelRecipe?.pictureGate : undefined;
   if (!gate || !(gate > 0)) return undefined;
   const c = pictureCoverage(post);
   if (!c.scenes) return undefined;
+  const same = sameProof(post);
+  if (same) return same;
   const need = Math.ceil(c.scenes * gate);
   if (c.first && c.pictured >= need) return undefined;
   return `Too much text, too few real pictures: ${c.pictured} of ${c.scenes} scenes show a picture or clip${c.first ? "" : " and scene 1 shows none"} (needs scene 1 + ${need}). Add real screens or pictures to scenes ${c.empty.map((i) => i + 1).join(", ")}`;
+}
+
+const PROOF = /\b(before|after|pehle|baad|day\s*1|vs\.?\s*(aaj|today|now)|farq|then\s+vs\s+now)\b/i;
+/** A before/after reel whose "after" is the same picture as its "before" proves nothing ("Day 1 vs aaj", 20 Dec 2026). */
+export function sameProof(post: Pick<Post, "spec"> & { title?: string; hook?: string }): string | undefined {
+  if (!PROOF.test(`${post.title ?? ""} ${post.hook ?? ""}`)) return undefined;
+  const srcs = scenesOf(post.spec as any).map((s) => String(s?.media?.src ?? "").split("?")[0]).filter(Boolean);
+  if (new Set(srcs).size >= 2) return undefined;
+  return "A before/after reel needs two different real pictures (the after must look different): it shows the same picture or only one";
 }
 
 /**

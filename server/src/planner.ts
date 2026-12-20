@@ -160,6 +160,13 @@ ${COPY_RULES}
 ${OWN_VOICE_RULE}
 ${REJECTED_RULE}`;
 
+/**
+ * Creator / AI-skills brands: every reel hands over one concrete, usable thing, and claims proof only with real proof
+ * (Furqan, 20 Dec 2026: "kisi ko bhi faida nahi hoga in reel se... value add karni hai, just reel nahi banani";
+ * "Day 1 vs aaj" failed because its after picture looked like the before).
+ */
+export const VALUE_RULE = `Value first: after watching, the viewer can DO one specific thing they could not guess. Put it on screen in full: the exact prompt written out, the exact place of a setting (App > menu > option), the tool's real name with the real steps, or a real side-by-side result. No teasers ("seekho", "jano", "3 cheezein") without the thing itself. If the topic gives nothing concrete to hand over, pick another angle of it. Proof only with proof: no before/after, "Day 1 vs aaj", "my result" or test-result reel unless ownPictures holds two DIFFERENT "ai output" pictures that clearly show the difference; never one picture as both before and after.`;
+
 /** What the brand's own pictures show (owner's description or file-name words), for the writer to aim scenes at. */
 function ownPictures(brandId: string): string[] {
   return [
@@ -208,6 +215,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     existingTitles: existing,
     ...(bankForPrompt(latestBank(brand.id)) ? { keywordBank: bankForPrompt(latestBank(brand.id)) } : {}),
     ...(isCreatorTech(brand, brain) ? { demoFirst: "Scene 1 SHOWS the finished AI result this post is about (the picture, video or answer the tip produces), before any explanation; how it was made comes after. Its mediaQuery names that result. When an ownPictures entry starts with \"ai output\" and fits, use its words for scene 1." } : {}),
+    ...(isCreatorTech(brand, brain) ? { valueRule: VALUE_RULE } : {}),
     ...(ctx.ctaMode === "soft" ? { ctaNote: "This post must NOT ask for a comment keyword and must not mention, pitch or link the course or any offer. cta.keyword = \"\". cta.text = a save or send ask that fits this post, in the brand's language (e.g. \"Save karo, agli video mein kaam aayega\", \"Us dost ko bhejo jo AI seekh raha hai\"). The caption's last line is that same ask." } : {}),
     ...(ctx.ctaMode !== "soft" && liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
     ...(ownPictures(brand.id).length ? { ownPictures: ownPictures(brand.id), ownPicturesNote: recipe.stockPictures === false ? "The brand's own pictures (what each shows). Scenes can only show these: write each mediaQuery and sticker query with words from the one that fits the scene." : "The brand's own pictures (what each shows). When one fits a scene, write its mediaQuery (and sticker query) with that picture's words so the reel shows the brand's real work; otherwise describe stock footage." } : {}),
