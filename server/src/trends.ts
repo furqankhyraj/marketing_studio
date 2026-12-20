@@ -28,6 +28,15 @@ import { workerMode } from "./cloud-config.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { patternOf, type ProfilePattern } from "./profile-pattern.ts";
 import { addReels } from "./research/outliers.ts";
+import { youtubeOutliers, type YtOutlierRun } from "./research/youtube-outliers.ts";
+import { bankForPrompt, bankSettings, latestBank, seedsFor } from "./keyword-bank.ts";
+
+/** What the YouTube outlier search looks for: the owner's queries, else what people search (keyword bank), else pillars. */
+export function youtubeQueriesFor(b: Brand, t: TrendSettings): string[] {
+  if (t.youtubeQueries?.length) return t.youtubeQueries.slice(0, 4);
+  const bank = bankForPrompt(latestBank(b.id))?.searchPhrases ?? [];
+  return [...new Set([...bank, ...seedsFor(b)])].slice(0, 4);
+}
 
 const G = `https://graph.facebook.com/${IG_API_VERSION}`;
 export const HASHTAG_WEEKLY_LIMIT = 30;
@@ -39,6 +48,8 @@ export interface TrendSettings {
   accounts: string[]; // public business/creator usernames for business_discovery
   postsPerAccount?: number; // how many recent posts to read per watched account for its pattern (12-50, default 25)
   aiAnalysis?: boolean; // one AI run per report: content types and what to learn per account (default on)
+  youtubeOutliers?: boolean; // search YouTube Shorts in the niche for videos far above their channel's usual (default on; needs YouTube connected)
+  youtubeQueries?: string[]; // what to search (max 4); empty = the keyword bank's top search phrases, else the brand's pillars
   weekday: "sat" | "sun" | "mon" | "tue" | "wed" | "thu" | "fri";
   time: string; // HH:MM
   timezone?: string;
@@ -74,6 +85,7 @@ export interface TrendReport {
   top10: TrendPost[];
   next: string[];
   notes: string[];
+  youtube?: YtOutlierRun;
 }
 
 // ---------- storage ----------
@@ -97,6 +109,8 @@ export function trendsOf(b: Brand): TrendSettings {
     accounts: t?.accounts ?? [],
     postsPerAccount: Math.max(12, Math.min(50, Math.round(Number(t?.postsPerAccount)) || 25)),
     aiAnalysis: t?.aiAnalysis !== false,
+    youtubeOutliers: t?.youtubeOutliers !== false,
+    youtubeQueries: Array.isArray(t?.youtubeQueries) ? t.youtubeQueries : [],
     weekday: (t?.weekday as TrendSettings["weekday"]) ?? "mon",
     time: t?.time && /^\d{1,2}:\d{2}$/.test(t.time) ? t.time : "09:00",
     timezone: t?.timezone || db.timezone(),
@@ -116,6 +130,8 @@ export function setTrends(brandId: string, body: any): Brand {
     if (Array.isArray(body?.accounts)) t.accounts = [...new Set(body.accounts.map(handle).filter((s: string) => /^[a-z0-9._]{1,30}$/.test(s)))].slice(0, 30) as string[];
     if (body?.postsPerAccount !== undefined) t.postsPerAccount = Math.max(12, Math.min(50, Math.round(Number(body.postsPerAccount)) || 25));
     if (typeof body?.aiAnalysis === "boolean") t.aiAnalysis = body.aiAnalysis;
+    if (typeof body?.youtubeOutliers === "boolean") t.youtubeOutliers = body.youtubeOutliers;
+    if (Array.isArray(body?.youtubeQueries)) t.youtubeQueries = [...new Set(body.youtubeQueries.map((s: unknown) => String(s ?? "").trim().slice(0, 80)).filter(Boolean))].slice(0, 4) as string[];
     if (body?.weekday) t.weekday = body.weekday;
     if (body?.time) t.time = String(body.time);
     if (typeof body?.timezone === "string" && body.timezone) t.timezone = body.timezone;
@@ -278,6 +294,17 @@ export async function runTrendReport(brandId: string, now = new Date()): Promise
       entry.error = String(e?.message ?? e);
     }
     rep.accounts.push(entry);
+  }
+
+  // YouTube Shorts in the niche that beat their channel's usual (official API, the brand's YouTube login)
+  if (t.youtubeOutliers) {
+    const queries = youtubeQueriesFor(b, t);
+    try {
+      rep.youtube = await youtubeOutliers(brandId, queries, { country: bankSettings(b).country, now: now.getTime() });
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      if (!/isn't connected/i.test(msg)) rep.youtube = { queries, found: 0, added: 0, top: [], error: msg.slice(0, 300) };
+    }
   }
 
   // own Instagram

@@ -72,7 +72,7 @@ export const isConnected = (brandId: string, p: VideoPlatform) => !!db.db.prepar
 
 const SOON = 5 * 60_000;
 /** A working access token, refreshed (and saved) when it expires within 5 minutes. */
-async function accessToken(brandId: string, p: VideoPlatform, force = false): Promise<string> {
+export async function accessToken(brandId: string, p: VideoPlatform, force = false): Promise<string> {
   if (p === "youtube") {
     const t = getTokens(brandId, "youtube");
     if (!t) throw new Error("YouTube isn't connected for this brand");

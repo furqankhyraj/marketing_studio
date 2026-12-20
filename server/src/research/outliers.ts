@@ -19,6 +19,8 @@ export interface ReelSample {
   comments?: number;
   followers?: number;
   postedAt?: string;
+  /** the account's usual result when the source knows it (YouTube: channel views / videos); beats the median of our few samples */
+  baseline?: number;
 }
 
 const num = (v: unknown): number | undefined => {
@@ -50,6 +52,7 @@ export function normalizeSamples(raw: unknown): ReelSample[] {
       comments: num(r?.comments ?? r?.commentsCount),
       followers: num(r?.followers ?? r?.followersCount),
       postedAt: r?.postedAt ? clean(r.postedAt, 30) : undefined,
+      baseline: num(r?.baseline),
     }))
     .filter((r) => r.account && (r.views !== undefined || r.likes !== undefined));
 }
@@ -72,6 +75,8 @@ export function rankReels(samples: ReelSample[]): ReelOutlier[] {
     for (const r of list) {
       const v = metric(r);
       if (v === undefined) continue;
+      const known = useViews && r.baseline ? r.baseline : undefined;
+      const base = known ?? baseline;
       const hook = r.hook || clean((r.caption ?? "").split(/[\n.!?]/)[0], 160);
       out.push({
         account,
@@ -81,9 +86,9 @@ export function rankReels(samples: ReelSample[]): ReelOutlier[] {
         formula: hook ? formulaOf(hook)?.name : undefined,
         metric: useViews ? "views" : "engagement",
         value: v,
-        baseline: Math.round(baseline),
-        multiple: baseline > 0 ? Math.round((v / baseline) * 10) / 10 : 0,
-        confidence: enough ? (vals.length >= 6 ? "high" : "medium") : "low",
+        baseline: Math.round(base),
+        multiple: base > 0 ? Math.round((v / base) * 10) / 10 : 0,
+        confidence: known ? "medium" : enough ? (vals.length >= 6 ? "high" : "medium") : "low",
         commentRate: r.comments !== undefined && r.likes ? Math.round((r.comments / r.likes) * 100) / 100 : undefined,
         postedAt: r.postedAt,
       });

@@ -8,6 +8,7 @@ import { Badge, Button, Card, Field, Input, Textarea, Toggle } from "./ui";
 type TrendPost = { source: string; permalink?: string; likes: number; comments: number; format: string; captionStart: string };
 type TrendReport = {
   id: string; createdAt: string; top10: TrendPost[]; next: string[]; notes: string[];
+  youtube?: { queries: string[]; top: { title: string; channel: string; url: string; views: number; multiple: number }[]; error?: string };
   hashtags: { tag: string; error?: string }[]; accounts: WatchedAccount[];
   own: { instagram: { totals: Record<string, number>; followers?: number; error?: string }; facebook?: { totals: Record<string, number>; followers?: number; error?: string } };
 };
@@ -16,7 +17,7 @@ type WatchedAccount = {
   pattern?: { posts: number; postsPerWeek?: number; mix: { format: string; share: number; avgEngagement: number }[]; days: { day: string; posts: number }[]; hours: { hour: string; posts: number }[]; medianEngagement: number; winners: { permalink?: string; format: string; hook: string; multiple: number }[] };
   analysis?: { types: { type: string; share: number }[]; works: string; ideas: string[] };
 };
-type Trends = { settings: { enabled: boolean; hashtags: string[]; accounts: string[]; weekday: string; time: string; timezone?: string; lastRunAt?: string; postsPerAccount?: number; aiAnalysis?: boolean }; latest: TrendReport | null };
+type Trends = { settings: { enabled: boolean; hashtags: string[]; accounts: string[]; weekday: string; time: string; timezone?: string; lastRunAt?: string; postsPerAccount?: number; aiAnalysis?: boolean; youtubeOutliers?: boolean; youtubeQueries?: string[] }; latest: TrendReport | null };
 const FORMAT_LABEL: Record<string, string> = { REELS: "reels", IMAGE: "images", CAROUSEL_ALBUM: "carousels", VIDEO: "videos" };
 
 /** One watched account: how often and when it posts, what it makes, and the posts that beat its own median. */
@@ -67,9 +68,10 @@ export function TrendsCard({ brandId }: { brandId: string }) {
   const [tags, setTags] = useState("");
   const [accounts, setAccounts] = useState("");
   const [perAccount, setPerAccount] = useState(25);
+  const [ytQueries, setYtQueries] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const base = `/api/brands/${brandId}/trends`;
-  const load = () => request<Trends>("GET", base).then((x) => { setT(x); setTags(x.settings.hashtags.join(", ")); setAccounts(x.settings.accounts.join(", ")); setPerAccount(x.settings.postsPerAccount ?? 25); }).catch(() => setT(null));
+  const load = () => request<Trends>("GET", base).then((x) => { setT(x); setTags(x.settings.hashtags.join(", ")); setAccounts(x.settings.accounts.join(", ")); setPerAccount(x.settings.postsPerAccount ?? 25); setYtQueries((x.settings.youtubeQueries ?? []).join(", ")); }).catch(() => setT(null));
   useEffect(() => { void load(); }, [brandId]);
   const act = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
     setBusy(key);
@@ -92,9 +94,13 @@ export function TrendsCard({ brandId }: { brandId: string }) {
       <div className="flex flex-wrap items-end gap-4">
         <Field label="Posts to read per profile" hint="12–50"><Input type="number" min={12} max={50} value={perAccount} onChange={(e) => setPerAccount(Math.max(12, Math.min(50, Number(e.target.value) || 25)))} className="max-w-24" /></Field>
         <label className="flex items-center gap-2 pb-2 text-sm"><Toggle checked={t.settings.aiAnalysis !== false} disabled={busy !== null} label="AI analysis" onChange={(v) => act("ai", () => request("PATCH", base, { aiAnalysis: v }))} />AI: content types and what to learn</label>
+        <label className="flex items-center gap-2 pb-2 text-sm"><Toggle checked={t.settings.youtubeOutliers !== false} disabled={busy !== null} label="YouTube outliers" onChange={(v) => act("yt", () => request("PATCH", base, { youtubeOutliers: v }))} />YouTube Shorts that beat their channel</label>
       </div>
+      {t.settings.youtubeOutliers !== false && (
+        <Field label="YouTube searches (max 4)" hint="Empty = what people search (keyword bank), else your pillars. Their hooks feed the planner. Needs YouTube connected"><Input value={ytQueries} onChange={(e) => setYtQueries(e.target.value)} placeholder="ai video kaise banaye, freelancing pakistan" /></Field>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act("save", () => request("PATCH", base, { hashtags: list(tags), accounts: list(accounts), postsPerAccount: perAccount }), "Saved")}>Save</Button>
+        <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act("save", () => request("PATCH", base, { hashtags: list(tags), accounts: list(accounts), postsPerAccount: perAccount, youtubeQueries: list(ytQueries) }), "Saved")}>Save</Button>
         <Button size="sm" variant="ghost" icon={<Play className="size-4" />} loading={busy === "run"} onClick={() => act("run", () => request("POST", `${base}/run`, {}), "Report ready")}>Run now</Button>
       </div>
       {r && (
@@ -103,6 +109,20 @@ export function TrendsCard({ brandId }: { brandId: string }) {
           {ig && <div>Instagram: {ig.followers ?? "?"} followers · {Object.entries(ig.totals).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ") || ig.error}</div>}
           {r.own.facebook && <div>Facebook Page: {r.own.facebook.followers ?? "?"} followers · {Object.entries(r.own.facebook.totals).map(([k, v]) => `${k.replace(/^page_/, "").replace(/_/g, " ")} ${v}`).join(" · ") || r.own.facebook.error}</div>}
           {r.accounts.some((a) => a.pattern) && <div className="space-y-2">{r.accounts.map((a) => <WatchedProfile key={a.username} a={a} />)}</div>}
+          {r.youtube && r.youtube.top.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-zinc-500">YouTube Shorts far above their channel's usual ({r.youtube.queries.join(", ")})</div>
+              <ol className="space-y-1">
+                {r.youtube.top.map((v) => (
+                  <li key={v.url} className="flex items-center gap-2">
+                    <span className="w-12 tabular-nums text-zinc-500">{v.multiple}x</span>
+                    <span className="flex-1 truncate">{v.title} <span className="text-zinc-400">· {v.channel}</span></span>
+                    <a href={v.url} target="_blank" rel="noreferrer" aria-label="Open on YouTube"><ExternalLink className="size-3.5" /></a>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           {r.next.length > 0 && <ul className="list-disc pl-5">{r.next.map((x) => <li key={x}>{x}</li>)}</ul>}
           {r.top10.length > 0 && (
             <ol className="space-y-1">
@@ -117,7 +137,7 @@ export function TrendsCard({ brandId }: { brandId: string }) {
               ))}
             </ol>
           )}
-          {[...r.hashtags.filter((h) => h.error).map((h) => `#${h.tag}: ${h.error}`), ...r.accounts.filter((a) => a.error).map((a) => `@${a.username}: ${a.error}`), ...r.notes].map((n) => <p key={n} className="text-xs text-amber-700 dark:text-amber-300">{n}</p>)}
+          {[...r.hashtags.filter((h) => h.error).map((h) => `#${h.tag}: ${h.error}`), ...r.accounts.filter((a) => a.error).map((a) => `@${a.username}: ${a.error}`), ...(r.youtube?.error ? [`YouTube: ${r.youtube.error}`] : []), ...r.notes].map((n) => <p key={n} className="text-xs text-amber-700 dark:text-amber-300">{n}</p>)}
         </div>
       )}
     </Card>
