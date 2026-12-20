@@ -403,7 +403,24 @@ app.post("/api/brands/:id/assets/from-url", async (req, res) => {
   fs.renameSync(tmp, dest);
   const display = path.extname(name) ? name : `${name}${ext}`;
   if (kindOf("", dest) === "image") await assertImage(dest, display);
-  res.status(201).json(assetFromFile(b.id, dest, display, EXT_MIME[ext]));
+  // maxSide: a big licensed stock photo (often 10-25 MB) is stored as a JPEG of at most this many pixels on its long side
+  const maxSide = Math.round(Number(req.body?.maxSide) || 0);
+  let file = dest;
+  let shown = display;
+  if (maxSide >= 640 && kindOf("", dest) === "image") {
+    const sharp = (await import("sharp")).default;
+    const m = await sharp(dest).metadata();
+    if ((m.width ?? 0) > maxSide || (m.height ?? 0) > maxSide || ext !== ".jpg") {
+      file = path.join(dir, `${nanoid(10)}.jpg`);
+      await sharp(dest).rotate().resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86, mozjpeg: true }).toFile(file);
+      fs.rmSync(dest, { force: true });
+      shown = display.replace(/\.[a-z0-9]+$/i, "") + ".jpg";
+    }
+  }
+  const asset = assetFromFile(b.id, file, shown, file === dest ? EXT_MIME[ext] : "image/jpeg");
+  // about: what the picture shows, in words the planner's picture match reads (e.g. the picture-needs query)
+  const about = str(req.body?.about);
+  res.status(201).json(about ? db.saveAsset({ ...asset, about: about.replace(/\s+/g, " ").slice(0, 120) } as Asset) : asset);
 });
 /** Upload a file as base64 JSON {name, data} (≤ 30 MB): for MCP clients that can't send multipart. */
 app.post("/api/brands/:id/assets/base64", async (req, res) => {
