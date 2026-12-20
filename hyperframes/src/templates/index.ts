@@ -10,8 +10,13 @@ import { highlighter } from "./highlighter.ts";
 import { reciteWorld } from "./recite-world.ts";
 import { stickStory } from "./stick-story.ts";
 import { chatSkit } from "./chat-skit.ts";
+import { newsHowto } from "./news-howto.ts";
+import { sliderCompare } from "./slider-compare.ts";
+import { oneFrame } from "./one-frame.ts";
+import { povSkit } from "./pov-skit.ts";
+import { splitThree } from "./split-three.ts";
 
-export const TEMPLATES: TemplateDef[] = [kineticType, productShowcase, coursePromo, testimonialQuote, listicleTips, beforeAfter, seriesLaunch, highlighter, reciteWorld, stickStory, chatSkit];
+export const TEMPLATES: TemplateDef[] = [kineticType, productShowcase, coursePromo, testimonialQuote, listicleTips, beforeAfter, seriesLaunch, highlighter, reciteWorld, stickStory, chatSkit, newsHowto, sliderCompare, oneFrame, povSkit, splitThree];
 
 export function getTemplate(id: string): TemplateDef | undefined {
   return TEMPLATES.find((t) => t.id === id);

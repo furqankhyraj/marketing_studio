@@ -185,6 +185,8 @@ export interface SceneSfx {
  *  - "tower":     the middle building of a city rises in the accent colour; title = its tag ("Plot 24"); items "68 m²|Living area" stat cards (max 3)
  *  - "area":      a big number counts from → to with suffix (" m²", " gaz"); label above; items = level names whose outlines draw; stamp = small line below ("2 LEVELS")
  *  - "walk":      a dark street map, a route walks from items[0] (a landmark) to the place, which pops up as a photo card (scene media); last item = its caption
+ * New-format HyperFrames templates: "news" = news-howto breaking card; "call" = pov-skit incoming call (title = caller);
+ *  "split" = split-three app test (items "Name|url" then "Name|score", mark = winner, stamp = loser word).
  * Archive style (a typed 1947 letter that cuts to today):
  *  - "letter": aged paper; scene media becomes an old photo print, the headline types in on a typewriter, label = red
  *              rubber stamp above it ("KARACHI · 27 NOV 1947"), subtext = a translation line under the typed text
@@ -201,7 +203,7 @@ export interface SceneSfx {
  *                 "them|img" / "me|vid" (scene media or img:/vid:<url>), "them|ai:<text>" (forwarded AI answer), "me|prompt:<text>"
  */
 export interface ScenePanel {
-  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm" | "letter" | "screen" | "flag" | "chat";
+  kind: "day" | "chips" | "grid" | "stack" | "counter" | "feed" | "comment" | "page" | "names" | "date" | "map" | "timeline" | "compare" | "cityroute" | "explode" | "floorplan" | "tower" | "area" | "walk" | "prompt" | "dm" | "letter" | "screen" | "flag" | "chat" | "news" | "call" | "split";
   items?: string[];             // chips / stack layers / comment DM list / grid image URLs
   label?: string;               // small mono label above the panel
   from?: number;
