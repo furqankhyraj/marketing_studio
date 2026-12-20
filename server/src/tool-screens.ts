@@ -77,7 +77,7 @@ export function pageMedia(html: string, base: string): PageMedia {
   $("video").each((_, el) => {
     addVid($(el).attr("src"));
     $(el).find("source").each((__, s) => addVid($(s).attr("src")));
-    addImg($(el).attr("poster"));
+    // (the poster is a frame of the same clip: using both shows one picture twice)
   });
   $("img").each((_, el) => {
     const e = $(el);

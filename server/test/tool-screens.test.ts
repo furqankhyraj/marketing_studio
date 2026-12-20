@@ -27,7 +27,7 @@ test("page media: share image, big shots, demo clip; icons and logos skipped", (
     <img srcset="/hero-640.jpg 640w, /hero-1600.jpg 1600w" alt="editor screen">
     <video poster="/poster.jpg"><source src="/demo.mp4"></video><a href="https://remipop.ai/app">app</a></body></html>`;
   const m = T.pageMedia(html, "https://remipop.ai/");
-  assert.deepEqual(m.images, ["https://remipop.ai/og.jpg", "https://remipop.ai/poster.jpg", "https://remipop.ai/hero-1600.jpg"]);
+  assert.deepEqual(m.images, ["https://remipop.ai/og.jpg", "https://remipop.ai/hero-1600.jpg"]);
   assert.deepEqual(m.videos, ["https://remipop.ai/demo.mp4"]);
   assert.ok(m.links.includes("https://remipop.ai/app"));
 });
