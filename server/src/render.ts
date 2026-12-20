@@ -18,6 +18,7 @@ import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
 import { startJob } from "./core/jobs.ts";
+import { workerMode } from "./cloud-config.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
 import { isLongSpec, mergeLongVideo, startLongVideo } from "./longvideo.ts";
 import { runDone, runFailed, runNote, runProgress, runQueued, runStarted, runStopped, runSuperseded } from "./render-runs.ts";
@@ -77,8 +78,10 @@ export const backupWaiting = () => queue.filter((id) => { const p = getPost(id);
 const backupWorkers = new Set<string>();
 /** Names the server's own backup worker, so its jobs can be told from the render PC's. */
 export const markBackup = (worker: string) => void backupWorkers.add(worker);
-export const isBackup = (worker: string) => backupWorkers.has(worker);
-export const backupBusy = () => [...leases.values()].some((l) => backupWorkers.has(l.worker));
+// by host name too (set by studio-worker-run): after a restart of this server the worker reports on its running job before
+// it claims again, and must not be taken for the render PC
+export const isBackup = (worker: string) => backupWorkers.has(worker) || worker.startsWith("studio-server-");
+export const backupBusy = () => [...leases.values()].some((l) => isBackup(l.worker));
 let workerSeenAt = 0;
 export const workerOnline = () => Date.now() - workerSeenAt < 45_000;
 function expireLeases() {
@@ -205,6 +208,16 @@ export function remoteFail(id: string, worker: string, error: string): boolean {
 /** On boot: re-queue posts left in "rendering" by a previous process. */
 export function resumeRenderQueue() {
   for (const p of listPosts({ status: "rendering", includeChapters: true })) {
+    if (workerMode()) {
+      // a copy of a job this worker was stopped in: the hosted Studio has given that job out again, and rendering the
+      // copy would deliver nothing and keep this worker from asking for work
+      updatePost(p.id, (x) => {
+        x.status = "draft";
+        x.renderProgress = undefined;
+      });
+      console.log(`[render-worker] dropped the unfinished copy of ${p.id}: the hosted Studio hands that job out again`);
+      continue;
+    }
     runNote(p.id, "Studio restarted: queued again");
     enqueueRender(p.id, "server restart");
   }

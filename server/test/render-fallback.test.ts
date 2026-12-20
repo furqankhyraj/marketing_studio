@@ -99,6 +99,23 @@ test("stops after 15 idle minutes while the PC is still away", () => {
   assert.equal(F.fallbackTick(t + 15 * MIN).active, false);
 });
 
+test("after a Studio restart, the server's worker finishing its render does not count as the Mac being back", async () => {
+  const t = Date.now();
+  away(t, 180);
+  const id = reel("running during a redeploy"); // no lease and no claim known here, as after a restart
+  assert.equal(F.fallbackTick(t).active, true);
+  const post = (p: string, body: object) => fetch(`${base()}/api/worker/jobs/${id}/${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ worker: "studio-server-77", ...body }) });
+  await post("progress", { progress: 0.5 });
+  assert.equal(F.fallbackState().busy, true);
+  const dir = path.join(DATA, "renders", id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "reel.mp4"), "x");
+  const { SERVER_URL } = await import("../src/config.ts");
+  const r = await post("complete", { revision: db.getPost(id)!.revision, mediaUrls: [`${SERVER_URL}/files/renders/${id}/reel.mp4`] });
+  assert.equal(((await r.json()) as any).ok, true);
+  assert.equal(F.fallbackState().active, true);
+});
+
 test("the backup worker gets a job only while needed and only on the live commit; the PC always does", async () => {
   const t = Date.now();
   const server = { worker: "studio-server-1", role: "backup" };

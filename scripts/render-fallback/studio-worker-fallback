@@ -45,6 +45,8 @@ rm -f "$STATE/fallback-slow"
 if [ "$active" = true ]; then
   [ $(( $(date +%s) - $(cat "$STATE/fallback-cooldown" 2>/dev/null || echo 0) )) -ge 1800 ] || exit 0
   if [ -n "${DRY:-}" ]; then echo "needed: would run the worker on the live commit"; exit 0; fi
+  # the deploy check starts in the same second and holds this lock for a moment; autoupdate would skip its turn every minute
+  flock -w 45 /var/lock/studio-autodeploy.lock true || exit 0
   /usr/local/bin/studio-worker-autoupdate # builds and swaps when the commit differs, restarts a hung render
   live=$(docker ps --format '{{.Image}}' | grep "^$APP:" | head -1); live=${live##*:}
   have=$(docker inspect studio-worker --format '{{.Config.Image}}' 2>/dev/null | cut -d: -f2)
