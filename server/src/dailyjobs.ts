@@ -15,7 +15,7 @@ import path from "node:path";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
 import type { Express, Request } from "express";
-import type { Asset, Brand, DailyJobs, FeedJob, Post, RecurringSeries, SeriesItem, SeriesJob, Weekday } from "../../shared/types.ts";
+import type { Asset, Brand, DailyJobs, FeedJob, LibraryItem, Post, RecurringSeries, SeriesItem, SeriesJob, Weekday } from "../../shared/types.ts";
 import { HOSTED, UPLOADS_DIR, fileUrlFor, nowIso } from "./config.ts";
 import * as db from "./db.ts";
 import { createPhotoPost } from "./autopost-routes.ts";
@@ -23,7 +23,7 @@ import { composeCaption } from "./hashtags.ts";
 import { downloadPublic, safeName } from "./fetch-asset.ts";
 import {
   DEFAULT_FAJR_OFFSET, DEFAULT_FEED_TEMPLATE, DEFAULT_LEAD_DAYS, DEFAULT_SLOT, WEEKDAYS, addDays, atLocal, fajrFromResponse,
-  fallbackFajr, feedDesire, feedHashtags, feedList, localDate, missingFields, parseHm, pickNextItem, renderCaption, seriesContentHash,
+  fallbackFajr, feedDesire, feedHashtags, feedItemAsLibrary, feedList, localDate, missingFields, parseHm, pickNextItem, renderCaption, seriesContentHash,
   seriesIndexFor, sha256File, slotDates, weekdayOf,
 } from "./dailyjobs-core.ts";
 import { startJob } from "./core/jobs.ts";
@@ -192,6 +192,13 @@ async function fetchJson(url: string): Promise<unknown> {
   const res = await fetch(url, { signal: AbortSignal.timeout(30_000), headers: { Accept: "application/json", "User-Agent": "SocialMCPStudio/1.0" } });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
   return res.json();
+}
+
+/** The brand's daily feed (e.g. its hadith API) as library items, for devotional reels about one real hadith. [] when no feed is set. */
+export async function feedLibraryItems(brand: Brand): Promise<LibraryItem[]> {
+  const f = feedOf(brand);
+  if (!f.sourceUrl) return [];
+  return feedList(await fetchJson(f.sourceUrl), f.listKey).flatMap((it) => feedItemAsLibrary(it, f.idField, f.topicsField) ?? []);
 }
 
 export interface FeedRun {

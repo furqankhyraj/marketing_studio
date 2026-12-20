@@ -71,3 +71,10 @@ test("pickLibraryItem: unused item that fits the desire, else the first unused, 
   assert.equal(pickLibraryItem(items, "make money", new Set(["b"]))?.id, "a");
   assert.equal(pickLibraryItem(items, "earn status", new Set(["a", "b", "c"])), undefined);
 });
+
+test("feedItemAsLibrary: a hadith from the feed keeps its exact text, meaning and reference", async () => {
+  const { feedItemAsLibrary } = await import("../src/dailyjobs-core.ts");
+  const it = feedItemAsLibrary({ id: "147", textAr: "نص", textUr: "اردو", textEn: "English", speakerUr: "امام علی علیہ السلام", referenceUr: "نہج البلاغہ، حکمت ۱۴۷", topics: ["knowledge"] });
+  assert.deepEqual(it, { id: "feed:147", title: "امام علی علیہ السلام", titleUr: "امام علی علیہ السلام", text: "نص", translation: "اردو", translationEn: "English", reference: "نہج البلاغہ، حکمت ۱۴۷", tags: ["knowledge"] });
+  assert.equal(feedItemAsLibrary({ id: "1" }), undefined);
+});

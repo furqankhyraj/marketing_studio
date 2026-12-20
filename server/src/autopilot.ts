@@ -12,6 +12,9 @@ import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
 import { pickLibraryItem, recentDesires } from "./desire.ts";
 import { libraryBrief, libraryItems, referenceLine } from "./library.ts";
+import { feedLibraryItems } from "./dailyjobs.ts";
+
+const HADITH_PILLAR = /hadith|hadees|hadis|حدیث/i;
 import { nextDesire, normDesire, type Desire } from "../../shared/desire.ts";
 import { scoutTopic, topicBrief, topicLeads, usedTopics, type TopicLead } from "./topic-scout.ts";
 import { isDevotional } from "./reel-craft.ts";
@@ -410,8 +413,9 @@ export async function runAutopilot(
   // understand the WHY (owner, 20 Dec 2026): each post speaks to one viewer desire, the pillar's or the least used lately
   const desires = recentDesires(listPosts({ brandId }));
   // devotional brands with a verified library: every non-occasion post carries one real item (text + reference), never an invented one
-  const useLibrary = isDevotional(brand, brain) && !!brand.libraryUrl;
+  const devotional = isDevotional(brand, brain);
   let library: LibraryItem[] | undefined;
+  let hadith: LibraryItem[] | undefined;
   const usedItems = new Set(listPosts({ brandId }).filter((p) => p.libraryItemId && Date.parse(p.createdAt) > now.getTime() - 30 * 86400000).map((p) => p.libraryItemId!));
   for (const it of items) {
     try {
@@ -428,10 +432,12 @@ export async function runAutopilot(
       const news = !topic && ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
       if (news) usedNews.add(news.url).add(normT(news.title));
       let item: LibraryItem | undefined;
-      if (useLibrary && !it.occasion) {
-        library ??= await libraryItems(brand).catch(() => []);
-        item = pickLibraryItem(library, desire, usedItems);
-        if (!item) throw new Error("the brand's library has no unused item to make this post about (devotional posts never invent a text)");
+      // a hadith pillar takes its hadith from the brand's daily feed API (owner, 21 Dec 2026); other pillars from the content library
+      const hadithPillar = HADITH_PILLAR.test(it.pillar ?? "") && !!brand.dailyJobs?.feed?.sourceUrl;
+      if (devotional && !it.occasion && (hadithPillar || brand.libraryUrl)) {
+        const pool = hadithPillar ? (hadith ??= await feedLibraryItems(brand).catch(() => [])) : (library ??= await libraryItems(brand).catch(() => []));
+        item = pickLibraryItem(pool, desire, usedItems);
+        if (!item) throw new Error(`the brand's ${hadithPillar ? "hadith feed" : "library"} has no unused item to make this post about (devotional posts never invent a text)`);
         usedItems.add(item.id);
       }
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };

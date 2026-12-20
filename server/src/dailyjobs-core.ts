@@ -1,7 +1,7 @@
 // Pure logic for the daily jobs (dailyjobs.ts): caption templates, queue selection, slot dates, Fajr times and their
 // fallback, weekly series alternation and the approval hash. No DB or network, so it's unit-testable.
 import crypto from "node:crypto";
-import type { RecurringSeries, SeriesItem, Weekday } from "../../shared/types.ts";
+import type { LibraryItem, RecurringSeries, SeriesItem, Weekday } from "../../shared/types.ts";
 import { tzParts, zonedTime } from "./schedule.ts";
 import { DESIRES, type Desire, type PostDesire } from "../../shared/desire.ts";
 
@@ -93,6 +93,29 @@ export function feedList(json: unknown, listKey?: string): Record<string, unknow
         : Object.values(json as Record<string, unknown>).find(Array.isArray)
       : undefined;
   return Array.isArray(pick) ? pick.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : [];
+}
+
+/**
+ * A feed item (e.g. a hadith from the brand's own API) as a library item, so a devotional reel can be about it with its
+ * exact text and reference. undefined when it has no text. Field names are the hadith API's (textAr/textUr/textEn,
+ * speakerUr/En, referenceUr/En, topics); the id is prefixed "feed:" so it never clashes with the content library.
+ */
+export function feedItemAsLibrary(item: Record<string, unknown>, idField = "id", topicsField = "topics"): LibraryItem | undefined {
+  const f = (k: string) => fieldText(item, k);
+  const text = f("textAr") || f("textUr") || f("text") || f("textEn");
+  const id = f(idField);
+  if (!text || !id) return undefined;
+  const reference = [f("referenceUr") || f("reference"), f("referenceEn")].filter(Boolean).join(" / ");
+  return {
+    id: `feed:${id}`,
+    title: f("speakerEn") || f("speakerUr") || f("title") || "Hadith",
+    ...(f("speakerUr") ? { titleUr: f("speakerUr") } : {}),
+    text,
+    ...(f("textUr") && f("textUr") !== text ? { translation: f("textUr") } : {}),
+    ...(f("textEn") && f("textEn") !== text ? { translationEn: f("textEn") } : {}),
+    ...(reference ? { reference } : {}),
+    tags: (topicsField && Array.isArray(item[topicsField]) ? (item[topicsField] as unknown[]) : []).map((t) => String(t)).filter(Boolean),
+  };
 }
 
 /** Next item in API order whose id hasn't been used and that has an image. undefined = the pool is used up. */
