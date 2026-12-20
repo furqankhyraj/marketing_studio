@@ -16,7 +16,7 @@ import { planImageIdeas, imageSpecFromIdea, brandPhotos, type ImageIdea } from "
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { heuristicScript } from "./reel-formats.ts";
 import { AUTO_CAPTION_STYLES, normalizeReelRecipe, recipePrompt, sceneSeconds, type ReelRecipe } from "../../shared/reel-recipe.ts";
-import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional, usedLooks } from "./reel-craft.ts";
+import { pickStyle, reelOpener, fitToLength, contentStyle, isCreatorTech, isDevotional, usedLooks, variedOpener, recentOpeners, openerChoices, type OpenerAsk } from "./reel-craft.ts";
 import { dhikrVisual, DHIKR_VISUAL_RULE } from "./dhikr-visuals.ts";
 import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { usableAsset } from "./image-safety.ts";
@@ -36,6 +36,8 @@ export interface Idea {
   seo?: Seo;
   image?: ImageIdea["image"]; // type "image" (imagepost.ts)
   usePhoto?: boolean;
+  /** the writer's pick for the hook opener (non-devotional brands) */
+  opener?: OpenerAsk;
 }
 
 const pick = <T>(arr: T[], i: number): T => arr[((i % arr.length) + arr.length) % arr.length];
@@ -144,11 +146,15 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
               "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (for a story, history or explanation, whatever the style: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)},
- "seo": {"keyword": string, "alt": string[]} } ] }
+ "seo": {"keyword": string, "alt": string[]},
+ "concepts": [ {"shape": string (the script shape, e.g. "myth vs fact", "POV story", "split-screen test", "quiz", "one-object demo"), "visual": string (what the viewer SEES, scene by scene, in one line), "typicality": number (0-1: how often reels in this niche look like this)} ] (4 clearly different concepts, written BEFORE the post; build the post from the least typical one that still fits the brand and its pillar),
+ "opener": {"kind": one of openerKinds, "text"?: string (quiz: the question; search: what is typed; others: the first line), "options"?: string[] (quiz: 2-4 answers; search: 1-4 suggestions), "answer"?: number (quiz: index of the right answer)} (reels only, when openerKinds is given) } ] }
 ${SEO_RULE}
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
 ${DHIKR_VISUAL_RULE}
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
+No repeats (owner's firm rule): recentReels lists the brand's last reels (hook, opener, script beats). A new post must not reuse their script shape (e.g. question hook → "Wajah 1/2/3" or "Fix 1/2" list → comment CTA), their opener kind, or their first-scene idea. Every scene names something that can be SHOWN (a hand with six fingers, a misspelled poster, a phone screen), so the mediaQuery finds a real picture of it; never a scene that is only words.
+When "format" is given, build the post on that trending format: its hook, its beats and its visual idea, adapted to this brand's pillar in your own words.
 ${REEL_STRUCTURE}
 ${COPY_RULES}
 ${OWN_VOICE_RULE}
@@ -166,6 +172,23 @@ function ownPictures(brandId: string): string[] {
   ].slice(0, 60);
 }
 
+/** The brand's last reels and carousels as the writer must NOT repeat them: hook, look, opener and the first beats. */
+function recentReels(brandId: string, n = 12): { type: string; hook: string; style?: string; opener?: string; beats: string[] }[] {
+  return listPosts({ brandId })
+    .filter((p) => (p.type === "reel" || p.type === "carousel") && p.status !== "failed")
+    .slice(-n)
+    .map((p) => {
+      const sp = p.spec as { style?: string; opener?: { kind?: string }; scenes?: { headline?: string }[]; slides?: { headline?: string }[] } | undefined;
+      return {
+        type: p.type,
+        hook: p.hook ?? p.title,
+        ...(sp?.style ? { style: sp.style } : {}),
+        ...(sp?.opener?.kind ? { opener: sp.opener.kind } : {}),
+        beats: (sp?.scenes ?? sp?.slides ?? []).map((x) => String(x?.headline ?? "")).filter(Boolean).slice(0, 5),
+      };
+    });
+}
+
 async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType, number>, styles: StyleMeta[], captionStyles: CaptionStyleMeta[], ctx: PlanContext = {}, recipe: ReelRecipe = normalizeReelRecipe(undefined)): Promise<Idea[]> {
   const proven = provenHooks(brand.id);
   const existing = [...listPosts({ brandId: brand.id }).slice(-30).map((p) => p.title), ...(ctx.avoidTitles ?? []).slice(-40)];
@@ -177,6 +200,9 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     ...(ctx.pillar ? { pillar: ctx.pillar, pillarNote: "Every post must be about this content pillar." } : {}),
     ...(ctx.news ? { news: ctx.news, newsNote: "Make the post about the one new thing in this story (e.g. the new tool): say its exact name, what it does and how to try it, using only facts from the story. If the story names no tool or product, cover what changed for the audience. Never invent prices, features or results." } : {}),
     ...(ctx.occasion ? { occasion: ctx.occasion, occasionNote: "Make the post timely for this occasion (no invented discounts)." } : {}),
+    ...(ctx.format ? { format: { name: ctx.format.name, whatViewerSees: ctx.format.summary, hook: ctx.format.hook, beats: ctx.format.structure, ...(ctx.format.example ? { idea: ctx.format.example } : {}) } } : {}),
+    ...(recentReels(brand.id).length ? { recentReels: recentReels(brand.id) } : {}),
+    ...(!isDevotional(brand, brain) && recipe.opener === "auto" && counts.reel ? { openerKinds: openerChoices(true), openerKindsNote: `Hook openers Studio can play: quiz (question + answer options), search (a search bar types the query), spill (paint spills over the headline), fakeout (feed scrolls away, snaps back), loading (bar stuck at 99%), prompt (a prompt is typed, the result appears), comment (a comment bubble asks), beforeafter / realai (need a picture). Don't pick ${recentOpeners(listPosts({ brandId: brand.id })).join(", ") || "-"}: the last reels opened with them.` } : {}),
     styles: styles.filter((s) => !recipe.styles.length || recipe.styles.includes(s.id)).map((s) => ({ id: s.id, description: s.description, supports: s.supports })),
     captionStyles: recipe.captionStyle !== "auto" ? [recipe.captionStyle] : captionStyles.map((c) => c.id),
     existingTitles: existing,
@@ -272,7 +298,7 @@ export async function replacementPicture(brandId: string, query: string, exclude
 
 /**
  * No stock key: photos from Openverse (openly licensed images allowed for commercial use, Wikimedia Commons, Flickr and others), which needs no key.
- * Images only (stickers, photo designs); videos stay undefined.
+ * Images only: a request for video footage gets a photo of the same thing.
  */
 function openversePool(): MediaPool {
   const used = new Set<string>();
@@ -280,7 +306,8 @@ function openversePool(): MediaPool {
   return {
     async next(query: string, kind: "image" | "video" = "video") {
       const q = query.trim().slice(0, 60);
-      if (kind !== "image" || !q) return undefined;
+      // Openverse has photos only: a scene that wanted footage gets a photo (the renderer moves it), never nothing
+      if (!q) return undefined;
       try {
         if (!cache.has(q)) {
           const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=8&mature=false&license_type=commercial`, { headers: { "User-Agent": "SocialMCPStudio/0.1" }, signal: AbortSignal.timeout(15_000) });
@@ -337,6 +364,7 @@ async function ideaToSpec(
   media: MediaPool,
   recipe: ReelRecipe,
   pillar?: string,
+  format?: PlanContext["format"],
 ): Promise<AnySpec> {
   if (idea.type === "image" && idea.image) {
     // single 4:5 graphic: brand photo (own image assets first, else stock image) for product/offer designs
@@ -353,9 +381,15 @@ async function ideaToSpec(
   // the content picks the reel type (storm-to-calm for trust, explainer for meanings, pukaar for a plea) unless the writer chose
   // the owner's topic counts too (its first line), and a content rule beats the writer's own pick
   const fit = kind === "carousel" ? undefined : contentStyle([pillar?.split("\n")[0], idea.title, idea.hook, ...(idea.scenes ?? []).map((s) => `${s.headline} ${s.subtext ?? ""}`)].join(" "), brain);
-  const used = kind === "carousel" ? undefined : new Set(Object.keys(usedLooks(listPosts({ brandId: brand.id })).styles));
-  const want = fit?.style ?? idea.style;
-  const style = pickStyle(styles, kind, brain, recipe, idx, want && used?.has(want) ? undefined : want, used);
+  const brandPosts = listPosts({ brandId: brand.id });
+  // carousels: the last 4 carousels' looks go to the back of the queue (they were nearly all one text-list card, Dec 2026)
+  const used = kind === "carousel"
+    ? new Set(brandPosts.filter((p) => p.type === "carousel" && p.status !== "failed").slice(-4).map((p) => (p.spec as { style?: string } | undefined)?.style).filter((x): x is string => !!x))
+    : new Set(Object.keys(usedLooks(brandPosts).styles));
+  // a Format lab format that Studio can already play brings its own look
+  const formatStyle = format?.studioStyle && styles.some((s) => s.id === format.studioStyle && s.supports.includes(kind as any)) ? format.studioStyle : undefined;
+  const want = fit?.style ?? formatStyle ?? idea.style;
+  const style = pickStyle(styles, kind, brain, recipe, idx, want && want !== formatStyle && used?.has(want) ? undefined : want, used);
   if (idea.type === "carousel") {
     const slides = (idea.slides?.length ? idea.slides : (idea.scenes ?? []).map((s) => ({ headline: s.headline, body: s.subtext })))
       .slice(0, 8)
@@ -374,7 +408,13 @@ async function ideaToSpec(
     const s = raw[k];
     // a dhikr line gets footage of its meaning; other scenes use the writer's query or the headline's keywords
     const q = dhikrVisual(`${s.headline} ${s.subtext ?? ""} ${s.voiceoverText ?? ""}`, k) || s.mediaQuery || topKeywords(`${s.headline} ${s.subtext ?? ""} ${brain.niche}`, 3).join(" ");
-    const m = await media.next(q, "video");
+    // no picture for the writer's words → the headline's own words → the reel's topic: a scene that is only text
+    // looks like every other reel (owner, Dec 2026: "AI haath" reel talked about six fingers and showed none)
+    let m = await media.next(q, "video");
+    for (const alt of [topKeywords(`${s.headline} ${s.subtext ?? ""}`, 3).join(" "), topKeywords(idea.title, 3).join(" ")]) {
+      if (m || !alt.trim() || alt === q) continue;
+      m = await media.next(alt, "video");
+    }
     const pace = sceneSeconds(recipe.pacing, k);
     scenes.push({
       id: `s${k + 1}`,
@@ -394,16 +434,23 @@ async function ideaToSpec(
   const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, keyword: idea.cta.keyword?.toUpperCase() } : ctaFor(brain, liveCtaKeywords(brand.id)));
   // the opener fits the content: a story gets the crack of light, an Arabic dhikr is written in ink, an everyday dua arrives as a message
   const lang = brain.language ?? "";
-  const opener = idea.type === "reel"
-    ? reelOpener(recipe, idx, idea.hook || scenes[0]?.headline || "", brand.name, {
-        devotional: isDevotional(brand, brain),
-        story: style === "vox" || /\b(story|history|birth|born|waqia)\b|واقعہ|ولادت|تاریخ|قصہ/i.test(`${pillar ?? ""} ${idea.title}`),
-        lines: scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""]),
-        urdu: /^ur/i.test(lang),
-        creator: isCreatorTech(brand, brain),
-        media: scenes.find((s) => s.media?.kind === "image")?.media ?? scenes[0]?.media,
-      })
-    : undefined;
+  const devotional = isDevotional(brand, brain);
+  const octx = {
+    devotional,
+    story: style === "vox" || /\b(story|history|birth|born|waqia)\b|واقعہ|ولادت|تاریخ|قصہ/i.test(`${pillar ?? ""} ${idea.title}`),
+    lines: scenes.flatMap((s) => [s.headline, s.subtext ?? "", s.voiceoverText ?? ""]),
+    urdu: /^ur/i.test(lang),
+    creator: isCreatorTech(brand, brain),
+    media: scenes.find((s) => s.media?.kind === "image")?.media ?? scenes[0]?.media,
+  };
+  const hookLine = idea.hook || scenes[0]?.headline || "";
+  // devotional brands keep their content-fitted openers; others never open like the last few reels
+  const ask: OpenerAsk | undefined = idea.opener ?? (format?.studioOpener ? { kind: format.studioOpener } : undefined);
+  const opener = idea.type !== "reel"
+    ? undefined
+    : !devotional && recipe.opener === "auto"
+      ? variedOpener(ask, { recipe, idx, hook: hookLine, brandName: brand.name, recent: recentOpeners(brandPosts), ctx: octx })
+      : reelOpener(recipe, idx, hookLine, brand.name, octx);
   // the reel (opener + scenes + 3 s end card) stays inside the owner's limit
   const fitted = fitToLength(scenes, Math.max(6, recipe.maxSeconds - 3 - (opener?.durationSec ?? 0)));
   const captionPool = recipe.captionStyle !== "auto" ? captionStyles.filter((c) => c.id === recipe.captionStyle) : captionStyles.filter((c) => AUTO_CAPTION_STYLES.includes(c.id));
@@ -434,6 +481,8 @@ export interface PlanContext {
   avoidTitles?: string[];
   /** a fresh news story the post must be about (autopilot news pillar, e.g. a new AI tool) */
   news?: { title: string; url: string; at: string; snippet: string; host: string };
+  /** a trending format from Format lab the post is built on (autopilot) */
+  format?: { id: string; name: string; summary: string; hook: string; structure: string[]; example?: string; studioStyle?: string; studioOpener?: string };
 }
 
 export interface PlanOptions extends PlanContext {
@@ -462,7 +511,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   if (!total) return [];
   const { styles, captionStyles } = await getStyles();
   const recipe = normalizeReelRecipe(brand.reelRecipe);
-  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news };
+  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format };
   // heuristic brain variant that talks about the pillar
   const hBrain: BrandBrain = opts.pillar ? { ...brain, products: [opts.pillar, ...(brain.products ?? [])] } : brain;
 
@@ -501,7 +550,7 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   for (let k = 0; k < final.length; k++) {
     const idea = final[k];
     const idx = idea.type === "reel" ? offset + reelIdx++ : offset + k;
-    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe, opts.pillar);
+    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe, opts.pillar, idea.type === "reel" || idea.type === "story" ? opts.format : undefined);
     let p = newPost({
       brandId: brand.id,
       type: idea.type,

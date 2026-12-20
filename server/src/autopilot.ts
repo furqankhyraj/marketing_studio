@@ -9,6 +9,7 @@ import { getBrand, getSettings, listBrands, listPosts, updateBrand, updatePost }
 import { ensureBrain, parseSlot } from "./brain.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
+import { listFormats, updateFormat, type TrendFormat } from "./formats.ts";
 import { enqueueRender, queueState } from "./render.ts";
 import { upcomingOccasions, type Occasion } from "./occasions.ts";
 import { startJob } from "./core/jobs.ts";
@@ -64,6 +65,7 @@ export function setAutopilot(brandId: string, patch: any): Brand {
   if (p.pillarCaps !== undefined) next.pillarCaps = normCaps(p.pillarCaps);
   if (p.newsPillar !== undefined) next.newsPillar = normNewsPillar(p.newsPillar);
   if (typeof p.occasions === "boolean") next.occasions = p.occasions;
+  if (typeof p.formatLab === "boolean") next.formatLab = p.formatLab;
   if (typeof p.render === "boolean") next.render = p.render;
   const total = FORMATS.reduce((s, f) => s + next.postsPerWeek[f], 0);
   if (next.enabled && total === 0) throw httpErr(400, "Set at least one post per week before turning autopilot on");
@@ -369,12 +371,16 @@ export async function runAutopilot(
   const recent = listPosts({ brandId }).slice(-80);
   const avoid = [...recent.map((p) => p.title), ...recent.map((p) => p.hook)].filter(Boolean);
   const errors: string[] = [];
+  const usedFormats = new Set<string>();
   const usedNews = new Set(listPosts({ brandId }).flatMap((p) => (p.newsSource ? [p.newsSource.url, normT(p.newsSource.title)] : [])));
   for (const it of items) {
     try {
       const news = ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
       if (news) usedNews.add(news.url).add(normT(news.title));
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };
+      // each reel is built on a trending format nobody used yet (Format lab research used to sit unread, Dec 2026)
+      const format = it.type === "reel" && ap.formatLab !== false ? nextFormat(brandId, usedFormats) : undefined;
+      if (format) usedFormats.add(format.id);
       const [p] = await planPosts(brand, {
         ...counts,
         slots: [it.slot],
@@ -382,12 +388,17 @@ export async function runAutopilot(
         pillar: it.pillar,
         occasion: it.occasion,
         news,
+        format,
         avoidTitles: avoid,
         extra: { autopilot: true, ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}), ...(news ? { newsSource: { title: news.title, url: news.url } } : {}) },
       });
       if (p) {
         created.push(p);
         avoid.push(p.title, p.hook);
+        if (format) {
+          updateFormat(format.id, { usedIn: p.id });
+          updatePost(p.id, (x) => void (x.trendFormat = { id: format.id, name: format.name }));
+        }
       }
     } catch (e: any) {
       errors.push(`${it.type}: ${e?.message ?? e}`);
@@ -408,6 +419,15 @@ export async function runAutopilot(
   });
   if (created.length) console.log(`[autopilot] ${brand.name}: ${summary}`);
   return { brandId, created: created.map((p) => listPosts({ brandId }).find((x) => x.id === p.id) ?? p), plan: items, status, summary, dryRun: false };
+}
+
+/** The next Format lab format for a reel: ones the owner saved first, then new ones; "ready" (Studio can play it) before
+ *  "needs-build"; oldest first. Used and rejected formats never come back. */
+export function nextFormat(brandId: string, skip: Set<string> = new Set()): TrendFormat | undefined {
+  const rank = (f: TrendFormat) => (f.status === "saved" ? 0 : 2) + (f.fit === "ready" ? 0 : 1);
+  return listFormats(brandId)
+    .filter((f) => (f.status === "saved" || f.status === "new") && !f.usedIn?.length && !skip.has(f.id))
+    .sort((a, b) => rank(a) - rank(b) || a.createdAt.localeCompare(b.createdAt))[0];
 }
 
 const normT = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

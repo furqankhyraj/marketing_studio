@@ -162,6 +162,13 @@ function AutopilotInner({ brandId }: { brandId: string }) {
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <div>
+                      <div className="text-sm font-medium">Use Format lab</div>
+                      <div className="text-xs text-zinc-500">Each reel is built on a trending format not used yet (saved ones first)</div>
+                    </div>
+                    <Toggle checked={s.formatLab !== false} onChange={(v) => setS({ ...s, formatLab: v })} label="Use Format lab" />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
                       <div className="text-sm font-medium">Render right away</div>
                       <div className="text-xs text-zinc-500">One at a time, in the background</div>
                     </div>

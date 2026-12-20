@@ -180,3 +180,76 @@ export function usedLooks(posts: { id: string; type: string; status: string; tit
   }
   return { styles, openers };
 }
+
+/** What the writer asked the opener to be (planner JSON): a kind plus its words. */
+export interface OpenerAsk {
+  kind?: string;
+  text?: string;
+  options?: string[];
+  answer?: number;
+}
+
+/** Opener kinds a non-devotional reel can use; the picture ones only when the reel has a picture to show. */
+export function openerChoices(hasImage: boolean): ReelOpener["kind"][] {
+  return ["quiz", "search", "spill", "fakeout", "loading", "prompt", "comment", ...(hasImage ? (["beforeafter", "realai"] as const) : [])];
+}
+
+/** Opener kinds of the brand's last `n` reels, newest last (so the next reel can open differently). */
+export function recentOpeners(posts: { type: string; status: string; spec?: unknown }[], n = 3): string[] {
+  return posts
+    .filter((p) => p.type === "reel" && p.status !== "failed")
+    .map((p) => (p.spec as { opener?: { kind?: string } } | undefined)?.opener?.kind)
+    .filter((k): k is string => !!k)
+    .slice(-n);
+}
+
+/**
+ * The opener for a non-devotional reel when the owner left it on "auto": the writer's own choice when it is a kind
+ * Studio can play and none of the last few reels opened with it, else the first kind the recent reels didn't use.
+ * Never the same opener on every reel (owner, Dec 2026: every Saqqa reel opened with the same comment bubble).
+ */
+export function variedOpener(ask: OpenerAsk | undefined, o: { recipe: ReelRecipe; idx: number; hook: string; brandName: string; recent: string[]; ctx: OpenerContext }): ReelOpener | undefined {
+  const hasImage = o.ctx.media?.kind === "image";
+  const choices = openerChoices(hasImage);
+  const fast = o.recipe.pacing === "fast";
+  const hook = o.hook.trim().slice(0, 70);
+  if (!hook) return undefined;
+  const build = (kind: ReelOpener["kind"], a: OpenerAsk = {}): ReelOpener | undefined => {
+    const text = String(a.text ?? "").trim().slice(0, 70) || hook;
+    const opts = (Array.isArray(a.options) ? a.options : []).map((x) => String(x ?? "").trim().slice(0, 40)).filter(Boolean);
+    if (kind === "quiz") {
+      if (opts.length < 2) return undefined;
+      const options = opts.slice(0, 4);
+      const answer = Math.max(0, Math.min(options.length - 1, Math.round(Number(a.answer)) || 0));
+      return { kind, durationSec: fast ? 4.2 : 4.6, text, options, answer, payoff: hook };
+    }
+    if (kind === "search") {
+      const options = (opts.length ? opts : [text]).slice(0, 4);
+      return { kind, durationSec: fast ? 4.2 : 4.6, text, options, answer: 0, payoff: hook };
+    }
+    if (kind === "spill") return { kind, durationSec: fast ? 3.6 : 4.5, text: hook };
+    if (kind === "fakeout") return { kind, durationSec: fast ? 3 : 4.2, text: hook };
+    if (kind === "loading") return { kind, durationSec: fast ? 4.5 : 6, label: "Loading the fix", reveal: "Stuck at 99%.", text: o.brandName.slice(0, 24), payoff: hook };
+    if (kind === "comment") {
+      const q = /\?\s*$/.test(text) ? text : o.ctx.urdu ? "Bhai yeh kaise banaya? 😳" : "How did you make this? 😳";
+      return { kind, durationSec: fast ? 2.6 : 3, label: "ali.creates", text: q, ...(q !== hook ? { payoff: hook } : {}), ...(o.ctx.media ? { media: o.ctx.media } : {}) };
+    }
+    // prompt / beforeafter / realai: the existing builders
+    return reelOpener({ ...o.recipe, opener: kind as ReelRecipe["opener"] }, o.idx, text !== hook ? text : hook, o.brandName, { ...o.ctx, lines: [text, ...(o.ctx.lines ?? [])] });
+  };
+  const wanted = ask?.kind as ReelOpener["kind"] | undefined;
+  if (wanted && choices.includes(wanted) && !o.recent.includes(wanted)) {
+    const b = build(wanted, ask);
+    if (b) return b;
+  }
+  const auto = reelOpener(o.recipe, o.idx, o.hook, o.brandName, o.ctx);
+  if (auto && !o.recent.includes(auto.kind)) return auto;
+  // rotate: start at idx so two brands don't walk the list in the same order
+  for (let k = 0; k < choices.length; k++) {
+    const kind = choices[(o.idx + k) % choices.length];
+    if (o.recent.includes(kind)) continue;
+    const b = build(kind, kind === "quiz" ? undefined : { text: hook });
+    if (b) return b;
+  }
+  return auto;
+}
