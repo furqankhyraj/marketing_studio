@@ -6,7 +6,7 @@ import { provenHooks } from "./research/outliers.ts";
 import { getBrand, listAssets, listAutomations, listPosts, getSettings, savePost } from "./db.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
 import { askJson, llmAvailable } from "./llm.ts";
-import { getStyles, loadVoice, tryLoad } from "./engines.ts";
+import { getStyles, loadHyperframes, loadVoice, tryLoad } from "./engines.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { newPost, type AnySpec } from "./posts.ts";
 import { enqueueRender, configureVoice } from "./render.ts";
@@ -30,7 +30,9 @@ export interface Idea {
   hashtags: string[];
   style?: string;
   captionStyle?: string;
-  scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string; stickers?: { query?: string; label?: string }[] }[];
+  scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string; stickers?: { query?: string; label?: string }[]; panel?: { kind?: string; label?: string; title?: string } }[];
+  /** the reel's shape: "designed" (a visual style) or a HyperFrames template id from SHAPES */
+  reelShape?: string;
   slides?: { headline: string; body?: string }[];
   cta?: { text: string; keyword?: string };
   seo?: Seo;
@@ -148,7 +150,8 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)},
  "seo": {"keyword": string, "alt": string[]},
  "concepts": [ {"shape": string (the script shape, e.g. "myth vs fact", "POV story", "split-screen test", "quiz", "one-object demo"), "visual": string (what the viewer SEES, scene by scene, in one line), "typicality": number (0-1: how often reels in this niche look like this)} ] (4 clearly different concepts, written BEFORE the post; build the post from the least typical one that still fits the brand and its pillar),
- "opener": {"kind": one of openerKinds, "text"?: string (quiz: the question; search: what is typed; others: the first line), "options"?: string[] (quiz: 2-4 answers; search: 1-4 suggestions), "answer"?: number (quiz: index of the right answer)} (reels only, when openerKinds is given) } ] }
+ "opener": {"kind": one of openerKinds, "text"?: string (quiz: the question; search: what is typed; others: the first line), "options"?: string[] (quiz: 2-4 answers; search: 1-4 suggestions), "answer"?: number (quiz: index of the right answer)} (reels only, when openerKinds is given),
+ "reelShape"?: string (reels only, when shapes is given: the id of one shape; each scene then also gets "panel" as that shape says) } ] }
 ${SEO_RULE}
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
 ${DHIKR_VISUAL_RULE}
@@ -159,6 +162,57 @@ ${REEL_STRUCTURE}
 ${COPY_RULES}
 ${OWN_VOICE_RULE}
 ${REJECTED_RULE}`;
+
+/**
+ * Reel shapes beyond the designed styles (Furqan, 20 Dec 2026: "hamari post q ik hai pattern per bani"): every designed
+ * style is a headline card per scene, so creator reels also rotate through HyperFrames templates that change what the
+ * viewer SEES. Only shapes that work with one picture per scene from search are offered here.
+ */
+export const SHAPES: { id: string; use: string; scenes: string }[] = [
+  { id: "designed", use: "tips, explainers, lists, myths", scenes: "headline cards over pictures (the chosen style)" },
+  { id: "news-howto", use: "a platform rule, update or tool launch + what to do now", scenes: 'scene 1 panel {"kind":"news","label":"<date, e.g. 2 DEC 2026>"}, subtext = the source name; the "do this" scene has a phone screen (mediaQuery names the app screen); other scenes are numbered rule/tip cards' },
+  { id: "pov-skit", use: "a relatable family/office moment where the AI skill saves the day", scenes: 'each scene one POV shot (hands, phone, room; never faces) with panel {"label":"<who speaks, e.g. Ammi>"} and the headline = their line; a phone call scene has panel {"kind":"call","title":"<caller>"}; last scene = the how-to tip (bullets = steps)' },
+  { id: "chat-skit", use: "a friend asks on chat, the reply shows the prompt and the result", scenes: 'chat scenes have panel {"kind":"chat","title":"<friend name>","items":["them|...","me|prompt:...","them|..."]}; then 1-2 reveal cards' },
+];
+const SHAPE_IDS = new Set(SHAPES.map((x) => x.id));
+const PANEL_KINDS: Record<string, string[]> = { "news-howto": ["news"], "pov-skit": ["call"], "chat-skit": ["chat"] };
+/** The writer's panel, kept only for the template that reads it. */
+function shapePanel(shape: string | undefined, p: any): any {
+  if (!shape || shape === "designed" || !p || typeof p !== "object") return undefined;
+  const kind = typeof p.kind === "string" && PANEL_KINDS[shape]?.includes(p.kind) ? p.kind : undefined;
+  const out: any = { ...(kind ? { kind } : { kind: "chips" }) };
+  if (typeof p.label === "string" && p.label.trim()) out.label = p.label.trim().slice(0, 40);
+  if (typeof p.title === "string" && p.title.trim()) out.title = p.title.trim().slice(0, 40);
+  if (Array.isArray(p.items)) out.items = p.items.map((x: unknown) => String(x).slice(0, 300)).slice(0, 10);
+  return kind || out.label || out.title ? out : undefined;
+}
+/** The shapes of the brand's last reels, newest first ("designed" for style reels). */
+export function recentShapes(brandId: string, n = 3): string[] {
+  return listPosts({ brandId })
+    .filter((p) => p.type === "reel" && p.status !== "failed")
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+    .slice(0, n)
+    .map((p) => ((p.spec as any)?.engine === "hyperframes" ? String((p.spec as any).template ?? "html") : "designed"));
+}
+/** Shapes the next reel may take: none of the last two (designed may repeat only when nothing else is left). */
+export function allowedShapes(brandId: string): string[] {
+  const last = recentShapes(brandId, 2);
+  const ok = SHAPES.map((x) => x.id).filter((id) => !last.includes(id));
+  return ok.length ? ok : ["designed"];
+}
+/** Rebuild a planned reel as a HyperFrames template reel (same scenes, pictures, CTA and audio settings). */
+export async function asShape(spec: any, shape: string, brand: Brand): Promise<any> {
+  if (!shape || shape === "designed" || !SHAPE_IDS.has(shape) || !Array.isArray(spec?.scenes)) return spec;
+  try {
+    const h = await loadHyperframes();
+    const hf: any = h.buildFromTemplate(shape, { brand: brandStyleRef(brand), scenes: spec.scenes, cta: spec.cta });
+    for (const k of ["voice", "voicePitch", "music", "musicOff"]) if (spec[k] !== undefined) hf[k] = spec[k];
+    return hf;
+  } catch (e: any) {
+    console.warn(`[plan] shape ${shape} failed, keeping the designed reel: ${e?.message ?? e}`);
+    return spec;
+  }
+}
 
 /**
  * Creator / AI-skills brands: every reel hands over one concrete, usable thing, and claims proof only with real proof
@@ -216,6 +270,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     ...(bankForPrompt(latestBank(brand.id)) ? { keywordBank: bankForPrompt(latestBank(brand.id)) } : {}),
     ...(isCreatorTech(brand, brain) ? { demoFirst: "Scene 1 SHOWS the finished AI result this post is about (the picture, video or answer the tip produces), before any explanation; how it was made comes after. Its mediaQuery names that result. When an ownPictures entry starts with \"ai output\" and fits, use its words for scene 1." } : {}),
     ...(isCreatorTech(brand, brain) ? { valueRule: VALUE_RULE } : {}),
+    ...(isCreatorTech(brand, brain) && counts.reel ? { shapes: SHAPES.filter((x) => allowedShapes(brand.id).includes(x.id)), shapesNote: 'Reels: set "reelShape" to the id of one of shapes (the one that fits the topic best; the brand\'s last two reels used the others) and fill each scene\'s "panel" the way that shape says.' } : {}),
     ...(ctx.ctaMode === "soft" ? { ctaNote: "This post must NOT ask for a comment keyword and must not mention, pitch or link the course or any offer. cta.keyword = \"\". cta.text = a save or send ask that fits this post, in the brand's language (e.g. \"Save karo, agli video mein kaam aayega\", \"Us dost ko bhejo jo AI seekh raha hai\"). The caption's last line is that same ask." } : {}),
     ...(ctx.ctaMode !== "soft" && liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
     ...(ownPictures(brand.id).length ? { ownPictures: ownPictures(brand.id), ownPicturesNote: recipe.stockPictures === false ? "The brand's own pictures (what each shows). Scenes can only show these: write each mediaQuery and sticker query with words from the one that fits the scene." : "The brand's own pictures (what each shows). When one fits a scene, write its mediaQuery (and sticker query) with that picture's words so the reel shows the brand's real work; otherwise describe stock footage." } : {}),
@@ -475,6 +530,7 @@ async function ideaToSpec(
       ...(s.voiceoverText ? { voiceoverText: s.voiceoverText } : {}),
       ...(s.captionText ? { captionText: s.captionText } : {}),
       ...(q ? { mediaQuery: q.slice(0, 80) } : {}),
+      ...(shapePanel(idea.reelShape, s.panel) ? { panel: shapePanel(idea.reelShape, s.panel)! } : {}),
       ...(m && !(style === fit?.style && fit?.backdrop) ? { media: m } : {}),
       ...(style === fit?.style && fit?.backdrop ? { backdrop: fit.backdrop } : {}),
       ...(style === "vox" ? { stickers: await stickersFor(s.stickers, media.stock ? await media.stock() : media) } : {}),
@@ -604,7 +660,8 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   for (let k = 0; k < final.length; k++) {
     const idea = final[k];
     const idx = idea.type === "reel" ? offset + reelIdx++ : offset + k;
-    const spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe, opts.pillar, idea.type === "reel" || idea.type === "story" ? opts.format : undefined);
+    let spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe, opts.pillar, idea.type === "reel" || idea.type === "story" ? opts.format : undefined);
+    if (idea.type === "reel" && idea.reelShape && allowedShapes(brand.id).includes(idea.reelShape)) spec = await asShape(spec, idea.reelShape, brand);
     let p = newPost({
       brandId: brand.id,
       type: idea.type,
