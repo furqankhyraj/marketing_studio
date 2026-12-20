@@ -13,7 +13,7 @@ delete process.env.ANTHROPIC_API_KEY;
 
 const db = await import("../src/db.ts");
 const tt = await import("../src/trial-twin.ts");
-const { reelContainerExtras, shareToFeed } = await import("../src/igparams.ts");
+const { reelContainerExtras, shareToFeed, stripOptional } = await import("../src/igparams.ts");
 import type { Brand, Post } from "../../shared/types.ts";
 
 after(() => {
@@ -100,4 +100,11 @@ test("a twin follows its reel: moved when rescheduled, deleted when sent back", 
   await tt.sweepTrialTwins(NOW);
   assert.equal(db.getPost("t1"), undefined);
   assert.equal(db.getPost("r1")?.trialTwinId, undefined);
+});
+
+test("the retry without optional params never drops trial_params (a trial must not go out as a normal reel)", () => {
+  const r = stripOptional({ media_type: "REELS", trial_params: { graduation_strategy: "MANUAL" }, audio_name: "x", thumb_offset: 1000 });
+  assert.deepEqual(r.body.trial_params, { graduation_strategy: "MANUAL" });
+  assert.equal(r.body.audio_name, undefined);
+  assert.deepEqual(r.removed.sort(), ["audio_name", "thumb_offset"]);
 });

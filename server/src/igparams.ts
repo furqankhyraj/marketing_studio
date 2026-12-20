@@ -111,11 +111,14 @@ export function carouselParentExtras(post: Pick<Post, "collaborators">, o: IgPar
   return collab.length && !off(o, "collaborators") ? { collaborators: collab } : {};
 }
 
-/** Remove all optional growth params from a container body (used for the retry-without-extras fallback). */
+/** Remove the optional growth params from a container body (used for the retry-without-extras fallback). trial_params
+ * stays: a trial reel retried without it would go out as a normal public reel (for a trial copy: a second, near-identical
+ * reel in front of followers), so if Instagram refuses the trial itself the publish fails instead. */
 export function stripOptional(body: Record<string, unknown>): { body: Record<string, unknown>; removed: string[] } {
   const out = { ...body };
   const removed: string[] = [];
   for (const k of OPTIONAL_IG_PARAMS) {
+    if (k === "trial_params") continue;
     if (k in out) {
       delete out[k];
       removed.push(k);
