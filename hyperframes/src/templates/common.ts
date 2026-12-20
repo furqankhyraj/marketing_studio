@@ -441,7 +441,7 @@ export function ctaCss(): string {
 #cta{display:flex;align-items:center;justify-content:center}
 #cta .inner{position:absolute;left:${SAFE.left}px;right:${SAFE.right - 40}px;top:${SAFE.top + 40}px;bottom:${SAFE.bottom}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:34px}
 #cta .clogo{width:190px;height:190px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:var(--accent);box-shadow:0 20px 60px rgba(0,0,0,.3)}
-#cta .clogo img{width:100%;height:100%;object-fit:cover}
+#cta .clogo img{width:100%;height:100%;object-fit:contain;padding:14%}
 #cta .clogo.mono span{font-size:76px}
 #cta .eyebrow{font:800 46px/1 var(--fb);letter-spacing:.28em;text-transform:uppercase;opacity:.85}
 #cta .kw{display:inline-block;padding:34px 70px;border-radius:999px;font:900 132px/1 var(--fh);letter-spacing:.02em;text-transform:uppercase;box-shadow:0 24px 70px rgba(0,0,0,.35)}

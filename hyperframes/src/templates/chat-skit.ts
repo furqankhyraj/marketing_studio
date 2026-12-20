@@ -212,7 +212,7 @@ export const chatSkit: TemplateDef = {
 .rv{color:#fff;z-index:20}
 .rv .card{position:absolute;left:${SAFE.left - 20}px;right:${SAFE.right - 70}px;top:${SAFE.top + 140}px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:40px}
 .rv .rlogo{width:210px;height:210px;border-radius:50%;overflow:hidden;background:${p.accent};display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 14px ${rgba(p.accent, 0.18)},0 30px 80px rgba(0,0,0,.45)}
-.rv .rlogo img{width:100%;height:100%;object-fit:cover}
+.rv .rlogo img{width:100%;height:100%;object-fit:contain;padding:14%}
 .rv .rlogo.mono span{font-size:80px}
 .rv h1{font:800 96px/1.08 var(--fh);letter-spacing:-.01em}
 .rv h1 em.acc{color:${acc}}

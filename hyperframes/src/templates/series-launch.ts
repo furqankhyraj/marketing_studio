@@ -229,7 +229,7 @@ export const seriesLaunch: TemplateDef = {
 .post .pimg{position:absolute;left:20px;right:20px;top:84px;bottom:20px;border-radius:16px;background:linear-gradient(135deg,var(--c),${navy})}
 .me{position:absolute;left:28px;right:28px;top:250px;padding:34px;border-radius:30px;background:#11163A;box-shadow:0 0 0 3px ${acc},0 30px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center}
 .mlogo{width:150px;height:150px;border-radius:50%;overflow:hidden;background:${acc};display:flex;align-items:center;justify-content:center}
-.mlogo img{width:100%;height:100%;object-fit:cover}.mlogo.mono span{font:900 54px/1 var(--fh);color:${navy}}
+.mlogo img{width:100%;height:100%;object-fit:contain;padding:14%}.mlogo.mono span{font:900 54px/1 var(--fh);color:${navy}}
 .mname{display:flex;flex-direction:column;gap:8px}.mname b{font:800 40px/1.1 var(--fh)}.mname i{font:500 28px/1.2 var(--fb);font-style:normal;color:${rgba("#FFFFFF", 0.6)}}
 .fbtn{position:relative;width:340px;height:84px}
 .fbtn span{position:absolute;inset:0;border-radius:20px;display:flex;align-items:center;justify-content:center;font:800 36px/1 var(--fb)}
