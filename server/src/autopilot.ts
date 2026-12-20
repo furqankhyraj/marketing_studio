@@ -3,6 +3,7 @@
 // avoiding duplicate topics) into free best-time slots and queues their renders through the normal single render
 // queue, a couple at a time. approval "manual" (default) → posts land in "Waiting for your yes";
 // approval "auto" (explicit opt-in) → approved automatically and published at their time when autoPublish is on.
+import { normalizeReelRecipe } from "../../shared/reel-recipe.ts";
 import type { AutopilotDigest, AutopilotNewsPillar, AutopilotSettings, Brand, Post, PostType } from "../../shared/types.ts";
 import { DEFAULT_BEST_TIMES, nowIso } from "./config.ts";
 import { getBrand, getSettings, listBrands, listPosts, updateBrand, updatePost } from "./db.ts";
@@ -418,6 +419,9 @@ export async function runAutopilot(
             x.topic = { text: topic.picked.topic, source: lead.source, ...(lead.url ? { url: lead.url } : {}) };
             if (topic.research) x.research = topic.research;
           });
+          // a reel about a tool shows the tool itself: its site's pictures and demo clips, not stock (Dec 2026)
+          if (p.type === "reel" && normalizeReelRecipe(brand.reelRecipe).toolScreens !== false)
+            await (await import("./tool-screens.ts")).addToolScreens(p.id).catch((e) => console.warn(`[tool-screens] ${p.id}: ${e?.message ?? e}`));
         }
         if (format) {
           updateFormat(format.id, { usedIn: p.id });

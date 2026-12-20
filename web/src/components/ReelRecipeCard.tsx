@@ -99,6 +99,7 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
         <Switch label="Progress bar" hint="A bar that fills as the reel plays" checked={r.progressBar} onChange={(v) => set("progressBar", v)} />
         <Switch label="Jump-cut zooms" hint="A quick zoom on every cut" checked={r.punchZooms} onChange={(v) => set("punchZooms", v)} />
         <Switch label="Stock pictures" hint="Off: reels use only your own pictures (Brand brain), never internet stock. On: stock fills scenes none of your pictures fit." checked={r.stockPictures !== false} onChange={(v) => set("stockPictures", v)} />
+        <Switch label="Tool screens" hint="A reel about an AI tool or launch gets pictures and demo clips from the tool's own site (scene 1 first) instead of stock" checked={r.toolScreens !== false} onChange={(v) => set("toolScreens", v)} />
         <Switch label="Real music" hint="Recorded tracks (CC BY / CC0, credit added to the caption) instead of Studio-made music" checked={!!r.realMusic} onChange={(v) => set("realMusic", v)} />
       </div>
       <Field label="Comment-keyword ask" hint="New accounts grow on saves and sends. Course or offer reels always ask for the keyword.">

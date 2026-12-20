@@ -702,6 +702,15 @@ app.delete("/api/posts/:id", (req, res) => {
   fs.rmSync(path.join(RENDERS_DIR, x.id), { recursive: true, force: true });
   res.json({ ok: true });
 });
+// Real screens of the tool a reel is about (its site's pictures and demo clips) onto its scenes, then render again.
+// body.url: the tool's site or an article about it, when the post has no topic link
+app.post("/api/posts/:id/tool-screens", async (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (x.type !== "reel") throw bad("Tool screens are for reels");
+  const url = str(req.body?.url);
+  const n = await (await import("./tool-screens.ts")).addToolScreens(x.id, {}, url ? [url] : []);
+  res.json({ placed: n, post: n ? enqueueRender(x.id, "tool screens") : db.getPost(x.id) });
+});
 // Reject & delete (Approvals): reasons from the owner, the media and the post go, a short record stays (rejections.ts)
 app.post("/api/posts/:id/reject", async (req, res) => {
   // the owner's own click in the dashboard only: an agent or API token can't reject and delete (it can ask for a change)
