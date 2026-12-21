@@ -46,6 +46,8 @@ test("the gate holds a reel that names an effect without playing it", () => {
   // HyperFrames templates can't play effects
   assert.ok(R.demoGap({ type: "reel", spec: { engine: "hyperframes", templateInput: { scenes: [{ ...named, demo: { effect: "whip-pan" } }] } } as any }));
   assert.equal(R.demoGap(spec([{ id: "x", headline: "Prompt likho" }])), undefined);
+  // an example prompt in the subtext is not a scene about that effect
+  assert.equal(R.demoGap(spec([{ id: "y", headline: "Ek clip, ek effect", subtext: 'Prompt: "jhumka par speed ramp"', media: pic("a") }])), undefined);
   assert.equal(R.coverageGap({ type: "reel", spec: { scenes: [named] } as any }), R.demoGap(spec([named]))); // no brand gate needed
 });
 

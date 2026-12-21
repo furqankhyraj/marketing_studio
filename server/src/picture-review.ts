@@ -109,13 +109,13 @@ export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: stri
 
 /**
  * Teach by showing (Furqan, 21 Dec 2026: "jo hum keh rahay hai woh khud video may ho"): a reel scene whose headline
- * names a video effect must play it (scene.demo on a designed reel), not only name it on a text card.
+ * names a video effect must play it (only the headline: a subtext may quote an example prompt that mentions one) (scene.demo on a designed reel), not only name it on a text card.
  */
 export function demoGap(post: Pick<Post, "type" | "spec">): string | undefined {
   if (post.type !== "reel") return undefined;
   const hf = (post.spec as any)?.engine === "hyperframes";
   const bad = scenesOf(post.spec as any)
-    .map((s, i) => ({ i, e: effectNamed(`${s?.headline ?? ""} ${s?.subtext ?? ""}`), plays: !hf && !!s?.demo && !!s?.media?.src }))
+    .map((s, i) => ({ i, e: effectNamed(s?.headline), plays: !hf && !!s?.demo && !!s?.media?.src }))
     .filter((x) => x.e && !x.plays);
   if (!bad.length) return undefined;
   return `The reel names an effect but doesn't show it: ${bad.map((x) => `scene ${x.i + 1} (${x.e!.name})`).join(", ")}. Set that scene's effect demo (Reel editor → scene → Effect) so it plays on screen`;

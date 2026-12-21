@@ -483,7 +483,7 @@ export async function sceneDemo(
   q: string,
 ): Promise<Scene["demo"] | undefined> {
   const asked = raw.demo?.effect && EFFECT_IDS.has(raw.demo.effect) ? (raw.demo.effect as EffectId) : undefined;
-  const info = effectInfo(asked) ?? effectNamed(`${raw.headline ?? ""} ${raw.subtext ?? ""}`);
+  const info = effectInfo(asked) ?? effectNamed(raw.headline);
   if (!info || !scene.media) return undefined;
   const out: NonNullable<Scene["demo"]> = { effect: info.id };
   if (info.two) {
