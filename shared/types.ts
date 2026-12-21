@@ -143,6 +143,15 @@ export interface Scene {
   backdrop?: "storm-calm";      // animated backdrop that tells the meaning (noor): a boat on a stormy sea that calms scene by scene
   panel?: ScenePanel;           // series-launch / highlighter (HyperFrames) or film info shot: the graphic this scene shows instead of a plain headline
   sfx?: SceneSfx[];             // film sound design: cues placed in this scene (replace the default whoosh on its cut)
+  demo?: SceneDemo;             // the scene plays a video effect on its own picture (a reel that teaches the effect shows it)
+}
+
+/** A video effect the scene plays on its media (shared/effect-demos.ts lists them). */
+export interface SceneDemo {
+  effect: "speed-ramp" | "whip-pan" | "match-cut" | "dolly-zoom" | "rack-focus" | "freeze-frame" | "crash-zoom";
+  media2?: MediaRef;            // the second shot (whip-pan lands on it, match-cut cuts to it, rack-focus shows it in front)
+  mediaQuery2?: string;         // the words it was searched with
+  label?: string;               // chip text; default = the effect's name
 }
 
 /** Synthesized sound kinds a scene can cue (server/src/sfx.ts). drone/wind are beds that last `len` seconds (default: to the scene's end). */

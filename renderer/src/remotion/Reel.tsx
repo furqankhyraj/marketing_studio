@@ -6,6 +6,7 @@ import { makePalette } from "./lib/color.ts";
 import { sceneFrames, ctaFrames, openerFrames } from "./lib/timing.ts";
 import { Opener } from "./components/Opener.tsx";
 import { EnterTransition } from "./components/Transition.tsx";
+import { EffectDemo } from "./components/EffectDemo.tsx";
 import { CtaCard } from "./components/CtaCard.tsx";
 import { LogoBug } from "./components/Brand.tsx";
 import { Captions, buildCaptionWords } from "./components/Captions.tsx";
@@ -68,7 +69,12 @@ export const Reel: React.FC<ReelProps> = ({ spec }) => {
             <PacingTempo fast={fastCuts}>
               <HookPunch enabled={i === 0 && !!spec.hookPunch} accent={pal.accent}>
                 <PunchZoom enabled={i > 0 && !!spec.punchZooms} at={Math.round(T * 0.6)}>
-                  <style.Scene scene={scene} index={i} total={spec.scenes.length} brand={brand} pal={pal} dur={frames[i]} mode="reel" />
+                  {scene.demo && scene.media ? (
+                    // a scene that teaches an effect plays it (shared/effect-demos.ts)
+                    <EffectDemo scene={scene} dur={frames[i]} pal={pal} />
+                  ) : (
+                    <style.Scene scene={scene} index={i} total={spec.scenes.length} brand={brand} pal={pal} dur={frames[i]} mode="reel" />
+                  )}
                 </PunchZoom>
               </HookPunch>
             </PacingTempo>

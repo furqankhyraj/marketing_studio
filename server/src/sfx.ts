@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import type { ReelSpec, SceneSfxKind } from "../../shared/types.ts";
 import { beadPlan, openerTimeline } from "../../shared/opener.ts";
+import { effectInfo } from "../../shared/effect-demos.ts";
 import { SR, encodeWavStereo } from "./musicgen.ts";
 import type { SfxSamples } from "./sfx-library.ts";
 
@@ -359,7 +360,9 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
   // whose scene already has its own content sound gets none. spec.sfxTransitions = how many (Settings → Music & audio).
   const maxTr = Math.max(0, Math.min(20, Math.round(Number(spec.sfxTransitions ?? 2))));
   const cues = spec.scenes.map((sc) => contentCue(sc as any));
-  const plain = spec.scenes.map((sc, i) => i > 0 && !(Array.isArray(sc.sfx) && sc.sfx.length) && !cues[i]).flatMap((ok, i) => (ok ? [i] : []));
+  // a scene that plays an effect (shared/effect-demos.ts) gets the effect's own sound where it hits, nothing else
+  const demoCue = (sc: (typeof spec.scenes)[number]) => (sc.demo && !(Array.isArray(sc.sfx) && sc.sfx.length) ? effectInfo(sc.demo.effect) : undefined);
+  const plain = spec.scenes.map((sc, i) => i > 0 && !(Array.isArray(sc.sfx) && sc.sfx.length) && !cues[i] && !sc.demo).flatMap((ok, i) => (ok ? [i] : []));
   const trAt = new Set<number>();
   if (P.transition !== "none" && maxTr > 0 && plain.length) {
     const n = Math.min(maxTr, plain.length);
@@ -368,8 +371,11 @@ export function sfxEventsFor(spec: ReelSpec): SfxEvent[] {
   let trN = 0;
   spec.scenes.forEach((sc, i) => {
     const d = Math.max(0.5, Number(sc.durationSec) || 3);
+    const fx = demoCue(sc);
     if (Array.isArray(sc.sfx) && sc.sfx.length) ev.push(...sceneCues(sc.sfx, t, d));
-    else {
+    else if (fx) {
+      if (fx.sfx) ev.push({ atMs: (t + d * fx.at) * 1000, kind: fx.sfx, gain: 0.9, ...(fx.sfx === "riser" ? { lenMs: d * 600 } : {}) });
+    } else {
       if (trAt.has(i)) {
         // alternate whoosh / swipe so two transitions never sound identical
         const kind: SfxKind = trN++ % 2 ? (P.transition === "whoosh" ? "swipe" : "whoosh") : (P.transition as SfxKind);

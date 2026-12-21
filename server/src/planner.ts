@@ -23,6 +23,7 @@ import { usableAsset } from "./image-safety.ts";
 import { assetWords, bestMatch } from "./asset-match.ts";
 import { desireForPrompt, readDesire, recentDesires, WHY_RULE } from "./desire.ts";
 import { DESIRES, nextDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
+import { EFFECT_DEMO_RULE, EFFECT_IDS, effectInfo, effectNamed, type EffectId } from "../../shared/effect-demos.ts";
 
 export interface Idea {
   type: PostType;
@@ -32,7 +33,7 @@ export interface Idea {
   hashtags: string[];
   style?: string;
   captionStyle?: string;
-  scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string; stickers?: { query?: string; label?: string }[]; panel?: { kind?: string; label?: string; title?: string } }[];
+  scenes?: { headline: string; subtext?: string; bullets?: string[]; voiceoverText?: string; captionText?: string; durationSec?: number; mediaQuery?: string; stickers?: { query?: string; label?: string }[]; panel?: { kind?: string; label?: string; title?: string }; demo?: { effect?: string }; mediaQuery2?: string }[];
   /** the reel's shape: "designed" (a visual style) or a HyperFrames template id from SHAPES */
   reelShape?: string;
   slides?: { headline: string; body?: string }[];
@@ -150,6 +151,7 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
  "style": one of the given style ids, "captionStyle": one of the given caption style ids,
  "scenes": [ {"headline": string (<= 7 words, big on-screen text), "subtext"?: string, "bullets"?: string[],
               "voiceoverText": string (a short spoken line, <= 12 words; "" on a scene the pictures and music carry), "durationSec": number (2-5), "mediaQuery": string (2-4 words for stock b-roll of the thing being shown),
+              "demo"?: {"effect": string} (only on a scene that teaches a video effect: see the teach-by-showing rule), "mediaQuery2"?: string,
               "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (for a story, history or explanation, whatever the style: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
  "slides": [ {"headline": string, "body"?: string} ],
  "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)},
@@ -161,6 +163,7 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
 ${SEO_RULE}
 Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in use, the result, a before/after), not an intro. Show, don't explain: short on-screen headlines, few narrated words, music-led where the pictures carry it, one clear CTA. Numbered lists and "wait for the last one" loops are one option among several, not the default. Stories: 1-3 scenes. Carousels: 5-8 slides (no scenes), slide 1 = hook, last = CTA.
 ${DHIKR_VISUAL_RULE}
+${EFFECT_DEMO_RULE}
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
 No repeats (owner's firm rule): recentReels lists the brand's last reels (hook, opener, script beats). A new post must not reuse their script shape (e.g. question hook → "Wajah 1/2/3" or "Fix 1/2" list → comment CTA), their opener kind, or their first-scene idea. Every scene names something that can be SHOWN (a hand with six fingers, a misspelled poster, a phone screen), so the mediaQuery finds a real picture of it; never a scene that is only words.
 When "format" is given, build the post on that trending format: its hook, its beats and its visual idea, adapted to this brand's pillar in your own words.
@@ -468,6 +471,36 @@ async function stockPool(brain: BrandBrain): Promise<MediaPool> {
 }
 
 // ---------- assembly ----------
+/**
+ * The effect a scene plays (shared/effect-demos.ts): the writer's pick, else the effect its headline names (Furqan,
+ * 21 Dec 2026: a reel teaching speed ramp / whip pan / match cut only named them on text cards). Needs the scene's
+ * picture; two-shot effects get a second, different picture.
+ */
+export async function sceneDemo(
+  raw: { headline?: string; subtext?: string; demo?: { effect?: string }; mediaQuery2?: string },
+  scene: Scene,
+  media: { next(q: string, kind?: "image" | "video"): Promise<MediaRef | undefined> },
+  q: string,
+): Promise<Scene["demo"] | undefined> {
+  const asked = raw.demo?.effect && EFFECT_IDS.has(raw.demo.effect) ? (raw.demo.effect as EffectId) : undefined;
+  const info = effectInfo(asked) ?? effectNamed(`${raw.headline ?? ""} ${raw.subtext ?? ""}`);
+  if (!info || !scene.media) return undefined;
+  const out: NonNullable<Scene["demo"]> = { effect: info.id };
+  if (info.two) {
+    const q2 = String(raw.mediaQuery2 ?? "").trim() || `${q} close up`;
+    const same = scene.media.src.split("?")[0];
+    for (const w of [q2, `${q2} different`, q]) {
+      const m2 = await media.next(w, "video");
+      if (m2 && m2.src.split("?")[0] !== same) {
+        out.media2 = m2;
+        out.mediaQuery2 = q2.slice(0, 80);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 async function ideaToSpec(
   idea: Idea,
   brand: Brand,
@@ -546,6 +579,10 @@ async function ideaToSpec(
       ...(style === "vox" ? { stickers: await stickersFor(s.stickers, media.stock ? await media.stock() : media) } : {}),
     });
     if (style === "vox" && !scenes[scenes.length - 1].stickers?.length) delete scenes[scenes.length - 1].stickers;
+    if (kind === "reel") {
+      const demo = await sceneDemo(s, scenes[scenes.length - 1], media, q);
+      if (demo) scenes[scenes.length - 1].demo = demo;
+    }
   }
   const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, ...(idea.cta.keyword ? { keyword: idea.cta.keyword.toUpperCase() } : {}) } : ctaFor(brain, liveCtaKeywords(brand.id)));
   // the opener fits the content: a story gets the crack of light, an Arabic dhikr is written in ink, an everyday dua arrives as a message
@@ -568,7 +605,7 @@ async function ideaToSpec(
       ? variedOpener(ask, { recipe, idx, hook: hookLine, brandName: brand.name, recent: recentOpeners(brandPosts), ctx: octx })
       : reelOpener(recipe, idx, hookLine, brand.name, octx);
   // the reel (opener + scenes + 3 s end card) stays inside the owner's limit
-  const fitted = fitToLength(scenes, Math.max(6, recipe.maxSeconds - 3 - (opener?.durationSec ?? 0)));
+  const fitted = (fitToLength(scenes, Math.max(6, recipe.maxSeconds - 3 - (opener?.durationSec ?? 0))));
   const captionPool = recipe.captionStyle !== "auto" ? captionStyles.filter((c) => c.id === recipe.captionStyle) : captionStyles.filter((c) => AUTO_CAPTION_STYLES.includes(c.id));
   const captionStyle = (captionPool.find((c) => c.id === idea.captionStyle) ?? pick(captionPool.length ? captionPool : captionStyles, idx))?.id;
   const spec: ReelSpec = {
@@ -673,7 +710,9 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
     const idea = final[k];
     const idx = idea.type === "reel" ? offset + reelIdx++ : offset + k;
     let spec = await ideaToSpec(idea, brand, brain, idx, styles, captionStyles, media, recipe, opts.pillar, idea.type === "reel" || idea.type === "story" ? opts.format : undefined);
-    if (idea.type === "reel" && idea.reelShape && allowedShapes(brand.id).includes(idea.reelShape)) spec = await asShape(spec, idea.reelShape, brand);
+    // a reel that plays effects stays a designed reel: the HyperFrames templates can't play them
+    const plays = ((spec as ReelSpec).scenes ?? []).some((sc) => sc?.demo);
+    if (idea.type === "reel" && idea.reelShape && !plays && allowedShapes(brand.id).includes(idea.reelShape)) spec = await asShape(spec, idea.reelShape, brand);
     let p = newPost({
       brandId: brand.id,
       type: idea.type,

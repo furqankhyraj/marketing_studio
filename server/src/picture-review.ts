@@ -20,6 +20,7 @@ import type { MediaRef, Post, PictureReview } from "../../shared/types.ts";
 import { localPathForUrl, nowIso } from "./config.ts";
 import { getBrand, getPost, listAssets, listPosts, saveAsset, updatePost } from "./db.ts";
 import { askJsonWithImage, llmAvailable } from "./llm.ts";
+import { effectNamed } from "../../shared/effect-demos.ts";
 
 export interface ScenePicture {
   n: number;
@@ -93,6 +94,8 @@ export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: stri
   if (post.type !== "reel") return undefined;
   // a chat skit IS a phone screen (its bubbles carry the story): it is not a text-card reel
   if (SCREEN_TEMPLATES.has(String((post.spec as any)?.template ?? ""))) return undefined;
+  const unshown = demoGap(post);
+  if (unshown) return unshown;
   const gate = post.brandId ? getBrand(post.brandId)?.reelRecipe?.pictureGate : undefined;
   if (!gate || !(gate > 0)) return undefined;
   const c = pictureCoverage(post);
@@ -102,6 +105,20 @@ export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: stri
   const need = Math.ceil(c.scenes * gate);
   if (c.first && c.pictured >= need) return undefined;
   return `Too much text, too few real pictures: ${c.pictured} of ${c.scenes} scenes show a picture or clip${c.first ? "" : " and scene 1 shows none"} (needs scene 1 + ${need}). Add real screens or pictures to scenes ${c.empty.map((i) => i + 1).join(", ")}`;
+}
+
+/**
+ * Teach by showing (Furqan, 21 Dec 2026: "jo hum keh rahay hai woh khud video may ho"): a reel scene whose headline
+ * names a video effect must play it (scene.demo on a designed reel), not only name it on a text card.
+ */
+export function demoGap(post: Pick<Post, "type" | "spec">): string | undefined {
+  if (post.type !== "reel") return undefined;
+  const hf = (post.spec as any)?.engine === "hyperframes";
+  const bad = scenesOf(post.spec as any)
+    .map((s, i) => ({ i, e: effectNamed(`${s?.headline ?? ""} ${s?.subtext ?? ""}`), plays: !hf && !!s?.demo && !!s?.media?.src }))
+    .filter((x) => x.e && !x.plays);
+  if (!bad.length) return undefined;
+  return `The reel names an effect but doesn't show it: ${bad.map((x) => `scene ${x.i + 1} (${x.e!.name})`).join(", ")}. Set that scene's effect demo (Reel editor → scene → Effect) so it plays on screen`;
 }
 
 const PROOF = /\b(before|after|pehle|baad|day\s*1|vs\.?\s*(aaj|today|now)|farq|then\s+vs\s+now)\b/i;

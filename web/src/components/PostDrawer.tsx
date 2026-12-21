@@ -17,6 +17,7 @@ import { MusicPicker } from "./MusicPicker";
 import { ImagePostEditor } from "./ImagePostEditor";
 import { TikTokPostBox } from "./TikTokPostBox";
 import { channelRows, isBad, isDone, STATE_LABEL } from "../lib/channels";
+import { EFFECTS } from "../../../shared/effect-demos.ts";
 
 let stylesCache: Promise<StylesResponse> | null = null;
 const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" };
@@ -93,6 +94,20 @@ function SceneEditor({ spec, onChange, assets }: { spec: ReelSpec; onChange: (s:
             <Field label="Voiceover line"><Input value={s.voiceoverText ?? ""} onChange={(e) => setScene(i, { voiceoverText: e.target.value || undefined })} /></Field>
           </div>
           <Field label="Media" className="mt-3"><MediaPicker value={s.media} onChange={(m) => setScene(i, { media: m })} assets={assets} /></Field>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Effect" hint="The scene plays this video effect on its media (for reels that teach it)">
+              <Select
+                value={s.demo?.effect ?? ""}
+                onChange={(e) => setScene(i, { demo: e.target.value ? { ...s.demo, effect: e.target.value as NonNullable<Scene["demo"]>["effect"] } : undefined })}
+              >
+                <option value="">None</option>
+                {EFFECTS.map((fx) => <option key={fx.id} value={fx.id}>{fx.name}</option>)}
+              </Select>
+            </Field>
+            {s.demo && EFFECTS.find((fx) => fx.id === s.demo?.effect)?.two ? (
+              <Field label="Second shot"><MediaPicker value={s.demo.media2} onChange={(m) => setScene(i, { demo: { ...s.demo!, media2: m } })} assets={assets} /></Field>
+            ) : null}
+          </div>
         </Card>
       ))}
       <Button
