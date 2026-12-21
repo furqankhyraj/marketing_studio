@@ -23,3 +23,9 @@ test("a true line about their services and a plain question pass, a pitch still 
   const pitch = { ...p, ask: "Would you like us to make those video ads?" };
   assert.match(judge(pitch, [{ n: 1, ...yes }, q], site, "Sample Media").why ?? "", /pitches a service/);
 });
+
+test("a partner offer needs the website to show agency work, not only the map's label", async () => {
+  const { agencyProof } = await import("../src/company/outreach-auto.ts");
+  assert.equal(agencyProof("Laptop screen repairs. Send us your model and we send a written, fixed price, usually within 1-2 hours. Free courier pick-up Australia-wide."), false);
+  assert.equal(agencyProof("We are a creative agency. Our clients trust us with branding, paid social and video production. See our case studies."), true);
+});

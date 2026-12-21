@@ -657,6 +657,9 @@ export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["
   const found = (signals.hiring?.service && match(l, signals, site.chat, used)) || (idea && ebookPitch(l, signals, idea, used)) || match(l, signals, site.chat, used); // an opening on their careers page comes first
   const pitch = note && found ? askedFor(found, note) : found;
   if (!pitch) return { skip: NO_GAP };
+  // a partner offer ("AI video ads for your clients") only to a business whose own website shows it works for clients in marketing: the map's
+  // "Marketing agency" label alone sent it to a laptop repair shop and a seniors' health centre on 21 Dec 2026
+  if (!mine && pitch.kind === "partner" && !agencyProof(text)) return { skip: NOT_AGENCY };
   const own = `${text}\n\n${NOTES_HEAD}\n${notes(signals, site.chat)}`;
   const page = withNote(own, note); // checked with the owner's note too: what only the note says is marked below
   const taken = openingsToday(leads, today());
@@ -725,7 +728,11 @@ export const NO_GAP = "Nothing on their website points to something one of your 
 export const NO_MAIL = "Their mail server doesn't exist, so the email would bounce";
 export const NO_DNS = "Couldn't check their mail server after 3 tries";
 const MAILBOX = "There is email with this business in your mailbox already";
-const FREE_SKIPS = [NO_GAP, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
+export const NOT_AGENCY = "Their website doesn't show they are an agency that works for clients, so a partner offer doesn't fit";
+const AGENCY_WORDS = [/\bagenc(?:y|ies)\b/i, /\bmarketing\b/i, /\badvertising\b/i, /\bbranding\b/i, /\bcampaigns?\b/i, /\bcase stud(?:y|ies)\b/i, /\b(?:our|for|your) clients\b/i, /\b(?:ppc|seo|social media management|paid (?:social|media|ads)|media buying)\b/i, /\b(?:video|content) production\b/i];
+/** At least three different signs on their own website that they do marketing work for clients. */
+export const agencyProof = (text: string) => AGENCY_WORDS.filter((re) => re.test(text)).length >= 3;
+const FREE_SKIPS = [NO_GAP, NOT_AGENCY, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
 const GONE = ["ENOTFOUND", "ENODATA"]; // a clear "no"; anything else (a timeout, a failing server) is "unsure"
 type Takes = "yes" | "no" | "unsure";
 async function hostUp(host: string): Promise<Takes> {
