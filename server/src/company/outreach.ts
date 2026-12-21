@@ -719,6 +719,8 @@ const tried = () => having("triedAt");
 const sentToday = (list = tried()) => list.filter((l) => localDate(new Date(l.triedAt!), db.timezone()) === today()).length;
 let sending = false;
 let nextTry = 0;
+const TEMP_WAIT_MIN = 15; // after a mail server's "try again later"
+let toldWait = 0;
 /** Is it time for another email? */
 export function myTurn(now: number): boolean {
   const list = tried();
@@ -754,6 +756,14 @@ export async function sendNext(now: number, auto?: { id: string; stop: () => str
         change(l.id, { state: "sent", sentAt: nowIso(), sentText, approved: undefined });
         if (!l.auto) say(undefined, WHO, `Sent the email you approved to ${l.name}`, "done", leadLink(l.id));
       } catch (e: any) {
+        if (e?.temporary) {
+          // the mail server said "not now" (a 4xx answer): nothing went out, so the email keeps its place and sending waits a while,
+          // instead of switching automatic sending off (it stopped all sending on 21 Dec 2026 after one 451 from SiteGround)
+          if (started) change(l.id, { state: "approved", triedAt: l.triedAt, messageId: l.messageId });
+          if (now - toldWait > 3600_000) (toldWait = now), say(undefined, WHO, `The mail server asked Studio to wait: ${e?.message ?? e}. Sending goes on in ${TEMP_WAIT_MIN} minutes`, "info");
+          nextTry = now + TEMP_WAIT_MIN * 60_000;
+          return;
+        }
         if (started) {
           change(l.id, { state: "drafted", approved: undefined, auto: undefined, warning: `It may not have gone out: ${e?.message ?? e}. Look in your Sent folder before approving it again` });
           say(undefined, WHO, `The email to ${l.name} may not have gone out: ${e?.message ?? e}`, "failed", leadLink(l.id));

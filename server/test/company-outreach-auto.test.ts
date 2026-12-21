@@ -1596,3 +1596,18 @@ test("A/B test: the first email takes turns between a question about them and an
   assert.ok(stats.some((p) => p.key === "ask" && p.sent >= 1));
   O.saveOutreach({ auto: false });
 });
+
+test("a mail server's \"try again later\" doesn't switch sending off: the email keeps its place and goes on a later turn", async () => {
+  on();
+  facts();
+  write();
+  server.busy = 1;
+  const id = lead("Busy Eyes");
+  await go();
+  assert.equal(O.outreachSettings().auto, true, O.outreachSettings().stopped);
+  assert.notEqual(O.get(id).state, "drafted", JSON.stringify(O.get(id)));
+  assert.notEqual(O.get(id).state, "sent");
+  server.busy = 0;
+  for (let i = 0; i < 8 && O.get(id).state !== "sent"; i++) await go(5);
+  assert.equal(O.get(id).state, "sent", JSON.stringify(O.get(id)));
+});

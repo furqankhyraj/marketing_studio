@@ -2,7 +2,7 @@
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 
-export interface MailStandIn { imapPort: number; smtpPort: number; inbox: { uid: number; raw: string; seen?: boolean }[]; sentBox: string[]; delivered: { to: string; raw: string }[]; commands: string[]; add: (raw: string) => void; uidValidity: number; logins: number; close: () => void }
+export interface MailStandIn { imapPort: number; smtpPort: number; inbox: { uid: number; raw: string; seen?: boolean }[]; sentBox: string[]; delivered: { to: string; raw: string }[]; commands: string[]; add: (raw: string) => void; uidValidity: number; logins: number; busy?: number; close: () => void }
 export async function startMail(user: string, pass: string, ports = [0, 0]): Promise<MailStandIn> {
   const self: MailStandIn = { imapPort: 0, smtpPort: 0, inbox: [], sentBox: [], delivered: [], commands: [], uidValidity: 7, logins: 0, close: () => (imap.close(), smtp.close()), add: (raw) => void self.inbox.push({ uid: (self.inbox.at(-1)?.uid ?? 0) + 1, raw: raw.replace(/\r?\n/g, "\r\n") }) };
   const imap = net.createServer((c) => {
@@ -83,7 +83,7 @@ export async function startMail(user: string, pass: string, ports = [0, 0]): Pro
         buf = buf.slice(i + 2);
         if (/^EHLO/i.test(line)) { say("250-test"); say("250 AUTH PLAIN"); }
         else if (/^AUTH PLAIN/i.test(line)) say(Buffer.from(line.slice(11), "base64").toString() === `\0${user}\0${pass}` ? "235 in" : "535 wrong");
-        else if (/^RCPT/i.test(line)) { to = /<([^>]+)>/.exec(line)![1]; say("250 ok"); }
+        else if (/^RCPT/i.test(line)) { to = /<([^>]+)>/.exec(line)![1]; const busy = self.busy && self.busy-- > 0; say(busy ? "451 try again later" : "250 ok"); }
         else if (/^DATA/i.test(line)) { data = true; say("354 go on"); }
         else if (/^QUIT/i.test(line)) { say("221 bye"); c.end(); }
         else say("250 ok");

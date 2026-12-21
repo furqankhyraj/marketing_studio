@@ -506,7 +506,8 @@ export async function sendFirst(x: { to: string; subject: string; text: string; 
   const message = await compose(c, { ...x, html: replyHtml(x.text) });
   starting();
   await post(c, x.to, message).catch((e) => {
-    throw httpErr(502, why(e));
+    // a 4xx answer ("451 ... try again later": SiteGround's rate limit on 21 Dec 2026) means the server took nothing: send it again later
+    throw Object.assign(httpErr(502, why(e)), { temporary: e?.responseCode >= 400 && e?.responseCode < 500 });
   });
   await file(c, message, `The email to ${x.to}`);
 }

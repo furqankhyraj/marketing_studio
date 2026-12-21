@@ -912,9 +912,11 @@ export const withTouch = (l: Lead, w: { subject: string; body: string }, angle: 
 async function release(next: Lead, why: string | undefined, now: number) {
   why ??= ownerOnly({ to: next.email, trade: next.trade, texts: [next.subject, next.body, next.name, next.website, next.offer] });
   if (why) return put({ ...next, state: "drafted", heldAt: nowIso(), heldWhy: `Not sent automatically. ${why}`, warning: `Not sent automatically. ${why}` });
+  const before = get(next.id);
   put({ ...next, state: "approved", auto: true, approved: hash(next) });
   const from = Date.now();
   await sendNext(now, { id: next.id, stop: () => off() ?? (officeHours(now + Date.now() - from, zonesOf(next)) ? undefined : "Their office hours ended") });
+  if (get(next.id).state === "approved") return void put(before); // the mail server said "try again later": back as it was, sent on a later turn
   if (get(next.id).state === "sent") say(undefined, WHO, `Sent a ${next.follow ? "follow-up" : "first email"} to ${next.name} automatically`, "done", leadLink(next.id));
 }
 
