@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "whatsapp-test-"));
 process.env.DATA_DIR = DATA;
+process.env.WHATSAPP_QUIET_MS = "0";
 process.env.SERVER_URL = "https://studio.example.test";
 const W = await import("../src/whatsapp.ts");
 const db = await import("../src/db.ts");
@@ -46,16 +47,22 @@ before(async () => {
       assert.equal(init.headers.authorization, "Bearer test-token");
       if (body?.webhook_configuration) return overrides.push(body.webhook_configuration), json({ success: true });
       if (u.pathname.endsWith("/messages")) return metaDown ? json({ error: { message: "token expired" } }, 401) : (sent.push(body), json({ messages: [{ id: `out-${sent.length}-${++n}` }] }));
-      const media = u.pathname.split("/").at(-1)!.match(/^(pic|page|huge|evil)1$/)?.[1];
-      if (media) return json({ url: `https://${media === "evil" ? "evil.example.test" : "lookaside.fbsbx.com"}/${media}`, mime_type: media === "page" ? "text/html" : "image/jpeg", file_size: media === "huge" ? 90_000_000 : 8 });
+      const media = u.pathname.split("/").at(-1)!.match(/^(pic|page|huge|evil|voice|noise)1$/)?.[1];
+      if (media) return json({ url: `https://${media === "evil" ? "evil.example.test" : "lookaside.fbsbx.com"}/${media}`, mime_type: media === "voice" || media === "noise" ? "audio/ogg; codecs=opus" : media === "page" ? "text/html" : "image/jpeg", file_size: media === "huge" ? 90_000_000 : 8 });
       return json({ display_phone_number: "+92 300 0000000" });
     }
     if (u.hostname === "lookaside.fbsbx.com") {
       assert.equal(init.headers.authorization, "Bearer test-token");
-      return new Response("JPEGDATA");
+      return new Response(u.pathname === "/noise" ? "NOISE" : "JPEGDATA");
     }
     if (u.hostname === "generativelanguage.googleapis.com") {
       if (!body) return json({});
+      const audio = body.contents[0].parts[0].inlineData;
+      if (audio) {
+        assert.equal(audio.mimeType, "audio/ogg");
+        const noise = Buffer.from(audio.data, "base64").toString() === "NOISE";
+        return json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ clear: !noise, text: noise ? "" : "fees kitni hai" }) }] } }] });
+      }
       aiCalls.push(body);
       onAi?.();
       const d = drafts.shift();
@@ -75,7 +82,7 @@ before(async () => {
       if (body.do === "log") return logged.push(...body.messages), json({ ok: true });
       if (body.do === "followup") return json({ text: /not now/.test(body.history[0].body) ? null : "Still thinking about it?" });
       const last = body.history.at(-1).body;
-      if (body.do === "prepare") return json(last === "menu" ? { fixed: { text: "MENU TEXT" } } : { system: "SITE RULES", turns: body.history.map((h: any) => ({ role: h.sender === "person" ? "user" : "model", text: h.body })), fallback: { text: "FALLBACK", alert: true } });
+      if (body.do === "prepare") return json(last === "forwarded ad" ? { fixed: { text: "", silent: true } } : last === "menu" ? { fixed: { text: "MENU TEXT" } } : { system: "SITE RULES", turns: body.history.map((h: any) => ({ role: h.sender === "person" ? "user" : "model", text: h.body })), fallback: { text: "FALLBACK", alert: true } });
       return json(/bad/.test(body.draft.reply) ? { problem: "bad", note: " TRY AGAIN" } : { text: `${body.draft.reply} (checked)`, alert: body.draft.action === "team" });
     }
     throw new Error(`unexpected call to ${u.hostname}`);
@@ -146,6 +153,45 @@ test("answers with the site's rules and check, saves both sides and copies them 
   assert.equal(aiCalls[0].systemInstruction.parts[0].text, "SITE RULES");
   assert.deepEqual(logged.map((m) => [m.sender, m.body, m.alert]), [["person", "price?", null], ["bot", "Hello (checked)", null]]);
   assert.equal(logged[0].name, "Test Person");
+});
+
+test("messages sent one after the other get one reply that answers all of them", async () => {
+  process.env.WHATSAPP_QUIET_MS = "80";
+  try {
+    drafts = [{ reply: "Both answered", action: "none" }, { reply: "Second", action: "none" }];
+    await post(site, text("923000000171", "fees kitni hai?"));
+    await new Promise((r) => setTimeout(r, 40));
+    await post(site, text("923000000171", "aur mobile par ho jayega?"));
+    await post(site, text("923000000171", "x", { type: "audio", audio: { id: "a1" }, text: undefined }));
+    await W.answer(site, "+923000000171");
+    assert.deepEqual(sent.map((m) => m.text.body), ["Both answered (checked)"]);
+    assert.equal(aiCalls.length, 1);
+    assert.equal(aiCalls[0].contents.at(-1).parts[0].text, "fees kitni hai?\naur mobile par ho jayega?");
+    await W.syncToSite(site);
+    assert.ok(logged.some((m) => m.body === "[audio]" && /Needs the team/.test(m.alert)));
+    await W.answer(site, "+923000000171");
+    assert.equal(sent.length, 1);
+  } finally {
+    process.env.WHATSAPP_QUIET_MS = "0";
+  }
+});
+
+test("a voice note is written out and answered; one nobody can understand goes to the team", async () => {
+  const note = (id: string) => text("923000000173", "x", { type: "audio", audio: { id }, text: undefined });
+  drafts = [{ reply: "Fee answer", action: "none" }];
+  await deliver(site, note("voice1"), "+923000000173");
+  assert.equal(aiCalls[0].contents.at(-1).parts[0].text, "🎤 fees kitni hai");
+  assert.deepEqual(sent.map((m) => m.text.body), ["Fee answer (checked)"]);
+  assert.equal(logged.find((m) => m.sender === "person").body, "🎤 fees kitni hai");
+  await deliver(site, note("noise1"), "+923000000173");
+  assert.equal(aiCalls.at(-1).contents.at(-1).parts[0].text, "[audio]");
+  await call("DELETE", `${site}/whatsapp/chats/${encodeURIComponent("+923000000173")}`);
+});
+
+test("nothing is sent when the site says to stay quiet", async () => {
+  await deliver(site, text("923000000172", "forwarded ad"), "+923000000172");
+  assert.equal(sent.length, 0);
+  assert.equal(db.db.prepare("SELECT handled FROM wa_messages WHERE contact = '+923000000172'").get()!.handled, 1);
 });
 
 test("a refused draft is written again, then the standard reply goes out and the team is told", async () => {
