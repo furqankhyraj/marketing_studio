@@ -24,6 +24,7 @@ const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { sta
 let sent: any[] = [];
 let overrides: any[] = [];
 let logged: any[] = [];
+let askedFor: [string, string][] = [];
 let drafts: any[] = [];
 let aiCalls: any[] = [];
 let claudeCalls: any[] = [];
@@ -81,6 +82,7 @@ before(async () => {
       assert.equal(init.headers["x-studio-signature"], crypto.createHmac("sha256", SECRET).update(`studio-bridge.${at}.${init.body}`).digest("hex"));
       if (body.do === "log") return logged.push(...body.messages), json({ ok: true });
       if (body.do === "followup") return json({ text: /not now/.test(body.history[0].body) ? null : "Still thinking about it?" });
+      askedFor.push([body.do, body.contact]);
       const last = body.history.at(-1).body;
       if (body.do === "prepare") return json(last === "forwarded ad" ? { fixed: { text: "", silent: true } } : last === "menu" ? { fixed: { text: "MENU TEXT" } } : { system: "SITE RULES", turns: body.history.map((h: any) => ({ role: h.sender === "person" ? "user" : "model", text: h.body })), fallback: { text: "FALLBACK", alert: true } });
       return json(/bad/.test(body.draft.reply) ? { problem: "bad", note: " TRY AGAIN" } : { text: `${body.draft.reply} (checked)`, alert: body.draft.action === "team" });
@@ -214,6 +216,16 @@ test("a voice note is written out and answered; one nobody can understand goes t
   await deliver(site, note("noise1"), "+923000000173");
   assert.equal(aiCalls.at(-1).contents.at(-1).parts[0].text, "[audio]");
   await call("DELETE", `${site}/whatsapp/chats/${encodeURIComponent("+923000000173")}`);
+});
+
+test("the site is told who writes, each person by their own number only", async () => {
+  askedFor = [];
+  drafts = [{ reply: "One", action: "none" }, { reply: "Two", action: "none" }];
+  await post(site, text("923000000174", "meri payment ka kya hua, 03000000175 se"));
+  await W.answer(site, "+923000000174");
+  await post(site, text("923000000175", "meri payment ka kya hua"));
+  await W.answer(site, "+923000000175");
+  assert.deepEqual(askedFor, [["prepare", "+923000000174"], ["finish", "+923000000174"], ["prepare", "+923000000175"], ["finish", "+923000000175"]]);
 });
 
 test("nothing is sent when the site says to stay quiet", async () => {
