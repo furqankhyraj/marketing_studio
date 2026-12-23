@@ -30,7 +30,7 @@ let claudeCalls: any[] = [];
 let claudeDrafts: any[] = [];
 let siteDown = false;
 let metaDown = false;
-let onAi: (() => void) | undefined;
+let onAi: (() => unknown) | undefined;
 let server: any;
 let url = "";
 let n = 0;
@@ -64,7 +64,7 @@ before(async () => {
         return json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ clear: !noise, text: noise ? "" : "fees kitni hai" }) }] } }] });
       }
       aiCalls.push(body);
-      onAi?.();
+      await onAi?.();
       const d = drafts.shift();
       return d ? json({ candidates: [{ content: { parts: [{ text: JSON.stringify(d) }] } }] }) : json({}, 500);
     }
@@ -173,6 +173,34 @@ test("messages sent one after the other get one reply that answers all of them",
     assert.equal(sent.length, 1);
   } finally {
     process.env.WHATSAPP_QUIET_MS = "0";
+  }
+});
+
+test("the site hears about a picture sent with the words, also when it comes while the reply is written", async () => {
+  process.env.WHATSAPP_QUIET_MS = "80";
+  try {
+    const pic = (id: string) => ({ type: "image", image: { id }, text: undefined });
+    drafts = [{ reply: "Thanks", action: "none" }];
+    await post(site, text("923000000172", "here is my payment screenshot"));
+    await post(site, text("923000000172", "x", pic("p1")));
+    await W.answer(site, "+923000000172");
+    assert.deepEqual(aiCalls[0].contents.map((c: any) => c.parts[0].text), ["[image]", "here is my payment screenshot"]);
+    assert.equal(sent.length, 1);
+
+    // Too late for the first run: its reply is dropped, and the next one knows about the picture.
+    drafts = [{ reply: "No picture yet", action: "none" }, { reply: "Got it", action: "none" }];
+    onAi = () => {
+      onAi = undefined;
+      return post(site, text("923000000173", "x", pic("p2")));
+    };
+    await post(site, text("923000000173", "payment kar di"));
+    await W.answer(site, "+923000000173");
+    await W.answer(site, "+923000000173");
+    assert.deepEqual(sent.map((m) => m.text.body), ["Thanks (checked)", "Got it (checked)"]);
+    assert.deepEqual(aiCalls.at(-1).contents.map((c: any) => c.parts[0].text), ["[image]", "payment kar di"]);
+  } finally {
+    process.env.WHATSAPP_QUIET_MS = "0";
+    onAi = undefined;
   }
 });
 

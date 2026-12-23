@@ -517,7 +517,10 @@ async function answerTogether(open: Message[]) {
   // Words are answered together. A photo or voice note next to them goes to the team, because the bot can't open it.
   const isFile = (x: Message) => /^\[\w+\]$/.test(x.body.trim());
   const words = [...new Set(open.filter((x) => !isFile(x)).map((x) => x.body))];
-  const now: Turn = { sender: "person", body: words.length ? words.join("\n") : m.body };
+  // The words come last, because they are what gets answered. The files stand before them, so "here is my screenshot" is only
+  // believed when a picture really came with it.
+  const files: Turn[] = words.length ? open.filter(isFile).slice(-5).map((x) => ({ sender: "person", body: x.body.trim() })) : [];
+  const now: Turn[] = [...files, { sender: "person", body: words.length ? words.join("\n") : m.body }];
   const history = (sql.prepare("SELECT sender, body FROM wa_messages WHERE brand_id = ? AND contact = ? AND id < ? AND at > ? ORDER BY at DESC, id DESC LIMIT 14").all(m.brand_id, m.contact, open[0].id, ago(14 * 24 * HOUR)) as unknown as Turn[]).reverse().concat(now).map((t) => ({ sender: t.sender, body: t.body.slice(0, 1500) }));
   let out: Answer;
   try {
@@ -531,6 +534,8 @@ async function answerTogether(open: Message[]) {
   // The team may have answered from their phone while the reply was being written.
   const after = contactRow(m.brand_id, m.contact)?.paused_until;
   if (after && after > nowIso()) return done();
+  // A picture came while the reply was being written: the next run, already waiting, answers everything together.
+  if (!isFile(m) && openMessages(m.brand_id, m.contact).some((x) => x.id > m.id && isFile(x))) return;
   // Claimed before sending: a restart, or the old and new server running side by side in a deploy, must never send a reply twice.
   if (!sql.prepare("UPDATE wa_messages SET handled = 2 WHERE id = ? AND handled = 0").run(m.id).changes) return;
   open.slice(0, -1).forEach((x) => setHandled(x.id));
