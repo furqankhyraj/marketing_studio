@@ -2,6 +2,7 @@
 // The world is drawn once and changes shot by shot, so the reel plays like one continuous film.
 import { brandBar, ctaHtml, rgba, round, W, type Ctx, type TemplateDef } from "./common.ts";
 import { baseFilmCss, T, type Film, type Shot } from "./zikr-film-kit.ts";
+import { runningText } from "./running-text.ts";
 import { chaar, qarz, sau, waqt } from "./zikr-films-a.ts";
 import { bagh, mizan, saat, sehat, tasbih } from "./zikr-films-b.ts";
 
@@ -44,11 +45,14 @@ export const zikrFilm: TemplateDef = {
       if (i < shots.length - 1) js.push(`tl.to("${sel}",{opacity:0,duration:.2},${T(s, s.dur - 0.2)});`);
       return `<section id="s${s.idx}" class="clip scene shot-${s.shot}" data-start="${s.start}" data-duration="${s.dur}" data-track-index="3">${parts.texts[i] ?? ""}${media}</section>`;
     });
+    const run = runningText(ctx, texts, film.captions);
+    js.push(run.js);
     const body = `<div id="bg" class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="0">${parts.world}</div>
 ${texts.join("\n")}
+${run.html}
 ${brandBar(ctx, "#1E2A2F", `background:${rgba("#FFFFFF", 0.82)};padding:8px 28px 8px 8px;border-radius:999px`)}
 ${ctaHtml(ctx, { variant: "minimal", ...film.cta })}`;
-    return { css: css + `\n#root{width:${W}px}`, body, js: js.join("\n") };
+    return { css: css + run.css + `\n#root{width:${W}px}`, body, js: js.join("\n") };
   },
   thumbAt: (ctx) => round(Math.max(0.5, (ctx.scenes[0]?.dur ?? 3) - 0.5)),
 };

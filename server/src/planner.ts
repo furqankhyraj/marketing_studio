@@ -216,7 +216,7 @@ export async function asShape(spec: any, shape: string, brand: Brand): Promise<a
   try {
     const h = await loadHyperframes();
     const hf: any = h.buildFromTemplate(shape, { brand: brandStyleRef(brand), scenes: spec.scenes, cta: spec.cta });
-    for (const k of ["voice", "voicePitch", "voiceRoom", "music", "musicOff"]) if (spec[k] !== undefined) hf[k] = spec[k];
+    for (const k of ["voice", "voicePitch", "voiceRoom", "voiceStyle", "runningText", "music", "musicOff"]) if (spec[k] !== undefined) hf[k] = spec[k];
     return hf;
   } catch (e: any) {
     console.warn(`[plan] shape ${shape} failed, keeping the designed reel: ${e?.message ?? e}`);

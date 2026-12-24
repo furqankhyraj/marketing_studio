@@ -7,6 +7,7 @@
 //   - no `counter`: a text scene (hook before the counts, payoff/verse after). headline (big), subtext, bullets[0] = reference chip.
 //   - `counter: "n / N"`: one recitation. headline = the dhikr (Arabic), subtext = transliteration, bullets[0] = nudge pill.
 // The world is chosen with scene.panel.title on any scene (default "rain"). Each new reel should get a new world.
+import { markWords, runningText } from "./running-text.ts";
 import { at, brandBar, ctaHtml, esc, fit, plain, rgba, round, SAFE, W, type Ctx, type TemplateDef, type TimedScene } from "./common.ts";
 import { MORE_WORLDS, rng, type Beat, type World } from "./recite-worlds.ts";
 
@@ -316,13 +317,16 @@ ${drawn.css}
       const size = isAr ? fit(plain(s.headline).replace(/\|/g, ""), 64, 46, 60) : fit(plain(s.headline).split("|").reduce((a, b) => (b.trim().length > a.length ? b.trim() : a), ""), 120, 76, 18);
       const ref = s.bullets?.[0]?.trim();
       return `<section id="s${s.idx}" class="clip scene" data-start="${s.start}" data-duration="${s.dur}" data-track-index="3">
-  <div class="card"><div class="hd${isAr ? " ar" : ""}" style="font-size:${size}px">${isAr ? plain(s.headline).split("|").map((l) => `<div>${esc(l.trim())}</div>`).join("") : s.headline.split("|").map((l) => `<div>${l.trim().split("*").map((x, i) => (i % 2 ? `<span class="acc">${esc(x)}</span>` : esc(x))).join("")}</div>`).join("")}</div>${s.subtext ? `<div class="sb">${esc(plain(s.subtext))}</div>` : ""}${ref ? `<div class="ref">${esc(ref)}</div>` : ""}</div>
+  <div class="card"><div class="hd${isAr ? " ar" : ""}" style="font-size:${size}px">${isAr ? plain(s.headline).split("|").map((l) => `<div>${markWords(l.trim())}</div>`).join("") : s.headline.split("|").map((l) => `<div>${l.trim().split("*").map((x, i) => (i % 2 ? `<span class="acc">${markWords(x)}</span>` : markWords(x))).join("")}</div>`).join("")}</div>${s.subtext ? `<div class="sb">${esc(plain(s.subtext))}</div>` : ""}${ref ? `<div class="ref">${esc(ref)}</div>` : ""}</div>
 </section>`;
     };
 
+    const sections = ctx.scenes.map(sceneHtml);
+    const run = runningText(ctx, sections.map((h, i) => (countOf(ctx.scenes[i]) ? "" : h)));
     const body = `<div id="bg" class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="0">${drawn.svg}</div>
 ${dial}
-${ctx.scenes.map(sceneHtml).join("\n")}
+${sections.join("\n")}
+${run.html}
 ${brandBar(ctx, ink, `background:${rgba("#FFFFFF", 0.75)};padding:8px 28px 8px 8px;border-radius:999px`)}
 ${ctaHtml(ctx, { variant: "minimal", bg: rgba("#FFFDF6", 0.35), fg: ink, pillBg: p.primary, pillFg: "#FFFFFF" })}`;
 
@@ -343,6 +347,7 @@ ${ctaHtml(ctx, { variant: "minimal", bg: rgba("#FFFDF6", 0.35), fg: ink, pillBg:
       js.push(`tl.fromTo("#s${s.idx} .card > *",{opacity:0,y:16},{opacity:1,y:0,duration:.4,stagger:.18},${at(s, 0.25)});`);
       js.push(`tl.to("#s${s.idx} .card",{opacity:0,y:-30,duration:.25},${at(s, s.dur - 0.27)});`);
     }
-    return { css, body, js: js.join("\n") };
+    js.push(run.js);
+    return { css: css + run.css, body, js: js.join("\n") };
   },
 };

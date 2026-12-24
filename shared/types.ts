@@ -33,6 +33,8 @@ export interface BrandBrain {
   language?: string;            // default "en". "ur" = Urdu script (Urdu voice + Lateef captions), "ur-roman" = Urdu voice, Roman Urdu (Latin) on-screen text/captions
   voiceProfile?: VoiceProfile;  // the owner-approved voice from their own reels (voice-profile.ts); prompts use it only once approved
   wordsWeKeep?: string[];       // words and names the owner uses on purpose: rewrite suggestions never suggest replacing them
+  voiceStyle?: string;          // default delivery for narration, e.g. "calm, meditative, warm"
+  voiceRoom?: boolean;          // default for the soft studio hall around the narration
   voiceId?: string;             // optional per-brand narration voice, a Google AI Studio voice "gemini:<Name>"; default: settings.voice / gemini:Algenib
 }
 
@@ -137,6 +139,7 @@ export interface Scene {
   media?: MediaRef;
   mediaQuery?: string;          // the words the picture was searched with (planner); the picture library's shopping list reads it
   voiceoverText?: string;       // narration line for this scene (also used for captions)
+  spoken?: { text: string; at: number }[]; // narration words with their second in the scene, set at render when the reel's runningText is on
   captionText?: string;         // optional on-screen caption text when it differs from voiceoverText (e.g. Roman Urdu transliteration of Urdu-script narration)
   stickers?: Sticker[];         // Explainer (vox) style: 1-3 objects shown as paper cut-out stickers that pop in
   counter?: string;             // repetition counter shown under the text, e.g. "6 / 10" (dhikr "say it with me" reels)
@@ -360,6 +363,7 @@ export interface HtmlReelSpec {
   voiceover?: { src: string; segments?: { startMs: number; endMs: number; atMs: number }[] };
   voice?: string;               // per-post narration voice id
   voiceStyle?: string;          // how the voice delivers Urdu/English lines, e.g. "warm, heartfelt, unhurried" (Gemini 3.8+; Arabic dhikr keeps its own calm style)
+  runningText?: boolean;        // the narration runs on screen word by word (zikr-film, recite-world)
   voicePitch?: number;          // semitones (-6..6) the narration is shifted in the mix, pace kept (e.g. -2 = deeper, softer)
   voiceRoom?: boolean;          // a soft studio hall around the voice, for slow devotional narration
   // Narration lines for custom HTML (no template): synthesized, concatenated and played from t=0.

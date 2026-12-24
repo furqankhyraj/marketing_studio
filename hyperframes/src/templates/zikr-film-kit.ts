@@ -1,6 +1,8 @@
 // Shared pieces of the "zikr-film" template: one drawn world per film that lives for the whole reel, with text scenes on top.
 import { at, esc, fit, plain, rgba, round, W, type Ctx, type TimedScene } from "./common.ts";
 
+import { markWords } from "./running-text.ts";
+
 export { rng } from "./recite-worlds.ts";
 
 /** A scene plus the shot name from its panel title ("film:shot"). */
@@ -22,6 +24,8 @@ export interface FilmParts {
 }
 export interface Film {
   cta: { bg: string; fg: string; pillBg: string; pillFg: string };
+  /** Where the running captions sit (css), when the usual place above the app's buttons covers the story. */
+  captions?: string;
   draw(f: FilmInput): FilmParts;
 }
 
@@ -34,7 +38,7 @@ export const T = (s: { start: number }, n = 0) => at(s, n);
 function lines(t: string): string {
   return t
     .split("|")
-    .map((l) => `<div>${l.trim().split("*").map((x, i) => (i % 2 ? `<span class="acc">${esc(x)}</span>` : esc(x))).join("")}</div>`)
+    .map((l) => `<div>${l.trim().split("*").map((x, i) => (i % 2 ? `<span class="acc">${markWords(x)}</span>` : markWords(x))).join("")}</div>`)
     .join("");
 }
 /** Text block: Arabic goes to the Quran font, Urdu to the brand's Urdu font. Every ".in" block animates in, in order. */

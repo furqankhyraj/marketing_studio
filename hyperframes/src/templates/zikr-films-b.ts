@@ -181,6 +181,7 @@ ${pan(1, "panR", `${box(1, R - 72, y0 + 4, "نماز", "#A9D8C4")}${box(2, R + 7
 // ================================================================ saat: feed on top, seven beads below, a real stopwatch between them
 const MID = 900;
 export const saat: Film = {
+  captions: "top:290px", // the beads fill the lower half
   cta: { bg: rgba("#EFF7EC", 0.88), fg: "#12382B", pillBg: "#1F7A5C", pillFg: "#FFFFFF" },
   draw({ shots, all }) {
     const r = rng(71);

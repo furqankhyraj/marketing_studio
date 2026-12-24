@@ -318,7 +318,7 @@ async function addVoiceover(spec: ReelSpec, outDir: string, brandId?: string, fi
     const vo = narrationFor(spec, brandId ? getBrand(brandId) : undefined, s.voice); // always a Google AI Studio voice
     const res = await v.synthesizeScenes(
       lines.map((sc) => ({ id: sc.id, text: sc.voiceoverText!.trim(), captionText: sc.captionText })),
-      { voice: vo.voice, lang: vo.lang, outDir: voDir },
+      { voice: vo.voice, lang: vo.lang, style: brandId ? getBrand(brandId)?.brain?.voiceStyle : undefined, outDir: voDir },
     );
     // Move/copy audio into the render dir so it is served under /files
     let audioPath = res.path;

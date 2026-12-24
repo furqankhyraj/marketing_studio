@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { captionLines, matchWords, mergeHonorifics } from "../../hyperframes/src/templates/running-text.ts";
+
+const w = (t: string) => t.split(" ").map((text, i) => ({ text, at: i * 0.3 }));
+
+test("a vowelled dua on screen is found in its narration, after the lead-in words", () => {
+  const said = "میرے ساتھ پڑھیں۔ اللّٰهُمَّ أَغْنِنِي بِحَلَالِكَ عَنْ حَرَامِكَ،".split(" ");
+  assert.deepEqual(matchWords(said, "اللّٰهُمَّ أَغْنِنِي بِحَلَالِكَ عَنْ حَرَامِكَ،".split(" ")), [-1, -1, -1, 0, 1, 2, 3, 4]);
+  assert.deepEqual(matchWords(["حسبنا", "اللہ", "ونعم"], ["حَسْبُنَا", "اللَّهُ", "وَنِعْمَ"]), [0, 1, 2]);
+});
+
+test("an honorific stays whole in one caption", () => {
+  const words = mergeHonorifics(w("رسول اللہ صلی اللہ علیہ و آلہ وسلم نے فرمایا: قرض صبیر پہاڑ جتنا بھی ہو، اللہ ادا کر دے گا۔"));
+  assert.equal(words[2].text, "صلی اللہ علیہ و آلہ وسلم");
+  const lines = captionLines(words).map((l) => l.map((x) => x.text).join(" "));
+  assert.ok(lines.some((l) => l.includes("صلی اللہ علیہ و آلہ وسلم")));
+  assert.equal(lines.at(-1), "اللہ ادا کر دے گا۔");
+  assert.ok(lines.every((l) => l.length <= 42), lines.join(" / "));
+});

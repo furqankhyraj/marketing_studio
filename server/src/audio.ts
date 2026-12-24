@@ -410,7 +410,7 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
     const { narrationFor } = await import("./language.ts");
     const brandId = getPost(postId)?.brandId;
     const vo = narrationFor({ voice: spec.voice, scenes: lines.map((l) => ({ id: l.id, durationSec: 3, headline: "", voiceoverText: l.text })) } as unknown as ReelSpec, brandId ? getBrand(brandId) : undefined, s.voice);
-    const res = await v.synthesizeScenes(lines, { voice: vo.voice, lang: vo.lang, style: spec.voiceStyle, outDir: voDir });
+    const res = await v.synthesizeScenes(lines, { voice: vo.voice, lang: vo.lang, style: spec.voiceStyle ?? (brandId ? getBrand(brandId)?.brain?.voiceStyle : undefined), outDir: voDir });
     let audioPath = res.path;
     if (!path.resolve(audioPath).startsWith(path.resolve(DATA_DIR))) {
       const dest = path.join(voDir, "narration" + (path.extname(audioPath) || ".wav"));
@@ -418,6 +418,8 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
       audioPath = dest;
     }
     let next: HtmlReelSpec;
+    // running text: when each word of the narration is spoken
+    const spokenWords = tplLines.length && spec.runningText ? await v.transcribeWords(res.path, { lang: vo.lang === "en" ? "en" : "ur" }).catch((e: any) => (console.warn("[audio] running text skipped:", e?.message ?? e), [])) : [];
     if (tplLines.length) {
       const LEAD = 0.15; // narration starts just after the scene's entrance
       const PAD = 0.4;
@@ -433,7 +435,9 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
         }
         dur = Math.min(20, Math.max(1.2, Math.ceil(dur * 10) / 10)); // same clamp/rounding as the templates
         t += dur;
-        return { ...sc, durationSec: dur };
+        const spoken = tm ? spokenWords.filter((w) => (w.startMs + w.endMs) / 2 >= tm.startMs && (w.startMs + w.endMs) / 2 < tm.endMs).map((w) => ({ text: w.text, at: Math.round(Math.max(0, w.startMs - tm.startMs) + LEAD * 1000) / 1000 })) : [];
+        const { spoken: _old, ...rest } = sc;
+        return { ...rest, durationSec: dur, ...(spoken.length ? { spoken } : {}) };
       });
       // the end card stays up until its own line is finished
       let cta = ti!.cta;
@@ -520,7 +524,7 @@ export async function mixInputsFor(post: Post, rawPath: string, videoPath: strin
     }
   }
   let room: string | undefined;
-  if (voiceFile && (spec as any).voiceRoom) {
+  if (voiceFile && ((spec as any).voiceRoom ?? getBrand(post.brandId)?.brain?.voiceRoom)) {
     const { writeRoomImpulse } = await import("./voice-clean.ts");
     room = path.join(path.dirname(videoPath), "voice-room.wav");
     writeRoomImpulse(room);

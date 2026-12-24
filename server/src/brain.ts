@@ -244,6 +244,8 @@ export function normalizeBrain(raw: any, fb: BrandBrain): BrandBrain {
     ...(Array.isArray(r.wordsWeKeep) || fb.wordsWeKeep
       ? { wordsWeKeep: Array.isArray(r.wordsWeKeep) ? [...new Set(r.wordsWeKeep.map((x: unknown) => String(x ?? "").trim()).filter(Boolean))].slice(0, 100) as string[] : fb.wordsWeKeep }
       : {}),
+    ...((typeof r.voiceStyle === "string" ? r.voiceStyle.trim() : fb.voiceStyle) ? { voiceStyle: (typeof r.voiceStyle === "string" ? r.voiceStyle.trim() : fb.voiceStyle!).slice(0, 300) } : {}),
+    ...((typeof r.voiceRoom === "boolean" ? r.voiceRoom : fb.voiceRoom) ? { voiceRoom: true } : {}),
     // voiceId: "" clears it (back to the default voice for the language)
     ...((typeof r.voiceId === "string" ? r.voiceId.trim() : fb.voiceId) ? { voiceId: typeof r.voiceId === "string" ? r.voiceId.trim() : fb.voiceId } : {}),
   };
@@ -326,7 +328,7 @@ export function startAnalysis(brandId: string): Brand | undefined {
         // keep user-edited bestTimes if present
         // keep a user-chosen language / voice across re-analysis (the website may be in another language)
         const keepLang = x.brain?.language && normalizeLanguage(x.brain.language) !== "en" ? { language: x.brain.language } : {};
-        const keepVoice = x.brain?.voiceId ? { voiceId: x.brain.voiceId } : {};
+        const keepVoice = { ...(x.brain?.voiceId ? { voiceId: x.brain.voiceId } : {}), ...(x.brain?.voiceStyle ? { voiceStyle: x.brain.voiceStyle } : {}), ...(x.brain?.voiceRoom ? { voiceRoom: true } : {}) };
         const keepWords = x.brain?.wordsWeKeep?.length ? { wordsWeKeep: x.brain.wordsWeKeep } : {};
         const keepProfile = x.brain?.voiceProfile ? { voiceProfile: x.brain.voiceProfile } : {};
         x.brain = { ...brain, ...keepLang, ...keepVoice, ...keepWords, ...keepProfile };
