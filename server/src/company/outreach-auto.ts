@@ -24,12 +24,14 @@ import { CONSENT_FIRST } from "../../../shared/company.ts";
 import { all, blocked, consentEmail, offerOff, fintechWhy, countryQuota, countryWanted, SEND_COUNTRIES, having, change, compose, dayOf, get, hash, myTurn, leadLink, outreachSettings, ownerRule, pipeline, problem, put, sendNext, sortStages, stopped, ukManual, usable, writer } from "./outreach.ts";
 import { aiTells, machineLike, NORMAL } from "./human-check.ts";
 import { ownerOnly } from "./owner-only.ts";
-import { claims, email, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
+import { claims, email, greeting, judge, openingsToday, rules, touchClaims, touchEmail, withNote, writeParts, writeTouch, type Parts } from "./outreach-write.ts";
 import { nextHook, nextStyle } from "./outreach.ts";
 import { ebookPitch, industryOf, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
 import { metaAdsOf, wantsAds } from "./lead-ads.ts";
 import { adsFirst, adStores } from "./ad-stores.ts";
-import { angles, offerOf } from "./catalog.ts";
+import { findGap, findingNotes, qualityFits } from "./store-finding.ts";
+import { checkQuality, qualityBody, writeQuality } from "./outreach-quality.ts";
+import { angles, offerOf, offerOn } from "./catalog.ts";
 import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
 import { heldType } from "./ideas.ts";
 import { limit as lim } from "../core/limits.ts"; // the numbers the owner tunes in Settings → Limits
@@ -46,6 +48,12 @@ const cut = (t: string) => {
 };
 
 // ---------- who can be next ----------
+/** Quality emails is on (owner, 24 Dec 2026): only online stores, a few a day, each about a gap found on that store. Bulk emails already
+ *  booked and follow-ups to earlier bulk emails wait, unsent, until it is switched off. */
+const quality = () => !!outreachSettings().quality;
+const outOfTurn = (l: Lead) => quality() && !l.quality;
+/** First emails for one sending day: the goal, or the quality number while that is on. */
+const dayGoal = () => (quality() ? Math.min(lim("outreach.qualityPerDay"), lim("outreach.sendGoal") || Infinity) : lim("outreach.sendGoal"));
 writer.prepare = (l) => prepare(l, true) as Promise<Exclude<Awaited<ReturnType<typeof prepare>>, { warm: unknown }>>; // mine: never warmed up, so never { warm } // the owner's "Draft email" gets the same website read, fact check and wording check
 /** Once: the Finder also looks for agencies, web firms, accountants, HR firms and online stores (master, 8 Dec 2026). */
 function addFinderTrades() {
@@ -110,7 +118,7 @@ export function heldToFix(): number {
 }
 heldToFix();
 // what the lead itself says comes first: the settings and the no-email list are database questions, asked for 18,000 leads
-usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!l.email && !(l.country === "UK" && !l.ukCheck?.ok) && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && outreachSettings().autoTrades.includes(l.trade) && !blocked(l) && !barred(l.email) && countryWanted(l);
+usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!l.email && !(l.country === "UK" && !l.ukCheck?.ok) && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && outreachSettings().autoTrades.includes(l.trade) && !blocked(l) && !barred(l.email) && countryWanted(l) && (!quality() || qualityFits(l));
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
 const forOwnerWhy = (l: Lead): string | undefined => ownerRule(l) ?? (outreachSettings().autoTrades.includes(l.trade) ? undefined : `${l.trade} isn't on your list of trades for automatic emails`);
@@ -221,7 +229,7 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
 function freeSlot(l: Lead, now: number, b = booked(), before = now + horizonMs(), dayOk: (day: string) => boolean = () => true): number | undefined {
   const cap = outreachSettings().autoLimit;
   const gap = spread(cap);
-  const limit = Math.min(cap, lim("outreach.sendGoal") || cap); // a day is full at the goal or the send limit, whichever is lower
+  const limit = Math.min(cap, dayGoal() || cap); // a day is full at the goal or the send limit, whichever is lower
   const zones = zonesOf(l);
   const end = Math.min(before, now + horizonMs());
   const STEP_MS = stepMs();
@@ -240,7 +248,7 @@ const QUARTER = 15 * 60_000;
 const DAY_MS = 7 * 3600_000;
 export const spread = (limit: number, STEP_MS = stepMs()) => Math.min(5 * 60_000, Math.max(STEP_MS, Math.floor(DAY_MS / Math.max(1, limit) / STEP_MS) * STEP_MS));
 /** A ready email may get a send time: not skipped, and in the UK only once the register confirmed the company. */
-const bookable = (l: Lead) => !l.skip && !(l.country === "UK" && !l.ukCheck?.ok);
+const bookable = (l: Lead) => !l.skip && !outOfTurn(l) && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
 function schedule(now: number) {
   for (const l of readyLeads()) {
@@ -270,7 +278,8 @@ function schedule(now: number) {
   }
 }
 /** Tries for a sending day: at most "Emails written a day" (Settings → Limits), so writing can run ahead of sending. */
-const writePerDay = () => lim("outreach.writePerDay"); // its own number, independent of the send limit (owner, 8 Dec 2026)
+// quality emails: some room for ones that fail the check, so the day still fills
+const writePerDay = () => (quality() ? Math.min(lim("outreach.writePerDay"), Math.ceil(lim("outreach.qualityPerDay") * 1.6)) : lim("outreach.writePerDay")); // its own number, independent of the send limit (owner, 8 Dec 2026)
 /** A lead dropped before any email was written (nothing to offer by their website, no mail server, email with them already, the site
  * didn't load): no Claude run, so it uses none of the day's number. On 20 Dec 2026 such drops used 155 of the 200 and only 4 emails were booked. */
 const droppedFree = (l: Lead) => !!l.skip && FREE_SKIPS.some((x) => l.skip!.startsWith(x));
@@ -311,7 +320,7 @@ export function goal(now = Date.now()): OutreachGoal {
   const on = (day: string) => ready.filter((l) => dayAt(Date.parse(l.sendAt!)) === day).length;
   const booked = on(d);
   const ahead = Array.from({ length: lim("outreach.bookAheadDays") + 1 }, (_, i) => dayAt(now + i * 86400_000)).map((day, i) => ({ day, booked: on(day) + (i ? 0 : sent) }));
-  const g: OutreachGoal = { goal: lim("outreach.sendGoal"), sent, booked, ahead, sendCap: s.auto ? s.autoLimit : s.dailyLimit, leadsLeft: leadsLeft(), refillBelow: lim("finder.refillBelow") };
+  const g: OutreachGoal = { goal: dayGoal(), sent, booked, ahead, sendCap: s.auto ? s.autoLimit : s.dailyLimit, leadsLeft: leadsLeft(), refillBelow: lim("finder.refillBelow") };
   // the Claude budget: at today's cost per written email, how many more it covers
   const written = all().filter((l) => l.autoAt && dayOf(l.autoAt) === d && (l.readyAt || l.triedAt || l.heldAt || l.sentAt)).length;
   const spent = spentOn(d);
@@ -331,7 +340,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
   const room = new Map<string, boolean>();
   const list = all("new")
     .filter((l) => usable.is(l) && countryRoom(l.country, room) && !l.readyAt && !parked(l) && !(l.warmUntil && Date.parse(l.warmUntil) > now) && !(l.mx?.tries && !l.mx.ok && now - Date.parse(l.mx.at) < mxRetryMs()) && (!(l.autoAt && dayOf(l.autoAt) === today()) || fixDue(l, now)) && !businessKeys(l).some((k) => done.has(k)))
-    .sort((a, b) => Number(!!b.fix) - Number(!!a.fix) || turn(b) - turn(a) || b.score - a.score); // emails being written again first: they were already picked once
+    .sort((a, b) => Number(!!b.fix) - Number(!!a.fix) || turn(b) - turn(a) || (quality() ? Number(!!b.signals?.metaAds?.active) - Number(!!a.signals?.metaAds?.active) : 0) || b.score - a.score); // stores known to run ads first; emails being written again first: they were already picked once
   const b = booked();
   const tried = new Set<string>();
   let later: { l: Lead; day: string } | undefined;
@@ -354,7 +363,7 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
 const fixDue = (l: Lead, now: number) => !!l.fix && now - Date.parse(l.fix.at) >= 5 * 60_000;
 /** Sends the ready email whose time has come. Needs no Claude. */
 async function sendDue(now: number) {
-  const l = readyLeads().filter((x) => x.sendAt && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
+  const l = readyLeads().filter((x) => x.sendAt && !outOfTurn(x) && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
   if (!l) return;
   const domain = mailDomain(l.email);
   if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? offerOff(l) ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
@@ -387,13 +396,13 @@ export async function autoNext(now = Date.now()) {
     if (!llmMode()) return rest("Claude isn't set up");
     // the one follow-up to an e-book idea is still written when it's due, and sent at once
     const sending = s.auto && !off(); // follow-ups go out as soon as they're written: only while sending is on
-    const due1 = sending && all("sent").find((x) => due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+    const due1 = sending && all("sent").find((x) => !outOfTurn(x) && due(x, now) && s.autoTrades.includes(x.trade) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due1 && free()) return void (await attempt(due1, () => followUp(due1, now), now));
     // the day 3 and day 7 follow-ups to a matched offer come before new first emails: most replies come from them (owner, 8 Dec 2026)
-    const due2 = sending && all("sent").find((x) => touchDue(x, now) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
+    const due2 = sending && all("sent").find((x) => !outOfTurn(x) && touchDue(x, now) && !(x.autoAt && dayOf(x.autoAt) === today()) && officeHours(now, zonesOf(x)));
     if (due2 && free()) return void (await attempt(due2, () => touchUp(due2, now), now));
     // with sending off, written emails wait for the owner: no more than a day's writing piles up
-    if (!s.auto && readyLeads().filter((l) => !l.sendAt).length >= writePerDay()) return rest("Enough written emails are waiting for you or for sending to be switched on");
+    if (!s.auto && readyLeads().filter((l) => !l.sendAt && !outOfTurn(l)).length >= writePerDay()) return rest("Enough written emails are waiting for you or for sending to be switched on");
     if (writtenToday() >= writePerDay()) return rest(`Today's limit of ${writePerDay()} emails is reached (Settings → Limits). Writing starts again tomorrow.`);
     // several at once (master, 9 Dec 2026): each is picked after the one before has taken its turn, so no lead is written twice
     const jobs: Promise<void>[] = [];
@@ -627,7 +636,7 @@ export function askedFor(p: Pitch, note: string): Pitch {
 }
 /** Writes the email from their website as it is now and checks it. Changes and sends nothing. `first`: what the check refused in the first version. */
 export const generic = (name: string) => `The map data only lists it as “${name}”, with no real business name, so Studio couldn't greet them by name`;
-export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["fix"]): Promise<{ skip: string } | { warm: NonNullable<Lead["warm"]> } | { w: Pick<Lead, "subject" | "body" | "hook" | "style" | "proof" | "signals" | "pitch" | "offer">; why?: string; first?: string; machine?: boolean; unverified?: string[]; failed?: { fact: string; ask: string; angle: string } }> {
+export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["fix"]): Promise<{ skip: string } | { warm: NonNullable<Lead["warm"]> } | { w: Pick<Lead, "subject" | "body" | "hook" | "style" | "proof" | "signals" | "pitch" | "offer" | "quality">; why?: string; first?: string; machine?: boolean; unverified?: string[]; failed?: { fact: string; ask: string; angle: string } }> {
   let site: Site | undefined;
   let why: string | undefined;
   if (genericName(l.name, l.city, l.region)) return { skip: generic(l.name) };
@@ -644,6 +653,7 @@ export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["
     return { skip: unread(String(e?.message ?? e)) };
   }
   const text = cut(site.text);
+  if (!mine && quality()) return prepareQuality(l, site, text, fix);
   // warm-up first (owner, 14 Dec 2026): a lead with social profiles waits while the owner comments on their posts. Never for the owner's own request
   const sig = site.signals;
   if (!mine && !l.warmUntil && lim("outreach.warmUpDays") > 0 && (sig?.instagram || sig?.facebook || sig?.tiktok)) return { warm: { instagram: sig.instagram, facebook: sig.facebook, tiktok: sig.tiktok } };
@@ -686,6 +696,27 @@ export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["
     last = { ...p, why: fault };
   }
 }
+/** A quality email: the gap is looked for first, without Claude, so a store where none can be proven costs nothing. */
+async function prepareQuality(l: Lead, site: Site, text: string, fix?: Lead["fix"]): ReturnType<typeof prepare> {
+  if (!offerOn("ai_video")) return { skip: NO_GAP };
+  at("looking for a real gap on their store");
+  const gap = await findGap(l.website);
+  if (!gap) return { skip: NO_FINDING };
+  at(fix ? "writing the email again" : "writing the email");
+  const p = await writeQuality(l, gap, fix && { why: fix.why, body: fix.fact });
+  at("checking the facts");
+  const r = await checkQuality(l, gap, p, text, () => !offWrite());
+  if (r.big) return { skip: BIG_BRAND };
+  const body = qualityBody(greeting(l.name, text, l), p);
+  at("checking the wording");
+  const tells = r.why ? [] : await aiTells(`Subject: ${p.subject}\n\n${body}`, "the owner of a small online store", NORMAL.first, () => !offWrite());
+  const why = r.why ?? (tells.length ? machineLike(tells) : undefined);
+  const signals = site.signals ?? noSignals();
+  if (l.signals?.metaAds) signals.metaAds = l.signals.metaAds;
+  const pitch: Pitch = { service: "ai_video", offer: offerOf("ai_video").offer, why: `${gap.product} is on their ${gap.from}, and its page has ${gap.photos} photos and no video`, industry: "ecommerce", angle: "shop-advideo", kind: "customer" };
+  const w = { subject: p.subject, body, hook: undefined, style: undefined, proof: findingNotes(gap).split("\n").slice(0, 4).join(" "), signals, pitch, offer: pitch.offer, quality: gap };
+  return why ? { w, why, machine: !r.why, failed: { fact: `${p.seen} ${p.idea} ${p.ask}`, ask: p.ask, angle: pitch.angle } } : { w };
+}
 // ---------- rewriting with the owner's note (owner, 8 Dec 2026) ----------
 // The owner tells the writer what to change, in their own words. Same website read, same fact check, same wording check.
 // Never sent on its own afterwards: a ready email is held first, and the new version waits for the owner to send, edit or skip it.
@@ -725,6 +756,8 @@ async function rewrite(id: string, note: string, by: string) {
 /** Why their website couldn't be read, in plain words: the technical text stays out of the owner's way. */
 const unread = (e: string) => `Their website couldn't be read: ${/robots|refused|\b40[13]\b|forbidden|blocked/i.test(e) ? "the site blocked Studio" : /instagram|facebook|linktr\.ee|social/i.test(e) ? "the site is only a social media page" : "the site didn't load"}`;
 export const NO_GAP = "Nothing on their website points to something one of your services could help with, so no email was written";
+export const NO_FINDING = "No real gap could be proven on their store, so no quality email was written";
+export const BIG_BRAND = "This looks like a large brand with its own video team";
 export const NO_MAIL = "Their mail server doesn't exist, so the email would bounce";
 export const NO_DNS = "Couldn't check their mail server after 3 tries";
 const MAILBOX = "There is email with this business in your mailbox already";
@@ -732,7 +765,7 @@ export const NOT_AGENCY = "Their website doesn't show they are an agency that wo
 const AGENCY_WORDS = [/\bagenc(?:y|ies)\b/i, /\bmarketing\b/i, /\badvertising\b/i, /\bbranding\b/i, /\bcampaigns?\b/i, /\bcase stud(?:y|ies)\b/i, /\b(?:our|for|your) clients\b/i, /\b(?:ppc|seo|social media management|paid (?:social|media|ads)|media buying)\b/i, /\b(?:video|content) production\b/i];
 /** At least three different signs on their own website that they do marketing work for clients. */
 export const agencyProof = (text: string) => AGENCY_WORDS.filter((re) => re.test(text)).length >= 3;
-const FREE_SKIPS = [NO_GAP, NOT_AGENCY, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
+const FREE_SKIPS = [NO_GAP, NO_FINDING, NOT_AGENCY, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
 const GONE = ["ENOTFOUND", "ENODATA"]; // a clear "no"; anything else (a timeout, a failing server) is "unsure"
 type Takes = "yes" | "no" | "unsure";
 async function hostUp(host: string): Promise<Takes> {

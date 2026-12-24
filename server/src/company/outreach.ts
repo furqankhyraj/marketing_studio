@@ -44,7 +44,9 @@ onPitch((email) => {
   if (l?.consentAsk) return consentPitch();
   if (!l?.pitch) return "";
   const o = offerOf(l.pitch.service);
-  return [`The service: ${l.pitch.offer}`, `What it does: ${o.does}`, `One real result: ${o.result || "none given. Mention no result."}`].join("\n");
+  // a quality email offered a sample of one product: a "yes" is thanked and asked nothing new; the owner makes the sample and fills in the day
+  const sample = l.quality ? [`We offered to make a short sample video of their ${l.quality.product} and send it. If they say yes: thank them, say the sample will be of that product, and leave a gap for the day it will be sent. Don't pitch, and don't ask "Want me to share how it works?".`] : [];
+  return [...sample, `The service: ${l.pitch.offer}`, `What it does: ${o.does}`, `One real result: ${o.result || "none given. Mention no result."}`].join("\n");
 });
 let saves = 0; // bumped on every lead write: the page's board and stats are worked out again only when something changed
 const save = (l: Lead) => void (saves++, db.db.prepare("INSERT INTO company_leads(id, state, data) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, data = excluded.data").run(l.id, l.state, JSON.stringify(l)));
@@ -165,6 +167,8 @@ export function saveOutreach(b: any): OutreachSettings {
   if (typeof b.auto === "boolean") s.auto = b.auto;
   const wrote = s.autoWrite;
   if (typeof b.autoWrite === "boolean") s.autoWrite = b.autoWrite;
+  const few = !!s.quality;
+  if (typeof b.quality === "boolean") s.quality = b.quality;
   if (s.auto && !was) {
     const bad = !mailSettings().passwordSet ? "Connect your mailbox in Company → Settings first" : !s.address ? "Add your postal address first: it must be under every email" : undefined;
     if (bad) throw httpErr(409, bad);
@@ -172,6 +176,7 @@ export function saveOutreach(b: any): OutreachSettings {
   }
   db.setSetting("companyOutreach", JSON.stringify(s));
   if (s.auto !== was) say(undefined, "You", s.auto ? "Switched automatic sending on" : "Switched automatic sending off");
+  if (!!s.quality !== few) say(undefined, "You", s.quality ? "Switched quality emails on: only online stores, each email about a real gap on that store" : "Switched quality emails off");
   if (s.autoWrite !== wrote) say(undefined, "You", s.autoWrite ? "Switched automatic writing on" : "Switched automatic writing off");
   return s;
 }
@@ -591,7 +596,8 @@ export function pitchStats(list: Lead[]): PitchStat[] {
     add("segment", l.pitch.industry, l.pitch.industry, got);
     const angles = [l.pitch.angle, ...(l.earlier ?? []).slice(1).map((e) => e.angle), ...(l.touch && l.state !== "drafted" ? [l.touchAngle] : [])].filter(Boolean) as string[];
     angles.forEach((a, i) => add("angle", a, angleIdea(a) || a, got && i === angles.length - 1));
-    if (l.style) add("style", l.style, l.style === "ask" ? "A: a question about their business" : "B: an offer to send ideas", got);
+    if (l.quality) add("style", "quality", "Quality: about a gap found on their store", got);
+    else if (l.style) add("style", l.style, l.style === "ask" ? "A: a question about their business" : "B: an offer to send ideas", got);
     for (let t = 1; t <= last; t++) add("email", String(t), t === 1 ? "First email" : t === 2 ? "Follow-up on day 3" : "Follow-up on day 7", got && t === last);
   }
   return [...m.values()].sort((a, b) => a.by.localeCompare(b.by) || b.sent - a.sent);

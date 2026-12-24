@@ -259,18 +259,18 @@ function Switches({ v, saved, more }: { v: OutreachView; saved: () => Promise<vo
   const [busy, setBusy] = useState("");
   const s = v.settings;
   const write = s.autoWrite ?? true;
-  const flip = async (k: "auto" | "autoWrite", on: boolean) => {
+  const flip = async (k: "auto" | "autoWrite" | "quality", on: boolean) => {
     setBusy(k);
     try {
       await request("PUT", `${API}/settings`, { [k]: on });
-      toast("success", k === "auto" ? (on ? "Sending is on" : "Sending is off") : on ? "Writing is on" : "Writing is off");
+      toast("success", k === "quality" ? (on ? "Quality emails are on" : "Quality emails are off") : k === "auto" ? (on ? "Sending is on" : "Sending is off") : on ? "Writing is on" : "Writing is off");
       await saved();
     } catch (e) {
       fail(e, "Couldn't switch it");
     }
     setBusy("");
   };
-  const one = (k: "auto" | "autoWrite", on: boolean, title: string, line: string) => (
+  const one = (k: "auto" | "autoWrite" | "quality", on: boolean, title: string, line: string) => (
     <div className="flex items-start justify-between gap-4 px-4 py-3">
       <div>
         <p className="font-medium">{title}: <span className={on ? "text-teal-700 dark:text-teal-400" : "text-zinc-500"}>{on ? "on" : "off"}</span></p>
@@ -280,9 +280,10 @@ function Switches({ v, saved, more }: { v: OutreachView; saved: () => Promise<vo
     </div>
   );
   return (
-    <Card className="grid divide-y divide-zinc-200 sm:grid-cols-[1fr_1fr_auto] sm:divide-x sm:divide-y-0 dark:divide-zinc-800">
+    <Card className="grid divide-y divide-zinc-200 sm:grid-cols-[1fr_1fr_1fr_auto] sm:divide-x sm:divide-y-0 dark:divide-zinc-800">
       {one("autoWrite", write, "Write automatically", write ? "Studio finds leads, reads their websites and writes each email, with the fact check and the human-feel check." : "Studio finds leads but writes nothing on its own.")}
-      {one("auto", s.auto, "Send automatically", s.auto ? `Up to ${s.autoLimit} a day go out in each business's office hours. Anything Studio isn't sure about waits for you.` : write ? "Written emails wait for you to read them. Nothing goes out on its own." : "Nothing goes out on its own.")}
+      {one("auto", s.auto, "Send automatically", s.auto ? `Up to ${s.quality ? Math.min(s.autoLimit, v.goal.goal) : s.autoLimit} a day go out in each business's office hours. Anything Studio isn't sure about waits for you.` : write ? "Written emails wait for you to read them. Nothing goes out on its own." : "Nothing goes out on its own.")}
+      {one("quality", !!s.quality, "Quality emails", s.quality ? `Only online stores, about ${v.goal.goal} a day. Each email is about a product of theirs that has photos and no video. Other booked emails and follow-ups wait.` : "Off: Studio writes to every type of business on your list. Switch on for a few emails a day to online stores, each about a real gap on that store.")}
       <div className="flex items-center px-4 py-3"><Button icon={<Settings2 className="size-4" />} onClick={more}>More settings</Button></div>
     </Card>
   );

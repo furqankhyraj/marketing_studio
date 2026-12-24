@@ -214,7 +214,7 @@ export function searchLabel(name: string, trade = "", city = ""): boolean {
   return stems.some((st) => head.some((w) => w.startsWith(st))) || (!!city && m[2].toLowerCase().startsWith(city.toLowerCase()));
 }
 /** "Hi Sample Eyes team," only if their website has that name, and it is a name. */
-function greeting(name: string, site: string, l?: Pick<Lead, "trade" | "city"> & { country?: string }): string {
+export function greeting(name: string, site: string, l?: Pick<Lead, "trade" | "city"> & { country?: string }): string {
   const fr = l?.country === "FR";
   if (searchLabel(name, l?.trade, l?.city)) return fr ? "Bonjour," : "Hello,";
   const short = name.replace(/[\s,]+(?:llc|l\.l\.c|inc|ltd|limited|llp|pllc|p\.?c|corp)\.?$/i, "").trim();

@@ -268,8 +268,11 @@ export interface Lead {
   style?: FirstStyle;           // the A/B test of the first email's second line (owner, 14 Dec 2026)
   warmUntil?: string;           // warm-up: no first email before this; the owner likes and comments on their posts meanwhile (owner, 14 Dec 2026)
   warm?: { instagram?: string; facebook?: string; tiktok?: string }; // the profiles their website links to, to warm up on
+  quality?: StoreFinding;       // a quality email: written about this one gap found on their store (owner, 24 Dec 2026)
   fix?: LeadFix;                // its email failed a check: Studio writes it again on its own, from another angle (owner, 15 Dec 2026: no approvals)
 }
+/** A gap found on an online store by code: a product the store puts first, with photos and no video. */
+export interface StoreFinding { at: string; product: string; url: string; photos: number; about: string; from: "best sellers" | "home page"; other?: string } // other: a product of theirs that has a video
 /** A first email that failed the fact check or the wording check, waiting to be written again by Studio itself. */
 export interface LeadFix { at: string; why: string; tries: number; fact?: string; ask?: string; angle?: string }
 /** One version of an email: Studio's own, or one rewritten with a note (who asked, when, and the note word for word). */
@@ -340,6 +343,7 @@ export interface OutreachSettings {
   auto: boolean;                // automatic sending: written first emails are booked and go out without the owner's approval
   autoWrite?: boolean;          // automatic writing: leads are found, checked and written even while sending is off (default on; owner, 8 Dec 2026)
   autoLimit: number;            // of those, a day
+  quality?: boolean;            // quality emails: only online stores, a few a day, each about a real gap found on that store; everything else waits (owner, 24 Dec 2026)
   leadTarget?: number;          // new leads to find a day, UK and US together (default 1,000). Not a sending number
   autoTrades: string[];         // the types of business that covers. A new type needs the owner's approval for every email
   sample: string;               // one sentence about a sample e-book. Empty: Studio's own sample, once there is one
