@@ -421,6 +421,12 @@ const contactRow = (brandId: string, contact: string) => sql.prepare("SELECT * F
 function pause(brandId: string, contact: string, until: string | null) {
   sql.prepare("UPDATE wa_contacts SET paused_until = ? WHERE brand_id = ? AND contact = ?").run(until, brandId, contact);
 }
+/**
+ * Saqqa's "Kis wajah se ruke hue hain? 1. Fees ..." sent by hand: the bot stays, because it answers the "1" that comes back. The same
+ * text is in the site's src/content/site.ts (whatsappCheckIn), so change both. Any other message from the team still pauses the bot.
+ */
+const CHECK_IN = /^Assalam o Alaikum[^!]{0,41}! Main Furqan, Saqqa Academy se\. Aap ne course ka form bhara tha, lekin payment abhi baqi hai\. Kis wajah se ruke hue hain\? 1\. Fees 2\. Pehle kaam dekhna hai 3\. Payment ka tareeqa samajh nahi aaya 4\. Abhi time nahi Sirf number likh dein\.$/;
+const asksForANumber = (body: string) => CHECK_IN.test(body.replace(/\s+/g, " ").trim());
 function pauseForTeam(brandId: string, contact: string) {
   const until = new Date(Date.now() + TEAM_PAUSE).toISOString();
   const now = contactRow(brandId, contact)?.paused_until as string | undefined;
@@ -586,6 +592,7 @@ export function receive(a: WaAccount, body: any): string[] {
         const contact = contactKey(e?.to, e?.to_user_id);
         if (!contact || !e?.id) continue;
         if (!SILENT.has(e.type)) save(a.brandId, { contact, extId: String(e.id), sender: "team", body: bodyOf(e), media: mediaOf(e) });
+        if (asksForANumber(bodyOf(e))) continue;
         // The team wrote first (no message from the person in the last day): the bot still answers when they reply.
         const ids = [contact, typeof e.to_user_id === "string" ? e.to_user_id : contact];
         if (!ids.some((c) => contactRow(a.brandId, c)?.last_person_at > ago(WINDOW))) continue;

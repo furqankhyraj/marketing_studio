@@ -570,3 +570,18 @@ test("old chats can start from a chosen day", async () => {
   const chat = await (await call("GET", `${site}/whatsapp/chats/${encodeURIComponent(`+${id}`)}`)).json();
   assert.deepEqual(chat.messages.map((m: any) => m.body), ["on-the-day"]);
 });
+
+test("Furqan's question with four numbers doesn't pause the bot, any other message by hand does", async () => {
+  const ask = "Assalam o Alaikum Test! Main Furqan, Saqqa Academy se. Aap ne course ka form bhara tha, lekin payment abhi baqi hai. Kis wajah se ruke hue hain?\n\n1. Fees\n2. Pehle kaam dekhna hai\n3. Payment ka tareeqa samajh nahi aaya\n4. Abhi time nahi\n\nSirf number likh dein.";
+  const from = "923000000400";
+  drafts = [{ reply: "Hello", action: "none" }, { reply: "Reason one", action: "none" }, { reply: "Never", action: "none" }];
+  await deliver(site, text(from, "hi"), `+${from}`);
+  await deliver(site, echo(from, ask));
+  assert.deepEqual(logged.at(-1).body, ask);
+  await deliver(site, text(from, "1"), `+${from}`);
+  assert.equal(sent.at(-1).text.body, "Reason one (checked)");
+  const count = sent.length;
+  await deliver(site, echo(from, `${ask} Call me.`));
+  await deliver(site, text(from, "2"), `+${from}`);
+  assert.equal(sent.length, count);
+});
