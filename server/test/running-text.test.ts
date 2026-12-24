@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { captionLines, matchWords, mergeHonorifics } from "../../hyperframes/src/templates/running-text.ts";
+import { captionLines, matchPhrases, matchWords, mergeHonorifics } from "../../hyperframes/src/templates/running-text.ts";
 
 const w = (t: string) => t.split(" ").map((text, i) => ({ text, at: i * 0.3 }));
 
@@ -24,4 +24,9 @@ test("a caption never splits a name from its title or starts with a small word",
     const lines = captionLines(mergeHonorifics(w(t))).map((l) => l.map((x) => x.text).join(" "));
     assert.ok(lines.every((l) => !/^(نے|کو|کے|کی|سے|میں|ہیں،?) /.test(l) && !/رسول$/.test(l) && l.length <= 42), lines.join(" / "));
   }
+});
+
+test("a phrase that shares one stray word with the screen is captioned whole", () => {
+  const said = "آج جمعرات ہے۔ آج رات صرف ایک چیز لکھی جا رہی ہے۔".split(" ");
+  assert.deepEqual(matchPhrases(said, "آج رات صرف ایک چیز لکھی جا رہی ہے".split(" ")), [-1, -1, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
 });

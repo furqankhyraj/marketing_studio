@@ -63,7 +63,7 @@ export const takesStyle = (model: string) => {
   const [major, minor] = (model.match(/^gemini-(\d+)\.(\d+)/) ?? []).slice(1).map(Number);
   return major > 3 || (major === 3 && minor >= 8);
 };
-const DHIKR_STYLE = "calm, reverent and measured recitation, every letter fully pronounced";
+const DHIKR_STYLE = "calm and reverent, every letter and vowel at its proper length, flowing at a natural speaking pace with no pauses between words";
 
 /** The request part for one line. `style` is the reel's delivery; Arabic dhikr always keeps its own calm one. */
 export function geminiPart(model: string, text: string, lang: "ur" | "en" | "ar", style?: string) {

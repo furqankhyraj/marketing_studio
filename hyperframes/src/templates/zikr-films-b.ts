@@ -1,5 +1,6 @@
 // Zikr films 5-9: the veins, the scale, the split-screen stopwatch, the mud room, the garden plan.
 import { countUp, esc, glow, grad, isArabic, loop, plain, rgba, rng, round, starDots, svgOpen, T, text, W, type Film } from "./zikr-film-kit.ts";
+import { markWords } from "./running-text.ts";
 
 type P = [number, number];
 /** Smooth path through points (Catmull-Rom to Bezier). */
@@ -96,7 +97,7 @@ ${v.map((g, i) => `<g class="vg vg${i + 1}" fill="none" stroke-linecap="round" o
         const [n, of] = (s.counter ?? "").split("/").map((x) => Number(x.trim()));
         const bars = of ? Array.from({ length: of }, (_, i) => `<span class="${i < n ? "on" : ""}" style="height:${26 + ((i * 37) % 5) * 9}px"></span>`).join("") : "";
         // the dhikr itself stays put between counts, only the bars move
-        return `<div class="box vtop"><div class="ar vz" style="font-size:62px">${plain(s.headline).split("|").map((l) => `<div>${esc(l.trim())}</div>`).join("")}</div><div class="vb">${bars}<b>${esc(plain(s.counter))}</b></div></div>`;
+        return `<div class="box vtop"><div class="ar vz" style="font-size:62px">${plain(s.headline).split("|").map((l) => `<div>${markWords(l.trim())}</div>`).join("")}</div><div class="vb">${bars}<b>${esc(plain(s.counter))}</b></div></div>`;
       }
       return `<div class="box vtop">${text(s.headline, 100, 62, 18, "vhd")}${s.subtext ? `<div class="in ur vr">${esc(s.subtext)}</div>` : ""}</div>`;
     });
@@ -224,7 +225,7 @@ export const saat: Film = {
     const h = all("hifazat")[0];
     if (h) js.push(`tl.to(".greyout",{opacity:.72,duration:.6},${T(h)});tl.fromTo(".watch",{scale:1,svgOrigin:"540 ${MID}"},{scale:1.1,duration:.18,yoyo:true,repeat:3},${T(h)});`);
     const texts = shots.map((s) => {
-      if (s.shot === "zikr") return `<div class="box abot"><div class="ar az">${plain(s.headline).split("|").map((l) => `<div>${esc(l.trim())}</div>`).join("")}</div></div><div class="ac">${esc(plain(s.counter))}</div>`;
+      if (s.shot === "zikr") return `<div class="box abot"><div class="ar az">${plain(s.headline).split("|").map((l) => `<div>${markWords(l.trim())}</div>`).join("")}</div></div><div class="ac">${esc(plain(s.counter))}</div>`;
       return `<div class="box abot">${text(s.headline, 88, 56, 22, "ahd")}${s.subtext ? `<div class="in ur ar2">${esc(s.subtext)}</div>` : ""}</div>`;
     });
     const css = `

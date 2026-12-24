@@ -47,6 +47,26 @@ export function matchWords(said: string[], shown: string[]): number[] {
   return out;
 }
 
+/**
+ * Like matchWords(), but a phrase that only shares a stray word with the screen ("آج جمعرات ہے۔" under the line
+ * "آج رات صرف ایک چیز…") counts as not shown, so it is captioned whole and doesn't light that word early.
+ */
+export function matchPhrases(said: string[], shown: string[]): number[] {
+  const words = [...said];
+  let hit = matchWords(words, shown);
+  for (let from = 0; from < said.length; ) {
+    let to = from;
+    while (to < said.length - 1 && !/[۔،؟!:.,؛]$/.test(said[to])) to++;
+    const n = hit.slice(from, to + 1).filter((k) => k >= 0).length;
+    if (n && n / (to + 1 - from) < 0.4) {
+      words.fill("", from, to + 1);
+      hit = matchWords(words, shown);
+    }
+    from = to + 1;
+  }
+  return hit;
+}
+
 const MAX_CHARS = 32;
 /** Small words that belong to the word before them: a caption never starts with one. */
 const PARTICLES = new Set("نے کو کا کی کے سے میں پر تک ہے ہیں ہو گا گی گے گیا گئے تھا تھی تھے بار بعد".split(" ").concat("علیہ السلام").map(bare));
@@ -87,10 +107,10 @@ export const wordsIn = (html: string) => [...html.matchAll(/<span class="w">([^<
 
 /**
  * `sceneHtml[i]` is the html of ctx.scenes[i]. Scenes without `spoken` (no narration, or running text switched off)
- * are left as they are. A scene whose line is drawn elsewhere (a dhikr in a counter ring) passes "" there: its words are
- * then neither lit up nor repeated as captions. `place` is where the captions sit (css).
+ * are left as they are. A scene whose line is drawn outside its own section (a dhikr under a counter ring) passes that html
+ * and its selector in `sels`. `place` is where the captions sit (css).
  */
-export function runningText(ctx: Ctx, sceneHtml: string[], place = "bottom:455px"): { html: string; css: string; js: string } {
+export function runningText(ctx: Ctx, sceneHtml: string[], place = "bottom:455px", sels: (string | undefined)[] = []): { html: string; css: string; js: string } {
   const html: string[] = [];
   const js: string[] = [];
   ctx.scenes.forEach((s, i) => {
@@ -98,10 +118,12 @@ export function runningText(ctx: Ctx, sceneHtml: string[], place = "bottom:455px
     const said = mergeHonorifics(s.spoken);
     const inScene = wordsIn(sceneHtml[i] ?? "");
     const shown = inScene.length ? inScene : wordsIn(markWords(plain(s.headline).replace(/\|/g, " ")));
-    const hit = matchWords(said.map((w) => w.text), shown);
+    const hit = matchPhrases(said.map((w) => w.text), shown);
     const hits = hit.filter((k) => k >= 0).length;
-    if (inScene.length && hits / shown.length >= 0.7) {
-      const sel = `gsap.utils.toArray("#s${s.idx} .w")`;
+    const first = hit.findIndex((k) => k >= 0);
+    // a line the voice only reaches later stays bright from the start: nobody waits in front of a dim line
+    if (inScene.length && hits / shown.length >= 0.7 && said[first].at < 3) {
+      const sel = `gsap.utils.toArray("${sels[i] ?? `#s${s.idx}`} .w")`;
       js.push(`tl.set(${sel},{opacity:.38},${at(s, 0)});`);
       let done = 0; // a shown word the voice leaves out lights up with the next one it says
       hit.forEach((k, w) => {
@@ -124,7 +146,8 @@ export function runningText(ctx: Ctx, sceneHtml: string[], place = "bottom:455px
         }
       });
     }
-    const lines = runs.flatMap(captionLines);
+    const pills = bare((s.bullets ?? []).map(plain).join("")); // a pill already says it ("میرے ساتھ پڑھیں")
+    const lines = runs.filter((r) => !pills.includes(bare(r.map((w) => w.text).join("")))).flatMap(captionLines);
     lines.forEach((l, n) => {
       const id = `say${s.idx}-${n}`;
       const after = said.find((w) => w.at > l[l.length - 1].at)?.at ?? s.dur;

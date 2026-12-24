@@ -302,8 +302,8 @@ ${drawn.css}
         ? `<div id="dial" class="clip" data-start="${first.start}" data-duration="${round(last.end - first.start)}" data-track-index="2">
   ${
     wide
-      ? `<div class="dial wide">${ring}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div><div class="strip"><div class="dz ar">${esc(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}</div>`
-      : `<div class="dial">${ring}<div class="dz ar">${esc(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div>`
+      ? `<div class="dial wide">${ring}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div><div class="strip"><div class="dz ar">${markWords(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}</div>`
+      : `<div class="dial">${ring}<div class="dz ar">${markWords(plain(dhikr))}</div>${translit ? `<div class="tr">${esc(plain(translit))}</div>` : ""}<div class="nums">${nums}</div><div class="of">OF ${N}</div></div>`
   }
 </div>`
         : "";
@@ -322,7 +322,7 @@ ${drawn.css}
     };
 
     const sections = ctx.scenes.map(sceneHtml);
-    const run = runningText(ctx, sections.map((h, i) => (countOf(ctx.scenes[i]) ? "" : h)));
+    const run = runningText(ctx, sections.map((h, i) => (countOf(ctx.scenes[i]) ? markWords(plain(dhikr)) : h)), undefined, ctx.scenes.map((s) => (countOf(s) ? ".dz" : undefined)));
     const body = `<div id="bg" class="clip" data-start="0" data-duration="${ctx.total}" data-track-index="0">${drawn.svg}</div>
 ${dial}
 ${sections.join("\n")}
