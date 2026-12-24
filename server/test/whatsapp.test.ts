@@ -30,6 +30,7 @@ let aiCalls: any[] = [];
 let claudeCalls: any[] = [];
 let claudeDrafts: any[] = [];
 let siteDown = false;
+let failures: any[] = [];
 let metaDown = false;
 let onAi: (() => unknown) | undefined;
 let server: any;
@@ -81,6 +82,7 @@ before(async () => {
       const at = init.headers["x-studio-time"];
       assert.equal(init.headers["x-studio-signature"], crypto.createHmac("sha256", SECRET).update(`studio-bridge.${at}.${init.body}`).digest("hex"));
       if (body.do === "log") return logged.push(...body.messages), json({ ok: true });
+      if (body.do === "failed") return failures.push(...body.messages), json({ ok: true });
       if (body.do === "followup") return json({ text: /not now/.test(body.history[0].body) ? null : "Still thinking about it?" });
       askedFor.push([body.do, body.contact]);
       const last = body.history.at(-1).body;
@@ -261,6 +263,22 @@ test("the team answering while the reply is written wins", async () => {
   drafts = [{ reply: "Too late", action: "none" }];
   onAi = () => void W.receive(W.getAccount(site)!, echo("923000000005", "Team here"));
   await deliver(site, text("923000000005", "hello"), "+923000000005");
+  assert.equal(sent.length, 0);
+});
+
+test("the site hears once about a message that couldn't be delivered, also after it was down", async () => {
+  const status = (id: string, s: string, code?: number) => wrap("messages", { statuses: [{ id, status: s, recipient_id: "923000000088", ...(code && { errors: [{ code }] }) }] });
+  siteDown = true;
+  await deliver(site, status("st-1", "failed", 131026));
+  await deliver(site, status("st-1", "failed", 131026));
+  await deliver(site, status("st-2", "delivered"));
+  await deliver(facts, wrap("messages", { statuses: [{ id: "st-3", status: "failed", recipient_id: "923000000088", errors: [{ code: 131026 }] }] }, "1000000002"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(failures, []);
+  siteDown = false;
+  await W.syncToSite(site);
+  await W.syncToSite(site);
+  assert.deepEqual(failures, [{ contact: "+923000000088", code: 131026 }]);
   assert.equal(sent.length, 0);
 });
 

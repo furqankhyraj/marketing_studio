@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS wa_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, br
 CREATE INDEX IF NOT EXISTS idx_wa_messages_contact ON wa_messages(brand_id, contact, id);
 CREATE INDEX IF NOT EXISTS idx_wa_messages_open ON wa_messages(handled, synced);
 CREATE INDEX IF NOT EXISTS idx_wa_contacts_last ON wa_contacts(brand_id, last_at);
+CREATE TABLE IF NOT EXISTS wa_failures (brand_id TEXT NOT NULL, ext_id TEXT NOT NULL, contact TEXT NOT NULL, code INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (brand_id, ext_id)); /* waits for the brand's site */
 `);
 
 for (const [table, col] of [["wa_accounts", "follow_up INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "follow_text TEXT"], ["wa_contacts", "followed_at TEXT"], ["wa_messages", "old INTEGER NOT NULL DEFAULT 0"], ["wa_accounts", "history_at TEXT"], ["wa_accounts", "history_from TEXT"], ["wa_messages", "media TEXT"], ["wa_messages", "media_tries INTEGER NOT NULL DEFAULT 0"]])
@@ -451,10 +452,14 @@ export async function syncToSite(brandId: string): Promise<void> {
     for (;;) {
       // A person's message waits until it is answered, so an alert on it travels with it.
       const rows = sql.prepare("SELECT * FROM wa_messages WHERE brand_id = ? AND synced = 0 AND handled = 1 ORDER BY id LIMIT 20").all(brandId) as unknown as Message[];
-      if (!rows.length) return;
+      if (!rows.length) break;
       await bridge(a, { do: "log", messages: rows.map((m) => ({ id: m.ext_id, contact: m.contact, name: contactRow(brandId, m.contact)?.name ?? null, sender: m.sender, body: m.body, flagged: !!m.alert, alert: m.alert, ...(m.old ? { old: true, at: m.at } : {}) })) });
       sql.prepare(`UPDATE wa_messages SET synced = 1 WHERE id IN (${rows.map(() => "?").join(",")})`).run(...rows.map((m) => m.id));
     }
+    const failed = sql.prepare("SELECT * FROM wa_failures WHERE brand_id = ? ORDER BY at LIMIT 50").all(brandId) as Row[];
+    if (!failed.length) return;
+    await bridge(a, { do: "failed", messages: failed.map((f) => ({ contact: f.contact, code: f.code })) });
+    sql.prepare(`DELETE FROM wa_failures WHERE brand_id = ? AND ext_id IN (${failed.map(() => "?").join(",")})`).run(brandId, ...failed.map((f) => f.ext_id));
   } catch (e: any) {
     console.warn(`[whatsapp] ${brandId}: site copy waits: ${e?.message ?? e}`);
   } finally {
@@ -600,6 +605,12 @@ export function receive(a: WaAccount, body: any): string[] {
         if (typeof e.to_user_id === "string") pauseForTeam(a.brandId, e.to_user_id); // known by this id before Meta shared the number
       }
       if (change?.field !== "messages") continue;
+      // Accepted by Meta and then not delivered, for example a number that isn't on WhatsApp. Also for messages the brand's site sent itself.
+      for (const s of a.bridgeUrl && Array.isArray(v.statuses) ? v.statuses : []) {
+        const contact = contactKey(s?.recipient_id, s?.recipient_user_id);
+        if (s?.status !== "failed" || !contact || !s.id) continue;
+        sql.prepare("INSERT OR IGNORE INTO wa_failures(brand_id, ext_id, contact, code, at) VALUES(?, ?, ?, ?, ?)").run(a.brandId, String(s.id), contact, Math.trunc(Number(s.errors?.[0]?.code)) || 0, nowIso());
+      }
       for (const m of Array.isArray(v.messages) ? v.messages : []) {
         if (!m?.id || SILENT.has(m.type)) continue;
         const contact = contactKey(m.from, m.from_user_id);
@@ -705,6 +716,7 @@ export async function whatsappTick() {
     const old = ago(COPY_DAYS * 24 * HOUR);
     removeMessages("brand_id = ? AND synced = 1 AND at < ?", r.brand_id, old);
     sql.prepare("DELETE FROM wa_contacts WHERE brand_id = ? AND last_at < ?").run(r.brand_id, old);
+    sql.prepare("DELETE FROM wa_failures WHERE brand_id = ? AND at < ?").run(r.brand_id, ago(3 * 24 * HOUR));
   }
 }
 export const startWhatsapp = () => startJob({ name: "whatsapp", label: "WhatsApp: open replies and site copies", everyMs: 60_000, firstMs: 100_000, keepAlive: true }, whatsappTick);
