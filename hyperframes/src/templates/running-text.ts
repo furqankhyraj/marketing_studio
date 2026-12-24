@@ -18,7 +18,7 @@ export const bare = (w: string) =>
     .replace(/[ةه]/g, "ہ")
     .replace(/[^\p{L}\p{N}]/gu, "");
 
-const HONORIFICS = ["صلی اللہ علیہ و آلہ وسلم", "صلی اللہ علیہ وآلہ وسلم", "علیہ السلام", "علیہا السلام", "سلام اللہ علیہا"].map((h) => h.split(" ").map(bare));
+const HONORIFICS = ["رسول اللہ صلی اللہ علیہ و آلہ وسلم", "صلی اللہ علیہ و آلہ وسلم", "صلی اللہ علیہ وآلہ وسلم", "رسول اللہ", "علیہ السلام", "علیہا السلام", "سلام اللہ علیہا"].map((h) => h.split(" ").map(bare));
 
 /** An honorific is one caption word: it never breaks across two captions. */
 export function mergeHonorifics(words: SpokenWord[]): SpokenWord[] {
@@ -48,6 +48,8 @@ export function matchWords(said: string[], shown: string[]): number[] {
 }
 
 const MAX_CHARS = 32;
+/** Small words that belong to the word before them: a caption never starts with one. */
+const PARTICLES = new Set("نے کو کا کی کے سے میں پر تک ہے ہیں ہو گا گی گے گیا گئے تھا تھی تھے بار بعد".split(" ").concat("علیہ السلام").map(bare));
 const size = (l: SpokenWord[]) => l.reduce((n, w) => n + w.text.length + 1, -1);
 /** Caption lines: one phrase each, short phrases of a sentence joined, long ones cut into even parts (no word left alone). */
 export function captionLines(words: SpokenWord[]): SpokenWord[][] {
@@ -70,7 +72,8 @@ export function captionLines(words: SpokenWord[]): SpokenWord[][] {
     const out: SpokenWord[][] = [[]];
     p.forEach((w) => {
       const l = out[out.length - 1];
-      if (l.length && out.length < n && size(l) + w.text.length / 2 > target) out.push([w]);
+      const full = size(l) + 1 + w.text.length > MAX_CHARS + 6; // a long name after a few words starts its own line
+      if (l.length && !PARTICLES.has(bare(w.text)) && (full || (out.length < n && size(l) + w.text.length / 2 > target))) out.push([w]);
       else l.push(w);
     });
     return out;
