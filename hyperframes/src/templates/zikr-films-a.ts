@@ -270,6 +270,7 @@ const SLOT = [
 const SEAL = ["#B3261E", "#2F5DA8", "#7B3FA0", "#B07A12"];
 
 export const chaar: Film = {
+  captions: "bottom:300px", // below the cards and the reference: this screen is made to be screenshotted
   cta: { bg: rgba("#2A1A10", 0.8), fg: "#FFF3DC", pillBg: "#F0DDB2", pillFg: "#4A2A12" },
   draw({ shots, all }) {
     const r = rng(41);
