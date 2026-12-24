@@ -78,7 +78,10 @@ function ffmpegPcm(ffmpeg: string, file: string): Promise<Float32Array> {
 }
 
 function writeFloatWav(file: string, x: Float32Array) {
-  const data = Buffer.from(x.buffer, x.byteOffset, x.length * 4);
+  writeFloat(file, Buffer.from(x.buffer, x.byteOffset, x.length * 4), 1);
+}
+
+function writeFloat(file: string, data: Buffer, channels: number) {
   const h = Buffer.alloc(44);
   h.write("RIFF", 0);
   h.writeUInt32LE(36 + data.length, 4);
@@ -86,10 +89,10 @@ function writeFloatWav(file: string, x: Float32Array) {
   h.write("fmt ", 12);
   h.writeUInt32LE(16, 16);
   h.writeUInt16LE(3, 20); // IEEE float
-  h.writeUInt16LE(1, 22);
+  h.writeUInt16LE(channels, 22);
   h.writeUInt32LE(SR, 24);
-  h.writeUInt32LE(SR * 4, 28);
-  h.writeUInt16LE(4, 32);
+  h.writeUInt32LE(SR * 4 * channels, 28);
+  h.writeUInt16LE(4 * channels, 32);
   h.writeUInt16LE(32, 34);
   h.write("data", 36);
   h.writeUInt32LE(data.length, 40);
@@ -133,4 +136,33 @@ export async function pitchVoiceFile(file: string, ffmpeg: string | undefined, s
   }
   console.log(`[audio] voice pitch ${st} semitones: ${path.basename(out)}`);
   return out;
+}
+
+/**
+ * The room of a post's "studio" voice (spec.voiceRoom): a stereo impulse response of a soft, dark hall, written once
+ * per folder. Its energy is 1 per channel, so the reverb's level is set only by the mixer (audio.ts).
+ */
+export function writeRoomImpulse(file: string) {
+  const n = Math.round(1.6 * SR);
+  const pre = Math.round(0.025 * SR); // a short gap keeps the words clear of their own echo
+  let seed = 7; // fixed noise: the same room on every render
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648) - 1;
+  const data = Buffer.alloc(n * 8);
+  const lp = 1 - Math.exp((-2 * Math.PI * 4200) / SR);
+  const hp = 1 - Math.exp((-2 * Math.PI * 250) / SR);
+  for (let ch = 0; ch < 2; ch++) {
+    const x = new Float32Array(n);
+    let a = 0;
+    let b = 0;
+    let energy = 0;
+    for (let i = pre; i < n; i++) {
+      a += lp * (rnd() * Math.exp((-4.6 * (i - pre)) / SR) - a);
+      b += hp * (a - b);
+      x[i] = a - b;
+      energy += x[i] * x[i];
+    }
+    const g = 1 / Math.sqrt(energy);
+    for (let i = 0; i < n; i++) data.writeFloatLE(x[i] * g, i * 8 + ch * 4);
+  }
+  writeFloat(file, data, 2);
 }

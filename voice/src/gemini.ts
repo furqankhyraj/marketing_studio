@@ -24,6 +24,7 @@ const cache = new Map<string, Float32Array>();
 export const GEMINI_VOICES = [
   { name: "Charon", gender: "male", note: "calm, informative" },
   { name: "Algenib", gender: "male", note: "deep, gravelly" },
+  { name: "Enceladus", gender: "male", note: "breathy, meditative" },
   { name: "Orus", gender: "male", note: "firm" },
   { name: "Sulafat", gender: "female", note: "warm" },
   { name: "Kore", gender: "female", note: "firm" },

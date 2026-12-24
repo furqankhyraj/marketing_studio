@@ -109,7 +109,7 @@ export interface VoiceSegment {
 export interface MasterInput {
   videoPath: string;           // input render (its own audio stream, if any, is kept in the mix)
   outPath: string;
-  voice?: { path: string; segments?: VoiceSegment[]; delayMs?: number }; // delayMs: narration starts after a hook opener
+  voice?: { path: string; segments?: VoiceSegment[]; delayMs?: number; room?: string }; // delayMs: narration starts after a hook opener; room: impulse response of a soft studio hall
   music?: { path: string; volume: number };
   sfx?: { path: string };      // sound-effects bed, already placed on the video timeline (sfx.ts)
   duckUnderVideo?: boolean;    // no separate voice: duck the music under the video's own sound (a long video's narration)
@@ -117,6 +117,7 @@ export interface MasterInput {
 export const TARGET_LUFS = -14;
 export const TARGET_TP = -1.5;
 const STEM_LUFS = -16;         // voice / music are first levelled to this, then mixed
+const ROOM_DB = -15;           // level of the studio room under the voice
 const FMT = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
 const f3 = (n: number) => (Math.round(n * 1000) / 1000).toString();
 
@@ -139,7 +140,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
     const lufs = await fileLufs(inp.voice.path);
     const gain = lufs === undefined ? 0 : Math.max(-12, Math.min(24, STEM_LUFS - lufs));
     // level → clean-up (rumble high-pass, gentle compression)
-    const base = `[${vi}:a]${FMT},volume=${f3(gain)}dB,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=5:release=100:makeup=1.5`;
+    const base = `[${vi}:a]${FMT},volume=${f3(gain)}dB,highpass=f=80,acompressor=threshold=-18dB:ratio=3:attack=5:release=100:makeup=1.5${inp.voice.room ? ",bass=g=2.5:f=140,equalizer=f=3000:t=q:w=1.2:g=-1.5" : ""}`;
     const segs = (inp.voice.segments ?? []).filter((s) => s.endMs > s.startMs);
     if (segs.length) {
       g.push(`${base},asplit=${segs.length}${segs.map((_, k) => `[vs${k}]`).join("")}`);
@@ -154,6 +155,16 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
       g.push(`${base},${delay ? `adelay=${delay}:all=1,` : ""}apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[voice]`);
     }
     voiceLabel = "voice";
+    if (inp.voice.room) {
+      // after the lines are placed, so an echo rings on into the pause instead of being cut with its line
+      const ri = idx++;
+      inputs.push("-i", inp.voice.room);
+      g.push(`[voice]asplit=2[vdry][vsend]`);
+      g.push(`[${ri}:a]${FMT}[room]`);
+      g.push(`[vsend][room]afir=gtype=none:irnorm=-1,volume=${ROOM_DB}dB[vwet]`);
+      g.push(`[vdry][vwet]amix=inputs=2:normalize=0:duration=longest,apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[vroom]`);
+      voiceLabel = "vroom";
+    }
   }
 
   if (inp.music && fs.existsSync(inp.music.path) && inp.music.volume > 0) {
@@ -175,7 +186,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
     );
     if (voiceLabel) {
       // duck the music ~8–10 dB while the voice speaks
-      g.push(`[voice]asplit=2[vmix][vsc]`);
+      g.push(`[${voiceLabel}]asplit=2[vmix][vsc]`);
       g.push(`[mus][vsc]sidechaincompress=threshold=0.05:ratio=4:attack=20:release=400[mduck]`);
       mix.push("[vmix]", "[mduck]");
     } else if (videoHasAudio && inp.duckUnderVideo && !solo) {
@@ -185,7 +196,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
       mix.push("[orig]", "[mduck]");
       origMixed = true;
     } else mix.push("[mus]");
-  } else if (voiceLabel) mix.push("[voice]");
+  } else if (voiceLabel) mix.push(`[${voiceLabel}]`);
 
   if (inp.sfx && fs.existsSync(inp.sfx.path)) {
     const si = idx++;
@@ -202,7 +213,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
     mix.push("[orig]");
   }
   if (solo) {
-    const isVoice = (l: string) => l === "[vmix]" || l === "[voice]";
+    const isVoice = (l: string) => l === "[vmix]" || l === `[${voiceLabel}]`;
     for (const l of mix) if (isVoice(l) !== (solo === "voice")) g.push(`${l}anullsink`); // a dropped stream must still end somewhere
     mix = mix.filter((l) => isVoice(l) === (solo === "voice"));
   }
@@ -508,7 +519,13 @@ export async function mixInputsFor(post: Post, rawPath: string, videoPath: strin
       voiceFile = await pitchVoiceFile(voiceFile, FFMPEG, pitch);
     }
   }
-  return { voice: voiceFile ? { path: voiceFile, segments, delayMs } : undefined, music, sfx };
+  let room: string | undefined;
+  if (voiceFile && (spec as any).voiceRoom) {
+    const { writeRoomImpulse } = await import("./voice-clean.ts");
+    room = path.join(path.dirname(videoPath), "voice-room.wav");
+    writeRoomImpulse(room);
+  }
+  return { voice: voiceFile ? { path: voiceFile, segments, delayMs, room } : undefined, music, sfx };
 }
 
 async function masterFromPost(post: Post, rawPath: string, videoPath: string) {

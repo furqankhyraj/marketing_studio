@@ -65,3 +65,33 @@ test("voicePitch lowers the voice and keeps its length (so it stays on its scene
   const hz = zc / 2 / (n / 48000);
   assert.ok(Math.abs(hz - 311) < 15, `pitch ${hz} Hz`);
 });
+
+test("voiceRoom: the voice rings on into the pause, and the mix keeps its length", async () => {
+  const { FFMPEG, masterAudio, probeMedia } = await import("../src/audio.ts");
+  if (!FFMPEG) return; // no ffmpeg on this machine
+  const { writeRoomImpulse } = await import("../src/voice-clean.ts");
+  const { spawnSync } = await import("node:child_process");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "room-"));
+  const f = (n: string) => path.join(dir, n);
+  spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=black:s=64x64:d=4:r=10", "-pix_fmt", "yuv420p", f("raw.mp4")]);
+  spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=24000", f("v.wav")]);
+  writeRoomImpulse(f("room.wav"));
+  const tailDb = async (room?: string) => {
+    const out = f(room ? "wet.mp4" : "dry.mp4");
+    await masterAudio({ videoPath: f("raw.mp4"), outPath: out, voice: { path: f("v.wav"), segments: [{ startMs: 0, endMs: 2000, atMs: 500 }], room } });
+    assert.ok(Math.abs((await probeMedia(out)).durationSec - 4) < 0.15);
+    const pcm = spawnSync(FFMPEG, ["-v", "error", "-i", out, "-f", "s16le", "-ac", "1", "-ar", "48000", "-"], { maxBuffer: 1 << 24 }).stdout as Buffer;
+    const rms = (a: number, b: number) => {
+      let e = 0;
+      for (let i = Math.round(a * 48000); i < b * 48000; i++) e += (pcm.readInt16LE(i * 2) / 32768) ** 2;
+      return 10 * Math.log10(e / ((b - a) * 48000) + 1e-12);
+    };
+    return rms(2.6, 2.8) - rms(1, 2);
+  };
+  assert.ok((await tailDb()) < -50);
+  const wet = await tailDb(f("room.wav"));
+  assert.ok(wet > -30 && wet < -10, `tail ${wet} dB under the voice`);
+});
