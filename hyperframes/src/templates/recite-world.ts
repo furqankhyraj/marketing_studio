@@ -211,7 +211,7 @@ export const reciteWorld: TemplateDef = {
   id: "recite-world",
   name: "Recite world (say it with me)",
   description:
-    "Say-it-with-me dhikr reel: a ring counter stays on screen while a drawn world behind it changes one step per recitation. Scenes with counter \"n / N\" are recitations (headline = dhikr in Arabic, subtext = transliteration, bullets[0] = a nudge such as \"don't scroll, every count is written\"); scenes without a counter are the hook before and the payoff/verse after (bullets[0] = reference; an Arabic headline may be split into lines with |). scene.panel.title picks the world: rain = dry cracked land -> clouds -> rain -> green -> river -> orchard (istighfar / rizq); lamps = dark street, a lamp lights per count, masjid glows (salawat); fortress = a qila rises round a house in a storm (la ilaha illallah); deep = rise from the dark deep sea to a sunrise shore (Ayat-e-Karima); shore = waves wash dark marks off the sand (subhanallahi wa bihamdihi, forgiveness); door = a key builds, a treasure door opens (la hawla); jar = a jar fills with blessings and overflows (alhamdulillah, shukr); kite = a tangled thread opens into a kite (rabbish rahli sadri, worry); desk = books glow, stars join, lamp on (rabbi zidni ilma); trees = a sapling grows to shade two old trees (dua for parents); two = dunya and akhirat light up, fire goes out (rabbana atina). Flat 2D, light, no stock images.",
+    "Say-it-with-me dhikr reel: a ring counter stays on screen while a drawn world behind it changes one step per recitation. Scenes with counter \"n / N\" are recitations (headline = dhikr in Arabic, subtext = transliteration, bullets[0] = a nudge such as \"don't scroll, every count is written\"); scenes without a counter are the hook before and the payoff/verse after (bullets[0] = reference; an Arabic headline may be split into lines with |). scene.panel.title picks the world: rain = dry cracked land -> clouds -> rain -> green -> river -> orchard (istighfar / rizq); lamps = dark street, a lamp lights per count, masjid glows (salawat); fortress = a qila rises round a house in a storm (la ilaha illallah); deep = rise from the dark deep sea to a sunrise shore (Ayat-e-Karima); shore = waves wash dark marks off the sand (subhanallahi wa bihamdihi, forgiveness); door = a key builds, a treasure door opens (la hawla); jar = a jar fills with blessings and overflows (alhamdulillah, shukr); kite = a tangled thread opens into a kite (rabbish rahli sadri, worry); desk = books glow, stars join, lamp on (rabbi zidni ilma); trees = a sapling grows to shade two old trees (dua for parents); two = dunya and akhirat light up, fire goes out (rabbana atina); qalam = Thursday dusk, a golden pen writes one line per count on a silver scroll (salawat). Flat 2D, light, no stock images.",
   tags: ["dhikr", "say-it-with-me", "counter", "tasbih", "islamic", "transformation", "light", "participation"],
   defaultSceneSec: 1.6,
   ctaSec: 3.4,
@@ -262,7 +262,7 @@ ${drawn.css}
 .dial .dz{font-size:${fit(plain(dhikr), 92, 52, 12)}px;line-height:1.5;color:${ink};text-align:center;max-width:${DIAL - 70}px}
 /* a long dhikr reads better on a wide strip under the ring; the ring then shows only the count */
 .strip{position:absolute;left:${SAFE.left - 30}px;right:${SAFE.left - 30}px;top:${DIAL_TOP + DIAL + 36}px;padding:18px 34px 22px;border-radius:30px;background:${rgba("#FFFDF6", 0.92)};box-shadow:0 18px 50px ${rgba(ink, 0.22)};display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
-.strip .dz{font-size:${fit(plain(dhikr), 66, 50, 26)}px;line-height:1.6;color:${ink}}
+.strip .dz{font-size:${fit(plain(dhikr), 92, 50, 26)}px;line-height:1.6;color:${ink}}
 .strip .tr{font:600 30px/1.3 var(--fb);color:${rgba(ink, 0.65)};direction:ltr}
 .dial.wide .nums{height:210px}.dial.wide .num{font-size:210px}
 .dial .tr{font:600 30px/1.2 var(--fb);color:${rgba(ink, 0.65)};direction:ltr}
@@ -313,10 +313,10 @@ ${drawn.css}
         return `<section id="s${s.idx}" class="clip scene" data-start="${s.start}" data-duration="${s.dur}" data-track-index="3">${nudge ? `<div class="nudge"><span>${esc(plain(nudge))}</span></div>` : ""}</section>`;
       }
       const isAr = /[\u064B-\u0652]/.test(s.headline) && !/[ٹڈڑںےھگچپژکہ]/.test(s.headline);
-      const size = isAr ? fit(plain(s.headline).replace(/\|/g, ""), 64, 46, 60) : fit(plain(s.headline), 120, 76, 18);
+      const size = isAr ? fit(plain(s.headline).replace(/\|/g, ""), 64, 46, 60) : fit(plain(s.headline).split("|").reduce((a, b) => (b.trim().length > a.length ? b.trim() : a), ""), 120, 76, 18);
       const ref = s.bullets?.[0]?.trim();
       return `<section id="s${s.idx}" class="clip scene" data-start="${s.start}" data-duration="${s.dur}" data-track-index="3">
-  <div class="card"><div class="hd${isAr ? " ar" : ""}" style="font-size:${size}px">${isAr ? plain(s.headline).split("|").map((l) => `<div>${esc(l.trim())}</div>`).join("") : s.headline.split("*").map((x, i) => (i % 2 ? `<span class="acc">${esc(x)}</span>` : esc(x))).join("")}</div>${s.subtext ? `<div class="sb">${esc(plain(s.subtext))}</div>` : ""}${ref ? `<div class="ref">${esc(ref)}</div>` : ""}</div>
+  <div class="card"><div class="hd${isAr ? " ar" : ""}" style="font-size:${size}px">${isAr ? plain(s.headline).split("|").map((l) => `<div>${esc(l.trim())}</div>`).join("") : s.headline.split("|").map((l) => `<div>${l.trim().split("*").map((x, i) => (i % 2 ? `<span class="acc">${esc(x)}</span>` : esc(x))).join("")}</div>`).join("")}</div>${s.subtext ? `<div class="sb">${esc(plain(s.subtext))}</div>` : ""}${ref ? `<div class="ref">${esc(ref)}</div>` : ""}</div>
 </section>`;
     };
 

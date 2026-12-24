@@ -1,0 +1,208 @@
+// Azkaar January 2027 series: 10 dhikr reels, each in its own format (scripts approved 24 Dec 2026; build as written).
+// References are Shia books or the Quran only. Nine use the zikr-film template, "qalam" is a new recite-world.
+// Frame check (no MP4): npx tsx scripts/zikr-series.ts [id]  ->  out/zikr/<id>/shots (PNGs + contact sheet)
+// ARABIC_FONT_URL: the brand's Arabic font for a local check (Studio sends it with the brand).
+import { spawnSync } from "node:child_process";
+import { mkdirSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Scene } from "../../shared/types.ts";
+import { buildFromTemplate, configureEnvironment, prepareProject } from "../src/index.ts";
+
+type Beat = { shot: string; sec: number; headline: string; sub?: string; bullets?: string[]; counter?: string; vo: string; look?: number };
+export interface ZikrReel {
+  id: string;
+  template: "zikr-film" | "recite-world";
+  beats: Beat[];
+  cta: { text: string; keyword: string };
+}
+/** The same line recited n times, one scene per count (the voice says it once per scene). */
+const times = (n: number, sec: number, shot: string, headline: string, vo: string, extra: (i: number) => Partial<Beat> = () => ({})): Beat[] =>
+  Array.from({ length: n }, (_, i) => ({ shot, sec, headline, vo, counter: `${i + 1} / ${n}`, ...extra(i) }));
+
+const SALAWAT = "اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ";
+const LA_HAWLA = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيمِ لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللّٰهِ الْعَلِيِّ الْعَظِيمِ";
+const HAMD = "الْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِينَ كَثِيرًا عَلَىٰ كُلِّ حَالٍ";
+const QARZ = "اللّٰهُمَّ أَغْنِنِي بِحَلَالِكَ عَنْ حَرَامِكَ، وَبِفَضْلِكَ عَمَّنْ سِوَاكَ";
+
+export const ZIKR: ZikrReel[] = [
+  {
+    id: "waqt",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 3.2, headline: "پورا دن گزر گیا… اور *ذکر؟*", vo: "کیا آپ کا پورا دن اللہ کے ذکر کے بغیر گزر جاتا ہے؟" },
+      { shot: "ayat", sec: 5, headline: "أَلَا بِذِكْرِ اللَّهِ | تَطْمَئِنُّ الْقُلُوبُ", sub: "سورۂ رعد 13:28", vo: "اللہ کے ذکر سے دلوں کو سکون ملتا ہے۔ بس چار وقت پکے کر لیں۔" },
+      { shot: "fajr", sec: 7, headline: "فجر کے بعد", sub: "بسم اللہ… لا حول ولا قوۃ | الا باللہ العلی العظیم", bullets: ["7 بار", "الکافی، ج 2"], vo: "پہلا: فجر کے بعد، سات بار، بسم اللہ کے ساتھ لا حول ولا قوۃ الا باللہ العلی العظیم۔" },
+      { shot: "namaz", sec: 7, headline: "ہر نماز کے بعد", sub: "تسبیحِ فاطمہؑ", bullets: ["34، 33، 33", "الکافی، ج 3"], vo: "دوسرا: ہر فرض نماز کے بعد، اپنی جگہ سے ہلنے سے پہلے، تسبیحِ فاطمہ۔ اللہ گناہ معاف کر دیتا ہے۔" },
+      { shot: "din", sec: 6, headline: "دن بھر", sub: "درود", bullets: ["100 بار", "الکافی، ج 2"], vo: "تیسرا: دن بھر میں سو بار درود۔ اللہ اور فرشتے ہزار بار رحمت بھیجتے ہیں۔" },
+      { shot: "raat", sec: 6, headline: "سونے سے پہلے", sub: "آیت الکرسی | سورۂ فلق | سورۂ ناس", bullets: ["", "الکافی، ج 2"], vo: "چوتھا: سونے سے پہلے آیت الکرسی، سورۂ فلق اور سورۂ ناس۔" },
+      { shot: "app", sec: 2.8, headline: "Azkaar میں | یاد دہانی لگائیں", vo: "یاد رکھنا اب ایپ کا کام ہے۔" },
+    ],
+    cta: { text: "چاروں ذکر DM میں", keyword: "WAQT" },
+  },
+  {
+    id: "sau",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 4, headline: "جیب *خالی* ہے؟", vo: "جیب خالی ہے، اور نیکی کرنے کو دل چاہتا ہے؟" },
+      { shot: "ameer", sec: 8, headline: "امیر آگے نکل گئے؟", vo: "کچھ غریب لوگ رسول اللہ ﷺ کے پاس آئے: امیروں کے پاس حج اور صدقے کے پیسے ہیں، ہمارے پاس نہیں۔ آپ ﷺ نے چار ذکر بتائے۔", look: 3 },
+      { shot: "tag", sec: 6, headline: "اَللّٰهُ أَكْبَرُ", sub: "100 غلام آزاد کرنے | سے بہتر", bullets: ["100 بار"], vo: "سو بار اللہ اکبر: سو غلام آزاد کرنے سے بہتر۔" },
+      { shot: "tag", sec: 6, headline: "سُبْحَانَ اللّٰهِ", sub: "100 اونٹ قربان کرنے | سے بہتر", bullets: ["100 بار"], vo: "سو بار سبحان اللہ: سو اونٹ قربانی کے لیے لے جانے سے بہتر۔" },
+      { shot: "tag", sec: 6, headline: "اَلْحَمْدُ لِلّٰهِ", sub: "اللہ کی راہ میں | 100 گھوڑے دینے سے بہتر", bullets: ["100 بار"], vo: "سو بار الحمد للہ: اللہ کی راہ میں سو گھوڑے دینے سے بہتر۔" },
+      { shot: "tag", sec: 6, headline: "لَا إِلٰهَ إِلَّا اللّٰهُ", sub: "اس دن سب سے | بہتر عمل", bullets: ["100 بار"], vo: "اور سو بار لا الہ الا اللہ: اس دن سب سے بہتر عمل، سوائے اس کے جو اس سے زیادہ پڑھے۔" },
+      { shot: "fazl", sec: 5.4, headline: "یہ اللہ کا فضل ہے، | جسے چاہے دے", bullets: ["الکافی، ج 2"], vo: "پھر امیروں نے بھی یہی شروع کر دیا! آپ آج کون سا پڑھیں گے؟" },
+    ],
+    cta: { text: "آپ آج کون سا پڑھیں گے؟", keyword: "SAU" },
+  },
+  {
+    id: "qarz",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 4, headline: "قرض *پہاڑ* لگتا ہے؟", vo: "قرض پہاڑ جیسا لگتا ہے؟" },
+      { shot: "pahaar", sec: 10, headline: "یمن کا سب سے بڑا پہاڑ: *صبیر*", vo: "حضرت علی علیہ السلام نے رسول اللہ ﷺ کو اپنے قرض کا بتایا۔ آپ ﷺ نے ایک دعا سکھائی، اور فرمایا: قرض صبیر پہاڑ جتنا بھی ہو، اللہ ادا کر دے گا۔", look: 6.5 },
+      ...times(3, 6.6, "dua", "اللّٰهُمَّ أَغْنِنِي بِحَلَالِكَ عَنْ حَرَامِكَ، | وَبِفَضْلِكَ عَمَّنْ سِوَاكَ", QARZ, (i) => ({ bullets: ["تعداد مقرر نہیں"], ...(i ? {} : { vo: `میرے ساتھ پڑھیں۔ ${QARZ}` }) })),
+      { shot: "matlab", sec: 6, headline: "اے اللہ! حلال دے کر حرام سے بچا، | اور اپنے فضل سے | کسی کا محتاج نہ رکھ", sub: "امالی شیخ صدوق، مجلس 61", vo: "اے اللہ! حلال دے کر مجھے حرام سے بچا، اور اپنے فضل سے کسی کا محتاج نہ رکھ۔" },
+    ],
+    cta: { text: "کوشش کے ساتھ یہ دعا بھی", keyword: "QARZ" },
+  },
+  {
+    id: "qalam",
+    template: "recite-world",
+    beats: [
+      { shot: "hook", sec: 4, headline: "آج رات صرف *ایک چیز* لکھی جا رہی ہے", vo: "آج جمعرات ہے۔ آج رات صرف ایک چیز لکھی جا رہی ہے۔" },
+      { shot: "pens", sec: 8, headline: "*سونے* کے قلم، | چاندی کے کاغذ", vo: "امام جعفر صادق علیہ السلام فرماتے ہیں: جمعرات کی شام سے جمعے کے سورج ڈوبنے تک، فرشتے سونے کے قلم اور چاندی کے کاغذ لے کر اترتے ہیں، اور صرف درود لکھتے ہیں۔", look: 5 },
+      ...times(10, 2.4, "count", SALAWAT, SALAWAT, (i) => ({ sub: "Allahumma salli ala Muhammadin wa Aal-e-Muhammad", ...(i ? {} : { bullets: ["میرے ساتھ پڑھیں"], vo: `میرے ساتھ پڑھیں۔ ${SALAWAT}` }) })),
+      { shot: "payoff", sec: 6, headline: "10 درود | ← *100* رحمتیں", sub: "100 درود ← 1000", bullets: ["الکافی، ج 2 · الخصال، شیخ صدوق"], vo: "دس بار درود، تو اللہ اور فرشتے سو بار رحمت بھیجتے ہیں۔ سو بار، تو ہزار بار۔" },
+    ],
+    cta: { text: "آپ کے نام کی کتنی لائنیں؟", keyword: "QALAM" },
+  },
+  {
+    id: "chaar",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 6, headline: "4 *ڈر* · 4 جواب", vo: "امام جعفر صادق علیہ السلام فرماتے ہیں: مجھے حیرت ہے اس پر جو چار چیزوں سے پریشان ہو، اور ان چار آیتوں کی طرف نہ جائے۔" },
+      { shot: "khat", sec: 9, headline: "حَسْبُنَا اللَّهُ | وَنِعْمَ الْوَكِيلُ", sub: "آل عمران 3:173", bullets: ["خوف"], vo: "کسی کا خوف ہے؟ حسبنا اللہ ونعم الوکیل۔ اگلی ہی آیت میں ہے: انہیں کوئی نقصان نہ پہنچا۔" },
+      { shot: "khat", sec: 10, headline: "لَا إِلٰهَ إِلَّا أَنْتَ سُبْحَانَكَ | إِنِّي كُنْتُ مِنَ الظَّالِمِينَ", sub: "انبیاء 21:87", bullets: ["غم"], vo: "دل میں غم ہے؟ یہ حضرت یونس علیہ السلام کی دعا ہے۔ آگے ہے: ہم نے اس کی دعا سنی اور اسے غم سے نکالا۔" },
+      { shot: "khat", sec: 9, headline: "وَأُفَوِّضُ أَمْرِي | إِلَى اللَّهِ", sub: "غافر 40:44", bullets: ["سازش"], vo: "کوئی آپ کے خلاف چال چل رہا ہے؟ اپنا معاملہ اللہ کے حوالے کریں۔ آگے ہے: اللہ نے اسے ان کی چالوں سے بچا لیا۔" },
+      { shot: "khat", sec: 9, headline: "مَا شَاءَ اللَّهُ | لَا قُوَّةَ إِلَّا بِاللَّهِ", sub: "کہف 18:39", bullets: ["دنیا کی چاہت"], vo: "دنیا کی نعمت چاہیے؟ ما شاء اللہ لا قوۃ الا باللہ۔ آگے ہے: امید ہے میرا رب مجھے اس سے بہتر دے۔" },
+      { shot: "sab", sec: 4.4, headline: "سکرین شاٹ لے لیں", sub: "الخصال، شیخ صدوق", vo: "آپ کا نمبر کون سا ہے؟" },
+    ],
+    cta: { text: "چاروں آیتیں DM میں", keyword: "CHAAR" },
+  },
+  {
+    id: "sehat",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 4, headline: "آج صبح ان کا *شکر* کیا؟", vo: "آپ کے جسم کی ہر رگ چل رہی ہے۔ آج ان کا شکر کیا؟" },
+      { shot: "ragein", sec: 9, headline: "انسان میں 360 رگیں", vo: "رسول اللہ ﷺ نے فرمایا: انسان میں تین سو ساٹھ رگیں ہیں۔ اور آپ ﷺ ہر صبح تین سو ساٹھ بار یہ پڑھتے، اور ہر شام بھی۔", look: 7 },
+      ...times(10, 2.8, "zikr", "الْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِينَ | كَثِيرًا عَلَىٰ كُلِّ حَالٍ", HAMD, (i) => (i ? {} : { vo: `آج 10 سے شروع کریں، میرے ساتھ۔ ${HAMD}` })),
+      { shot: "poora", sec: 4.4, headline: "ہر حال میں، | اللہ کا *بہت* شکر", sub: "الکافی، ج 2", vo: "ہر حال میں، اللہ کا بہت بہت شکر۔" },
+      { shot: "app", sec: 2.6, headline: "باقی گنتی Azkaar میں", vo: "باقی گنتی Azkaar میں۔" },
+    ],
+    cta: { text: "ذکر DM میں", keyword: "SEHAT" },
+  },
+  {
+    id: "mizan",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 4, headline: "اگر نیکیاں *کم* پڑ گئیں؟", vo: "سوچیں، قیامت کا دن ہے، اور آپ کی نیکیاں کم پڑ رہی ہیں۔" },
+      { shot: "amal", sec: 6, headline: "اعمال رکھے گئے… | پلڑا *ہلکا*", vo: "اعمال ترازو میں رکھے گئے، مگر پلڑا ہلکا رہ گیا۔" },
+      { shot: "moti", sec: 7, headline: "پھر *درود* رکھا گیا", vo: "پھر اس کا درود لا کر رکھا گیا… اور پلڑا بھاری ہو گیا۔" },
+      { shot: "hadis", sec: 7, headline: "مَا فِي الْمِيزَانِ شَيْءٌ أَثْقَلَ | مِنَ الصَّلَاةِ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ", sub: "الکافی، ج 2", vo: "ترازو میں محمد و آل محمد پر درود سے بھاری کوئی چیز نہیں۔" },
+      ...times(3, 2.6, "teen", SALAWAT, SALAWAT, (i) => (i ? {} : { vo: `ابھی تین بار پڑھیں۔ ${SALAWAT}` })),
+    ],
+    cta: { text: "یا کمنٹ میں درود لکھیں", keyword: "MIZAN" },
+  },
+  {
+    id: "saat",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 5, headline: "*40 سیکنڈ* میں کیا ہو سکتا ہے؟", vo: "چالیس سیکنڈ۔ ایک ریل، یا ستر بلاؤں سے حفاظت؟" },
+      ...times(7, 5.2, "zikr", "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيمِ | لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللّٰهِ الْعَلِيِّ الْعَظِيمِ", LA_HAWLA, (i) => (i ? {} : { vo: `میرے ساتھ پڑھیں۔ ${LA_HAWLA}` })),
+      { shot: "hifazat", sec: 5, headline: "فجر اور مغرب کے بعد · *7 بار*", sub: "الکافی، ج 2", vo: "امام جعفر صادق علیہ السلام: فجر اور مغرب کے بعد سات بار پڑھیں، تو ستر قسم کی بلاؤں سے حفاظت۔" },
+    ],
+    cta: { text: "آج مغرب سے شروع کریں", keyword: "SAAT" },
+  },
+  {
+    id: "tasbih",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 4, headline: "گھر کا کام *تھکا* دیتا ہے؟", vo: "گھر کا کام تھکا دیتا ہے؟ یہ آپ کے لیے ہے۔" },
+      { shot: "kaam", sec: 4, headline: "", sub: "من لا یحضرہ الفقیہ، ج 1", vo: "حضرت فاطمہ سلام اللہ علیہا خود پانی بھرتیں،" },
+      { shot: "kaam", sec: 2.4, headline: "", sub: "من لا یحضرہ الفقیہ، ج 1", vo: "جھاڑو دیتیں،" },
+      { shot: "kaam", sec: 6, headline: "", sub: "من لا یحضرہ الفقیہ، ج 1", vo: "اور چکی پیستے پیستے ہاتھوں میں چھالے پڑ گئے۔ وہ اپنے بابا سے مددگار مانگنے گئیں۔" },
+      { shot: "tohfa", sec: 7, headline: "مددگار سے *بہتر تحفہ*", vo: "رسول اللہ ﷺ نے فرمایا: میں تمہیں اس سے بہتر چیز سکھاؤں؟ سوتے وقت یہ تسبیح پڑھو۔" },
+      { shot: "akbar", sec: 6.8, headline: "اَللّٰهُ أَكْبَرُ", vo: "اللہ اکبر، چونتیس بار۔ اَللّٰهُ أَكْبَرُ، اَللّٰهُ أَكْبَرُ، اَللّٰهُ أَكْبَرُ" },
+      { shot: "hamd", sec: 6.8, headline: "اَلْحَمْدُ لِلّٰهِ", vo: "الحمد للہ، تینتیس بار۔ اَلْحَمْدُ لِلّٰهِ، اَلْحَمْدُ لِلّٰهِ، اَلْحَمْدُ لِلّٰهِ" },
+      { shot: "subhan", sec: 6.8, headline: "سُبْحَانَ اللّٰهِ", vo: "سبحان اللہ، تینتیس بار۔ سُبْحَانَ اللّٰهِ، سُبْحَانَ اللّٰهِ، سُبْحَانَ اللّٰهِ" },
+      { shot: "roshan", sec: 5, headline: "ہر نماز کے بعد بھی", sub: "الکافی، ج 3", vo: "یہی تسبیح ہر نماز کے بعد بھی پڑھیں۔" },
+      { shot: "app", sec: 2.8, headline: "آج رات سونے سے پہلے", vo: "آج رات سونے سے پہلے۔" },
+    ],
+    cta: { text: "گھر میں سب سے زیادہ کام کرنے والی کو بھیجیں", keyword: "TASBIH" },
+  },
+  {
+    id: "bagh",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 4, headline: "ایک جملہ = *40 درخت*", vo: "ایک جملہ، اور جنت میں چالیس درخت۔" },
+      { shot: "sawal", sec: 10, headline: "اس سے *بہتر باغ* بتاؤں؟", vo: "ایک شخص باغ میں پودا لگا رہا تھا۔ رسول اللہ ﷺ رکے اور فرمایا: ایسا باغ بتاؤں جس کی جڑ زیادہ مضبوط ہو، پھل زیادہ میٹھا ہو، اور جو ہمیشہ رہے؟" },
+      { shot: "lafz", sec: 4.5, headline: "سُبْحَانَ اللّٰهِ", bullets: ["10"], vo: "صبح اور شام یہ پڑھو۔ میرے ساتھ۔ سُبْحَانَ اللّٰهِ" },
+      { shot: "lafz", sec: 4.5, headline: "وَالْحَمْدُ لِلّٰهِ", bullets: ["20"], vo: "وَالْحَمْدُ لِلّٰهِ" },
+      { shot: "lafz", sec: 4.5, headline: "وَلَا إِلٰهَ إِلَّا اللّٰهُ", bullets: ["30"], vo: "وَلَا إِلٰهَ إِلَّا اللّٰهُ" },
+      { shot: "lafz", sec: 4.5, headline: "وَاللّٰهُ أَكْبَرُ", bullets: ["40"], vo: "وَاللّٰهُ أَكْبَرُ۔ ہر تسبیح پر دس درخت، ہر قسم کے پھل کے۔" },
+      { shot: "sadqa", sec: 8, headline: "اس نے اپنا باغ | غریبوں کو دے دیا", vo: "یہ سن کر اس شخص نے اپنا باغ غریبوں کو دے دیا۔ اور قرآن کی آیتیں اتریں۔", look: 5 },
+      { shot: "hara", sec: 5, headline: "آپ کا باغ آج | کتنا بڑا ہو گا؟", sub: "سورۂ لیل 92:5-7 · الکافی، ج 2", vo: "آپ کا باغ آج کتنا بڑا ہو گا؟" },
+    ],
+    cta: { text: "ذکر DM میں", keyword: "BAAGH" },
+  },
+];
+
+export function zikrScenes(r: ZikrReel): Scene[] {
+  return r.beats.map((b, i) => ({
+    id: `s${i + 1}`,
+    durationSec: b.sec,
+    headline: b.headline,
+    ...(b.sub ? { subtext: b.sub } : {}),
+    ...(b.bullets ? { bullets: b.bullets } : {}),
+    ...(b.counter ? { counter: b.counter } : {}),
+    panel: { kind: "page", title: r.template === "zikr-film" ? `${r.id}:${b.shot}` : r.id } as Scene["panel"],
+    voiceoverText: b.vo,
+  }));
+}
+
+const BRAND = {
+  name: "Azkaar",
+  handle: "@azkaar.org",
+  colors: { primary: "#1F7A5C", secondary: "#B8902F", accent: "#1F7A5C", background: "#FFF9EE", text: "#1E2A2F" },
+  ...(process.env.ARABIC_FONT_URL ? { scriptFonts: { arabic: process.env.ARABIC_FONT_URL } } : {}),
+  ...(process.env.LOGO_URL ? { logoUrl: process.env.LOGO_URL } : {}),
+};
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const require = createRequire(import.meta.url);
+  const cli = join(dirname(require.resolve("hyperframes/package.json")), "bin", "hyperframes.mjs");
+  configureEnvironment();
+  const only = process.argv[2];
+  for (const r of ZIKR) {
+    if (only && r.id !== only) continue;
+    const scenes = zikrScenes(r);
+    const spec = buildFromTemplate(r.template, { brand: BRAND, scenes, cta: r.cta });
+    const dir = join(ROOT, "out", "zikr", r.id);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    await prepareProject(spec, dir);
+    // one frame late in every scene, plus the end card
+    const at: number[] = [];
+    let acc = 0;
+    r.beats.forEach((b) => {
+      at.push(+(acc + (b.look ?? Math.max(0.5, b.sec - 0.45))).toFixed(2));
+      acc += b.sec;
+    });
+    at.push(+(spec.durationSec - 0.6).toFixed(2));
+    const res = spawnSync(process.execPath, [cli, "snapshot", dir, "--at", at.join(","), "--no-end", "-o", join(dir, "shots")], { encoding: "utf8", env: process.env });
+    console.log(`${r.id}: ${spec.durationSec.toFixed(1)} s, snapshot exit=${res.status} at ${at.join(",")}`);
+    if (res.status !== 0) console.log((res.stdout || "") + (res.stderr || ""));
+  }
+}

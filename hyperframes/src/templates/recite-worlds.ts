@@ -553,6 +553,73 @@ function twoJs(beats: Beat[], total: number) {
   return out.join("\n");
 }
 
+// ================================================================ 11. qalam (salawat on Thursday evening): golden pens write one line per durood
+const SHEET = { x: 130, y: 1262, w: 820, row: 54 };
+const SHEET_H = SHEET.row * 10 + 66;
+function qalamDraw(seed: number) {
+  const r = rng(seed);
+  const line = "اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ";
+  const rows = Array.from({ length: 10 }, (_, i) => {
+    const y = SHEET.y + 62 + i * SHEET.row;
+    return `<clipPath id="qc${i + 1}"><rect class="qclip qc${i + 1}" x="${SHEET.x}" y="${y - 44}" width="${SHEET.w}" height="66"/></clipPath>
+<path d="M${SHEET.x + 60} ${y + 12} H${SHEET.x + SHEET.w - 60}" stroke="#8C95AE" stroke-width="2" opacity=".5"/>
+<g clip-path="url(#qc${i + 1})"><text class="ar ql ql${i + 1}" x="540" y="${y}" text-anchor="middle" font-size="60" fill="#9A6200">${line}</text></g>`;
+  }).join("");
+  const pen = (cls: string, x: number, y: number, s: number, rot: number) =>
+    `<g class="${cls}"><g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})"><circle r="90" fill="url(#qGold)"/><path d="M0 0 L-13 -34 L-15 -250 Q0 -276 15 -250 L13 -34 Z" fill="url(#qPen)"/><path d="M0 0 L-13 -34 H13 Z" fill="#7A4A00"/><path d="M-15 -78 H15 M-15 -222 H15" stroke="#FFF3C4" stroke-width="6"/><path d="M-5 -90 V-210" stroke="#FFF6D6" stroke-width="5" stroke-linecap="round"/></g></g>`;
+  const rod = (y: number, cls: string) => `<g class="${cls}"><rect x="${SHEET.x - 44}" y="${y - 24}" width="${SHEET.w + 88}" height="48" rx="24" fill="url(#qRod)"/><circle cx="${SHEET.x - 48}" cy="${y}" r="32" fill="#D9A93A"/><circle cx="${SHEET.x + SHEET.w + 48}" cy="${y}" r="32" fill="#D9A93A"/></g>`;
+  const svg = `${svgOpen(`<linearGradient id="qSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A1F5C"/><stop offset=".45" stop-color="#8A3F7C"/><stop offset=".72" stop-color="#F08A5D"/><stop offset="1" stop-color="#FFD08A"/></linearGradient>` + grad("qNight", "#0A0E2A", "#33296B") + grad("qRod", "#F0CC6A", "#A87414") + `<linearGradient id="qPen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#C98A12"/><stop offset=".5" stop-color="#FFD95E"/><stop offset="1" stop-color="#B0740A"/></linearGradient><linearGradient id="qSilver" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F4F6FB"/><stop offset=".5" stop-color="#D3D9E6"/><stop offset="1" stop-color="#EEF1F8"/></linearGradient>` + glowDef("qGold", "#FFE08A") + glowDef("qSun", "#FFD98A"))}
+<rect width="${W}" height="1920" fill="url(#qSky)"/>
+<rect class="qnight" width="${W}" height="1920" fill="url(#qNight)" opacity="0"/>
+<g class="qsun"><circle cx="540" cy="1060" r="380" fill="url(#qSun)"/><circle cx="540" cy="1060" r="92" fill="#FFE7A8"/></g>
+<g class="qst" opacity="0">${stars(r, 90, 0, 1240, "st")}</g>
+<path d="M0 1180 Q 200 1100 430 1160 T 820 1140 T ${W} 1150 V1920 H0 Z" fill="#2B1E52"/><path d="M0 1250 Q 260 1180 560 1240 T ${W} 1220 V1920 H0 Z" fill="#1D153C"/>
+<circle class="qshine" cx="540" cy="1600" r="680" fill="url(#qGold)" opacity="0"/>
+<g class="qsheet"><rect x="${SHEET.x}" y="${SHEET.y}" width="${SHEET.w}" height="${SHEET_H}" fill="url(#qSilver)"/><rect x="${SHEET.x + 24}" y="${SHEET.y}" width="${SHEET.w - 48}" height="${SHEET_H}" fill="none" stroke="#D9A93A" stroke-width="4"/></g>
+${rows}${rod(SHEET.y, "qrod1")}${rod(SHEET.y + SHEET_H, "qrod2")}
+${pen("fly f1", 220, 1070, 0.72, 18)}${pen("fly f2", 430, 1130, 0.85, -10)}${pen("fly f3", 700, 1110, 0.78, 14)}${pen("fly f4", 900, 1050, 0.68, -16)}
+${pen("writer", 0, 0, 0.8, 24)}
+</svg>`;
+  // a dark scene: solid cards, and a veil thick enough to read the closing text over the scroll
+  const css = `#root .card,#root .dial,#root .strip{background:#FBF7EC}
+#root #cta{background:rgba(251,247,236,.94)!important}
+#cta .clogo{background:#fff}#cta .clogo img{padding:0;object-fit:cover}`;
+  return { svg, css };
+}
+function qalamJs(beats: Beat[], total: number) {
+  const b0 = beats[0]?.start ?? 0;
+  const bottom = SHEET_H;
+  const out = [
+    `tl.set(".world .fly",{opacity:0,y:-900},0);tl.set(".world .writer",{opacity:0,x:${SHEET.x + SHEET.w - 70},y:${SHEET.y + 62}},0);tl.set(".world .qclip",{attr:{x:${SHEET.x + SHEET.w},width:0}},0);`,
+    // dusk: the sun goes down while the scroll rolls open
+    `tl.fromTo(".world .qsun",{y:-60},{y:330,duration:${round(Math.max(2, b0))},ease:"power1.in"},0);tl.to(".world .qnight",{opacity:.72,duration:${round(Math.max(2, b0 - 1))}},1);tl.to(".world .qst",{opacity:1,duration:3},${round(Math.max(1, b0 * 0.4))});`,
+    `tl.fromTo(".world .qsheet",{scaleY:.02,transformOrigin:"50% 0%"},{scaleY:1,duration:1.8,ease:"power2.out"},.3);tl.fromTo(".world .qrod2",{y:${-bottom}},{y:0,duration:1.8,ease:"power2.out"},.3);`,
+    // the pens come down in the second scene, one of them stays to write
+    `tl.to(".world .fly",{opacity:1,y:0,duration:1.6,ease:"power2.out",stagger:.3},${round(Math.max(0.5, b0 * 0.42))});tl.to(".world .fly",{opacity:0,y:-160,duration:.6},${round(Math.max(1, b0 - 0.5))});tl.to(".world .writer",{opacity:1,duration:.4},${round(Math.max(1, b0 - 0.3))});`,
+  ];
+  out.push(
+    beats
+      .map((b, i) => {
+        const len = Math.max(0.8, (beats[i + 1]?.start ?? b.start + 2.2) - b.start - 0.35);
+        const t = round(b.start + 0.1);
+        // a 7-count reel still fills the sheet
+        const from = Math.floor((i / beats.length) * 10);
+        const to = Math.floor(((i + 1) / beats.length) * 10);
+        return Array.from({ length: to - from }, (_, k) => {
+          const j = from + k + 1;
+          const d = round(len / (to - from));
+          const tt = round(t + k * d);
+          const y = SHEET.y + 62 + (j - 1) * SHEET.row;
+          return `tl.set(".world .writer",{x:${SHEET.x + SHEET.w - 130},y:${y}},${tt});tl.to(".world .writer",{x:${SHEET.x + 130},duration:${d},ease:"none"},${tt});tl.to(".world .qc${j}",{attr:{x:${SHEET.x + 110},width:${SHEET.w - 110}},duration:${d},ease:"none"},${tt});`;
+        }).join("");
+      })
+      .join("\n"),
+  );
+  const last = beats[beats.length - 1];
+  if (last) out.push(`tl.to(".world .writer",{opacity:0,y:"-=200",duration:.6},${round(last.start + 2.1)});tl.to(".world .qshine",{opacity:.6,duration:1},${round(last.start + 1.6)});tl.to(".world .ql",{fill:"#C98400",duration:.8},${round(last.start + 1.6)});`);
+  return out.join("\n") + loop(".world .qst", "y:6", 1.6, total);
+}
+
 export const MORE_WORLDS: Record<string, World> = {
   lamps: { draw: lampsDraw, js: lampsJs },
   fortress: { draw: fortressDraw, js: fortressJs },
@@ -564,4 +631,5 @@ export const MORE_WORLDS: Record<string, World> = {
   desk: { draw: deskDraw, js: deskJs },
   trees: { draw: treesDraw, js: treesJs },
   two: { draw: twoDraw, js: twoJs },
+  qalam: { draw: qalamDraw, js: qalamJs },
 };
