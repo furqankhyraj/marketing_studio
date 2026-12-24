@@ -358,11 +358,23 @@ export interface HtmlReelSpec {
   // without segments the file plays from t=0.
   voiceover?: { src: string; segments?: { startMs: number; endMs: number; atMs: number }[] };
   voice?: string;               // per-post narration voice id
+  voiceStyle?: string;          // how the voice delivers Urdu/English lines, e.g. "warm, heartfelt, unhurried" (Gemini 3.8+; Arabic dhikr keeps its own calm style)
   voicePitch?: number;          // semitones (-6..6) the narration is shifted in the mix, pace kept (e.g. -2 = deeper, softer)
   // Narration lines for custom HTML (no template): synthesized, concatenated and played from t=0.
   narration?: { id: string; text: string }[];
   // The input buildFromTemplate() used, so the server can re-time scenes to the narration and rebuild the HTML.
-  templateInput?: { brand: BrandStyleRef; scenes: Scene[]; cta?: { text: string; keyword?: string }; durationSec?: number; series?: SeriesRef };
+  templateInput?: { brand: BrandStyleRef; scenes: Scene[]; cta?: TemplateCta; durationSec?: number; series?: SeriesRef };
+}
+
+/** End card of a template reel: "Comment KEYWORD", or (share: true, no keyword) "share this" as sadqa-e-jariya. */
+export interface TemplateCta {
+  text: string;
+  keyword?: string;
+  share?: boolean;
+  benefit?: string;             // share card: why to send it, e.g. "whoever acts on it, you get the reward too"
+  reference?: string;           // share card: the source of `benefit`
+  voiceoverText?: string;       // spoken over the end card
+  durationSec?: number;         // longer than the template's own end card (set from the voice)
 }
 
 // ---------- Music ----------

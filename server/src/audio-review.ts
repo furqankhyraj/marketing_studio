@@ -26,7 +26,7 @@ export function scriptOf(post: Post): { text: string; lang: "en" | "ur" | "ar" }
   let lines: string[] = [];
   if (spec?.engine === "hyperframes") {
     const h = spec as HtmlReelSpec;
-    const tpl = h.templateInput?.scenes?.map((s) => s.voiceoverText ?? "").filter((t) => t.trim()) ?? [];
+    const tpl = [...(h.templateInput?.scenes?.map((s) => s.voiceoverText ?? "") ?? []), h.templateInput?.cta?.voiceoverText ?? ""].filter((t) => t.trim());
     lines = tpl.length ? tpl : (h.narration ?? []).map((n) => n.text);
   } else if (spec?.engine !== "clip" && Array.isArray((spec as ReelSpec)?.scenes)) {
     lines = (spec as ReelSpec).scenes.map((s) => s.voiceoverText ?? "");

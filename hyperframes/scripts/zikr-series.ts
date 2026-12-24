@@ -7,7 +7,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Scene } from "../../shared/types.ts";
+import type { Scene, TemplateCta } from "../../shared/types.ts";
 import { buildFromTemplate, configureEnvironment, prepareProject } from "../src/index.ts";
 
 type Beat = { shot: string; sec: number; headline: string; sub?: string; bullets?: string[]; counter?: string; vo: string; look?: number };
@@ -15,12 +15,25 @@ export interface ZikrReel {
   id: string;
   template: "zikr-film" | "recite-world";
   beats: Beat[];
-  cta: { text: string; keyword: string };
+  cta: TemplateCta;
+  /** How the voice tells this story (spec.voiceStyle). */
+  voiceStyle: string;
 }
 /** The same line recited n times, one scene per count (the voice says it once per scene). */
 const times = (n: number, sec: number, shot: string, headline: string, vo: string, extra: (i: number) => Partial<Beat> = () => ({})): Beat[] =>
   Array.from({ length: n }, (_, i) => ({ shot, sec, headline, vo, counter: `${i + 1} / ${n}`, ...extra(i) }));
 
+/**
+ * End card (owner, 25 Dec 2026): not "comment", but share and forward it as sadqa-e-jariya.
+ * Benefit: al-Kafi vol 1, reward of the scholar and the learner, #4 (Imam al-Baqir: "whoever teaches a door of guidance has the like of the reward of the one who acts on it").
+ */
+const share = (text: string, says: string): TemplateCta => ({
+  text,
+  share: true,
+  benefit: "جو عمل کرے گا، | ثواب *آپ کو بھی* ملے گا",
+  reference: "الکافی، ج 1",
+  voiceoverText: `${says} جو اس پر عمل کرے گا، ثواب آپ کو بھی ملے گا۔ یہی صدقۂ جاریہ ہے۔`,
+});
 const SALAWAT = "اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ";
 const LA_HAWLA = "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيمِ لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللّٰهِ الْعَلِيِّ الْعَظِيمِ";
 const HAMD = "الْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِينَ كَثِيرًا عَلَىٰ كُلِّ حَالٍ";
@@ -29,6 +42,7 @@ const QARZ = "اللّٰهُمَّ أَغْنِنِي بِحَلَالِكَ ع�
 export const ZIKR: ZikrReel[] = [
   {
     id: "waqt",
+    voiceStyle: "soft and caring, like an elder brother gently reminding you; the opening question is quiet and thoughtful, the four steps are clear and steady with a short pause after each, the ending is warm and hopeful",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 3.2, headline: "پورا دن گزر گیا… اور *ذکر؟*", vo: "کیا آپ کا پورا دن اللہ کے ذکر کے بغیر گزر جاتا ہے؟" },
@@ -39,10 +53,11 @@ export const ZIKR: ZikrReel[] = [
       { shot: "raat", sec: 6, headline: "سونے سے پہلے", sub: "آیت الکرسی | سورۂ فلق | سورۂ ناس", bullets: ["", "الکافی، ج 2"], vo: "چوتھا: سونے سے پہلے آیت الکرسی، سورۂ فلق اور سورۂ ناس۔" },
       { shot: "app", sec: 2.8, headline: "Azkaar میں | یاد دہانی لگائیں", vo: "یاد رکھنا اب ایپ کا کام ہے۔" },
     ],
-    cta: { text: "چاروں ذکر DM میں", keyword: "WAQT" },
+    cta: share("جو ذکر بھول جاتا ہے، | *اسے بھیجیں*", "جو ذکر کرنا بھول جاتا ہے، یہ اسے بھیجیں۔"),
   },
   {
     id: "sau",
+    voiceStyle: "warm storyteller, sympathetic at first, then quietly amazed and happy as each reward is told, ending with a smile",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 4, headline: "جیب *خالی* ہے؟", vo: "جیب خالی ہے، اور نیکی کرنے کو دل چاہتا ہے؟" },
@@ -53,10 +68,11 @@ export const ZIKR: ZikrReel[] = [
       { shot: "tag", sec: 6, headline: "لَا إِلٰهَ إِلَّا اللّٰهُ", sub: "اس دن سب سے | بہتر عمل", bullets: ["100 بار"], vo: "اور سو بار لا الہ الا اللہ: اس دن سب سے بہتر عمل، سوائے اس کے جو اس سے زیادہ پڑھے۔" },
       { shot: "fazl", sec: 5.4, headline: "یہ اللہ کا فضل ہے، | جسے چاہے دے", bullets: ["الکافی، ج 2"], vo: "پھر امیروں نے بھی یہی شروع کر دیا! آپ آج کون سا پڑھیں گے؟" },
     ],
-    cta: { text: "آپ آج کون سا پڑھیں گے؟", keyword: "SAU" },
+    cta: share("جس کا دل نیکی کو چاہے، | *اسے بھیجیں*", "جس کا دل نیکی کو چاہتا ہے، یہ اسے بھیجیں۔"),
   },
   {
     id: "qarz",
+    voiceStyle: "gentle and understanding, like a friend who knows the worry of debt; heavy and slow at first, then reassuring, ending with relief and hope",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 4, headline: "قرض *پہاڑ* لگتا ہے؟", vo: "قرض پہاڑ جیسا لگتا ہے؟" },
@@ -64,10 +80,11 @@ export const ZIKR: ZikrReel[] = [
       ...times(3, 6.6, "dua", "اللّٰهُمَّ أَغْنِنِي بِحَلَالِكَ عَنْ حَرَامِكَ، | وَبِفَضْلِكَ عَمَّنْ سِوَاكَ", QARZ, (i) => ({ bullets: ["تعداد مقرر نہیں"], ...(i ? {} : { vo: `میرے ساتھ پڑھیں۔ ${QARZ}` }) })),
       { shot: "matlab", sec: 6, headline: "اے اللہ! حلال دے کر حرام سے بچا، | اور اپنے فضل سے | کسی کا محتاج نہ رکھ", sub: "امالی شیخ صدوق، مجلس 61", vo: "اے اللہ! حلال دے کر مجھے حرام سے بچا، اور اپنے فضل سے کسی کا محتاج نہ رکھ۔" },
     ],
-    cta: { text: "کوشش کے ساتھ یہ دعا بھی", keyword: "QARZ" },
+    cta: share("جو قرض سے پریشان ہے، | *اسے بھیجیں*", "جو قرض سے پریشان ہے، یہ دعا اسے بھیجیں۔"),
   },
   {
     id: "qalam",
+    voiceStyle: "hushed and full of wonder, like telling a beautiful secret at night, slow and reverent",
     template: "recite-world",
     beats: [
       { shot: "hook", sec: 4, headline: "آج رات صرف *ایک چیز* لکھی جا رہی ہے", vo: "آج جمعرات ہے۔ آج رات صرف ایک چیز لکھی جا رہی ہے۔" },
@@ -75,10 +92,11 @@ export const ZIKR: ZikrReel[] = [
       ...times(10, 2.4, "count", SALAWAT, SALAWAT, (i) => ({ sub: "Allahumma salli ala Muhammadin wa Aal-e-Muhammad", ...(i ? {} : { bullets: ["میرے ساتھ پڑھیں"], vo: `میرے ساتھ پڑھیں۔ ${SALAWAT}` }) })),
       { shot: "payoff", sec: 6, headline: "10 درود | ← *100* رحمتیں", sub: "100 درود ← 1000", bullets: ["الکافی، ج 2 · الخصال، شیخ صدوق"], vo: "دس بار درود، تو اللہ اور فرشتے سو بار رحمت بھیجتے ہیں۔ سو بار، تو ہزار بار۔" },
     ],
-    cta: { text: "آپ کے نام کی کتنی لائنیں؟", keyword: "QALAM" },
+    cta: share("آج رات | *گھر والوں کو بھیجیں*", "آج رات یہ اپنے گھر والوں کو بھیجیں۔"),
   },
   {
     id: "chaar",
+    voiceStyle: "calm and reassuring, each worry asked softly and each answer given with certainty and comfort",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 6, headline: "4 *ڈر* · 4 جواب", vo: "امام جعفر صادق علیہ السلام فرماتے ہیں: مجھے حیرت ہے اس پر جو چار چیزوں سے پریشان ہو، اور ان چار آیتوں کی طرف نہ جائے۔" },
@@ -88,22 +106,24 @@ export const ZIKR: ZikrReel[] = [
       { shot: "khat", sec: 9, headline: "مَا شَاءَ اللَّهُ | لَا قُوَّةَ إِلَّا بِاللَّهِ", sub: "کہف 18:39", bullets: ["دنیا کی چاہت"], vo: "دنیا کی نعمت چاہیے؟ ما شاء اللہ لا قوۃ الا باللہ۔ آگے ہے: امید ہے میرا رب مجھے اس سے بہتر دے۔" },
       { shot: "sab", sec: 4.4, headline: "سکرین شاٹ لے لیں", sub: "الخصال، شیخ صدوق", vo: "آپ کا نمبر کون سا ہے؟" },
     ],
-    cta: { text: "چاروں آیتیں DM میں", keyword: "CHAAR" },
+    cta: share("جو کسی بات سے پریشان ہے، | *اسے بھیجیں*", "جو کسی بات سے پریشان ہے، یہ اسے بھیجیں۔"),
   },
   {
     id: "sehat",
+    voiceStyle: "peaceful and grateful, like a quiet morning, slow and sincere",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 4, headline: "آج صبح ان کا *شکر* کیا؟", vo: "آپ کے جسم کی ہر رگ چل رہی ہے۔ آج ان کا شکر کیا؟" },
       { shot: "ragein", sec: 9, headline: "انسان میں 360 رگیں", vo: "رسول اللہ ﷺ نے فرمایا: انسان میں تین سو ساٹھ رگیں ہیں۔ اور آپ ﷺ ہر صبح تین سو ساٹھ بار یہ پڑھتے، اور ہر شام بھی۔", look: 7 },
       ...times(10, 2.8, "zikr", "الْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِينَ | كَثِيرًا عَلَىٰ كُلِّ حَالٍ", HAMD, (i) => (i ? {} : { vo: `آج 10 سے شروع کریں، میرے ساتھ۔ ${HAMD}` })),
       { shot: "poora", sec: 4.4, headline: "ہر حال میں، | اللہ کا *بہت* شکر", sub: "الکافی، ج 2", vo: "ہر حال میں، اللہ کا بہت بہت شکر۔" },
-      { shot: "app", sec: 2.6, headline: "باقی گنتی Azkaar میں", vo: "باقی گنتی Azkaar میں۔" },
+      { shot: "app", sec: 2.6, headline: "باقی گنتی Azkaar میں", vo: "باقی گنتی اذکار ایپ میں۔" },
     ],
-    cta: { text: "ذکر DM میں", keyword: "SEHAT" },
+    cta: share("جن کی صحت عزیز ہے، | *انہیں بھیجیں*", "جن کی صحت آپ کو عزیز ہے، یہ انہیں بھیجیں۔"),
   },
   {
     id: "mizan",
+    voiceStyle: "serious and quiet at first with a little suspense, then relieved and joyful when the scale tips",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 4, headline: "اگر نیکیاں *کم* پڑ گئیں؟", vo: "سوچیں، قیامت کا دن ہے، اور آپ کی نیکیاں کم پڑ رہی ہیں۔" },
@@ -112,20 +132,22 @@ export const ZIKR: ZikrReel[] = [
       { shot: "hadis", sec: 7, headline: "مَا فِي الْمِيزَانِ شَيْءٌ أَثْقَلَ | مِنَ الصَّلَاةِ عَلَىٰ مُحَمَّدٍ وَآلِ مُحَمَّدٍ", sub: "الکافی، ج 2", vo: "ترازو میں محمد و آل محمد پر درود سے بھاری کوئی چیز نہیں۔" },
       ...times(3, 2.6, "teen", SALAWAT, SALAWAT, (i) => (i ? {} : { vo: `ابھی تین بار پڑھیں۔ ${SALAWAT}` })),
     ],
-    cta: { text: "یا کمنٹ میں درود لکھیں", keyword: "MIZAN" },
+    cta: share("جس سے محبت ہے، | *اسے بھیجیں*", "جس سے آپ کو محبت ہے، یہ اسے بھیجیں۔"),
   },
   {
     id: "saat",
+    voiceStyle: "light and inviting at first, then calm and focused, ending with gentle confidence",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 5, headline: "*40 سیکنڈ* میں کیا ہو سکتا ہے؟", vo: "چالیس سیکنڈ۔ ایک ریل، یا ستر بلاؤں سے حفاظت؟" },
       ...times(7, 5.2, "zikr", "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيمِ | لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللّٰهِ الْعَلِيِّ الْعَظِيمِ", LA_HAWLA, (i) => (i ? {} : { vo: `میرے ساتھ پڑھیں۔ ${LA_HAWLA}` })),
       { shot: "hifazat", sec: 5, headline: "فجر اور مغرب کے بعد · *7 بار*", sub: "الکافی، ج 2", vo: "امام جعفر صادق علیہ السلام: فجر اور مغرب کے بعد سات بار پڑھیں، تو ستر قسم کی بلاؤں سے حفاظت۔" },
     ],
-    cta: { text: "آج مغرب سے شروع کریں", keyword: "SAAT" },
+    cta: share("مغرب سے پہلے | *کسی ایک کو بھیجیں*", "مغرب سے پہلے یہ کسی ایک کو بھیجیں۔"),
   },
   {
     id: "tasbih",
+    voiceStyle: "tender and deeply respectful, moved by the story, unhurried, ending with warmth and love",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 4, headline: "گھر کا کام *تھکا* دیتا ہے؟", vo: "گھر کا کام تھکا دیتا ہے؟ یہ آپ کے لیے ہے۔" },
@@ -139,10 +161,11 @@ export const ZIKR: ZikrReel[] = [
       { shot: "roshan", sec: 5, headline: "ہر نماز کے بعد بھی", sub: "الکافی، ج 3", vo: "یہی تسبیح ہر نماز کے بعد بھی پڑھیں۔" },
       { shot: "app", sec: 2.8, headline: "آج رات سونے سے پہلے", vo: "آج رات سونے سے پہلے۔" },
     ],
-    cta: { text: "گھر میں سب سے زیادہ کام کرنے والی کو بھیجیں", keyword: "TASBIH" },
+    cta: share("گھر میں سب سے زیادہ | کام کرنے والی *کو بھیجیں*", "گھر میں جو سب سے زیادہ کام کرتی ہیں، یہ انہیں بھیجیں۔"),
   },
   {
     id: "bagh",
+    voiceStyle: "bright and gentle storyteller, curious and smiling, slightly emotional when the garden is given away",
     template: "zikr-film",
     beats: [
       { shot: "hook", sec: 4, headline: "ایک جملہ = *40 درخت*", vo: "ایک جملہ، اور جنت میں چالیس درخت۔" },
@@ -154,7 +177,7 @@ export const ZIKR: ZikrReel[] = [
       { shot: "sadqa", sec: 8, headline: "اس نے اپنا باغ | غریبوں کو دے دیا", vo: "یہ سن کر اس شخص نے اپنا باغ غریبوں کو دے دیا۔ اور قرآن کی آیتیں اتریں۔", look: 5 },
       { shot: "hara", sec: 5, headline: "آپ کا باغ آج | کتنا بڑا ہو گا؟", sub: "سورۂ لیل 92:5-7 · الکافی، ج 2", vo: "آپ کا باغ آج کتنا بڑا ہو گا؟" },
     ],
-    cta: { text: "ذکر DM میں", keyword: "BAAGH" },
+    cta: share("جسے یہ ذکر نہیں پتا، | *اسے بھیجیں*", "جسے یہ ذکر نہیں پتا، یہ اسے بھیجیں۔"),
   },
 ];
 

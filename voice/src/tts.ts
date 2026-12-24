@@ -68,29 +68,29 @@ export function splitRecitation(text: string): { text: string; ar: boolean }[] {
   return out;
 }
 
-async function synthSamples(text: string, voice?: string, lang?: VoiceLang): Promise<Float32Array> {
+async function synthSamples(text: string, voice?: string, lang?: VoiceLang, style?: string): Promise<Float32Array> {
   if (!geminiKey()) throw new Error("Voice-over needs a Google AI Studio (Gemini) API key: add it in Settings > Voice-over. Studio has no other voice.");
   const textLang = detectLang(text);
-  if (textLang === "ur" && lang === "ar") return geminiLine(toArabicLetters(text), voice, "ar");
+  if (textLang === "ur" && lang === "ar") return geminiLine(toArabicLetters(text), voice, "ar", style);
   if (textLang === "ur") {
     const segs = splitRecitation(text);
     if (segs.some((g) => g.ar)) {
       const out: Float32Array[] = [];
       for (const g of segs) {
         if (out.length) out.push(silence(180));
-        out.push(await geminiLine(g.ar ? toArabicLetters(g.text) : g.text, voice, g.ar ? "ar" : "ur"));
+        out.push(await geminiLine(g.ar ? toArabicLetters(g.text) : g.text, voice, g.ar ? "ar" : "ur", style));
       }
       return concat(out);
     }
   }
-  return geminiLine(text, voice, textLang);
+  return geminiLine(text, voice, textLang, style);
 }
 
-async function geminiLine(text: string, voice: string | undefined, lang: "ur" | "en" | "ar"): Promise<Float32Array> {
+async function geminiLine(text: string, voice: string | undefined, lang: "ur" | "en" | "ar", style?: string): Promise<Float32Array> {
   const why = geminiUnavailableReason();
   if (why) throw new Error(`Google AI Studio voice unavailable: ${why}`);
   try {
-    return trimSilence(await geminiSamples(text, { voice, lang }));
+    return trimSilence(await geminiSamples(text, { voice, lang, style }));
   } catch (e: any) {
     throw new Error(`Google AI Studio voice failed: ${e?.message ?? e}`);
   }
@@ -98,9 +98,9 @@ async function geminiLine(text: string, voice: string | undefined, lang: "ur" | 
 
 export async function synthesize(
   text: string,
-  opts: { voice?: string; speed?: number; lang?: VoiceLang; outFile: string },
+  opts: { voice?: string; speed?: number; lang?: VoiceLang; style?: string; outFile: string },
 ): Promise<{ path: string; durationMs: number }> {
-  const samples = await synthSamples(text, opts.voice, opts.lang);
+  const samples = await synthSamples(text, opts.voice, opts.lang, opts.style);
   const outFile = path.resolve(opts.outFile);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   writeWav(outFile, samples, SAMPLE_RATE);
@@ -109,7 +109,7 @@ export async function synthesize(
 
 export async function synthesizeScenes(
   scenes: { id: string; text: string }[],
-  opts: { voice?: string; speed?: number; lang?: VoiceLang; outDir: string },
+  opts: { voice?: string; speed?: number; lang?: VoiceLang; style?: string; outDir: string },
 ): Promise<{ path: string; durationMs: number; scenes: { id: string; startMs: number; endMs: number }[] }> {
   const parts: Float32Array[] = [];
   const timings: { id: string; startMs: number; endMs: number }[] = [];
@@ -121,7 +121,7 @@ export async function synthesizeScenes(
       parts.push(gap);
       cursor += gap.length;
     }
-    const s = sc.text?.trim() ? await synthSamples(sc.text, opts.voice, opts.lang) : new Float32Array(0);
+    const s = sc.text?.trim() ? await synthSamples(sc.text, opts.voice, opts.lang, opts.style) : new Float32Array(0);
     const startMs = Math.round((cursor / SAMPLE_RATE) * 1000);
     parts.push(s);
     cursor += s.length;

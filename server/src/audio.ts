@@ -390,14 +390,16 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
     await configureVoiceModule(v);
     const voDir = path.join(outDir, "voice");
     fs.mkdirSync(voDir, { recursive: true });
+    const CTA_LINE = "end-card";
+    const ctaLine = tplLines.length ? ti?.cta?.voiceoverText?.trim() : undefined;
     const lines = tplLines.length
-      ? tplLines.map((sc) => ({ id: sc.id, text: sc.voiceoverText!.trim() }))
+      ? [...tplLines.map((sc) => ({ id: sc.id, text: sc.voiceoverText!.trim() })), ...(ctaLine ? [{ id: CTA_LINE, text: ctaLine }] : [])]
       : narr.map((n, i) => ({ id: String(n.id ?? `n${i + 1}`), text: n.text.trim() }));
     // same voice/language choice as Remotion reels (Urdu script → Urdu voice, brand voice override)
     const { narrationFor } = await import("./language.ts");
     const brandId = getPost(postId)?.brandId;
     const vo = narrationFor({ voice: spec.voice, scenes: lines.map((l) => ({ id: l.id, durationSec: 3, headline: "", voiceoverText: l.text })) } as unknown as ReelSpec, brandId ? getBrand(brandId) : undefined, s.voice);
-    const res = await v.synthesizeScenes(lines, { voice: vo.voice, lang: vo.lang, outDir: voDir });
+    const res = await v.synthesizeScenes(lines, { voice: vo.voice, lang: vo.lang, style: spec.voiceStyle, outDir: voDir });
     let audioPath = res.path;
     if (!path.resolve(audioPath).startsWith(path.resolve(DATA_DIR))) {
       const dest = path.join(voDir, "narration" + (path.extname(audioPath) || ".wav"));
@@ -418,18 +420,25 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
           dur = Math.max(dur * 0.6, 1.5, (tm.endMs - tm.startMs) / 1000 + LEAD + PAD);
           segments.push({ startMs: tm.startMs, endMs: tm.endMs, atMs: Math.round((t + LEAD) * 1000) });
         }
-        dur = Math.min(12, Math.max(1.2, Math.ceil(dur * 10) / 10)); // same clamp/rounding as the templates
+        dur = Math.min(20, Math.max(1.2, Math.ceil(dur * 10) / 10)); // same clamp/rounding as the templates
         t += dur;
         return { ...sc, durationSec: dur };
       });
-      const rebuilt = h.buildFromTemplate(spec.template!, { brand: ti!.brand ?? spec.brand!, scenes, cta: ti!.cta, ...(ti!.series ? { series: ti!.series } : {}) });
+      // the end card stays up until its own line is finished
+      let cta = ti!.cta;
+      const end = cta && timing.get(CTA_LINE);
+      if (cta && end) {
+        cta = { ...cta, durationSec: Math.ceil(((end.endMs - end.startMs) / 1000 + LEAD + 0.8) * 10) / 10 };
+        segments.push({ startMs: end.startMs, endMs: end.endMs, atMs: Math.round((t + LEAD) * 1000) });
+      }
+      const rebuilt = h.buildFromTemplate(spec.template!, { brand: ti!.brand ?? spec.brand!, scenes, cta, ...(ti!.series ? { series: ti!.series } : {}) });
       next = {
         ...spec,
         html: rebuilt.html,
         htmlHash: rebuilt.htmlHash,
         durationSec: rebuilt.durationSec,
         assets: rebuilt.assets,
-        templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(ti!.cta ? { cta: ti!.cta } : {}), ...(ti!.series ? { series: ti!.series } : {}) },
+        templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(cta ? { cta } : {}), ...(ti!.series ? { series: ti!.series } : {}) },
         voiceover: { src: fileUrlFor(audioPath), segments },
       };
     } else {

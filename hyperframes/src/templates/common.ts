@@ -4,7 +4,7 @@
 //   - one <section class="clip"> per scene + a CTA end card, timed with data-start / data-duration
 //   - one paused GSAP timeline registered as window.__timelines["reel"]
 // GSAP is loaded from ./gsap.min.js (copied from node_modules at render time -> renders offline).
-import type { BrandStyleRef, HtmlReelSpec, Scene, SeriesRef } from "../../../shared/types.ts";
+import type { BrandStyleRef, HtmlReelSpec, Scene, SeriesRef, TemplateCta } from "../../../shared/types.ts";
 
 export const W = 1080;
 export const H = 1920;
@@ -18,7 +18,7 @@ export const SAFE = { top: 250, bottom: 440, left: 90, right: 140 } as const;
 export interface TemplateInput {
   brand: BrandStyleRef;
   scenes: Scene[];
-  cta?: { text: string; keyword?: string };
+  cta?: TemplateCta;
   durationSec?: number;
   series?: SeriesRef;
 }
@@ -68,7 +68,7 @@ export interface Ctx {
   /** Arabic-script text in the reel: "urdu" is set in Lateef (1.3x, line-height 1.45), "arabic" in Noto Naskh Arabic. */
   script?: "urdu" | "arabic";
   scenes: TimedScene[];
-  cta: { text: string; keyword?: string; start: number; dur: number; end: number };
+  cta: { text: string; keyword?: string; share?: boolean; benefit?: string; reference?: string; start: number; dur: number; end: number };
   total: number;
   logo?: MediaSlot;
   assets: { name: string; src: string }[];
@@ -130,6 +130,9 @@ export function rich(s: string | undefined): string {
   const parts = String(s ?? "").split("*");
   return parts.map((p, i) => (i % 2 === 1 ? `<em class="acc">${esc(p)}</em>` : esc(p))).join("");
 }
+
+/** rich() with "|" as a line break. */
+export const richLines = (s: string | undefined): string => rich(s).split("|").map((l) => l.trim()).join("<br/>");
 
 /** Word spans for staggered reveals. If no *accent* marker exists and `autoAccentLast`, the last word is accented. */
 export function wordSpans(s: string | undefined, cls = "w", autoAccentLast = false): string {
@@ -289,6 +292,8 @@ function extOf(src: string, kind: "image" | "video"): string {
 }
 
 // ---------------------------------------------------------------- context
+/** Longest template scene. The server stretches scenes to their narration with the same limit. */
+export const MAX_SCENE_SEC = 20;
 export function makeCtx(def: TemplateDef, input: TemplateInput): Ctx {
   const brand = input.brand ?? ({ name: "Brand", colors: {} } as unknown as BrandStyleRef);
   const pal = palette(brand);
@@ -306,10 +311,10 @@ export function makeCtx(def: TemplateDef, input: TemplateInput): Ctx {
     ? raw
     : [{ id: "s1", durationSec: def.defaultSceneSec, headline: brand.name ?? "Hello" }];
 
-  const ctaSec = def.ctaSec;
+  const ctaSec = Math.min(12, Math.max(def.ctaSec, Number(input.cta?.durationSec) || 0));
   let durs = scenesIn.map((s) => {
     const d = Number(s.durationSec);
-    return Number.isFinite(d) && d > 0 ? Math.min(12, Math.max(1.2, d)) : def.defaultSceneSec;
+    return Number.isFinite(d) && d > 0 ? Math.min(MAX_SCENE_SEC, Math.max(1.2, d)) : def.defaultSceneSec;
   });
   if (input.durationSec && input.durationSec > ctaSec + 1) {
     const target = input.durationSec - ctaSec;
@@ -349,6 +354,7 @@ export function makeCtx(def: TemplateDef, input: TemplateInput): Ctx {
     cta: {
       text: input.cta?.text?.trim() || (handle ? `Follow ${handle} for more` : "Follow for more"),
       keyword: input.cta?.keyword?.trim().replace(/\s+/g, "").toUpperCase() || undefined,
+      ...(input.cta?.share ? { share: true, benefit: input.cta.benefit?.trim(), reference: input.cta.reference?.trim() } : {}),
       start: ctaStart,
       dur: ctaSec,
       end: total,
@@ -447,6 +453,16 @@ export function ctaCss(): string {
 #cta .kw{display:inline-block;padding:34px 70px;border-radius:999px;font:900 132px/1 var(--fh);letter-spacing:.02em;text-transform:uppercase;box-shadow:0 24px 70px rgba(0,0,0,.35)}
 #cta .kw.small{font-size:96px}
 #cta .kw.xsmall{font-size:72px}
+#cta .kw.share{display:inline-flex;align-items:center;gap:34px;padding:26px 74px;font-size:104px;line-height:1.35;letter-spacing:0}
+#cta .kw.share svg{width:92px;height:92px;flex:none}
+#cta .eyebrow.share{display:flex;align-items:center;gap:26px;font-size:58px;letter-spacing:0}
+#cta .eyebrow.share i{width:90px;height:4px;border-radius:2px;background:currentColor;opacity:.45}
+#cta .clogo{flex:none}
+#cta .inner:has(.who){gap:26px;top:${SAFE.top - 30}px}
+#cta .inner:has(.who) .clogo{width:160px;height:160px}
+#cta .who{font:800 84px/1.3 var(--fh);max-width:900px}
+#cta .benefit{font:700 54px/1.35 var(--fb);max-width:860px}
+#cta .benefit small{display:block;font-size:30px;opacity:.7}
 #cta .ctext{font:700 50px/1.25 var(--fb);max-width:820px}
 #cta .ctext.big{font:900 92px/1.05 var(--fh)}
 #cta .chandle{font:700 38px/1 var(--fb);opacity:.8;letter-spacing:.04em}
@@ -466,12 +482,18 @@ export function ctaHtml(ctx: Ctx, o: CtaOpts): string {
     parts.push(`<div class="eyebrow c-b">${esc(o.eyebrow === undefined || o.eyebrow === "Comment" ? chrome(ctx, "comment", "Comment") : o.eyebrow)}</div>`);
     parts.push(`<div class="kw c-kw ${kwCls}" style="background:${o.pillBg};color:${o.pillFg}">${esc(kw)}</div>`);
     parts.push(`<div class="ctext c-c">${rich(ctx.cta.text)}</div>`);
+  } else if (ctx.cta.share) {
+    // share end card: what it is (sadqa-e-jariya), who to send it to, the button, why it helps the sender
+    parts.push(`<div class="eyebrow share c-b"><i></i><span>${esc(chrome(ctx, "sadqa", "Sadqa-e-jariya"))}</span><i></i></div>`);
+    parts.push(`<div class="who c-c">${richLines(ctx.cta.text)}</div>`);
+    parts.push(`<div class="kw share c-kw" style="background:${o.pillBg};color:${o.pillFg}"><svg class="plane" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg><span>${esc(chrome(ctx, "share", "Share"))}</span></div>`);
+    if (ctx.cta.benefit) parts.push(`<div class="benefit c-e">${richLines(ctx.cta.benefit)}${ctx.cta.reference ? `<small>${esc(ctx.cta.reference)}</small>` : ""}</div>`);
   } else {
     parts.push(`<div class="ctext big c-c">${rich(ctx.cta.text)}</div>`);
   }
   if (o.variant === "button") {
     parts.push(`<div class="btn c-btn" style="background:${o.btnBg ?? o.pillBg};color:${o.btnFg ?? o.pillFg}">${esc(o.buttonLabel ?? "Learn more")} <span>&#8594;</span></div>`);
-  } else if (!kw) {
+  } else if (!kw && !ctx.cta.share) {
     parts.push(`<div class="arrow c-arrow">&#8595;</div>`);
   }
   if (ctx.handle) parts.push(`<div class="chandle c-d">${esc(ctx.handle)}</div>`);
@@ -493,6 +515,8 @@ if (document.querySelector("#cta .c-kw")) {
   tl.fromTo("#cta .c-kw",{scale:.3,opacity:0,rotation:-6},{scale:1,opacity:1,rotation:-2,duration:.6,ease:"back.out(2.2)"},${a(0.45)});
   tl.to("#cta .c-kw",{scale:1.07,duration:.42,ease:"sine.inOut",yoyo:true,repeat:${Math.max(1, Math.floor((s.dur - 1.3) / 0.42) | 1)}},${a(1.1)});
 }
+if (document.querySelector("#cta .plane")) tl.to("#cta .plane",{x:14,y:-14,duration:.45,ease:"sine.inOut",yoyo:true,repeat:${Math.max(1, Math.floor((s.dur - 1.4) / 0.45) | 1)}},${a(1.2)});
+if (document.querySelector("#cta .c-e")) tl.fromTo("#cta .c-e",{y:40,opacity:0},{y:0,opacity:1,duration:.5,ease:"power3.out"},${a(1.1)});
 tl.fromTo("#cta .c-c",{y:50,opacity:0},{y:0,opacity:1,duration:.5,ease:"power3.out"},${a(0.7)});
 if (document.querySelector("#cta .c-btn")) {
   tl.fromTo("#cta .c-btn",{y:60,opacity:0},{y:0,opacity:1,duration:.5,ease:"back.out(1.8)"},${a(0.9)});
@@ -577,8 +601,10 @@ export function accentWordIndex(words: string[], preferred: number, dir: 1 | -1 
 }
 
 /** Template chrome in the reel's own script (English stays the default). */
-const CHROME: Record<"comment" | "save", { urdu: string; arabic: string }> = {
+const CHROME: Record<"comment" | "save" | "share" | "sadqa", { urdu: string; arabic: string }> = {
   comment: { urdu: "کمنٹ میں لکھیں", arabic: "اكتب في التعليقات" },
+  share: { urdu: "شیئر کریں", arabic: "شارك" },
+  sadqa: { urdu: "صدقۂ جاریہ", arabic: "صدقة جارية" },
   save: { urdu: "بعد کے لیے محفوظ کر لیں", arabic: "احفظه لوقت لاحق" },
 };
 export function chrome(ctx: { script?: "urdu" | "arabic" }, key: keyof typeof CHROME, english: string): string {

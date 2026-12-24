@@ -43,7 +43,7 @@ function narrationLang(texts: string[], lang?: VoiceLang): "en" | "ur" {
 
 export async function synthesize(
   text: string,
-  opts: { voice?: string; speed?: number; lang?: VoiceLang; outFile: string },
+  opts: { voice?: string; speed?: number; lang?: VoiceLang; style?: string; outFile: string },
 ): Promise<{ path: string; durationMs: number }> {
   const r = await tts.synthesize(text, opts);
   writeSidecar(r.path, { lang: narrationLang([text], opts.lang), scenes: [{ id: "all", text, startMs: 0, endMs: r.durationMs }] });
@@ -56,7 +56,7 @@ export async function synthesize(
  */
 export async function synthesizeScenes(
   scenes: SceneInput[],
-  opts: { voice?: string; speed?: number; lang?: VoiceLang; outDir: string },
+  opts: { voice?: string; speed?: number; lang?: VoiceLang; style?: string; outDir: string },
 ): Promise<{ path: string; durationMs: number; scenes: { id: string; startMs: number; endMs: number }[] }> {
   const r = await tts.synthesizeScenes(scenes, opts);
   writeSidecar(r.path, {

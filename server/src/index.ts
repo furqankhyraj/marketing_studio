@@ -668,7 +668,7 @@ app.patch("/api/posts/:id", (req, res) => {
     }
     if (spec && !same(spec, x.spec)) {
       // narration text changed but the old auto voice-over came along with the spec: drop it so the voice reads the new words
-      const said = (sp: any) => JSON.stringify((sp?.scenes ?? sp?.templateInput?.scenes ?? []).map((sc: any) => sc?.voiceoverText ?? ""));
+      const said = (sp: any) => JSON.stringify([...(sp?.scenes ?? sp?.templateInput?.scenes ?? []).map((sc: any) => sc?.voiceoverText ?? ""), sp?.templateInput?.cta?.voiceoverText ?? "", sp?.voiceStyle ?? ""]);
       if (spec.voiceover?.src?.includes(`/renders/${x.id}/`) && same(spec.voiceover, (x.spec as any).voiceover) && said(spec) !== said(x.spec)) {
         delete spec.voiceover;
         delete spec.captions;

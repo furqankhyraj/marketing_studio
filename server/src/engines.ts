@@ -56,7 +56,7 @@ export interface VoiceModule {
   synthesize(text: string, opts: { voice?: string; speed?: number; outFile: string }): Promise<{ path: string; durationMs: number }>;
   synthesizeScenes(
     scenes: { id: string; text: string; captionText?: string }[],
-    opts: { voice?: string; speed?: number; lang?: "en" | "ur" | "ar" | "auto"; outDir: string },
+    opts: { voice?: string; speed?: number; lang?: "en" | "ur" | "ar" | "auto"; style?: string; outDir: string },
   ): Promise<{ path: string; durationMs: number; scenes: { id: string; startMs: number; endMs: number }[] }>;
   transcribeWords(audioFile: string, opts?: { lang?: "en" | "ur" | "ar" | "auto" }): Promise<{ text: string; startMs: number; endMs: number }[]>;
   /** Raw whisper.cpp words, never aligned to a script (audio reviewer). Throws when whisper can't run. */

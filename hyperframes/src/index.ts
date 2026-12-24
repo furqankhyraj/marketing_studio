@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { BrandStyleRef, HtmlReelSpec, Scene, SeriesRef } from "../../shared/types.ts";
+import type { BrandStyleRef, HtmlReelSpec, Scene, SeriesRef, TemplateCta } from "../../shared/types.ts";
 import { COMPOSITION_ID, buildSpec } from "./templates/common.ts";
 import { TEMPLATES, getTemplate } from "./templates/index.ts";
 
@@ -83,7 +83,7 @@ export function listHtmlTemplates(): { id: string; name: string; description: st
 
 export function buildFromTemplate(
   templateId: string,
-  input: { brand: BrandStyleRef; scenes: Scene[]; cta?: { text: string; keyword?: string }; durationSec?: number; series?: SeriesRef },
+  input: { brand: BrandStyleRef; scenes: Scene[]; cta?: TemplateCta; durationSec?: number; series?: SeriesRef },
 ): HtmlReelSpec {
   const def = getTemplate(templateId);
   if (!def) throw new Error(`Unknown HyperFrames template "${templateId}". Available: ${TEMPLATES.map((t) => t.id).join(", ")}`);

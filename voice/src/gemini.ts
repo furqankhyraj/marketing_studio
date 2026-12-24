@@ -57,20 +57,34 @@ const DELIVERY: Record<string, string> = {
   en: "Read this warmly and heartfelt at a natural brisk pace for a short reel, with only brief pauses between lines:",
 };
 
-export async function geminiSamples(text: string, opts: { voice?: string; lang: "ur" | "en" | "ar" }): Promise<Float32Array> {
+/** 3.8+ takes the delivery next to the text (part.speech_metadata.style), so it is acted, not spoken. */
+export const takesStyle = (model: string) => {
+  const [major, minor] = (model.match(/^gemini-(\d+)\.(\d+)/) ?? []).slice(1).map(Number);
+  return major > 3 || (major === 3 && minor >= 8);
+};
+const DHIKR_STYLE = "calm, reverent and measured recitation, every letter fully pronounced";
+
+/** The request part for one line. `style` is the reel's delivery; Arabic dhikr always keeps its own calm one. */
+export function geminiPart(model: string, text: string, lang: "ur" | "en" | "ar", style?: string) {
+  if (!speaksPrompt(model)) return { text: `${DELIVERY[lang]}\n${text}` };
+  if (!style?.trim() || !takesStyle(model)) return { text };
+  return { text, speech_metadata: { style: lang === "ar" ? DHIKR_STYLE : style.trim().slice(0, 300) } };
+}
+
+export async function geminiSamples(text: string, opts: { voice?: string; lang: "ur" | "en" | "ar"; style?: string }): Promise<Float32Array> {
   const key = geminiKey();
   if (!key) throw new Error("No Gemini API key");
   const name = (opts.voice && isGeminiVoice(opts.voice) ? opts.voice.slice(7) : "") || DEFAULT_GEMINI_VOICE;
   // Gemini 3.x TTS reads the whole text field as a verbatim transcript: a delivery note in front of the line is
   // spoken aloud (15 Dec 2026: "Read this warmly…" came out in an English reel). Only older models get the note.
   const bodyFor = (model: string) => ({
-    contents: [{ parts: [{ text: speaksPrompt(model) ? text : `${DELIVERY[opts.lang]}\n${text}` }] }],
+    contents: [{ parts: [geminiPart(model, text, opts.lang, opts.style)] }],
     generationConfig: {
       responseModalities: ["AUDIO"],
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } },
     },
   });
-  const cacheKey = `${name}|${opts.lang}|${text}`;
+  const cacheKey = `${name}|${opts.lang}|${opts.style ?? ""}|${text}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit.slice();
   // The free tier allows only a few requests a minute: on 429 wait as long as Google asks (retryDelay), up to
