@@ -140,7 +140,8 @@ export async function pitchVoiceFile(file: string, ffmpeg: string | undefined, s
 
 /**
  * The room of a post's "studio" voice (spec.voiceRoom): a stereo impulse response of a soft, dark hall, written once
- * per folder. Its energy is 1 per channel, so the reverb's level is set only by the mixer (audio.ts).
+ * per folder. Its samples add up to 1 per channel (what newer ffmpeg versions
+ * scale it to anyway, so every version gives the same level), so the reverb's level is set only by the mixer (audio.ts).
  */
 export function writeRoomImpulse(file: string) {
   const n = Math.round(1.6 * SR);
@@ -154,14 +155,14 @@ export function writeRoomImpulse(file: string) {
     const x = new Float32Array(n);
     let a = 0;
     let b = 0;
-    let energy = 0;
+    let sum = 0;
     for (let i = pre; i < n; i++) {
       a += lp * (rnd() * Math.exp((-4.6 * (i - pre)) / SR) - a);
       b += hp * (a - b);
       x[i] = a - b;
-      energy += x[i] * x[i];
+      sum += Math.abs(x[i]);
     }
-    const g = 1 / Math.sqrt(energy);
+    const g = 1 / sum;
     for (let i = 0; i < n; i++) data.writeFloatLE(x[i] * g, i * 8 + ch * 4);
   }
   writeFloat(file, data, 2);

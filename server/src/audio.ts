@@ -117,7 +117,7 @@ export interface MasterInput {
 export const TARGET_LUFS = -14;
 export const TARGET_TP = -1.5;
 const STEM_LUFS = -16;         // voice / music are first levelled to this, then mixed
-const ROOM_DB = -15;           // level of the studio room under the voice
+const ROOM_DB = 24;            // the room impulse is spread out and quiet: this puts it about 15 dB under the voice
 const FMT = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
 const f3 = (n: number) => (Math.round(n * 1000) / 1000).toString();
 
@@ -161,7 +161,7 @@ async function buildGraph(inp: MasterInput, D: number, videoHasAudio: boolean, s
       inputs.push("-i", inp.voice.room);
       g.push(`[voice]asplit=2[vdry][vsend]`);
       g.push(`[${ri}:a]${FMT}[room]`);
-      g.push(`[vsend][room]afir=gtype=none:irnorm=-1,volume=${ROOM_DB}dB[vwet]`);
+      g.push(`[vsend][room]afir=gtype=none,volume=${ROOM_DB}dB[vwet]`);
       g.push(`[vdry][vwet]amix=inputs=2:normalize=0:duration=longest,apad=whole_dur=${f3(D)},atrim=end=${f3(D)}[vroom]`);
       voiceLabel = "vroom";
     }

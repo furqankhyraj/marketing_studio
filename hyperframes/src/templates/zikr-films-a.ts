@@ -194,7 +194,7 @@ function billPile(r: () => number): string[] {
     const red = r() < 0.16;
     const line = (k: number, q: number) => `<path d="M${round(-w * 0.34)} ${round(-h * 0.3 + k * h * 0.15)} h${round(w * q)}" stroke="${red && !k ? "#C8412F" : "#A9A392"}" stroke-width="${k ? 5 : 9}" stroke-linecap="round"/>`;
     groups[f < 0.56 ? 0 : f < 0.8 ? 1 : 2].push(
-      `<g transform="translate(${round(x)} ${round(y)}) rotate(${round((r() - 0.5) * 78)})"><rect x="${round(-w / 2 + 5)}" y="${round(-h / 2 + 9)}" width="${round(w)}" height="${round(h)}" rx="5" fill="#1B1B3A" opacity=".22"/><rect x="${round(-w / 2)}" y="${round(-h / 2)}" width="${round(w)}" height="${round(h)}" rx="5" fill="${paper}"/>${line(0, 0.42)}${line(1, 0.66)}${line(2, 0.58)}${line(3, 0.66)}</g>`,
+      `<g class="sh"><g transform="translate(${round(x)} ${round(y)}) rotate(${round((r() - 0.5) * 78)})"><rect x="${round(-w / 2 + 5)}" y="${round(-h / 2 + 9)}" width="${round(w)}" height="${round(h)}" rx="5" fill="#1B1B3A" opacity=".22"/><rect x="${round(-w / 2)}" y="${round(-h / 2)}" width="${round(w)}" height="${round(h)}" rx="5" fill="${paper}"/>${line(0, 0.42)}${line(1, 0.66)}${line(2, 0.58)}${line(3, 0.66)}</g></g>`,
     );
   }
   return groups.map((g) => g.join(""));
@@ -226,13 +226,17 @@ export const qarz: Film = {
       js.push(`tl.to(".cam",{y:110,scale:1.1,svgOrigin:"540 760",duration:${round(ph.dur * 0.3)},ease:"power1.inOut"},${T(ph)});tl.to(".cam",{y:0,scale:1,duration:1.2,ease:"power2.inOut"},${T(ph, ph.dur * 0.3)});tl.to(".sabir",{opacity:1,duration:.9},${T(ph, ph.dur * 0.3)});tl.fromTo(".sabir",{y:500},{y:0,duration:1.2,ease:"power2.out"},${T(ph, ph.dur * 0.3)});`);
       // the pile next to the real mountain it is compared with
       js.push(`tl.to(".pileAll",{scale:.6,svgOrigin:"540 1640",duration:1.2,ease:"power2.inOut"},${T(ph, ph.dur * 0.3)});tl.to(".pileAll",{scale:1,duration:.7,ease:"power2.inOut"},${T(ph, ph.dur - 0.7)});tl.to(".sabir",{opacity:0,duration:.5},${T(ph, ph.dur - 0.6)});`);
+      const rest = ph.dur * 0.7 - 1.9; // a slow push in on the two mountains while the promise is told
+      if (rest > 1) js.push(`tl.to(".cam",{scale:1.12,svgOrigin:"540 1300",duration:${round(rest)},ease:"none"},${T(ph, ph.dur * 0.3 + 1.2)});tl.to(".cam",{scale:1,duration:.7,ease:"power2.inOut"},${T(ph, ph.dur - 0.7)});`);
     }
     const duas = all("dua");
     duas.forEach((s, i) => {
       const k = Math.min(3, Math.round(((i + 1) / duas.length) * 3));
-      const t = T(s, s.dur * 0.5);
-      js.push(`tl.to(".p${k}",{y:900,opacity:0,duration:1.5,ease:"power2.in"},${t});`);
-      js.push(`tl.to(".day",{opacity:${round(k / 3)},duration:1.6},${t});tl.to(".qsun",{y:${round(420 - k * 140)},opacity:${round(0.3 + k * 0.23)},duration:1.6},${t});tl.to(".qstars",{autoAlpha:${k > 1 ? 0 : 0.4},duration:1},${t});tl.to(".shade",{opacity:${round(0.55 - k * 0.18)},duration:1.4},${t});`);
+      // the bills blow away one by one for as long as the dua is recited, so the picture never waits for the voice
+      const t = T(s, s.dur * 0.12);
+      const d = round(s.dur * 0.72);
+      js.push(`tl.to(".p${k} .sh",{x:(i)=>(i%2?1:-1)*(260+(i*83)%420),y:(i)=>-260-(i*131)%520,rotation:(i)=>(i%2?1:-1)*(40+(i*37)%90),transformOrigin:"50% 50%",opacity:0,duration:1.7,ease:"power1.in",stagger:{amount:${round(Math.max(0.5, d - 1.7))}}},${t});`);
+      js.push(`tl.to(".day",{opacity:${round(k / 3)},duration:${d},ease:"none"},${t});tl.to(".qsun",{y:${round(420 - k * 140)},opacity:${round(0.3 + k * 0.23)},duration:${d},ease:"none"},${t});tl.to(".qstars",{autoAlpha:${k > 1 ? 0 : 0.4},duration:${d}},${t});tl.to(".shade",{opacity:${round(0.55 - k * 0.18)},duration:${d}},${t});`);
       if (k === 3) js.push(`tl.to(".road",{opacity:1,duration:1.2},${T(s, s.dur * 0.5 + 0.7)});tl.fromTo(".qbirds",{opacity:0,x:-160,y:760},{opacity:1,x:1200,y:600,duration:9,ease:"none"},${T(s, s.dur * 0.5 + 1)});`);
     });
     const texts = shots.map((s) => {
