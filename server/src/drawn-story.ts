@@ -259,7 +259,7 @@ Rules:
 - No people, faces, hands or human silhouettes. No writing or letters. Nothing that stands for a prophet, imam, angel or God. A mosque or shrine only when the story names one.
 - Nothing already used: usedWorlds lists earlier reels. Another place, other objects, another palette.
 - What made earlier drawings pass, and what made them fail: a landscape is one "land" layer built of 8 or more overlapping shapes that get darker and larger towards the viewer, not two or three bare rectangles; rock is a few flat facets in three tones (light top facet, middle, dark side), with a lit grass rim on top; a river starts 10 px wide far away, winds, and is 350 px wide at the bottom edge; far trees are 60 px high and near ones 180 px, each of three stacked triangles whose right half is darker. Draw that same land twice, in evening colours and in morning colours, and fade the second one in together with the sky: the whole world then changes its light, not only the sky. Two mirrored objects are the same shapes with a transform, in other colours.
-Keep the whole JSON under 45,000 characters.`;
+Keep the whole JSON under 35,000 characters: 15 to 20 layers, coordinates as whole numbers.`;
 
 const LOOK_SYSTEM = `You are the art director. The picture shows the end of every scene of a drawn reel in order, numbered, each under its place for the text (dashed frame) and for the captions (dotted frame). Judge it like a viewer who stops or scrolls:
 - Does each object read at once as what it should be? Is anything broken, floating, cut off, overlapping wrongly, upside down or out of scale?
@@ -373,6 +373,7 @@ export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, sc
       problems = [`the answer had no usable layers: ${JSON.stringify(raw)?.slice(0, 160)}`];
       console.warn(`[drawn] ${post.id} look ${look}: ${problems[0]}`);
       if (look === LOOKS) break;
+      jobNote(problems[0]);
       raw = await withDrawModel((m, e) => askJson<any>(DRAW_SYSTEM, JSON.stringify({ ...ask, problem: "The last answer had no usable layers. Follow the JSON format." }), 32000, DRAW_MS, m, e));
       continue;
     }

@@ -52,6 +52,8 @@ function runClaudeCli(system: string, user: string, model: string, timeoutMs = 2
         delete env.ANTHROPIC_AUTH_TOKEN;
         // the CLI has no business knowing this server's own logins and tokens
         for (const k of Object.keys(env)) if (/^(STUDIO_|CLOUD_WORKER_TOKEN$|SOCIAL_MCP_TOKEN$)/.test(k)) delete env[k];
+        // past its output limit the CLI goes on in a second message and hands back only that one: half an answer
+        if (effort) env.CLAUDE_CODE_MAX_OUTPUT_TOKENS = "64000";
         const args = ["-p", "--output-format", "json", "--system-prompt", system, "--tools", tools, ...(tools ? ["--allowedTools", tools] : []), "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model, ...(effort ? ["--effort", effort] : [])];
         const child = spawn(cliPath(), args, { cwd: os.tmpdir(), env, windowsHide: true });
         let out = "";
@@ -81,6 +83,7 @@ function runClaudeCli(system: string, user: string, model: string, timeoutMs = 2
             return reject(new Error(`Claude subscription: ${said}`));
           }
           noteClaudeOk("call", "subscription");
+          if (!tools && Number(r.num_turns) > 1) return reject(new Error(`the answer was longer than one message (${r.usage?.output_tokens ?? "?"} tokens)`));
           resolve(String(r.result ?? ""));
         });
         child.stdin.end(user);
