@@ -236,6 +236,8 @@ export const reciteWorld: TemplateDef = {
       arabicFamily = `"Brand Arabic",${arabicFamily}`;
     }
     const ink = "#1E2A2F";
+    // the share card carries more text than a keyword: a thicker veil keeps it readable over the world
+    const veil = rgba("#FFFDF6", ctx.cta.share ? 0.8 : 0.35);
     const gold = p.secondary;
 
     const beats: Beat[] = ctx.scenes.flatMap((s) => {
@@ -282,7 +284,7 @@ ${drawn.css}
 .card .sb{font:600 44px/1.35 var(--fb);color:${rgba(ink, 0.82)}}
 .card .ref{font:700 28px/1.3 var(--fb);color:${gold};border:2px solid ${rgba(gold, 0.7)};border-radius:999px;padding:8px 22px}
 .card .hd .acc{color:${p.primary}}
-#cta{background:${rgba("#FFFDF6", 0.35)};color:${ink}}
+#cta{background:${veil};color:${ink}}
 #cta .ctext{color:${ink}}
 `;
 
@@ -328,7 +330,7 @@ ${dial}
 ${sections.join("\n")}
 ${run.html}
 ${brandBar(ctx, ink, `background:${rgba("#FFFFFF", 0.75)};padding:8px 28px 8px 8px;border-radius:999px`)}
-${ctaHtml(ctx, { variant: "minimal", bg: rgba("#FFFDF6", 0.35), fg: ink, pillBg: p.primary, pillFg: "#FFFFFF" })}`;
+${ctaHtml(ctx, { variant: "minimal", bg: veil, fg: ink, pillBg: p.primary, pillFg: "#FFFFFF" })}`;
 
     const js: string[] = [world.js(beats, ctx.total)];
     if (first) js.push(`tl.fromTo("#dial .dial",{scale:.6,opacity:0},{scale:1,opacity:1,duration:.5,ease:"back.out(1.8)"},${at(first, 0)}); if (document.querySelector("#dial .strip")) tl.fromTo("#dial .strip",{y:30,opacity:0},{y:0,opacity:1,duration:.45,ease:"power3.out"},${at(first, 0.1)});`);

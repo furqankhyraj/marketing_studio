@@ -321,7 +321,7 @@ const GOOD = 7;
 const LOOKS = 3;
 const DRAW_MS = 900_000;
 /** Draw the world for a script, look at it, correct it; throws when it is still not good enough after LOOKS looks. */
-export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, scenes: Scene[], idea: { place?: string; device?: string }, note?: string): Promise<{ world: DrawnWorld; score: number }> {
+export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, scenes: Scene[], idea: { place?: string; device?: string; lastTryFailed?: string }, note?: string): Promise<{ world: DrawnWorld; score: number }> {
   const brand = getBrand(post.brandId);
   const story = scenes.map((s, i) => ({ scene: i + 1, onScreen: [s.headline, s.subtext].filter(Boolean).join(" / "), voice: s.voiceoverText, see: s.mediaQuery, textHeight: textHeight(s), seconds: s.durationSec }));
   const ask = { title: post.title, ...idea, scenes: story, brandColors: brand?.brain?.colors, usedWorlds: usedWorlds(post.brandId, post.id), ...(note ? { ownerNote: note } : {}) };
@@ -383,7 +383,7 @@ export async function drawWaiting(draw: typeof drawWorld = drawWorld): Promise<s
   drawing = true;
   try {
     const ti = (p.spec as HtmlReelSpec).templateInput!;
-    const { world } = await asBrandOwner(p.brandId, () => draw(p, ti.scenes, { place: p.drawing!.place, device: p.drawing!.device }, p.drawing!.note));
+    const { world } = await asBrandOwner(p.brandId, () => draw(p, ti.scenes, { place: p.drawing!.place, device: p.drawing!.device, ...(p.drawing!.said ? { lastTryFailed: p.drawing!.said } : {}) }, p.drawing!.note));
     const now = getPost(p.id);
     if (!now?.drawing) return p.id; // deleted or changed meanwhile
     const cur = (now.spec as HtmlReelSpec).templateInput!;
@@ -408,7 +408,7 @@ export async function drawWaiting(draw: typeof drawWorld = drawWorld): Promise<s
         x.drawing = undefined;
         x.status = "failed";
         x.error = `Couldn't draw this story: ${said}`;
-      } else x.drawing = { ...x.drawing, tries };
+      } else x.drawing = { ...x.drawing, tries, said };
     });
   } finally {
     drawing = false;

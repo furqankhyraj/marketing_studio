@@ -1076,7 +1076,7 @@ export interface Post {
   libraryItemId?: string;       // the brand library item (verified text + reference) a devotional autopilot post is about; not reused for 30 days
   desire?: import("./desire.ts").PostDesire; // the viewer desire the post speaks to ("understand the WHY", shared/desire.ts); "none" = it promises the viewer nothing
   payoff?: string;              // one line: what the viewer gets from it, in the brand's language
-  drawing?: { tries: number; place?: string; device?: string; note?: string; render?: boolean }; // a drawn-story reel whose world is still to be drawn (server/src/drawn-story.ts): it renders after that
+  drawing?: { tries: number; place?: string; device?: string; note?: string; render?: boolean; said?: string }; // a drawn-story reel whose world is still to be drawn (server/src/drawn-story.ts): it renders after that; said = why the last try failed
 }
 
 // ---------- Long video → short clips (clips agent; server/src/clips.ts) ----------
