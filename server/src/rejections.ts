@@ -2,8 +2,7 @@
 // only a short text record stays so Studio learns from it: the planner is told what this brand rejected, and a track
 // rejected for its music isn't picked automatically for that brand again (music.ts).
 // Posted, publishing, approved and rendering posts are never touched here.
-import fs from "node:fs";
-import path from "node:path";
+import { removeRenders } from "./remove-renders.ts";
 import { nanoid } from "nanoid";
 import { REJECT_REASONS, type Post, type RejectReasonId, type Rejection, type RejectionSummary } from "../../shared/types.ts";
 import { RENDERS_DIR } from "./config.ts";
@@ -80,7 +79,7 @@ export async function rejectAndDelete(postId: string, input: { reasons?: unknown
   db.logEvent({ postId: p.id, brandId: p.brandId, action: "rejected", detail: { title: p.title, reasons, note, by } });
   if (p.occasion) db.updateBrand(p.brandId, (b) => void (b.skippedOccasions = [...new Set([...(b.skippedOccasions ?? []), p.occasion!])].slice(-50)));
   db.deletePostRow(p.id);
-  fs.rmSync(path.join(RENDERS_DIR, p.id), { recursive: true, force: true });
+  removeRenders(RENDERS_DIR, p.id, db.listPosts());
   return r;
 }
 

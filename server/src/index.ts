@@ -30,6 +30,7 @@ import * as db from "./db.ts";
 import { usedLooks } from "./reel-craft.ts";
 import { createRebrandPost, translateLines } from "./rebrand.ts";
 import { drawingDraft, requestDrawing } from "./drawn-story.ts";
+import { removeRenders } from "./remove-renders.ts";
 import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
 import { referenceLines, researchBrief, researchTopic } from "./research.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -711,7 +712,7 @@ app.delete("/api/posts/:id", (req, res) => {
   if (x.occasion) db.updateBrand(x.brandId, (b) => void (b.skippedOccasions = [...new Set([...(b.skippedOccasions ?? []), x.occasion!])].slice(-50)));
   deleteChapters(x, RENDERS_DIR); // a long video's chapters go with it
   db.deletePostRow(x.id);
-  fs.rmSync(path.join(RENDERS_DIR, x.id), { recursive: true, force: true });
+  removeRenders(RENDERS_DIR, x.id, db.listPosts().filter((y) => y.id !== x.id));
   res.json({ ok: true });
 });
 // Real screens of the tool a reel is about (its site's pictures and demo clips) onto its scenes, then render again.

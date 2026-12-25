@@ -62,9 +62,10 @@ export function planCleanup(days: number): Plan {
     }
   }
   if (fs.existsSync(RENDERS_DIR)) {
+    const inUse = JSON.stringify(all); // a copy of a deleted reel still speaks with its voice file (remove-renders.ts)
     for (const e of fs.readdirSync(RENDERS_DIR, { withFileTypes: true })) {
       // a folder named like a post id whose post is gone, and that nothing has written to for a day
-      if (!e.isDirectory() || known.has(e.name) || !/^[A-Za-z0-9_-]{12}$/.test(e.name)) continue;
+      if (!e.isDirectory() || known.has(e.name) || !/^[A-Za-z0-9_-]{12}$/.test(e.name) || inUse.includes(`/renders/${e.name}/`)) continue;
       const dir = path.join(RENDERS_DIR, e.name);
       const files = walk(dir);
       if (files.some((f) => Date.now() - (fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0) < DAY)) continue;
