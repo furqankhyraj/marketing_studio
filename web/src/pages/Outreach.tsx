@@ -26,7 +26,7 @@ const STAGE_TONE: Record<Stage, Tone> = { found: "gray", checked: "sky", written
 const BY: Record<StageBy, string> = { Finder: "the Finder", Checker: "the Checker", Writer: "the Writer", Scheduler: "the Scheduler", Mailbox: "the mailbox", You: "you" };
 const WHAT: Record<string, string> = { found: "were found as new leads", usable: "were found that day and are still fine to email", written: "had an email written that day", dropped: "were dropped by the Writer that day", booked: "had an email written and booked that day", sent: "were emailed", held: "were held for you", replies: "replied", sales: "became a sale" };
 /** The page's tabs, kept in ?view= so a tab survives a reload and can be linked to. */
-export const VIEWS = ["overview", "pipeline", "leads", "inbox", "insights", "jobs", "linkedin"] as const;
+export const VIEWS = ["overview", "pipeline", "quality", "leads", "inbox", "insights", "jobs", "linkedin"] as const;
 type View = (typeof VIEWS)[number];
 const FILTERS = ["q", "state", "country", "trade", "email", "stage", "day", "what", "agent"] as const;
 const Note = ({ children }: { children: ReactNode }) => <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200">{children}</div>;
@@ -121,6 +121,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
   const tabs: { id: View; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "pipeline", label: "Pipeline" },
+    { id: "quality", label: "Quality emails", count: v.quality?.length },
     { id: "leads", label: "Leads", count: total },
     { id: "inbox", label: "Inbox", count: inbox },
     { id: "insights", label: "Insights" },
@@ -167,6 +168,7 @@ export function Outreach({ onChange }: { onChange: () => void }) {
           {!total && <p className="text-sm text-zinc-500">The pipeline fills once you have leads.</p>}
         </div>
       )}
+      {view === "quality" && <QualityEmails v={v} open={open} />}
       {view === "leads" && (
         <div className="space-y-4">
           <div ref={list} className="scroll-mt-4">
@@ -548,6 +550,36 @@ function UkCard({ u, changed, why = "Register" }: { u: UkManual; changed: () => 
         </div>
       )}
     </Card>
+  );
+}
+/** Every quality email in full, so the owner can read them in one place. */
+function QualityEmails({ v, open }: { v: OutreachView; open: (id: string) => void }) {
+  const list = v.quality ?? [];
+  const writer = v.health.find((h) => h.agent === "Writer");
+  if (!list.length)
+    return (
+      <EmptyState icon={<Users className="size-6" />} title="No quality emails yet">
+        {!v.settings.quality ? "Switch on Quality emails above, and the emails Studio writes to online stores show up here." : `Studio writes them on its own and they show up here.${writer ? ` The Writer now: ${writer.line}` : ""}`}
+      </EmptyState>
+    );
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-zinc-500">{v.settings.auto ? "Emails without a send time get one soon." : "Sending is off, so these wait here. You can read them, and open one to change it."}</p>
+      {list.map((q) => (
+        <Card key={q.id} className="p-4 text-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <b dir="auto" className="content-text">{q.name}</b> <span className="text-zinc-500">{q.country}</span>
+              <p className="break-words text-zinc-500">About: <a href={q.productUrl} target="_blank" rel="noreferrer" className="underline">{q.product}</a></p>
+            </div>
+            <span className={q.reply ? "text-teal-700 dark:text-teal-400" : "text-zinc-500"}>{q.reply ? "They replied" : q.sentAt ? `Sent ${when(q.sentAt, true)}` : q.sendAt ? `Goes out ${when(q.sendAt, true)}` : "Written, not sent"}</span>
+          </div>
+          <p dir="auto" className="content-text mt-3 font-medium">{q.subject}</p>
+          <Plain>{q.body}</Plain>
+          <button className="mt-3 font-medium underline" onClick={() => open(q.id)}>{q.sentAt ? "Open" : "Open or change"}</button>
+        </Card>
+      ))}
+    </div>
   );
 }
 function Row({ l, open }: { l: OutreachView["leads"][number]; open: () => void }) {

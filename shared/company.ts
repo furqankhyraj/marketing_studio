@@ -273,6 +273,8 @@ export interface Lead {
 }
 /** A gap found on an online store by code: a product the store puts first, with photos and no video. */
 export interface StoreFinding { at: string; product: string; url: string; photos: number; about: string; from: "best sellers" | "home page"; other?: string } // other: a product of theirs that has a video
+/** One quality email as the tab shows it: the whole text, the product it is about, and where it is now. */
+export interface QualityEmail { id: string; name: string; country: string; website: string; product: string; productUrl: string; subject: string; body: string; at: string; sendAt?: string; sentAt?: string; reply?: string }
 /** A first email that failed the fact check or the wording check, waiting to be written again by Studio itself. */
 export interface LeadFix { at: string; why: string; tries: number; fact?: string; ask?: string; angle?: string }
 /** One version of an email: Studio's own, or one rewritten with a note (who asked, when, and the note word for word). */
@@ -445,6 +447,7 @@ export interface OutreachView {
   sentToday: number;
   problem?: string;             // why nothing can be sent
   ukManual: UkManual[];         // UK emails the register didn't confirm, written and checked, for the owner to read and send
+  quality: QualityEmail[];      // quality emails, newest first: the Quality emails tab (owner, 25 Dec 2026)
   fintech: UkManual[];          // bank and fintech emails, written and checked, for the owner to read and send (owner, 15 Dec 2026)
   board: BoardColumn[];         // the pipeline board: each stage, its count and its newest leads
   health: AgentHealth[];        // how each part is doing, with its recent items and errors

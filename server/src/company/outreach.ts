@@ -5,7 +5,7 @@
 import { FINDER_TRADES } from "./lead-source.ts";
 import { nanoid } from "nanoid";
 import { CONSENT_FIRST, COACHES, EU_SEND, SEND_COUNTRIES } from "../../../shared/company.ts";
-import type { AgentHealth, BoardColumn, CompanyRun, Correction, FirstStyle, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, Stage, StageBy, UkManual } from "../../../shared/company.ts";
+import type { AgentHealth, BoardColumn, CompanyRun, Correction, FirstStyle, Hook, Lead, LeadDetail, LeadState, Mail, OutreachDay, OutreachGoal, OutreachSettings, OutreachView, PitchStat, QualityEmail, Stage, StageBy, UkManual } from "../../../shared/company.ts";
 import { angleIdea } from "./outreach-match.ts";
 import { offerOf, offerOn, offers } from "./catalog.ts";
 import { alertOwner, registerApprovalSource } from "../approvals.ts";
@@ -376,9 +376,17 @@ function leadsNow(q: any): OutreachView {
     leads: match.sort((a, b) => (q.stage === "booked" ? soonest(a.sendAt, b.sendAt) : q.stage || q.day || q.agent ? (b.log?.at(-1)?.at ?? b.at).localeCompare(a.log?.at(-1)?.at ?? a.at) : b.score - a.score)).slice(Math.max(0, Number(q.offset) || 0), Math.max(0, Number(q.offset) || 0) + Math.min(Number(q.limit) || PAGE, 2000)).map(({ sentText, reply, body, log, ...l }) => l),
     total: match.length, redo: every.filter(redoable).length, replies: waitingReplies(every), days: days(every), usable: every.filter(usable.is).length, leadsToday: { ...leadsToday(), found: every.filter((l) => onDay(l, "found", today)).length }, // one definition: leads added today that can be written to
     goal: pipeline.goal?.() ?? { goal: lim("outreach.sendGoal"), sent: 0, booked: 0, ahead: [], sendCap: 0, leadsLeft: 0, refillBelow: lim("finder.refillBelow") },
-    ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), fintech: forFintech(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
+    ...pageStats(every, today, onDay), counts, sales: every.filter((l) => l.sale).length, noEmail: every.filter((l) => !l.email).length,  countries: used("country"), trades: used("trade"), settings: outreachSettings(), sentToday: sentToday(), ukManual: forUkManual(every), fintech: forFintech(every), quality: qualityEmails(every), problem: problem() ?? (outreachSettings().auto && mailSettings().error ? "Studio can't check your mailbox for replies, so nothing goes out automatically" : undefined),
   };
 }
+/** Quality emails for their own tab, newest first: written, booked and sent ones. A lead dropped later has none. */
+export const qualityEmails = (every: Lead[]): QualityEmail[] =>
+  every.flatMap((l) => {
+    const first = l.earlier?.[0] ?? l.first ?? (l.sentText && l.sentAt ? { sentAt: l.sentAt, sentText: l.sentText } : undefined); // the first email, also once a follow-up went out
+    const body = first?.sentText ?? l.body;
+    if (!l.quality || !body || (l.skip && !first)) return [];
+    return [{ id: l.id, name: l.name, country: l.country, website: l.website, product: l.quality.product, productUrl: l.quality.url, subject: (l.subject ?? "").replace(/^Re:\s*/, ""), body, at: l.readyAt ?? first?.sentAt ?? l.quality.at, sendAt: first ? undefined : l.sendAt, sentAt: first?.sentAt, reply: l.reply?.text }];
+  }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200);
 /** Why a bank or fintech email waits for the owner, or undefined: the one kind Studio never sends itself (owner-only.ts). */
 export const fintechWhy = (l: Lead) => ownerOnly({ to: l.email, trade: l.trade, texts: [l.subject, l.body, l.name, l.website, l.offer] });
 /** Bank and fintech emails, written and checked, for the owner to read and send: their own section (owner, 15 Dec 2026). */

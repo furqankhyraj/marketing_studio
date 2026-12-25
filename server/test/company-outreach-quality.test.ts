@@ -113,6 +113,10 @@ test("quality emails: only online stores are written to, booked bulk emails wait
   assert.equal(O.get(wix).autoAt, undefined);
   assert.deepEqual([O.get(agency).state, O.get(agency).sentAt, O.get(agency).body], ["new", undefined, "Hello,\n\nOld."]); // waits, unsent
   assert.ok(O.pitchStats(O.all()).some((p) => p.by === "style" && p.key === "quality" && p.sent === 1));
+  const [q] = O.qualityEmails(O.all()); // the tab: this one only, in full
+  assert.deepEqual([O.qualityEmails(O.all()).length, q.id, q.product, q.productUrl, q.subject], [1, good, "Hummingbird Feeder", "https://clay.example/products/feeder", "hummingbird feeder video"]);
+  assert.ok(q.sentAt && /Want me to make a sample/.test(q.body));
+  // the switch is what holds the bulk email back
   // switched off again: the earlier booked email gets its turn
   O.saveOutreach({ quality: false });
   api.any = undefined;
