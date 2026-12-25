@@ -238,14 +238,23 @@ export const oneTake: TemplateDef = {
     const secs = ctx.scenes.map((s) => {
       const g = groups(captionOf(s));
       const all = g.reduce((n, x) => n + x.reduce((m, w) => m + w.text.length + 1, 0), 0);
-      let t = 0.1;
       const body = s.dur - 0.35;
+      // the voice's own word times when known (it pauses at full stops), else an even pace
+      const said = s.spoken ?? [];
+      const when = (f: number) => {
+        if (said.length < 2) return 0.1 + f * body;
+        const p = Math.min(1, f) * said.length, i = Math.min(said.length - 1, Math.floor(p));
+        const next = said[i + 1]?.at ?? Math.min(s.dur - 0.2, said[i].at + 0.5);
+        return said[i].at + (p - i) * (next - said[i].at);
+      };
+      let done = 0;
       const html = g.map((x, i) => {
-        const d = (body * x.reduce((m, w) => m + w.text.length + 1, 0)) / Math.max(1, all);
+        const t = when(done / Math.max(1, all));
+        done += x.reduce((m, w) => m + w.text.length + 1, 0);
+        const d = Math.max(0.2, when(done / Math.max(1, all)) - t);
         const id = `c${s.idx}-${i}`;
         js.push(`tl.fromTo("#${id}",{opacity:0,y:14},{opacity:1,y:0,duration:.14},${at(s, t)});${i < g.length - 1 ? `tl.set("#${id}",{opacity:0},${at(s, t + d)});` : ""}`);
         js.push(`tl.fromTo("#${id} b",{opacity:.35},{opacity:1,duration:.1,stagger:${round((d * 0.85) / x.length)}},${at(s, t)});`);
-        t += d;
         return `<div class="cap" id="${id}"><span>${x.map((w) => `<b class="${w.accent ? "hot" : ""}">${esc(w.text)}</b>`).join(" ")}</span></div>`;
       });
       const shot = (s.panel?.title ?? "").split(":")[1] ?? "";
