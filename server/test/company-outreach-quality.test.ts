@@ -123,3 +123,24 @@ test("quality emails: only online stores are written to, booked bulk emails wait
   for (let i = 0; i < 6 && O.get(agency).state !== "sent"; i++) await go();
   assert.equal(O.get(agency).state, "sent");
 });
+
+test("quality emails are written while the mailbox can't be read, and only go out once it can", async () => {
+  api.any = (system) => (system.startsWith("You write the parts of one short email") ? GOOD : system.startsWith("You check one email to an online store") ? { untrue: "", onlyThem: "yes", useful: "yes", bigBrand: "no", why: "" } : undefined);
+  O.saveOutreach({ quality: true, auto: true });
+  mock.timers.setTime(Date.parse("2026-12-09T15:00:00Z")); // a Wednesday; the mailbox was last read days ago
+  const site = store("kiln.example", "Kiln House", { clock: product("Tide Clock", ["image", "video"]), feeder: product("Hummingbird Feeder", PHOTOS) });
+  O.put({ id: "kiln", state: "new", at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "Online store", city: "", phone: "", company: "", found: "", offer: "AI video ads", jobs: "", signals: { at: "", pages: 1, platform: "Shopify" }, name: "Kiln House", website: site, email: "info@kiln.example" } as any);
+  for (let i = 0; i < 4; i++) {
+    mock.timers.tick(6 * 60_000);
+    await A.autoNext(); // no mailTick: the mailbox stays unread
+  }
+  assert.ok(O.get("kiln").readyAt, JSON.stringify(O.get("kiln")));
+  assert.equal(O.get("kiln").sentAt, undefined);
+  for (let i = 0; i < 8 && !O.get("kiln").sentAt; i++) {
+    mock.timers.tick(6 * 60_000);
+    await M.mailTick();
+    await O.outreachTick();
+    await A.autoNext();
+  }
+  assert.ok(O.get("kiln").sentAt, JSON.stringify(O.get("kiln")));
+});

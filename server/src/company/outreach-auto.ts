@@ -138,11 +138,17 @@ function off(): string | undefined {
 /** Why nothing may be written on its own now. Writing has its own switch: with sending off, written emails wait for the owner (owner, 8 Dec 2026). */
 function offWrite(): string | undefined {
   if (!outreachSettings().autoWrite) return "Automatic writing was switched off";
+  // quality emails are written while the mailbox can't be read (owner, 25 Dec 2026): nothing goes out until it can, and sendDue() looks
+  // for earlier email with them and for a "stop" again just before each send
+  if (quality()) return paused() ? "Studio is paused" : undefined;
   return stuck();
 }
 function stuck(): string | undefined {
-  const m = mailSettings();
   if (paused()) return "Studio is paused";
+  return mailboxDown();
+}
+function mailboxDown(): string | undefined {
+  const m = mailSettings();
   if (m.error || !m.checkedAt || Date.now() - Date.parse(m.checkedAt) > 30 * 60_000) return "Studio couldn't check your mailbox for replies"; // a "stop" may be waiting there
 }
 
@@ -252,7 +258,7 @@ const bookable = (l: Lead) => !l.skip && !outOfTurn(l) && !(l.country === "UK" &
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
 function schedule(now: number) {
   for (const l of readyLeads()) {
-    if (now - Date.parse(l.readyAt!) > staleMs()) change(l.id, NOT_READY);
+    if (now - Date.parse(l.readyAt!) > (l.quality ? Math.max(staleMs(), 14 * 86400_000) : staleMs())) change(l.id, NOT_READY);
     else if (l.sendAt && !bookable(l)) change(l.id, { sendAt: undefined }); // waits for the UK register check, or was skipped
     else if (l.sendAt && Date.parse(l.sendAt) <= now && !officeHours(now, zonesOf(l))) change(l.id, { sendAt: undefined }); // missed: the next free time
   }
@@ -828,7 +834,7 @@ async function write(l: Lead, day: string) {
   if (l.signals?.pages && !bookIdea(l) && !l.signals.hiring && !match(l, l.signals, l.signals.chat)) return void change(l.id, { skip: NO_GAP });
   const domain = mailDomain(l.email);
   at("looking in the mailbox for earlier email with them");
-  if ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { skip: MAILBOX });
+  if (!(quality() && mailboxDown()) && ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`))))) return void change(l.id, { skip: MAILBOX }); // an unreadable mailbox: looked at before sending instead
   at("checking their mail server");
   if (!(await mxOk(l))) return void (get(l.id).skip || change(l.id, { autoAt: l.autoAt, forDay: l.forDay })); // free, before any Claude run; unsure: tried again later
   if ((CONSENT_FIRST as readonly string[]).includes(l.country)) return consentAsk(l);
