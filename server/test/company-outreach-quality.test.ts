@@ -71,13 +71,16 @@ test("no gap when it can't be proven: a video in the page itself, no media list,
 const FOUND = { at: "", product: "Hummingbird Feeder", url: "", photos: 4, about: ABOUT, from: "best sellers" as const, other: "Tide Clock" };
 const GOOD = { seen: "Your Tide Clock page has a video, but the Hummingbird Feeder page only has photos.", idea: "A short video could open on a bird landing at the feeder by a window, with the sugar water going in just before.", ask: "Want me to make a sample one for the feeder and send it over?", subject: "hummingbird feeder video" };
 test("the writer's parts: what code refuses", () => {
-  const bad = (x: object) => Q.partsProblem({ ...GOOD, ...x }, FOUND, "Clay Shed");
+  const bad = (x: object) => Q.partsProblem({ ...GOOD, ...x }, FOUND);
   assert.equal(bad({}), undefined);
   assert.match(bad({ seen: "One of your pages has photos and no video." })!, /Name the product/);
   assert.match(bad({ idea: "It would boost your orders." })!, /boost/);
   assert.match(bad({ idea: "It has sold 900 times." })!, /numbers/);
-  assert.match(bad({ ask: "Can we book a call this week?" })!, /offers to send/);
+  assert.match(bad({ ask: "Can we book a call this week?" })!, /offers to make a sample and send it/);
   assert.match(bad({ ask: "Want me to send a free sample?" })!, /not a call/);
+  // a product named after its store, with a number in it, may be named in the offer
+  assert.equal(Q.partsProblem({ seen: "The DF64 grinder page has photos and no video.", idea: "It could open on beans going in.", ask: "Want me to make a short sample of the DF64 grinder and send it over?", subject: "df64 grinder video" }, { ...FOUND, product: "DF64 Gen 2 Grinder" }), undefined);
+  assert.deepEqual(['""', "“”", "None.", " ", "N/A", "made of oak"].map(Q.said), ["", "", "", "", "", "made of oak"]);
 });
 
 test("quality emails: only online stores are written to, booked bulk emails wait, and a store with no gap costs no Claude run", async () => {
@@ -127,6 +130,9 @@ test("quality emails: only online stores are written to, booked bulk emails wait
 test("quality emails are written while the mailbox can't be read, and only go out once it can", async () => {
   api.any = (system) => (system.startsWith("You write the parts of one short email") ? GOOD : system.startsWith("You check one email to an online store") ? { untrue: "", onlyThem: "yes", useful: "yes", bigBrand: "no", why: "" } : undefined);
   O.saveOutreach({ quality: true, auto: true });
+  O.put({ id: "back", state: "new", at: "", score: 1, country: "US", trade: "Online store", city: "", phone: "", company: "", found: "", offer: "AI video ads", jobs: "", signals: { at: "", pages: 1, platform: "Shopify" }, name: "Back", website: "https://back.example", email: "info@back.example", skip: A.NO_GAP } as any);
+  assert.deepEqual([A.storesBack(), O.get("back").skip, A.storesBack()], [1, undefined, 0]);
+  O.change("back", { skip: "Test data" });
   mock.timers.setTime(Date.parse("2026-12-09T15:00:00Z")); // a Wednesday; the mailbox was last read days ago
   const site = store("kiln.example", "Kiln House", { clock: product("Tide Clock", ["image", "video"]), feeder: product("Hummingbird Feeder", PHOTOS) });
   O.put({ id: "kiln", state: "new", at: new Date().toISOString(), score: 1, country: "US", region: "OH", trade: "Online store", city: "", phone: "", company: "", found: "", offer: "AI video ads", jobs: "", signals: { at: "", pages: 1, platform: "Shopify" }, name: "Kiln House", website: site, email: "info@kiln.example" } as any);

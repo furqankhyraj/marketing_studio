@@ -118,6 +118,15 @@ export function heldToFix(): number {
 }
 heldToFix();
 // what the lead itself says comes first: the settings and the no-email list are database questions, asked for 18,000 leads
+/** Once: online stores the bulk writer dropped for having no gap of its own kind get their turn as quality emails, which look for another gap (owner, 25 Dec 2026). */
+export function storesBack(): number {
+  if (!quality() || db.getSetting("outreachStoresBack")) return 0;
+  let n = 0;
+  for (const l of all("new")) if (l.skip === NO_GAP && !l.sentAt && qualityFits(l)) (n++, change(l.id, { skip: undefined, autoAt: undefined, forDay: undefined, warning: undefined, tries: 0 }));
+  db.setSetting("outreachStoresBack", nowIso());
+  if (n) say(undefined, WHO, `${n} online stores that were left out before can get a quality email now`, "info", "/company/outreach?view=quality");
+  return n;
+}
 usable.is = (l) => l.state === "new" && !l.want && !l.skip && !l.heldAt && !l.triedAt && (l.tries ?? 0) < 3 && !!l.offer && !!l.email && !(l.country === "UK" && !l.ukCheck?.ok) && !!ownDomain(l.website) && !/\.(?:gov|edu|mil|gov\.uk|ac\.uk|nhs\.uk)$/.test(ownDomain(l.website)) && outreachSettings().autoTrades.includes(l.trade) && !blocked(l) && !barred(l.email) && countryWanted(l) && (!quality() || qualityFits(l));
 sortStages(); // leads saved before stages existed get theirs, now that the checks are set
 /** Leads Studio doesn't send to itself: it writes and checks their email too, and holds it for the owner to send (owner, 7 Dec 2026). */
@@ -831,7 +840,7 @@ export async function mxTick(now = Date.now()) {
 async function write(l: Lead, day: string) {
   change(l.id, { autoAt: nowIso(), forDay: day, warning: undefined });
   // nothing to offer by what the Finder already saw: dropped at once, without the mailbox, Claude or another read of their website (master, 9 Dec 2026)
-  if (l.signals?.pages && !bookIdea(l) && !l.signals.hiring && !match(l, l.signals, l.signals.chat)) return void change(l.id, { skip: NO_GAP });
+  if (!quality() && l.signals?.pages && !bookIdea(l) && !l.signals.hiring && !match(l, l.signals, l.signals.chat)) return void change(l.id, { skip: NO_GAP });
   const domain = mailDomain(l.email);
   at("looking in the mailbox for earlier email with them");
   if (!(quality() && mailboxDown()) && ((await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`))))) return void change(l.id, { skip: MAILBOX }); // an unreadable mailbox: looked at before sending instead
@@ -1150,6 +1159,7 @@ function usualOffer(list: Lead[], trade: string): string {
 export async function autoTick(now = Date.now()) {
   const s = outreachSettings();
   shortfall(now);
+  storesBack();
   if (s.autoWrite && s.autoTrades.includes(COACHES) && !offWrite() && !workerMode() && llmMode()) { // the coach finder runs with writing, not with sending
     ensureSample();
     void findCoaches(() => !offWrite());
