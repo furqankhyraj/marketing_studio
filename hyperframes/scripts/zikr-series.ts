@@ -179,6 +179,23 @@ export const ZIKR: ZikrReel[] = [
     ],
     cta: share("جسے یہ ذکر نہیں پتا، | *اسے بھیجیں*", "جسے یہ ذکر نہیں پتا، یہ اسے بھیجیں۔"),
   },
+  {
+    // Sahifa Sajjadiya, dua 20 (Makarim al-Akhlaq), opening lines; script approved 25 Dec 2026, for 13 Jan (near the birth of Imam Zayn al-Abidin)
+    id: "makarim",
+    voiceStyle: "warm and curious at first, like a friend asking about your list, then reverent and calm for the dua, ending with quiet hope",
+    template: "zikr-film",
+    beats: [
+      { shot: "hook", sec: 5.5, headline: "آپ کی دعاؤں کی | *لسٹ* میں کیا ہے؟", bullets: ["نوکری", "گھر", "صحت"], vo: "آپ کی دعاؤں کی لسٹ میں کیا ہے؟ نوکری، گھر، صحت؟" },
+      { shot: "imam", sec: 9, headline: "دعائے مکارم الاخلاق", sub: "صحیفۂ سجادیہ، دعا 20", vo: "امام زین العابدین علیہ السلام نے دعائے مکارم الاخلاق ان چار چیزوں سے شروع کی۔ میرے ساتھ پڑھیں۔" },
+      { shot: "salam", sec: 5, headline: "اَللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِهِ", vo: "اَللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَآلِهِ" },
+      { shot: "likho", sec: 6.5, headline: "وَبَلِّغْ بِإِيمَانِي أَكْمَلَ الْإِيمَانِ", sub: "سب سے کامل ایمان", vo: "وَبَلِّغْ بِإِيمَانِي أَكْمَلَ الْإِيمَانِ۔ سب سے کامل ایمان۔" },
+      { shot: "likho", sec: 6.5, headline: "وَاجْعَلْ يَقِينِي أَفْضَلَ الْيَقِينِ", sub: "سب سے بہتر یقین", vo: "وَاجْعَلْ يَقِينِي أَفْضَلَ الْيَقِينِ۔ سب سے بہتر یقین۔" },
+      { shot: "likho", sec: 6.5, headline: "وَانْتَهِ بِنِيَّتِي إِلَىٰ أَحْسَنِ النِّيَّاتِ", sub: "سب سے اچھی نیت", vo: "وَانْتَهِ بِنِيَّتِي إِلَىٰ أَحْسَنِ النِّيَّاتِ۔ سب سے اچھی نیت۔" },
+      { shot: "likho", sec: 6.5, headline: "وَبِعَمَلِي إِلَىٰ أَحْسَنِ الْأَعْمَالِ", sub: "سب سے اچھا عمل", vo: "وَبِعَمَلِي إِلَىٰ أَحْسَنِ الْأَعْمَالِ۔ سب سے اچھا عمل۔" },
+      { shot: "list", sec: 4.5, headline: "", bullets: ["کامل ایمان", "بہتر یقین", "اچھی نیت", "اچھا عمل"], vo: "آج اپنی لسٹ میں یہ چار بھی لکھ لیں۔" },
+    ],
+    cta: share("جس کے لیے آپ دعا کرتے ہیں، | *اسے بھیجیں*", "جس کے لیے آپ دعا کرتے ہیں، یہ اسے بھیجیں۔"),
+  },
 ];
 
 export function zikrScenes(r: ZikrReel): Scene[] {

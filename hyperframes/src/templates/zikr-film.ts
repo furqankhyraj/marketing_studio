@@ -5,14 +5,15 @@ import { baseFilmCss, T, type Film, type Shot } from "./zikr-film-kit.ts";
 import { runningText } from "./running-text.ts";
 import { chaar, qarz, sau, waqt } from "./zikr-films-a.ts";
 import { bagh, mizan, saat, sehat, tasbih } from "./zikr-films-b.ts";
+import { makarim } from "./zikr-films-c.ts";
 
-const FILMS: Record<string, Film> = { waqt, sau, qarz, chaar, sehat, mizan, saat, tasbih, bagh };
+const FILMS: Record<string, Film> = { waqt, sau, qarz, chaar, sehat, mizan, saat, tasbih, bagh, makarim };
 
 export const zikrFilm: TemplateDef = {
   id: "zikr-film",
   name: "Zikr film (drawn story)",
   description:
-    "Drawn dhikr stories, one continuous world per film. scene.panel.title = \"<film>:<shot>\". Films: waqt (24-hour clock whose quarters light up: hook, ayat, fajr, namaz, din, raat, app), sau (price tags fill a safe: hook, ameer, tag x4, fazl), qarz (a mountain of bills shrinks to a dawn road: hook, pahaar, dua x3 with counter, matlab), chaar (case file, 4 sealed envelopes with a verse each: hook, khat x4 with bullets[0] = the fear, sab), sehat (veins of a hand light up: hook, ragein, zikr x10 with counter, poora, app), mizan (a scale tips: hook, amal, moti, hadis, teen), saat (split screen, feed against beads with a real stopwatch: hook, zikr x7 with counter, hifazat), tasbih (mud room, lamp and hand mill, three rings 34/33/33: hook, kaam, tohfa, akbar, hamd, subhan, roshan, app), bagh (garden seen from above, 10 trees per phrase: hook, sawal, lafz x4, sadqa, hara). headline = main line, subtext = second line, bullets = small lines (count, reference). An \"app\" shot shows scene.media (a real recording of the app) in a phone. No people, prophets, imams or angels are ever drawn.",
+    "Drawn dhikr stories, one continuous world per film. scene.panel.title = \"<film>:<shot>\". Films: waqt (24-hour clock whose quarters light up: hook, ayat, fajr, namaz, din, raat, app), sau (price tags fill a safe: hook, ameer, tag x4, fazl), qarz (a mountain of bills shrinks to a dawn road: hook, pahaar, dua x3 with counter, matlab), chaar (case file, 4 sealed envelopes with a verse each: hook, khat x4 with bullets[0] = the fear, sab), sehat (veins of a hand light up: hook, ragein, zikr x10 with counter, poora, app), mizan (a scale tips: hook, amal, moti, hadis, teen), saat (split screen, feed against beads with a real stopwatch: hook, zikr x7 with counter, hifazat), tasbih (mud room, lamp and hand mill, three rings 34/33/33: hook, kaam, tohfa, akbar, hamd, subhan, roshan, app), bagh (garden seen from above, 10 trees per phrase: hook, sawal, lafz x4, sadqa, hara), makarim (a dua notebook written line by line: hook with bullets = the usual list, imam, salam, likho x4 with subtext = meaning, list with bullets = the four new lines). headline = main line, subtext = second line, bullets = small lines (count, reference). An \"app\" shot shows scene.media (a real recording of the app) in a phone. No people, prophets, imams or angels are ever drawn.",
   tags: ["dhikr", "islamic", "story", "drawn", "transformation", "explainer"],
   defaultSceneSec: 4,
   ctaSec: 3.4,
