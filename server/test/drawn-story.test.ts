@@ -85,7 +85,7 @@ test("a world is checked, stands as a still picture, and the camera never shows 
   assert.equal(w.moves.length, 5);
   assert.deepEqual(ds.stillScenes(w, 5), []);
   assert.deepEqual(ds.stillScenes(normalizeWorld({ ...world, moves: world.moves.slice(1) }, 5)!, 5), [1]);
-  assert.match(stillSvg(w, 1), /class="draw"|opacity="0"/);
+  assert.match(stillSvg(w, 1), /class="draw"|display="none"/);
   assert.equal(normalizeWorld({ layers: [] }, 5), undefined);
   const c = cameraAt({ x: 0, y: 1920, zoom: 2 });
   assert.deepEqual(c, { x: 0, y: -1920, scale: 2 });
@@ -121,6 +121,12 @@ test("the reel is built from its world, keeps it when it is rebuilt, and waits f
   assert.match(spec.html, /dwl-rope-1/);
   assert.match(spec.html, /شیئر کریں/);
   assert.match(ds.usedWorlds("b1")[0], /bridge \(planks return\)/);
+});
+
+test("an attribute written twice, or a hidden line with its own opacity, doesn't break the picture", async () => {
+  const w = normalizeWorld({ layers: [{ id: "bg", svg: "<rect width='1080' height='1920' fill='#123' fill='#456'/>" }, { id: "thread", start: { draw: 0 }, svg: "<path class='draw' opacity='.8' d='M0 0 L900 900' stroke='#fff'/>" }], moves: [] }, 1)!;
+  assert.equal(w.layers[0].svg.match(/fill=/g)!.length, 1);
+  await assert.doesNotReject(ds.worldSheet(w, [{}], path.join(os.tmpdir(), "dup.jpg")));
 });
 
 test("a track the sound check heard as a poor fit is not picked for that mood again", () => {

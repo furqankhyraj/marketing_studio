@@ -34,10 +34,11 @@ export function safeSvg(raw: unknown): string {
     }
     let attrs = "";
     let drawn = false;
+    const seen = new Set<string>(); // an attribute written twice makes the whole picture unreadable
     for (const a of m[3].matchAll(/([a-zA-Z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
       const name = a[1];
       let v = (a[2] ?? a[3] ?? "").trim();
-      if (!ATTRS.has(name) || /[<>]|javascript:|&#/i.test(v)) continue;
+      if (!ATTRS.has(name) || seen.has(name) || /[<>]|javascript:|&#/i.test(v)) continue;
       if (name === "class") {
         if (!v.split(/\s+/).includes("draw")) continue;
         drawn = true;
@@ -49,6 +50,7 @@ export function safeSvg(raw: unknown): string {
         if (!ref) continue;
         v = `url(#dw-${clean(ref[1])})`;
       }
+      seen.add(name);
       attrs += ` ${name}="${v.replace(/&(?!amp;)/g, "&amp;").replace(/"/g, "&quot;")}"`;
     }
     if (drawn) attrs = `${attrs.replace(/ stroke-dasharray="[^"]*"/, "")} pathLength="1" stroke-dasharray="1.01"`;
@@ -144,7 +146,7 @@ export function stillSvg(w: DrawnWorld, n: number): string {
     const s = { ...REST, ...l.start };
     for (const m of w.moves) if (m.layer === l.id && m.scene <= n) Object.assign(s, m.to);
     const [ox, oy] = l.origin ?? [540, 960];
-    const svg = s.draw >= 0.5 ? l.svg.replace(/ pathLength="1" stroke-dasharray="1.01"/g, "") : l.svg.replace(/ class="draw"/g, ' opacity="0"');
+    const svg = s.draw >= 0.5 ? l.svg.replace(/ pathLength="1" stroke-dasharray="1.01"/g, "") : l.svg.replace(/ class="draw"/g, ' display="none"');
     return `<g opacity="${s.opacity}" transform="translate(${s.x + ox} ${s.y + oy}) rotate(${s.rotate}) scale(${s.scale}) translate(${-ox} ${-oy})">${svg}</g>`;
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920"><defs>${w.defs ?? ""}</defs><g transform="translate(${cam.x} ${cam.y}) scale(${cam.scale})">${body.join("")}</g></svg>`;

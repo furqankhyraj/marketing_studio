@@ -29,7 +29,7 @@ import { buildInfo, registerWorkerRoutes, renderWorkerState, startRenderWorker, 
 import * as db from "./db.ts";
 import { usedLooks } from "./reel-craft.ts";
 import { createRebrandPost, translateLines } from "./rebrand.ts";
-import { requestDrawing } from "./drawn-story.ts";
+import { drawingDraft, requestDrawing } from "./drawn-story.ts";
 import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
 import { referenceLines, researchBrief, researchTopic } from "./research.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -746,6 +746,12 @@ app.post("/api/posts/:id/redraw", (req, res) => {
   const next = requestDrawing(x.id, typeof req.body?.note === "string" ? req.body.note : undefined);
   if (!next) throw new HttpError(400, "Only drawn-story reels can be drawn again");
   res.json(next);
+});
+// The drawing as it stands (layers, moves, camera), also when it didn't pass its check yet
+app.get("/api/posts/:id/drawing", (req, res) => {
+  const draft = drawingDraft(postOr404(p(req, "id")).id);
+  if (!draft) throw new HttpError(404, "No drawing yet");
+  res.json(draft);
 });
 // "Preview frames": a few stills of the script as written (no voice, no video) before the full render
 app.post("/api/posts/:id/preview", (req, res) => {

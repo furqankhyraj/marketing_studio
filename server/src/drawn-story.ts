@@ -16,6 +16,7 @@ import type { Brand, BrandBrain, DrawnWorld, HtmlReelSpec, LibraryItem, Post, Sc
 import type { ReelRecipe } from "../../shared/reel-recipe.ts";
 import { normalizeWorld, stillSvg } from "../../shared/drawn-world.ts";
 import { getBrand, getPost, listPosts, updatePost } from "./db.ts";
+import { DATA_DIR } from "./config.ts";
 import { brandStyleRef } from "./brain.ts";
 import { COPY_RULES } from "./copy.ts";
 import { desireForPrompt, readDesire, recentDesires, WHY_RULE } from "./desire.ts";
@@ -221,6 +222,9 @@ export async function writeDrawnScript(brand: Brand, brain: BrandBrain, ctx: Scr
   return script;
 }
 
+/** The last raw drawing (also of a reel whose drawing failed), to look at or to hand in a corrected one. */
+export const drawingDraft = (postId: string) => readDraft(postId);
+
 export async function buildDrawnSpec(brand: Brand, scenes: Scene[], cta: TemplateCta | undefined, world?: DrawnWorld): Promise<HtmlReelSpec> {
   const h = await loadHyperframes();
   return { ...h.buildFromTemplate(DRAWN, { brand: brandStyleRef(brand), scenes, cta, ...(world ? { world } : {}) }), runningText: true };
@@ -249,7 +253,8 @@ Rules:
 - Every scene has moves that show its "see" line, and by its end the picture is visibly different from the scene before. The first frame already shows the problem. The last scene is the change complete: the richest, brightest frame.
 - Whatever appears later exists from the start with opacity 0, scale 0 or draw 0, and is moved in. Things grow from their base (set origin) and come one after another ("at").
 - Light tells the feeling: put another sky or a light wash as a layer with opacity and fade it as the story turns.
-- 3 to 6 layers have idle movement so nothing is ever a still picture. The camera moves gently: 2 or 3 changes in the reel, zoom 1 in the last scene.
+- 3 to 6 layers have idle movement so nothing is ever a still picture. The camera moves gently: 2 or 3 changes in the reel, zoom 1 in the last scene. It shows an area 1080 / zoom wide and 1920 / zoom high around (x, y): at zoom 1.3 that is only 830 px wide, so anything drawn outside it is cut off. Zoom past 1.1 only onto one object; when a scene needs two things far apart, stay at zoom 1.
+- Fill the picture: two buildings that face each other are each 380 to 460 px wide and whole inside x 30 to 1050; what changes between them is 200 px or more wide and high, with lines 12 px or thicker. Distant hills, sky and empty ground are the setting, never most of the picture.
 - Text colours: ink on panel must be easy to read (contrast 7 or more) and both belong to the scene's palette. Choose a look the last reels did not use.
 - No people, faces, hands or human silhouettes. No writing or letters. Nothing that stands for a prophet, imam, angel or God. A mosque or shrine only when the story names one.
 - Nothing already used: usedWorlds lists earlier reels. Another place, other objects, another palette.
@@ -261,7 +266,7 @@ const LOOK_SYSTEM = `You are the art director. The picture shows the end of ever
 - Is the subject large and clear, and free of the dashed frame? Is the background full to every edge?
 - Does it look designed (depth, light, shaded shapes, one palette), or like clip art and bare boxes?
 - Any person, face, hand or letters? That is never allowed.
-Return JSON {"score": number 1-10 (7 = good enough to publish, 9 = excellent), "problems": string[], "patch": {"layers"?: [whole layers to replace by id, or new ones; a new one may have "after": id of the layer below it], "remove"?: [ids], "moves"?: [ALL moves, only when they change], "camera"?: [...], "defs"?: string (added to the defs), "text"?: {...}}}. Patch everything you list as a problem; an empty patch only when the score is 9 or more.
+Return JSON {"score": number 1-10 (7 = good enough to publish, 9 = excellent), "problems": string[], "patch": {"layers"?: [whole layers to replace by id, or new ones; a new one may have "after": id of the layer below it], "remove"?: [ids], "moves"?: [ALL moves, only when they change], "camera"?: [...], "defs"?: string (added to the defs), "text"?: {...}}}. When the size or the placing of the main objects is wrong, don't nudge: give those layers again in full, larger and better drawn, with moves and camera to match. A crop that comes from the camera is fixed in "camera". Patch everything you list as a problem; an empty patch only when the score is 9 or more.
 ${FORMAT}`;
 
 /** The art director's corrections put into the raw drawing (before it is checked again). */
@@ -318,14 +323,28 @@ export async function worldSheet(w: DrawnWorld, story: Pick<Scene, "subtext" | "
 export const stillScenes = (w: DrawnWorld, scenes: number) => Array.from({ length: scenes }, (_, i) => i + 1).filter((n) => !w.moves.some((m) => m.scene === n));
 
 const GOOD = 7;
-const LOOKS = 3;
+const LOOKS = 4;
 const DRAW_MS = 900_000;
+/** The last raw drawing of a post, kept so the next try (or the owner's note) improves it instead of starting over. */
+const draftFile = (postId: string) => path.join(DATA_DIR, "drawn", `${postId.replace(/[^\w-]/g, "")}.json`);
+const readDraft = (postId: string): any => {
+  try {
+    return JSON.parse(fs.readFileSync(draftFile(postId), "utf8"));
+  } catch {
+    return undefined;
+  }
+};
+function saveDraft(postId: string, raw: any) {
+  fs.mkdirSync(path.dirname(draftFile(postId)), { recursive: true });
+  fs.writeFileSync(draftFile(postId), JSON.stringify(raw));
+}
+
 /** Draw the world for a script, look at it, correct it; throws when it is still not good enough after LOOKS looks. */
 export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, scenes: Scene[], idea: { place?: string; device?: string; lastTryFailed?: string }, note?: string): Promise<{ world: DrawnWorld; score: number }> {
   const brand = getBrand(post.brandId);
   const story = scenes.map((s, i) => ({ scene: i + 1, onScreen: [s.headline, s.subtext].filter(Boolean).join(" / "), voice: s.voiceoverText, see: s.mediaQuery, textHeight: textHeight(s), seconds: s.durationSec }));
   const ask = { title: post.title, ...idea, scenes: story, brandColors: brand?.brain?.colors, usedWorlds: usedWorlds(post.brandId, post.id), ...(note ? { ownerNote: note } : {}) };
-  let raw = await askJson<any>(DRAW_SYSTEM, JSON.stringify(ask), 32000, DRAW_MS);
+  let raw = readDraft(post.id) ?? (await askJson<any>(DRAW_SYSTEM, JSON.stringify(ask), 32000, DRAW_MS));
   let best: { world: DrawnWorld; score: number } | undefined;
   let problems: string[] = [];
   for (let look = 1; look <= LOOKS; look++) {
@@ -347,8 +366,12 @@ export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, sc
     problems = (Array.isArray(r?.problems) ? r.problems : []).map(String);
     console.log(`[drawn] ${post.id} look ${look}: ${score}/10${problems.length ? ` (${problems.join("; ").slice(0, 300)})` : ""}`);
     if (!best || score >= best.score) best = { world, score };
-    if (score >= 9) break;
+    if (score >= 9) {
+      saveDraft(post.id, raw);
+      break;
+    }
     raw = patchWorld(raw, r?.patch);
+    saveDraft(post.id, raw);
   }
   if (!best || best.score < GOOD) throw new Error(`the drawing is not good enough yet (${best?.score ?? 0}/10): ${problems.join("; ").slice(0, 300)}`);
   return best;
@@ -364,6 +387,7 @@ export function requestDrawing(postId: string, note?: string): Post | undefined 
   const p = getPost(postId);
   const spec = p?.spec as HtmlReelSpec | undefined;
   if (!p || spec?.template !== DRAWN || !spec.templateInput?.scenes?.length) return undefined;
+  if (!note?.trim()) fs.rmSync(draftFile(postId), { force: true }); // no note = another drawing; a note corrects this one
   const next = updatePost(postId, (x) => {
     x.drawing = { tries: 0, render: true, ...(note?.trim() ? { note: note.trim().slice(0, 600) } : {}) };
     x.status = "draft";
