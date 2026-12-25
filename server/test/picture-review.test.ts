@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pictureBlock, scenePictures } from "../src/picture-review.ts";
+import { pictureBlock, scenePictures, UNSEEN } from "../src/picture-review.ts";
 
 const reel = (over: Record<string, unknown> = {}) => ({
   type: "reel" as const,
@@ -38,4 +38,10 @@ test("a failed picture check blocks approval of that version, unless the owner a
   assert.match(pictureBlock(reel({ pictureReview: { ...fail, media: "https://x/files/renders/a/r3/reel.mp4?v=1" }, mediaUrls: ["https://x/files/renders/a/r3/reel.mp4?v=2"] }) as any, true) ?? "still running", /still running/);
   // not rendered yet: nothing to check
   assert.equal(pictureBlock(reel({ mediaUrls: [] }) as any, true), undefined);
+});
+
+test("a sheet the checker couldn't open is no verdict on the pictures", () => {
+  assert.match("I couldn't open the picture file because it doesn't exist at that path, so I couldn't check this picture.", UNSEEN);
+  assert.match("Unable to read the image", UNSEEN);
+  assert.doesNotMatch("It's a generic desk photo. It doesn't show text being added in a text editor.", UNSEEN);
 });

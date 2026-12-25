@@ -219,6 +219,9 @@ Fail a picture (ok: false) when ANY of these is true:
 Screenshots of the brand's own course or app are fine where the words talk about the course, a lesson, a prompt or the app. The brand's own examples of its work (before/after pictures, AI-made portraits or product ads) are fine where the words talk about such work.
 For each picture give ok and, when not ok, the problem in a few plain words and what would fit instead, plus "query": 2 to 5 plain English words to search a stock photo library for a real photo that would fit (e.g. "smartphone instagram comment", "same man several photos").`;
 
+/** What the checker answers when it couldn't open the sheet: no verdict on any picture. */
+export const UNSEEN = /(couldn't|could not|can't|cannot|unable to) (open|read|find|load|access) (the|this) (picture|image|file|sheet)/i;
+
 /** Run the check on one post (current revision) and store it. Returns the review, or undefined when nothing to check. */
 export async function reviewPictures(postId: string): Promise<PictureReview | undefined> {
   const post = getPost(postId);
@@ -240,7 +243,7 @@ export async function reviewPictures(postId: string): Promise<PictureReview | un
   if (!pics.length) return undefined;
   if (!llmAvailable()) return undefined;
   const brand = getBrand(post.brandId);
-  const file = path.join(os.tmpdir(), `picture-check-${post.id}-${revision}.jpg`);
+  const file = path.join(os.tmpdir(), `picture-check-${post.id}-${revision}-${Math.random().toString(36).slice(2, 8)}.jpg`); // its own name: two checks of one post can overlap
   let review: PictureReview;
   try {
     await contactSheet(pics, file);
@@ -255,6 +258,8 @@ Reply as {"pictures":[{"n":1,"ok":true},{"n":2,"ok":false,"problem":"...","query
       .map((p) => ({ p, v: got.get(p.n) }))
       .filter(({ v }) => v && v.ok === false)
       .map(({ p, v }) => ({ n: p.n, where: p.where, src: p.src, problem: String(v!.problem ?? "doesn't fit").slice(0, 200), ...(typeof v!.query === "string" && v!.query.trim() ? { query: v!.query.trim().slice(0, 60) } : {}) }));
+    // the sheet itself wasn't seen (25 Dec 2026: every picture of a reel was swapped over this): nothing is known about the pictures
+    if (bad.length && bad.every((b) => UNSEEN.test(b.problem))) throw new Error("the picture sheet couldn't be opened");
     review = { revision, media, checkedAt: nowIso(), status: bad.length ? "fail" : "pass", checked: pics.length, problems: bad };
   } catch (e: any) {
     review = { revision, media, checkedAt: nowIso(), status: "error", checked: pics.length, problems: [], error: String(e?.message ?? e).slice(0, 300) };
