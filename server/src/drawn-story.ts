@@ -23,7 +23,7 @@ import { desireForPrompt, readDesire, recentDesires, WHY_RULE } from "./desire.t
 import { DESIRES, nextDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
 import { loadHyperframes } from "./engines.ts";
 import { capHashtags, heuristicHashtags, normSeo, SEO_RULE, type Seo } from "./hashtags.ts";
-import { askJson, askJsonWithImage } from "./llm.ts";
+import { askJson, askJsonWithImage, type Effort } from "./llm.ts";
 import { brainForPrompt } from "./voice-profile.ts";
 import { REJECTED_RULE, rejectedForPrompt } from "./rejections.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
@@ -325,14 +325,21 @@ export const stillScenes = (w: DrawnWorld, scenes: number) => Array.from({ lengt
 
 /** Drawing needs the strongest model (the default one stayed at 5/10 on six tries, 25 Dec 2026); the usual one takes over when it can't be used. */
 const DRAW_MODEL = "claude-opus-5-6";
-async function withDrawModel<T>(call: (model?: string) => Promise<T>): Promise<T> {
+async function withDrawModel<T>(call: (model?: string, effort?: Effort) => Promise<T>): Promise<T> {
   try {
-    return await call(DRAW_MODEL);
+    return await call(DRAW_MODEL, "medium");
   } catch (e: any) {
     console.warn(`[drawn] ${DRAW_MODEL}: ${String(e?.message ?? e).slice(0, 200)}; trying the usual model`);
     return call();
   }
 }
+/** The drawing inside an answer that wrapped it in another object, or gave its layers by id instead of as a list. */
+export function asDrawing(raw: any): any {
+  const inner = [raw, raw?.drawing, raw?.world, raw?.json, raw?.patch, Array.isArray(raw) ? raw[0] : undefined].find((x) => x && typeof x === "object" && x.layers) ?? raw;
+  if (!inner?.layers || Array.isArray(inner.layers) || typeof inner.layers !== "object") return inner;
+  return { ...inner, layers: Object.entries(inner.layers).map(([id, l]) => (typeof l === "string" ? { id, svg: l } : { id, ...(l as object) })) };
+}
+
 const GOOD = 7;
 const LOOKS = 4;
 const DRAW_MS = 900_000;
@@ -355,23 +362,28 @@ export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, sc
   const brand = getBrand(post.brandId);
   const story = scenes.map((s, i) => ({ scene: i + 1, onScreen: [s.headline, s.subtext].filter(Boolean).join(" / "), voice: s.voiceoverText, see: s.mediaQuery, textHeight: textHeight(s), seconds: s.durationSec }));
   const ask = { title: post.title, ...idea, scenes: story, brandColors: brand?.brain?.colors, usedWorlds: usedWorlds(post.brandId, post.id), ...(note ? { ownerNote: note } : {}) };
-  let raw = readDraft(post.id) ?? (await withDrawModel((m) => askJson<any>(DRAW_SYSTEM, JSON.stringify(ask), 32000, DRAW_MS, m)));
+  let raw: any = readDraft(post.id) ?? (await withDrawModel((m, e) => askJson<any>(DRAW_SYSTEM, JSON.stringify(ask), 32000, DRAW_MS, m, e)));
   let best: { world: DrawnWorld; score: number } | undefined;
   let bestRaw: any;
   let problems: string[] = [];
   for (let look = 1; look <= LOOKS; look++) {
+    raw = asDrawing(raw);
     const world = normalizeWorld(raw, scenes.length);
     if (!world) {
-      raw = await withDrawModel((m) => askJson<any>(DRAW_SYSTEM, JSON.stringify({ ...ask, problem: "The last answer had no usable layers. Follow the JSON format." }), 32000, DRAW_MS, m));
+      problems = [`the answer had no usable layers: ${JSON.stringify(raw)?.slice(0, 160)}`];
+      console.warn(`[drawn] ${post.id} look ${look}: ${problems[0]}`);
+      if (look === LOOKS) break;
+      raw = await withDrawModel((m, e) => askJson<any>(DRAW_SYSTEM, JSON.stringify({ ...ask, problem: "The last answer had no usable layers. Follow the JSON format." }), 32000, DRAW_MS, m, e));
       continue;
     }
+    saveDraft(post.id, raw); // a restart in the middle goes on from here
     const file = path.join(os.tmpdir(), `drawn-${post.id}-${look}.jpg`);
     let r: any;
     try {
       await worldSheet(world, scenes, file);
       const still = stillScenes(world, scenes.length);
       const look = JSON.stringify({ scenes: story, ...(still.length ? { nothingMovesInScenes: still } : {}), ...(note ? { ownerNote: note } : {}), drawing: raw });
-      r = await withDrawModel((m) => askJsonWithImage<any>(LOOK_SYSTEM, look, file, 24000, DRAW_MS, m));
+      r = await withDrawModel((m, e) => askJsonWithImage<any>(LOOK_SYSTEM, look, file, 24000, DRAW_MS, m, e));
     } finally {
       fs.rm(file, { force: true }, () => undefined);
     }

@@ -40,7 +40,10 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function runClaudeCli(system: string, user: string, model: string, timeoutMs = 240_000, tools = ""): Promise<string> {
+/** How long the subscription's model may think before it answers (a stronger model on a big answer otherwise takes many minutes). */
+export type Effort = "low" | "medium" | "high";
+
+function runClaudeCli(system: string, user: string, model: string, timeoutMs = 240_000, tools = "", effort?: Effort): Promise<string> {
   return slot(
     () =>
       new Promise<string>((resolve, reject) => {
@@ -49,7 +52,7 @@ function runClaudeCli(system: string, user: string, model: string, timeoutMs = 2
         delete env.ANTHROPIC_AUTH_TOKEN;
         // the CLI has no business knowing this server's own logins and tokens
         for (const k of Object.keys(env)) if (/^(STUDIO_|CLOUD_WORKER_TOKEN$|SOCIAL_MCP_TOKEN$)/.test(k)) delete env[k];
-        const args = ["-p", "--output-format", "json", "--system-prompt", system, "--tools", tools, ...(tools ? ["--allowedTools", tools] : []), "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model];
+        const args = ["-p", "--output-format", "json", "--system-prompt", system, "--tools", tools, ...(tools ? ["--allowedTools", tools] : []), "--strict-mcp-config", "--no-session-persistence", "--setting-sources", "", "--model", model, ...(effort ? ["--effort", effort] : [])];
         const child = spawn(cliPath(), args, { cwd: os.tmpdir(), env, windowsHide: true });
         let out = "";
         let err = "";
@@ -123,10 +126,22 @@ export function extractJson(text: string): any {
   return JSON.parse(body.slice(start));
 }
 
-export async function askJson<T = any>(system: string, user: string, maxTokens = 8000, timeoutMs?: number, model = getSettings().anthropicModel): Promise<T> {
+/** The answer's JSON. A stray "[...]" in a sentence before it isn't the answer when an object follows. */
+export function answerJson(text: string): any {
+  let v: any;
+  try {
+    v = extractJson(text);
+  } catch (e) {
+    if (!/^\s*[[{]/.test(text.replace(/```(?:json)?/g, ""))) return extractObject(text); // words before the JSON
+    throw e;
+  }
+  return Array.isArray(v) && !/^\s*\[/.test(text.replace(/```(?:json)?/g, "")) && !v.some((x) => x && typeof x === "object") && text.includes("{") ? extractObject(text) : v;
+}
+
+export async function askJson<T = any>(system: string, user: string, maxTokens = 8000, timeoutMs?: number, model = getSettings().anthropicModel, effort?: Effort): Promise<T> {
   if (llmMode() === "subscription") {
-    const text = await runClaudeCli(system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.", user, model, timeoutMs);
-    return extractJson(text) as T;
+    const text = await runClaudeCli(system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.", user, model, timeoutMs, "", effort);
+    return answerJson(text) as T;
   }
   const c = getClient();
   let res: Anthropic.Message;
@@ -147,17 +162,17 @@ export async function askJson<T = any>(system: string, user: string, maxTokens =
     .map((b: any) => (b.type === "text" ? b.text : ""))
     .join("")
     .trim();
-  return extractJson(text) as T;
+  return answerJson(text) as T;
 }
 
 /**
  * Like askJson, with one picture (a JPEG/PNG on this machine) for Claude to look at. Subscription: the CLI may only
  * use its Read tool, to open that file. API: the picture goes in the message.
  */
-export async function askJsonWithImage<T = any>(system: string, user: string, imagePath: string, maxTokens = 4000, timeoutMs = 240_000, model = getSettings().anthropicModel): Promise<T> {
+export async function askJsonWithImage<T = any>(system: string, user: string, imagePath: string, maxTokens = 4000, timeoutMs = 240_000, model = getSettings().anthropicModel, effort?: Effort): Promise<T> {
   const sys = system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.";
   if (llmMode() === "subscription") {
-    const text = await runClaudeCli(sys, `First open the picture ${imagePath} with the Read tool and look at it.\n\n${user}`, model, timeoutMs, "Read");
+    const text = await runClaudeCli(sys, `First open the picture ${imagePath} with the Read tool and look at it.\n\n${user}`, model, timeoutMs, "Read", effort);
     return extractObject(text) as T;
   }
   const fs = await import("node:fs");

@@ -135,3 +135,17 @@ test("a track the sound check heard as a poor fit is not picked for that mood ag
   assert.deepEqual([...misfitTracks("b1", "islamic-calm")], ["asset:a"]);
   assert.equal(misfitTracks("b1", "islamic-hope").size, 0);
 });
+
+test("a drawing wrapped in another object, or with its layers by id, is still read", () => {
+  const layer = { svg: "<rect width='10' height='10'/>" };
+  assert.deepEqual(ds.asDrawing({ drawing: { name: "a", layers: [{ id: "x", ...layer }] } }).layers, [{ id: "x", ...layer }]);
+  assert.deepEqual(ds.asDrawing({ layers: { sky: layer.svg, sun: layer } }).layers, [{ id: "sky", ...layer }, { id: "sun", ...layer }]);
+  assert.deepEqual(ds.asDrawing({ score: 1 }), { score: 1 });
+});
+
+test("brackets in a sentence before the JSON are not the answer", async () => {
+  const { answerJson } = await import("../src/llm.ts");
+  assert.deepEqual(answerJson('Subject around [540, 1000]. {"layers":[1]}'), { layers: [1] });
+  assert.deepEqual(answerJson('["a","b"]'), ["a", "b"]);
+  assert.deepEqual(answerJson('Here: [{"a":1}]'), [{ a: 1 }]);
+});
