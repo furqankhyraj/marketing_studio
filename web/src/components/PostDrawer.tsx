@@ -118,7 +118,7 @@ function SceneEditor({ spec, onChange, assets }: { spec: ReelSpec; onChange: (s:
         Add scene
       </Button>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="End card CTA"><Input value={spec.cta?.text ?? ""} placeholder="Comment GROW for the guide" onChange={(e) => onChange({ ...spec, cta: e.target.value ? { ...spec.cta, text: e.target.value } : undefined })} /></Field>
+        <Field label="End card CTA"><Input value={spec.cta?.text ?? ""} placeholder="Send this to a friend who needs it" onChange={(e) => onChange({ ...spec, cta: e.target.value ? { ...spec.cta, text: e.target.value } : undefined })} /></Field>
         <Field label="CTA keyword" hint="Used by comment → DM automations">
           <Input value={spec.cta?.keyword ?? ""} placeholder="GROW" disabled={!spec.cta} onChange={(e) => spec.cta && onChange({ ...spec, cta: { ...spec.cta, keyword: e.target.value.toUpperCase() || undefined } })} />
         </Field>

@@ -11,7 +11,8 @@ import { ensureBrain, parseSlot } from "./brain.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
 import { planPosts } from "./planner.ts";
 import { pickLibraryItem, recentDesires } from "./desire.ts";
-import { libraryBrief, libraryItems, referenceLine } from "./library.ts";
+import { bareText, libraryBrief, libraryItems, reelSized, referenceLine, shownText } from "./library.ts";
+import { drawsStories } from "./drawn-story.ts";
 import { feedLibraryItems } from "./dailyjobs.ts";
 
 const HADITH_PILLAR = /hadith|hadees|hadis|حدیث/i;
@@ -367,7 +368,7 @@ export function feedRenderQueue(): number {
   if (room <= 0) return 0;
   const now = Date.now();
   const drafts = listPosts({ status: "draft" })
-    .filter((p) => p.autopilot && p.scheduledAt && Date.parse(p.scheduledAt) > now)
+    .filter((p) => p.autopilot && !p.drawing && p.scheduledAt && Date.parse(p.scheduledAt) > now)
     .filter((p) => {
       const b = getBrand(p.brandId);
       return b && autopilotOf(b).enabled && autopilotOf(b).render !== false;
@@ -415,6 +416,10 @@ export async function runAutopilot(
   // devotional brands with a verified library: every non-occasion post carries one real item (text + reference), never an invented one
   const devotional = isDevotional(brand, brain);
   let library: LibraryItem[] | undefined;
+  const recipe = normalizeReelRecipe(brand.reelRecipe);
+  // a drawn story never repeats a text a reel of the brand already showed (also the reels made by hand, which carry no item id)
+  const shown = listPosts({ brandId }).filter((p) => p.type === "reel" && p.status !== "failed").map(shownText);
+  const alreadyShown = (x: LibraryItem) => shown.some((t) => t.includes(bareText(x.text)));
   let hadith: LibraryItem[] | undefined;
   const usedItems = new Set(listPosts({ brandId }).filter((p) => p.libraryItemId && Date.parse(p.createdAt) > now.getTime() - 30 * 86400000).map((p) => p.libraryItemId!));
   for (const it of items) {
@@ -432,17 +437,19 @@ export async function runAutopilot(
       const news = !topic && ap.newsPillar && it.pillar && samePillar(it.pillar, ap.newsPillar.pillar) ? await freshStory(ap.newsPillar, usedNews, now) : undefined;
       if (news) usedNews.add(news.url).add(normT(news.title));
       let item: LibraryItem | undefined;
+      const drawnReel = devotional && drawsStories(recipe, it.type);
       // a hadith pillar takes its hadith from the brand's daily feed API (owner, 21 Dec 2026); other pillars from the content library
       const hadithPillar = HADITH_PILLAR.test(it.pillar ?? "") && !!brand.dailyJobs?.feed?.sourceUrl;
       if (devotional && !it.occasion && (hadithPillar || brand.libraryUrl)) {
         const pool = hadithPillar ? (hadith ??= await feedLibraryItems(brand).catch(() => [])) : (library ??= await libraryItems(brand).catch(() => []));
-        item = pickLibraryItem(pool, desire, usedItems);
+        item = pickLibraryItem(drawnReel ? pool.filter((x) => reelSized(x) && !alreadyShown(x)) : pool, desire, usedItems);
         if (!item) throw new Error(`the brand's ${hadithPillar ? "hadith feed" : "library"} has no unused item to make this post about (devotional posts never invent a text)`);
         usedItems.add(item.id);
       }
       const counts = { reels: 0, carousels: 0, images: 0, stories: 0, [COUNT_KEY[it.type]]: 1 };
-      // each reel is built on a trending format nobody used yet (Format lab research used to sit unread, Dec 2026)
-      const format = it.type === "reel" && ap.formatLab !== false ? nextFormat(brandId, usedFormats) : undefined;
+      // a drawn story brings its own shape: Format lab's feed trends ("Comment-keyword opener") gave Azkaar a promise it had no reply for
+      // each other reel is built on a trending format nobody used yet (Format lab research used to sit unread, Dec 2026)
+      const format = it.type === "reel" && !drawnReel && ap.formatLab !== false ? nextFormat(brandId, usedFormats) : undefined;
       if (format) usedFormats.add(format.id);
       const [p] = await planPosts(brand, {
         ...counts,
@@ -453,6 +460,7 @@ export async function runAutopilot(
         news,
         format,
         desire,
+        item,
         avoidTitles: avoid,
         extra: { autopilot: true, ...(item ? { libraryItemId: item.id } : {}), ...(it.pillar ? { pillar: it.pillar } : {}), ...(it.occasion ? { occasion: it.occasion.name } : {}), ...(news ? { newsSource: { title: news.title, url: news.url } } : {}) },
       });

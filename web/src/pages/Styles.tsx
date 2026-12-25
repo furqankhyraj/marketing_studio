@@ -72,7 +72,7 @@ function TemplateDialog({ template, onClose }: { template: HtmlTemplate | null; 
         ))}
         <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setScenes([...scenes, { id: `s${Date.now().toString(36)}`, durationSec: 3, headline: "", subtext: "" }])}>Add scene</Button>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="CTA end card"><Input value={cta} onChange={(e) => setCta(e.target.value)} placeholder="Comment GUIDE for the free guide" /></Field>
+          <Field label="CTA end card"><Input value={cta} onChange={(e) => setCta(e.target.value)} placeholder="Send this to a friend who needs it" /></Field>
           <Field label="CTA keyword"><Input value={keyword} onChange={(e) => setKeyword(e.target.value.toUpperCase())} placeholder="GUIDE" /></Field>
         </div>
       </div>

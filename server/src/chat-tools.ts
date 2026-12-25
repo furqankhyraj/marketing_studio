@@ -567,7 +567,7 @@ const S = {
   hashtags: { type: "array", items: { type: "string" }, description: "Hashtags without '#'. Instagram allows max 5 — use specific niche keywords." },
   cta: {
     type: "object",
-    properties: { text: { type: "string", description: "End-card text, e.g. \"Comment GROW for the free guide\"." }, keyword: { type: "string" } },
+    properties: { text: { type: "string", description: "End-card text, e.g. \"Send this to a friend who needs it\". Reels end on a share or follow ask, not a comment keyword." }, keyword: { type: "string" } },
     required: ["text"],
   },
   scene: {

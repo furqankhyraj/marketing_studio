@@ -20,6 +20,7 @@ import type { Express, Request } from "express";
 import { nanoid } from "nanoid";
 import type { Asset, Brand, ClipJob, ClipJobOptions, ClipJobStage, ClipMoment, ClipReelSpec, ClipTranscript, HideBox, Post } from "../../shared/types.ts";
 import { DATA_DIR, UPLOADS_DIR, fileUrlFor, localPathForUrl, nowIso } from "./config.ts";
+import { asksForComment, endOnShare, shareAsk } from "./reel-cta.ts";
 import * as db from "./db.ts";
 import { brandStyleRef } from "./brain.ts";
 import { newPost } from "./posts.ts";
@@ -480,7 +481,7 @@ async function pickMoments(job: ClipJob, t: ClipTranscript, brand: Brand | undef
       const r = await askJson<{ clips?: any[] }>(
         ownVoiceForPrompt(b) ? `${LLM_SYSTEM}\n${OWN_VOICE_RULE}` : LLM_SYSTEM,
         JSON.stringify({
-          brand: { name: brand?.name, niche: b?.niche, audience: b?.audience, voice: b?.voice, keywords: b?.keywords?.slice(0, 12), ctas: b?.ctas?.slice(0, 2), claimsToAvoid: b?.claimsToAvoid, ...(ownVoiceForPrompt(b) ? { ownVoice: ownVoiceForPrompt(b) } : {}) },
+          brand: { name: brand?.name, niche: b?.niche, audience: b?.audience, voice: b?.voice, keywords: b?.keywords?.slice(0, 12), ctas: b?.ctas?.filter((c) => !asksForComment(c)).slice(0, 2), claimsToAvoid: b?.claimsToAvoid, ...(ownVoiceForPrompt(b) ? { ownVoice: ownVoiceForPrompt(b) } : {}) },
           minSec,
           maxSec,
           count: per,
@@ -557,7 +558,9 @@ export function captionsFor(t: ClipTranscript | undefined, startMs: number, endM
 function clipCaption(brand: Brand | undefined, m: ClipMoment): { caption: string; hashtags: string[] } {
   const brain = brand?.brain;
   const hashtags = m.hashtags?.length ? capHashtags(m.hashtags) : brain ? heuristicHashtags(brain, `${m.title} ${m.text ?? ""}`) : [];
-  if (m.caption) return { caption: m.caption, hashtags };
+  // a clip is a reel: it ends on a share or follow ask, never on a comment keyword
+  const ask = shareAsk(brain);
+  if (m.caption) return { caption: endOnShare({ type: "reel", caption: m.caption, cta: { text: ask } }, brain).caption, hashtags };
   // value lines: the clip's first sentences, minus the one already used as the hook
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   const body = (m.text ?? "")
@@ -566,7 +569,7 @@ function clipCaption(brand: Brand | undefined, m: ClipMoment): { caption: string
     .slice(0, 2)
     .join(" ")
     .slice(0, 300);
-  const cta = brain?.ctas?.[0];
+  const cta = ask;
   const caption = brain ? keywordFirstCaption({ hook: m.title, keyword: mainKeyword(brain, m.title), body, cta }) : [m.title, body, cta].filter(Boolean).join("\n\n");
   return { caption, hashtags };
 }

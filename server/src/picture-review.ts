@@ -74,7 +74,7 @@ export function scenePictures(post: Pick<Post, "type" | "spec" | "title">): Scen
 // ---- coverage: a reel that is mostly text cards (Furqan, 20 Dec 2026: "reels totally text hain, viewer jab tak real
 // screen nahi dekhta nahi rukta"). With reelRecipe.pictureGate set, scene 1 and that share of scenes must show a real
 // picture or clip; Studio first fills the empty scenes itself (brand picture, else stock), then holds the reel.
-const SCREEN_TEMPLATES = new Set(["chat-skit"]);
+const SCREEN_TEMPLATES = new Set(["chat-skit", "drawn-story"]);
 const URL_IN = /https?:\/\/\S+/i;
 const scenesOf = (spec: any): any[] => (spec?.engine === "hyperframes" ? spec?.templateInput?.scenes ?? [] : Array.isArray(spec?.scenes) ? spec.scenes : []);
 /** Does this scene show a real picture or clip (its media, or a picture/clip URL in its panel items)? */
@@ -92,7 +92,7 @@ export function pictureCoverage(post: Pick<Post, "spec">): { scenes: number; pic
 /** Why the reel fails the brand's picture gate, or undefined (no gate, not a reel, or enough pictures). */
 export function coverageGap(post: Pick<Post, "type" | "spec"> & { brandId?: string; title?: string; hook?: string }): string | undefined {
   if (post.type !== "reel") return undefined;
-  // a chat skit IS a phone screen (its bubbles carry the story): it is not a text-card reel
+  // a chat skit IS a phone screen (its bubbles carry the story) and a drawn story is one long picture: neither is a text-card reel
   if (SCREEN_TEMPLATES.has(String((post.spec as any)?.template ?? ""))) return undefined;
   const unshown = demoGap(post);
   if (unshown) return unshown;

@@ -10,12 +10,28 @@ const cache = new Map<string, { at: number; items: LibraryItem[] }>();
 const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const arr = (v: unknown) => (Array.isArray(v) ? v.map(s).filter(Boolean) : []);
 
+/** Arabic letters only (no vowel marks, one form per letter), to tell whether two texts are the same. */
+export const bareText = (t: string) => t.normalize("NFKC").replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[ةه]/g, "ہ").replace(/[^\p{L}]/gu, "");
+/** Everything a reel shows and says, as bareText. */
+export const shownText = (p: { hook?: string; caption?: string; spec?: unknown }) => {
+  const sp = p.spec as { scenes?: any[]; templateInput?: { scenes?: any[] } } | undefined;
+  return bareText([p.hook, p.caption, ...(sp?.templateInput?.scenes ?? sp?.scenes ?? []).flatMap((x) => [x?.headline, x?.subtext, x?.voiceoverText])].filter(Boolean).join(" "));
+};
+/** Short enough to be recited in a reel, and with a source to show. */
+export const reelSized = (it: LibraryItem) => !!it.reference && it.text.trim().split(/\s+/).length <= 30;
+
 /** One item from the API, Azkaar names first, then common ones. Undefined when it has no title or no text. */
 export function toLibraryItem(x: any): LibraryItem | undefined {
   if (!x || typeof x !== "object") return undefined;
   const title = s(x.title) || s(x.name);
   const text = s(x.arabicText) || s(x.arabic) || s(x.text) || s(x.body);
   if (!title || !text) return undefined;
+  // benefits come as plain lines or as { textAr, textUr, textEn, reference }: the one that is the text itself carries the
+  // text's own source (Azkaar's "Keep ties with relatives" lost its al-Kafi reference this way, Dec 2026)
+  const said = (Array.isArray(x.benefits) ? x.benefits : []).filter((b: any) => b && typeof b === "object");
+  const own = said.find((b: any) => s(b.reference) && s(b.textAr) && bareText(b.textAr) === bareText(text));
+  const more = said.find((b: any) => b !== own && (s(b.textUr) || s(b.textEn)));
+  const virtue = more ? `${s(more.textUr) || s(more.textEn)}${s(more.reference) ? ` (${s(more.reference)})` : ""}` : "";
   const item: LibraryItem = {
     id: String(x.id ?? title),
     title,
@@ -23,8 +39,8 @@ export function toLibraryItem(x: any): LibraryItem | undefined {
     text,
     translation: s(x.translationUr) || s(x.defaultTranslation) || s(x.translation) || undefined,
     translationEn: s(x.defaultTranslation) || undefined,
-    reference: s(x.referenceSource) || s(x.reference) || s(x.source) || undefined,
-    virtue: s(x.virtue) || s(x.benefits) || undefined,
+    reference: s(x.referenceSource) || s(x.reference) || s(x.source) || s(own?.reference) || undefined,
+    virtue: s(x.virtue) || s(x.benefits) || virtue || undefined,
     tags: [...new Set([...arr(x.purposes), ...arr(x.kinds), ...arr(x.times), ...arr(x.tags), s(x.contentType)].filter(Boolean))],
   };
   for (const k of Object.keys(item) as (keyof LibraryItem)[]) if (item[k] === undefined) delete item[k];

@@ -8,7 +8,6 @@ import path from "node:path";
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brand-running-test-"));
 const { missingChecks } = await import("../src/digest-missing.ts");
-const { lockCta } = await import("../src/planner.ts");
 
 const now = new Date("2026-12-17T12:00:00Z");
 const at = (h: number) => new Date(now.getTime() + h * 3600_000).toISOString();
@@ -52,17 +51,6 @@ test("below the reel target, stale approvals and dead CTA keywords are reported"
   assert.ok(m.includes("1 of the next 7 days' reels still need your approval"));
   assert.ok(m.includes("1 post waiting for your approval for more than a day"));
   assert.ok(m.some((x) => x.includes("comment keyword with no automatic reply: PLAN, AD")));
-});
-
-test("lockCta swaps an unknown keyword for a live one in the CTA and caption", () => {
-  const idea = { caption: "Seekho AI video.\nComment PLAN and get the plan. PLANNER stays.", cta: { text: "Comment PLAN 👇", keyword: "plan" } };
-  const out = lockCta(idea, ["COURSE", "AD"]);
-  assert.equal(out.cta.keyword, "COURSE");
-  assert.equal(out.cta.text, "Comment COURSE 👇");
-  assert.equal(out.caption, "Seekho AI video.\nComment COURSE and get the plan. PLANNER stays.");
-  assert.deepEqual(lockCta({ cta: { text: "Comment AD", keyword: "AD" } }, ["COURSE", "AD"]).cta, { text: "Comment AD", keyword: "AD" });
-  assert.equal(lockCta(idea, []), idea);
-  assert.deepEqual(lockCta({ caption: "x" } as any, ["COURSE"]).cta, { text: "Comment COURSE 👇", keyword: "COURSE" });
 });
 
 test("patternOf: posts per week, format mix, days/hours in the brand's zone, winners vs the account's own median", async () => {

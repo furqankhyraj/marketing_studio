@@ -28,9 +28,10 @@ export interface ReelRecipe {
   cta?: { text: string; keyword?: string }; // the end-card ask; empty = from the brand brain
   realMusic?: boolean;
   stockPictures?: boolean;      // false = only the brand's own pictures (no internet stock); default on
-  keywordCtaEvery?: number;     // 2-6: only 1 reel in N asks for a comment keyword, the rest ask for a save or a send (course/offer reels always ask); empty = every reel
   toolScreens?: boolean;        // reels about a tool get its own site's pictures and demo clips (scene 1 first); default on
   pictureGate?: number;         // 0.3-1: a reel waits outside Approvals until scene 1 and at least this share of its scenes show a real picture or clip (Studio fills the empty scenes itself first); empty = off
+  drawnStories?: boolean;       // devotional brands: every reel is a drawn story in a world made for it, with running text, the source on screen and a share card (server/src/drawn-story.ts)
+  musicVolume?: number;         // 0.05-1: music level under the voice for this brand's reels; empty = the level in Settings
   musicQuery?: string;          // with realMusic: what the music should sound like, as search words (e.g. "epic energetic trailer"); empty = from the reel's mood          // auto-music uses real recorded tracks (CC BY / CC0 from Openverse, credited in the caption) instead of Studio-made beds
 }
 
@@ -91,9 +92,10 @@ export function normalizeReelRecipe(v: unknown): ReelRecipe {
     captionStyle: typeof x.captionStyle === "string" && x.captionStyle.trim() ? x.captionStyle.trim() : "auto",
     ...(x.realMusic === true ? { realMusic: true } : {}),
     ...(x.stockPictures === false ? { stockPictures: false } : {}),
-    ...(Number(x.keywordCtaEvery) >= 2 ? { keywordCtaEvery: Math.min(6, Math.round(Number(x.keywordCtaEvery))) } : {}),
     ...(x.toolScreens === false ? { toolScreens: false } : {}),
     ...(Number(x.pictureGate) > 0 ? { pictureGate: Math.max(0.3, Math.min(1, Math.round(Number(x.pictureGate) * 100) / 100)) } : {}),
+    ...(x.drawnStories === true ? { drawnStories: true } : {}),
+    ...(Number(x.musicVolume) > 0 ? { musicVolume: Math.max(0.05, Math.min(1, Math.round(Number(x.musicVolume) * 100) / 100)) } : {}),
     ...(typeof x.musicQuery === "string" && x.musicQuery.trim() ? { musicQuery: x.musicQuery.replace(/\s+/g, " ").trim().slice(0, 60) } : {}),
     ...(ctaText ? { cta: { text: ctaText, ...(kw ? { keyword: kw } : {}) } } : {}),
   };
@@ -109,5 +111,5 @@ export function recipePrompt(r: ReelRecipe): string {
 - Every later scene: one beat, 2-6 words on screen, a concrete detail (a number, a product, a result), never filler like "Step 1" or "It starts with an idea".
 - Narration (voiceoverText) is punchy: <= 10 words a scene and about ${Math.round((r.maxSeconds - 3) * 2.2)} words in total so the voice fits the length, spoken like a person, and scene 1's line hits the hook in the first 3 words.
 - Last scene before the end card sets up the CTA (why act now).
-- Rotate these formats across the plan: ${formats.join("; ")}.${r.cta ? `\n- End-card CTA: "${r.cta.text}"${r.cta.keyword ? ` (keyword ${r.cta.keyword})` : ""}.` : ""}`;
+- Rotate these formats across the plan: ${formats.join("; ")}.${r.cta ? `\n- End-card CTA: "${r.cta.text}".` : ""}`;
 }

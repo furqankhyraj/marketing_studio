@@ -344,6 +344,49 @@ export interface LongVideoSpec {
   tags?: string[];              // YouTube tags (keywords, spelling variants); the post's hashtags are added after them
 }
 
+// ---------- Drawn world (template "drawn-story": a new drawing per reel; rules and checks in shared/drawn-world.ts) ----------
+export interface DrawnState {
+  x?: number;                   // px moved from where it is drawn
+  y?: number;
+  scale?: number;
+  rotate?: number;              // degrees, around the layer's origin
+  opacity?: number;             // 0-1
+  draw?: number;                // 0-1: how much of the layer's class="draw" lines is drawn
+}
+export type DrawnIdle = "sway" | "float" | "pulse" | "twinkle" | "drift";
+export type DrawnEase = "smooth" | "out" | "in" | "spring" | "linear";
+export type TextLook = "bare" | "paper" | "glass" | "ribbon";
+export interface DrawnLayer {
+  id: string;
+  svg: string;                  // shapes on a 1080 x 1920 canvas
+  origin?: [number, number];    // what it turns and grows around
+  start?: DrawnState;
+  idle?: DrawnIdle;             // small movement that never stops
+}
+export interface DrawnMove {
+  scene: number;                // 1 = first scene
+  layer: string;
+  to: DrawnState;
+  at?: number;                  // 0-1: when in the scene it starts
+  dur?: number;                 // seconds
+  ease?: DrawnEase;
+}
+export interface DrawnCamera {
+  scene: number;
+  x: number;                    // the point it looks at
+  y: number;
+  zoom: number;                 // 1 = whole picture
+}
+export interface DrawnWorld {
+  name: string;                 // the place, e.g. "two houses and a rope bridge"
+  device: string;               // how the story is told, e.g. "one thread mends a torn net"
+  defs?: string;                // gradients, clip paths, masks
+  layers: DrawnLayer[];         // back to front
+  moves: DrawnMove[];
+  camera?: DrawnCamera[];
+  text: { look: TextLook; ink: string; panel: string; accent: string; low?: number[] }; // low: scenes whose text sits under the picture
+}
+
 export interface HtmlReelSpec {
   engine: "hyperframes";
   width: number;                // 1080
@@ -369,7 +412,7 @@ export interface HtmlReelSpec {
   // Narration lines for custom HTML (no template): synthesized, concatenated and played from t=0.
   narration?: { id: string; text: string }[];
   // The input buildFromTemplate() used, so the server can re-time scenes to the narration and rebuild the HTML.
-  templateInput?: { brand: BrandStyleRef; scenes: Scene[]; cta?: TemplateCta; durationSec?: number; series?: SeriesRef };
+  templateInput?: { brand: BrandStyleRef; scenes: Scene[]; cta?: TemplateCta; durationSec?: number; series?: SeriesRef; world?: DrawnWorld };
 }
 
 /** End card of a template reel: "Comment KEYWORD", or (share: true, no keyword) "share this" as sadqa-e-jariya. */
@@ -1033,6 +1076,7 @@ export interface Post {
   libraryItemId?: string;       // the brand library item (verified text + reference) a devotional autopilot post is about; not reused for 30 days
   desire?: import("./desire.ts").PostDesire; // the viewer desire the post speaks to ("understand the WHY", shared/desire.ts); "none" = it promises the viewer nothing
   payoff?: string;              // one line: what the viewer gets from it, in the brand's language
+  drawing?: { tries: number; place?: string; device?: string; note?: string; render?: boolean }; // a drawn-story reel whose world is still to be drawn (server/src/drawn-story.ts): it renders after that
 }
 
 // ---------- Long video → short clips (clips agent; server/src/clips.ts) ----------

@@ -29,6 +29,11 @@ const rerun = new Set<string>();
 
 /** Put a post in the render queue. `via` names the feature that asked (shown on Company → Renders). */
 export function enqueueRender(postId: string, via?: string): Post | undefined {
+  const waiting = getPost(postId);
+  if (waiting?.drawing) {
+    // its world isn't drawn yet (drawn-story.ts): it renders as soon as it is
+    return updatePost(postId, (x) => void (x.drawing = { ...waiting.drawing!, render: true }));
+  }
   const p = updatePost(postId, (x) => {
     x.status = "rendering";
     x.renderProgress = 0;

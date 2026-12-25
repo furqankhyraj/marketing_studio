@@ -191,7 +191,7 @@ function ListingCard({ brandId, l, onMade, onOpenPost, onDelete }: { brandId: st
           <Button size="sm" icon={<Smartphone className="size-3.5" />} loading={busy === "story"} disabled={!!busy} onClick={() => make("story")}>Story</Button>
         </div>
         <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
-          <label className="flex items-center gap-2"><Toggle checked={dm} onChange={setDm} label="DM the link" /> Comment LINK → DM link</label>
+          <label className="flex items-center gap-2"><Toggle checked={dm} onChange={setDm} label="DM the link" /> Carousels: Comment LINK → DM link</label>
           <button onClick={onDelete} className="rounded p-1 hover:text-rose-600" aria-label="Remove listing"><Trash2 className="size-3.5" /></button>
         </div>
       </div>
@@ -218,7 +218,7 @@ function EtsyInner({ brandId }: { brandId: string }) {
     setPlanning(true);
     try {
       const r = await etsyApi.plan(brandId, { count: 3, types: ["reel"], automation: true });
-      toast("success", `Planned ${r.posts.length} reels from your best listings`, "Comment LINK → DM automations are on. Find them on the Approve screen when rendered.");
+      toast("success", `Planned ${r.posts.length} reels from your best listings`, "Find them on the Approve screen when rendered.");
       listings.reload(true);
     } catch (e) {
       fail(e, "Couldn't plan from the shop");

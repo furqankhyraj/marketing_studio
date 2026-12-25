@@ -14,6 +14,7 @@ import type {
 import * as db from "./db.ts";
 import { UPLOADS_DIR, fileUrlFor, nowIso } from "./config.ts";
 import { ensureBrain, brandStyleRef } from "./brain.ts";
+import { asksForComment } from "./reel-cta.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { getStyles, loadHyperframes, tryLoad } from "./engines.ts";
 import { nextSlots, takenSlots } from "./schedule.ts";
@@ -368,7 +369,6 @@ export function feedBrain(brandId: string, x: { shop?: EtsyShopInfo; shopReviews
     brain.keywords = [...brain.keywords, ...tagKeywords.filter((k) => !brain.keywords.some((e) => normTag(e) === k))].slice(0, 20);
     // CTAs
     if (!brain.ctas.some((c) => /etsy/i.test(c))) brain.ctas = [...brain.ctas, "Shop on Etsy — link in bio"];
-    if (!brain.ctas.some((c) => /comment\s+["']?[A-Z0-9]{3,12}/i.test(c))) brain.ctas = [...brain.ctas, "Comment LINK and I'll DM you the link"];
     // social proof
     const shop = x.shop ?? b.etsy?.shop;
     if (shop?.reviewAverage && (shop.reviewCount ?? 0) >= 3) {
@@ -469,7 +469,7 @@ export function heuristicCopy(b: Brand, brain: BrandBrain, l: EtsyListing, keywo
       benefits: benefits.map((x, i) => (x.split(/\s+/).length <= 5 ? ["Look closer: ", "Plus: ", "And: "][i % 3] + smartLower(x) : x) + "."),
       review: review ? `${review.shopLevel ? "Buyers say" : "One buyer said"}: ${shortQuote(review.text, 120)}` : undefined,
       price: price ? `It's just ${price}, on Etsy.` : "It's waiting for you on Etsy.",
-      cta: `Comment ${keyword} and I'll send you the link.`,
+      cta: `Send this to someone who would love it.`,
     },
     captionBody: [benefits.slice(0, 2).map((x) => `✨ ${x}`).join("\n"), priceLine, review ? `“${shortQuote(review.text, 120)}” ★★★★★` : ""].filter(Boolean).join("\n\n"),
     hashtags: listingHashtags(brain, l),
@@ -485,7 +485,7 @@ export function listingHashtags(brain: BrandBrain, l: EtsyListing): string[] {
 const COPY_SYSTEM = `You write Instagram content for a small Etsy shop's product. Use ONLY facts from the listing, reviews and brand; never invent materials, sizes, discounts, shipping promises or claims.
 Return JSON: {"hook": string (<= 8 words, scroll-stopping, contains the product keyword),
  "benefits": string[] (3 short on-screen lines, <= 7 words each, concrete benefits from the listing),
- "voice": {"hook": string, "benefits": string[3], "review"?: string, "price": string, "cta": string} (one natural spoken sentence each; cta asks people to comment the given keyword to get the link),
+ "voice": {"hook": string, "benefits": string[3], "review"?: string, "price": string, "cta": string} (one natural spoken sentence each; cta asks the viewer to send this to the one person this product suits, e.g. "Send this to the friend who never has enough mugs."; never ask for a comment),
  "reviewIndex"?: number (index of the best review to quote, or omit),
  "captionBody": string (2-4 short lines: benefits, price, a short review quote if any; no hashtags, no CTA),
  "hashtags": string[] (3-5, no #, specific niche keywords, prefer the listing's tags)}`;
@@ -554,7 +554,7 @@ export interface CreateOptions {
   types?: PostType[];        // default ["reel"]
   render?: boolean;          // default true
   style?: string;            // Remotion style id, or "product-showcase" (HyperFrames template)
-  automation?: boolean;      // create a comment → DM automation per reel/carousel (default false)
+  automation?: boolean;      // create a comment → DM automation per carousel (default false)
   keyword?: string;          // comment keyword (default "LINK")
   slots?: string[];          // pre-computed schedule slots (plan); else next best times
 }
@@ -587,12 +587,14 @@ export async function createListingPosts(brandId: string, listingId: string, o: 
   const slots = o.slots?.length ? [...o.slots] : nextSlots(brain.bestTimes, types.length, new Date(), takenSlots(brandId));
   const caption = (cta: string) => keywordFirstCaption({ hook: copy.hook, keyword: smartLower(name), body: copy.captionBody, cta });
   const commentCta = `Comment ${keyword} and I'll DM you the link 💌 (or tap the link in bio)`;
+  const shareLine = (asksForComment(copy.voice.cta) ? "Send this to someone who would love it" : copy.voice.cta).replace(/[.\s]+$/, "");
   const reviewLine = copy.review ? shortQuote(copy.review.text, 80) : undefined;
 
   const posts: Post[] = [];
   for (const type of types) {
     let spec: AnySpec;
-    let cta = commentCta;
+    // a reel ends on a share ask (owner, 25 Dec 2026: no reel asks for a comment); the carousel may still offer the link by DM
+    let cta = type === "reel" ? `${shareLine} 💌 Shop it at the link in bio` : commentCta;
     if (type === "carousel") {
       const slides: CarouselSpec["slides"] = [
         { headline: copy.hook, body: "Swipe →", media: m(0) },
@@ -618,7 +620,7 @@ export async function createListingPosts(brandId: string, listingId: string, o: 
               ...(reviewLine ? [sc(4, 3.8, `“${reviewLine}”`, "★★★★★ Etsy review", copy.voice.review ?? reviewLine, m(3))] : []),
               sc(reviewLine ? 5 : 4, 3, price ? `Only ${price}` : name, price ? "on Etsy" : "Available on Etsy", copy.voice.price, m(reviewLine ? 4 : 3)),
             ];
-      const endCard = type === "story" ? { text: "Link in bio" } : { text: `Comment ${keyword} for the link`, keyword };
+      const endCard = type === "story" ? { text: "Link in bio" } : { text: shareLine };
       if (type === "story") cta = "Shop it at the link in bio 🛍️";
       const useHtml = o.style === "product-showcase" && htmlTemplates.some((t) => t.id === "product-showcase");
       const h = useHtml ? await tryLoad(loadHyperframes) : undefined;
@@ -655,7 +657,7 @@ export async function createListingPosts(brandId: string, listingId: string, o: 
 
   const automations: Automation[] = [];
   if (o.automation) {
-    for (const p of posts.filter((x) => x.type !== "story")) {
+    for (const p of posts.filter((x) => x.type === "carousel")) {
       const exists = db.listAutomations(brandId).find((a) => a.postId === p.id && a.keyword.toUpperCase() === keyword);
       if (exists) continue;
       automations.push(

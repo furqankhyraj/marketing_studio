@@ -415,12 +415,31 @@ async function realMusicFor(post: Post, mood: string, recent: string[], rejected
 
 /** A track for the post's mood (built-in takes + library tracks tagged with that mood), not used by the brand lately. */
 export async function autoMusicFor(post: Post): Promise<MusicRef | undefined> {
+  const ref = await pickMusicFor(post);
+  const volume = db.getBrand(post.brandId)?.reelRecipe?.musicVolume;
+  return ref && volume ? { ...ref, volume } : ref;
+}
+
+/** Tracks the sound check heard as a poor fit for this mood on one of the brand's reels (e.g. an upbeat oud track under a calm hadith). */
+export function misfitTracks(brandId: string, mood: string): Set<string> {
+  const out = new Set<string>();
+  for (const p of db.listPosts({ brandId, includeChapters: true })) {
+    const m = p.audioReview?.music;
+    if (m && "fit" in m && m.trackId && m.targetMood === mood && m.fit !== "good") out.add(m.trackId);
+  }
+  return out;
+}
+
+async function pickMusicFor(post: Post): Promise<MusicRef | undefined> {
   const brand = db.getBrand(post.brandId);
   const mood = pickMood(brand, post);
   const rejected = rejectedTrackIds(post.brandId); // tracks the owner rejected for this brand's music: never picked again
   // the brand's own music comes first: audio files on the brand named "music-…" (e.g. bought stock tracks). Other audio
   // (voice-overs, "sfx-…" sound effects) is never used as music.
-  const ownMusic = db.listAssets(post.brandId).filter((a) => a.kind === "audio" && /^music[-_ ]/i.test(a.originalName) && !rejected.has(`asset:${a.id}`));
+  const ownAll = db.listAssets(post.brandId).filter((a) => a.kind === "audio" && /^music[-_ ]/i.test(a.originalName) && !rejected.has(`asset:${a.id}`));
+  const misfit = misfitTracks(post.brandId, mood);
+  const fitting = ownAll.filter((a) => !misfit.has(`asset:${a.id}`));
+  const ownMusic = fitting.length ? fitting : ownAll;
   if (ownMusic.length) {
     const recentOwn = recentBrandVideos(post).map((p) => (p.spec as any)?.music?.trackId || "").filter(Boolean);
     const a = pickFresh(ownMusic, (x) => `asset:${x.id}`, recentOwn, post.id)!;

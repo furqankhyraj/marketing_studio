@@ -100,15 +100,13 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
         <Switch label="Jump-cut zooms" hint="A quick zoom on every cut" checked={r.punchZooms} onChange={(v) => set("punchZooms", v)} />
         <Switch label="Stock pictures" hint="Off: reels use only your own pictures (Brand brain), never internet stock. On: stock fills scenes none of your pictures fit." checked={r.stockPictures !== false} onChange={(v) => set("stockPictures", v)} />
         <Switch label="Tool screens" hint="A reel about an AI tool or launch gets pictures and demo clips from the tool's own site (scene 1 first) instead of stock" checked={r.toolScreens !== false} onChange={(v) => set("toolScreens", v)} />
+        <Switch label="Drawn stories" hint="Islamic / devotional brands: every reel is an animated story in a world drawn only for it, with running text, the source on screen and a share card" checked={!!r.drawnStories} onChange={(v) => set("drawnStories", v || undefined)} />
         <Switch label="Real music" hint="Recorded tracks (CC BY / CC0, credit added to the caption) instead of Studio-made music" checked={!!r.realMusic} onChange={(v) => set("realMusic", v)} />
       </div>
-      <Field label="Comment-keyword ask" hint="New accounts grow on saves and sends. Course or offer reels always ask for the keyword.">
-        <Select value={String(r.keywordCtaEvery ?? 0)} onChange={(e) => set("keywordCtaEvery", Number(e.target.value) || undefined)}>
-          <option value="0">Every reel ("Comment AI")</option>
-          <option value="2">Every 2nd reel, the rest save / send</option>
-          <option value="3">Every 3rd reel, the rest save / send</option>
-          <option value="4">Every 4th reel, the rest save / send</option>
-          <option value="6">Every 6th reel, the rest save / send</option>
+      <Field label="Music level" hint="How loud the music is under the voice">
+        <Select value={String(r.musicVolume ?? 0)} onChange={(e) => set("musicVolume", Number(e.target.value) || undefined)}>
+          <option value="0">As in Settings</option>
+          {[...new Set([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, ...(r.musicVolume ? [r.musicVolume] : [])])].sort((a, b) => a - b).map((v) => <option key={v} value={v}>{Math.round(v * 100)}%</option>)}
         </Select>
       </Field>
       <Field label="Real pictures needed" hint="A reel that is mostly text cards waits outside Approvals. Studio first adds pictures to its empty scenes itself.">
@@ -149,11 +147,8 @@ export function ReelRecipeCard({ brand }: { brand: Brand }) {
             {(opts?.captionStyles ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
         </Field>
-        <Field label="End-card ask" hint="Empty = from your brand brain">
-          <Input placeholder="Comment GUIDE and we'll DM you the link" value={r.cta?.text ?? ""} onChange={(e) => set("cta", e.target.value ? { text: e.target.value, keyword: r.cta?.keyword } : undefined)} />
-        </Field>
-        <Field label="Comment keyword" hint="One word people comment">
-          <Input placeholder="GUIDE" value={r.cta?.keyword ?? ""} disabled={!r.cta?.text} onChange={(e) => r.cta && set("cta", { ...r.cta, keyword: e.target.value.toUpperCase() })} />
+        <Field label="End-card ask" hint="Only a share or follow ask is used. Empty = written for each reel">
+          <Input placeholder="Send this to a friend who needs it" value={r.cta?.text ?? ""} onChange={(e) => set("cta", e.target.value ? { text: e.target.value } : undefined)} />
         </Field>
       </div>
     </Card>

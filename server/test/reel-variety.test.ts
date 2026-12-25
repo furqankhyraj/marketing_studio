@@ -50,15 +50,22 @@ test("recentOpeners lists the last reels' opener kinds, oldest first", () => {
   assert.deepEqual(recentOpeners(posts), ["comment", "spill"]);
 });
 
-test("CTA mix: a comment keyword only every Nth reel, course pillars always", async () => {
-  const { ctaModeFor, softenCta } = await import("../src/planner.ts");
-  const r3 = normalizeReelRecipe({ keywordCtaEvery: 3 });
-  const reel = (kw?: string) => ({ type: "reel", status: "ready", spec: { cta: { text: "x", ...(kw ? { keyword: kw } : {}) } } });
-  assert.equal(ctaModeFor(normalizeReelRecipe({}), "Tips", [reel("AI")]), "keyword", "no setting = every reel, as before");
-  assert.equal(ctaModeFor(r3, "Tips and tricks", [reel("AI"), reel()]), "soft");
-  assert.equal(ctaModeFor(r3, "Tips and tricks", [reel("AI"), reel(), reel()]), "keyword");
-  assert.equal(ctaModeFor(r3, "Course marketing\nLessons", [reel(), reel("AI")]), "keyword");
-  const soft = softenCta({ cta: { text: "Comment AI 👇", keyword: "AI" } }, { ctas: ["Comment AI and we'll send the details", "Save this for your first AI video"] } as any);
-  assert.deepEqual(soft.cta, { text: "Save this for your first AI video" });
-  assert.equal(softenCta({ cta: { text: "Us dost ko bhejo jo AI seekh raha hai" } }, { ctas: [] } as any).cta?.text, "Us dost ko bhejo jo AI seekh raha hai");
+test("no reel asks for a comment: every reel ends on its own share or follow ask", async () => {
+  const { asksForComment, asksToShareOrFollow, endOnShare, shareRecipe, withoutCommentAsks } = await import("../src/reel-cta.ts");
+  for (const t of ["Comment AI, roadmap DM mein milega", "Pehla qadam aaj. Comment karein AI", "Aisi tips chahiye? Comment mein AI likho.", "Free site visit ke liye WhatsApp karein ya comment mein GHAR likhein", "کمنٹ میں سیلہ لکھیں۔", "دعا پڑھنے کے لیے کمنٹ کریں DUA", "Comment GUIDE and we'll DM you the link", "SILAH کمنٹ کریں، یہ جملہ آپ کو بھیجا جائے گا"]) assert.ok(asksForComment(t), t);
+  for (const t of ["Stop posting your prices in the comments", "Ek comment ne sab badal diya", "Share this hadith with your family on WhatsApp", "Send this to the teammate who chases payments", "AI se video banao"]) assert.ok(!asksForComment(t), t);
+  const brain = { language: "ur-roman", niche: "AI", ctas: ["Comment AI and we'll send free guides", "Send this to a friend who wants to learn AI"] } as any;
+  assert.deepEqual(withoutCommentAsks(brain).ctas, ["Send this to a friend who wants to learn AI"]);
+  assert.equal(shareRecipe({ ...normalizeReelRecipe({ cta: { text: "Free site visit ke liye WhatsApp karein", keyword: "GHAR" } }) }).cta, undefined);
+
+  const own = endOnShare({ type: "reel", caption: "AI hooks\n\nUs dost ko bhejo jo reels banata hai", cta: { text: "Us dost ko bhejo jo reels banata hai", keyword: "" } }, brain);
+  assert.deepEqual([own.cta, own.caption], [{ text: "Us dost ko bhejo jo reels banata hai" }, "AI hooks\n\nUs dost ko bhejo jo reels banata hai"], "the writer's own ask stays");
+
+  const bad = endOnShare({ type: "reel", caption: "AI hooks. Teen tareeqe.\n\nComment mein AI likho", cta: { text: "Comment AI", keyword: "AI" },
+    scenes: [{ headline: "Teen hooks" }, { headline: "Aisi tips chahiye? Comment AI", voiceoverText: "کمنٹ میں اے آئی لکھو۔", captionText: "Comment mein AI likho." }] }, brain);
+  assert.ok(!asksForComment(JSON.stringify([bad.caption, bad.cta, bad.scenes])));
+  assert.ok(asksToShareOrFollow(bad.caption) && asksToShareOrFollow(bad.cta!.text));
+  assert.equal(bad.scenes![1].headline, "Aisi tips chahiye?");
+  assert.match(bad.scenes![1].voiceoverText!, /بھیجیں/, "the Urdu voice gets Urdu script");
+  assert.ok(bad.scenes![1].captionText);
 });

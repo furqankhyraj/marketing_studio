@@ -446,14 +446,14 @@ export async function prepareHtmlVoice(postId: string, spec: HtmlReelSpec, outDi
         cta = { ...cta, durationSec: Math.ceil(((end.endMs - end.startMs) / 1000 + LEAD + 0.8) * 10) / 10 };
         segments.push({ startMs: end.startMs, endMs: end.endMs, atMs: Math.round((t + LEAD) * 1000) });
       }
-      const rebuilt = h.buildFromTemplate(spec.template!, { brand: ti!.brand ?? spec.brand!, scenes, cta, ...(ti!.series ? { series: ti!.series } : {}) });
+      const rebuilt = h.buildFromTemplate(spec.template!, { brand: ti!.brand ?? spec.brand!, scenes, cta, ...(ti!.series ? { series: ti!.series } : {}), ...(ti!.world ? { world: ti!.world } : {}) });
       next = {
         ...spec,
         html: rebuilt.html,
         htmlHash: rebuilt.htmlHash,
         durationSec: rebuilt.durationSec,
         assets: rebuilt.assets,
-        templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(cta ? { cta } : {}), ...(ti!.series ? { series: ti!.series } : {}) },
+        templateInput: { brand: ti!.brand ?? spec.brand!, scenes, ...(cta ? { cta } : {}), ...(ti!.series ? { series: ti!.series } : {}), ...(ti!.world ? { world: ti!.world } : {}) },
         voiceover: { src: fileUrlFor(audioPath), segments },
       };
     } else {

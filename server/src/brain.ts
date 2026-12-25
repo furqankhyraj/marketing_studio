@@ -152,12 +152,12 @@ export function heuristicBrain(brand: Brand, s?: ScrapeResult): BrandBrain {
         ? ["New drops", "Fit checks & styling", "Fabric & print quality", "Customer fits", "Behind the drop"]
         : ["Tips", "Product spotlights", "Behind the scenes", "Customer stories", "FAQs"];
   const ctas = etsy
-    ? ["Shop on Etsy — link in bio", "Comment SHOP and I'll DM you the link"]
+    ? ["Shop on Etsy — link in bio", "Send this to someone who would love it"]
     : academy
-      ? ["Book a free trial class — link in bio", "Comment LEARN for the details"]
+      ? ["Book a free trial class — link in bio", "Send this to a parent or friend who wants to learn"]
       : apparel
-        ? ["Shop the drop — link in bio", "Comment DROP and we'll DM you the link"]
-        : ["Link in bio", "Comment INFO and we'll DM you"];
+        ? ["Shop the drop — link in bio", "Send this to the friend who would wear it"]
+        : ["Link in bio", "Send this to someone who needs it"];
   const colors = paletteFromColors(s?.colors ?? [], brand.name);
   return {
     summary,

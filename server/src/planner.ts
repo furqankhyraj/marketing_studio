@@ -1,9 +1,10 @@
 // Planner: post ideas → full ReelSpec / CarouselSpec / HtmlReelSpec, scheduled into best-time slots.
-import type { Brand, BrandBrain, Post, PostType, ReelSpec, CarouselSpec, Scene, MediaRef, Sticker, StyleMeta, CaptionStyleMeta } from "../../shared/types.ts";
+import type { Brand, BrandBrain, LibraryItem, Post, PostType, ReelSpec, CarouselSpec, Scene, MediaRef, Sticker, StyleMeta, CaptionStyleMeta } from "../../shared/types.ts";
 import { COPY_RULES, REEL_STRUCTURE } from "./copy.ts";
 import { brainForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { provenHooks } from "./research/outliers.ts";
 import { getBrand, listAssets, listAutomations, listPosts, getSettings, savePost } from "./db.ts";
+import { CTA_NOTE, NO_PITCH_NOTE, endOnShare, shareAsk, shareRecipe, withoutCommentAsks } from "./reel-cta.ts";
 import { ensureBrain, brandStyleRef, topKeywords } from "./brain.ts";
 import { askJson, llmAvailable } from "./llm.ts";
 import { getStyles, loadHyperframes, loadVoice, tryLoad } from "./engines.ts";
@@ -22,6 +23,7 @@ import { bankForPrompt, latestBank } from "./keyword-bank.ts";
 import { usableAsset } from "./image-safety.ts";
 import { assetWords, bestMatch } from "./asset-match.ts";
 import { desireForPrompt, readDesire, recentDesires, WHY_RULE } from "./desire.ts";
+import { buildDrawnSpec, drawsStories, writeDrawnScript } from "./drawn-story.ts";
 import { DESIRES, nextDesire, type Desire, type PostDesire } from "../../shared/desire.ts";
 import { EFFECT_DEMO_RULE, EFFECT_IDS, effectInfo, effectNamed, type EffectId } from "../../shared/effect-demos.ts";
 
@@ -50,44 +52,6 @@ export interface Idea {
 
 const pick = <T>(arr: T[], i: number): T => arr[((i % arr.length) + arr.length) % arr.length];
 
-/** Comment keywords that already send an automatic reply/DM on every post of the brand (enabled, not tied to one post).
- *  A CTA must use one of these, or "Comment X" promises a DM that never comes. Latin keywords first. */
-export function liveCtaKeywords(brandId: string): string[] {
-  const kws = listAutomations(brandId)
-    .filter((a) => a.enabled && !a.postId && a.keyword.trim())
-    .map((a) => a.keyword.trim().toUpperCase());
-  return [...new Set([...kws.filter((k) => /^[A-Z0-9]+$/.test(k)), ...kws])];
-}
-
-/** Point a post's CTA at a live automation keyword: swaps an unknown keyword in the CTA text and caption. */
-export function lockCta<T extends { caption?: string; cta?: { text: string; keyword?: string } }>(idea: T, keywords: string[]): T {
-  if (!keywords.length) return idea;
-  const want = keywords[0];
-  const cur = idea.cta?.keyword?.trim().toUpperCase();
-  if (cur && keywords.includes(cur)) return idea;
-  // the keyword as people are told to type it (upper case); the same word in a sentence ("the plan") stays
-  const swap = (t: string) => (cur ? t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${cur.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "gu"), want) : t);
-  const text = idea.cta?.text ? swap(idea.cta.text) : "";
-  return {
-    ...idea,
-    ...(typeof idea.caption === "string" ? { caption: swap(idea.caption) } : {}),
-    cta: { text: text && text.toUpperCase().includes(want) ? text : `Comment ${want} 👇`, keyword: want },
-  };
-}
-
-function ctaFor(brain: BrandBrain, keywords: string[] = []): { text: string; keyword: string } {
-  if (keywords.length) {
-    const c = brain.ctas.find((x) => x.toUpperCase().includes(keywords[0]));
-    return { text: c ?? `Comment ${keywords[0]} 👇`, keyword: keywords[0] };
-  }
-  for (const c of brain.ctas) {
-    const m = c.match(/comment\s+["']?([A-Z0-9]{3,12})["']?/i);
-    if (m) return { text: c, keyword: m[1].toUpperCase() };
-  }
-  const kw = /course|class|learn|academy/i.test(brain.niche + brain.summary) ? "LEARN" : /shop|etsy|handmade|gift/i.test(brain.niche + brain.summary) ? "SHOP" : "INFO";
-  return { text: `Comment ${kw} and we'll DM you the link`, keyword: kw };
-}
-
 /** Max 5 specific niche hashtags (Instagram limit since Dec 2025), topic-aware. */
 function hashtagsFor(brain: BrandBrain, topic = ""): string[] {
   return heuristicHashtags(brain, topic);
@@ -98,7 +62,7 @@ const topicOf = (b: BrandBrain, i: number) => smartLower(shortTopic(pick(b.produ
 
 function heuristicIdea(type: PostType, brain: BrandBrain, brand: Brand, i: number, recipe: ReelRecipe): Idea {
   const tpl = heuristicScript(brain, brand.name, i, recipe.formats);
-  const cta = recipe.cta ?? ctaFor(brain, liveCtaKeywords(brand.id));
+  const cta = { text: recipe.cta?.text ?? shareAsk(brain) };
   let scenes = tpl.scenes!;
   if (scenes.length < 5) scenes = [...scenes, { headline: brain.products[0] ?? brand.name, voiceoverText: brain.products[0] }];
   if (type === "story") scenes = [scenes[0], scenes[scenes.length - 1]];
@@ -154,7 +118,7 @@ Return JSON: {"posts": [ { "type": "reel"|"carousel"|"story", "title": string, "
               "demo"?: {"effect": string} (only on a scene that teaches a video effect: see the teach-by-showing rule), "mediaQuery2"?: string,
               "stickers"?: [ {"query": string (1-3 words: a concrete object or place, never a person's face), "label"?: string (<= 3 words)} ] (for a story, history or explanation, whatever the style: 1-3 objects that tell this beat of the story as paper cut-outs)} ],
  "slides": [ {"headline": string, "body"?: string} ],
- "cta": {"text": string, "keyword": string (one UPPERCASE word people comment)},
+ "cta": {"text": string (the share or follow ask, see ctaNote)},
  "seo": {"keyword": string, "alt": string[]},
  "desire": one of the keys of desires, or "none", "payoff": string (<= 12 words: what the viewer gets),
  "concepts": [ {"shape": string (the script shape, e.g. "myth vs fact", "POV story", "split-screen test", "quiz", "one-object demo"), "visual": string (what the viewer SEES, scene by scene, in one line), "typicality": number (0-1: how often reels in this niche look like this)} ] (4 clearly different concepts, written BEFORE the post; build the post from the least typical one that still fits the brand and its pillar),
@@ -165,7 +129,7 @@ Reels: 4-7 scenes. Scene 1 is a selling hook with the proof visible (product in 
 ${DHIKR_VISUAL_RULE}
 ${EFFECT_DEMO_RULE}
 Match the brand voice, respect claimsToAvoid, vary formats (demos, before/after, behind-the-scenes, social proof, offers, myths, tips). Never repeat existing titles.
-No repeats (owner's firm rule): recentReels lists the brand's last reels (hook, opener, script beats). A new post must not reuse their script shape (e.g. question hook → "Wajah 1/2/3" or "Fix 1/2" list → comment CTA), their opener kind, or their first-scene idea. Every scene names something that can be SHOWN (a hand with six fingers, a misspelled poster, a phone screen), so the mediaQuery finds a real picture of it; never a scene that is only words.
+No repeats (owner's firm rule): recentReels lists the brand's last reels (hook, opener, script beats). A new post must not reuse their script shape (e.g. question hook → "Wajah 1/2/3" or "Fix 1/2" list), their opener kind, or their first-scene idea. Every scene names something that can be SHOWN (a hand with six fingers, a misspelled poster, a phone screen), so the mediaQuery finds a real picture of it; never a scene that is only words.
 When "format" is given, build the post on that trending format: its hook, its beats and its visual idea, adapted to this brand's pillar in your own words.
 ${WHY_RULE}
 ${REEL_STRUCTURE}
@@ -283,8 +247,7 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
     ...(isCreatorTech(brand, brain) ? { demoFirst: "Scene 1 SHOWS the finished AI result this post is about (the picture, video or answer the tip produces), before any explanation; how it was made comes after. Its mediaQuery names that result. When an ownPictures entry starts with \"ai output\" and fits, use its words for scene 1." } : {}),
     ...(isCreatorTech(brand, brain) ? { valueRule: VALUE_RULE } : {}),
     ...(isCreatorTech(brand, brain) && counts.reel ? { shapes: SHAPES.filter((x) => allowedShapes(brand.id).includes(x.id)), shapesNote: 'Reels: set "reelShape" to the id of one of shapes (the one that fits the topic best; the brand\'s last two reels used the others) and fill each scene\'s "panel" the way that shape says.' } : {}),
-    ...(ctx.ctaMode === "soft" ? { ctaNote: "This post must NOT ask for a comment keyword and must not mention, pitch or link the course or any offer. cta.keyword = \"\". cta.text = a save or send ask that fits this post, in the brand's language (e.g. \"Save karo, agli video mein kaam aayega\", \"Us dost ko bhejo jo AI seekh raha hai\"). The caption's last line is that same ask." } : {}),
-    ...(ctx.ctaMode !== "soft" && liveCtaKeywords(brand.id).length ? { ctaKeywords: liveCtaKeywords(brand.id), ctaKeywordsNote: "cta.keyword MUST be one of ctaKeywords: each one sends an automatic DM. Never invent another comment keyword in the CTA or caption." } : {}),
+    ctaNote: isCreatorTech(brand, brain) && !SALES_PILLAR.test(ctx.pillar?.split("\n")[0] ?? "") ? `${CTA_NOTE} ${NO_PITCH_NOTE}` : CTA_NOTE,
     ...(ownPictures(brand.id).length ? { ownPictures: ownPictures(brand.id), ownPicturesNote: recipe.stockPictures === false ? "The brand's own pictures (what each shows). Scenes can only show these: write each mediaQuery and sticker query with words from the one that fits the scene." : "The brand's own pictures (what each shows). When one fits a scene, write its mediaQuery (and sticker query) with that picture's words so the reel shows the brand's real work; otherwise describe stock footage." } : {}),
     ...(proven.length ? { provenHooks: proven, provenHooksNote: "Hooks and openers that beat their account's average in this niche (multiple = times the usual reel). Reuse the SHAPE for this brand's own topics. Never copy the wording, the claims or the brand names." } : {}),
   };
@@ -302,28 +265,10 @@ async function llmIdeas(brand: Brand, brain: BrandBrain, counts: Record<PostType
       hashtags: Array.isArray(p.hashtags) && capHashtags(p.hashtags).length ? capHashtags(p.hashtags) : hashtagsFor(brain, String(p.title ?? "")),
       seo: normSeo(p.seo),
       ...readDesire(p, ctx.desire),
-    }))
-    .map((p: Idea) => (ctx.ctaMode === "soft" ? softenCta(p, brain) : lockCta(p, liveCtaKeywords(brand.id))));
+    }));
 }
 
 const SALES_PILLAR = /\b(course|enrol\w*|admission|offer|sale|discount|shop|buy|pricing|price|order)\b|کورس|داخلہ/i;
-const SOFT_ASK = /\b(save|send|share|bhejo|bhejein|forward|tag)\b|محفوظ|بھیج/i;
-
-/** Keyword or soft CTA for the next post: with keywordCtaEvery = N, a comment keyword only when none of the brand's last
- *  N-1 reels asked for one; course / offer pillars always ask (owner, Dec 2026: "Comment AI" on every reel read as a pitch). */
-export function ctaModeFor(recipe: ReelRecipe, pillar: string | undefined, recent: { type: string; status: string; spec?: unknown }[]): "keyword" | "soft" {
-  const n = recipe.keywordCtaEvery ?? 0;
-  if (n < 2 || SALES_PILLAR.test(pillar?.split("\n")[0] ?? "")) return "keyword";
-  const last = recent.filter((p) => p.type === "reel" && p.status !== "failed").slice(-(n - 1));
-  return last.some((p) => (p.spec as { cta?: { keyword?: string } } | undefined)?.cta?.keyword) ? "soft" : "keyword";
-}
-
-/** A save / send ask instead of a comment keyword: the writer's own when it is one, else one from the brand brain. */
-export function softenCta<T extends { cta?: { text: string; keyword?: string } }>(idea: T, brain: BrandBrain): T {
-  const own = idea.cta?.text && !idea.cta.keyword && SOFT_ASK.test(idea.cta.text) && !/comment|کمنٹ/i.test(idea.cta.text) ? idea.cta.text : undefined;
-  const text = own ?? brain.ctas?.find((c) => SOFT_ASK.test(c) && !/comment|link|enrol|course/i.test(c)) ?? "Save this for later 🔖";
-  return { ...idea, cta: { text } };
-}
 
 // ---------- media ----------
 interface MediaPool {
@@ -584,7 +529,7 @@ async function ideaToSpec(
       if (demo) scenes[scenes.length - 1].demo = demo;
     }
   }
-  const cta = recipe.cta ?? (idea.cta?.text ? { text: idea.cta.text, ...(idea.cta.keyword ? { keyword: idea.cta.keyword.toUpperCase() } : {}) } : ctaFor(brain, liveCtaKeywords(brand.id)));
+  const cta = { text: recipe.cta?.text ?? idea.cta?.text ?? shareAsk(brain) };
   // the opener fits the content: a story gets the crack of light, an Arabic dhikr is written in ink, an everyday dua arrives as a message
   const lang = brain.language ?? "";
   const devotional = isDevotional(brand, brain);
@@ -634,12 +579,12 @@ export interface PlanContext {
   avoidTitles?: string[];
   /** a fresh news story the post must be about (autopilot news pillar, e.g. a new AI tool) */
   news?: { title: string; url: string; at: string; snippet: string; host: string };
-  /** "soft": the CTA asks for a save or a send, never a comment keyword or the course (reel recipe keywordCtaEvery) */
-  ctaMode?: "keyword" | "soft";
   /** a trending format from Format lab the post is built on (autopilot) */
   format?: { id: string; name: string; summary: string; hook: string; structure: string[]; example?: string; studioStyle?: string; studioOpener?: string };
   /** the viewer desire the post must speak to (autopilot: the pillar's desire, else the one used least lately) */
   desire?: Desire;
+  /** the brand library item the post is about: a drawn story shows its text and reference, checked letter by letter */
+  item?: LibraryItem;
 }
 
 export interface PlanOptions extends PlanContext {
@@ -656,7 +601,7 @@ export interface PlanOptions extends PlanContext {
 const normTitle = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]> {
-  const brain = ensureBrain(brand);
+  const brain = withoutCommentAsks(ensureBrain(brand));
   const counts: Record<PostType, number> = {
     reel: clampN(opts.reels ?? (opts.images || opts.carousels || opts.stories ? 0 : 3)),
     carousel: clampN(opts.carousels ?? 0),
@@ -667,9 +612,10 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
   const total = counts.reel + counts.carousel + counts.story + counts.image;
   if (!total) return [];
   const { styles, captionStyles } = await getStyles();
-  const recipe = normalizeReelRecipe(brand.reelRecipe);
-  const ctaMode = opts.ctaMode ?? ctaModeFor(recipe, opts.pillar, listPosts({ brandId: brand.id }));
-  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format, ctaMode, desire: opts.desire };
+  const recipe = shareRecipe(normalizeReelRecipe(brand.reelRecipe));
+  const ctx: PlanContext = { pillar: opts.pillar, occasion: opts.occasion, avoidTitles: opts.avoidTitles, news: opts.news, format: opts.format, desire: opts.desire, item: opts.item };
+  const drawn = drawsStories(recipe, "reel") && isDevotional(brand, brain) ? counts.reel : 0;
+  counts.reel -= drawn;
   // heuristic brain variant that talks about the pillar
   const hBrain: BrandBrain = opts.pillar ? { ...brain, products: [opts.pillar, ...(brain.products ?? [])] } : brain;
 
@@ -695,16 +641,23 @@ export async function planPosts(brand: Brand, opts: PlanOptions): Promise<Post[]
     }
     final.push(...ofType);
   }
-  if (ctaMode === "soft") for (let k = 0; k < final.length; k++) if (final[k].cta?.keyword) final[k] = softenCta(final[k], brain);
+  for (let k = 0; k < final.length; k++) final[k] = endOnShare(final[k], brain); // no reel asks for a comment
   if (counts.image) {
     const imgs = await planImageIdeas(brand, brain, counts.image, offset + final.length, { existingTitles: [...seen], pillar: opts.pillar, occasion: opts.occasion, desire: opts.desire });
     final.push(...imgs.map((x): Idea => ({ type: "image", title: x.title, hook: x.hook, caption: x.caption, hashtags: x.hashtags, image: x.image, usePhoto: x.usePhoto, seo: x.seo, desire: x.desire, payoff: x.payoff })));
   }
 
   const from = opts.startDate && !isNaN(Date.parse(opts.startDate)) ? new Date(opts.startDate) : new Date();
-  const slots = opts.slots?.length ? opts.slots : nextSlots(brain.bestTimes, final.length, from, takenSlots(brand.id));
+  const slots = opts.slots?.length ? opts.slots : nextSlots(brain.bestTimes, final.length + drawn, from, takenSlots(brand.id));
   const media = await mediaPool(brand, brain, recipe);
   const posts: Post[] = [];
+  // drawn stories take the first slots: the script now, the drawing by its own job (drawn-story.ts), then the render
+  const drawnSlots = slots.splice(0, drawn);
+  for (let k = 0; k < drawn; k++) {
+    const s = await writeDrawnScript(brand, brain, { ...ctx, avoidTitles: [...(ctx.avoidTitles ?? []), ...posts.map((x) => x.title)] });
+    const p = newPost({ brandId: brand.id, type: "reel", title: s.title, hook: s.hook, caption: s.caption, hashtags: s.hashtags, spec: await buildDrawnSpec(brand, s.scenes, s.cta), scheduledAt: drawnSlots[k], seo: s.seo });
+    posts.push(savePost({ ...p, ...(s.desire ? { desire: s.desire } : {}), ...(s.payoff ? { payoff: s.payoff } : {}), ...opts.extra, drawing: { tries: 0, place: s.place, device: s.device } }));
+  }
   let reelIdx = 0;
   for (let k = 0; k < final.length; k++) {
     const idea = final[k];

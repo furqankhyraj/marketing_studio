@@ -174,6 +174,7 @@ export function startWorkers() {
   void import("./linkedin.ts").then((m) => m.startLinkedIn()); // daily LinkedIn draft + connection expiry notices
   void import("./whatsapp.ts").then((m) => m.startWhatsapp()); // WhatsApp replies a restart or outage left open
   void import("./autopilot.ts").then((m) => m.startAutopilot()); // weekly content autopilot
+  void import("./drawn-story.ts").then((m) => m.startDrawnStories()); // draws the worlds of drawn-story reels
   void import("./pinterest.ts").then((m) => m.startPinterestWorker()); // Pinterest pin queue
   void import("./company/routes.ts").then((m) => m.startCompanyWorkers()); // the agent team, approval emails, GitHub clone counts
   void import("./research/index.ts").then((m) => m.startResearchWorker()); // weekly competitor/ad refresh for watched brands

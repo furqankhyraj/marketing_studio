@@ -29,6 +29,7 @@ import { buildInfo, registerWorkerRoutes, renderWorkerState, startRenderWorker, 
 import * as db from "./db.ts";
 import { usedLooks } from "./reel-craft.ts";
 import { createRebrandPost, translateLines } from "./rebrand.ts";
+import { requestDrawing } from "./drawn-story.ts";
 import { libraryBrief, libraryItems, referenceLine, searchLibrary } from "./library.ts";
 import { referenceLines, researchBrief, researchTopic } from "./research.ts";
 import { startAnalysis, brandStyleRef, normalizeBrain, heuristicBrain } from "./brain.ts";
@@ -514,7 +515,7 @@ app.post("/api/brands/:id/plan", async (req, res) => {
   // a storyline with no library item: research it on the web first (on unless research:false) and write from the sourced facts
   const research = topic && !item && body.research !== false ? await researchTopic(topic, b, b.brain ?? heuristicBrain(b)) : undefined;
   const pillar = [item ? libraryBrief(item) : "", research ? researchBrief(research) : topic].filter(Boolean).join("\n");
-  const posts = await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(pillar ? { pillar } : {}) });
+  const posts = await planPosts(b, { reels: body.reels, carousels: body.carousels, stories: body.stories, images: body.images, startDate: body.startDate, render: body.render, ...(pillar ? { pillar } : {}), ...(item ? { item } : {}) });
   const ref = item ? referenceLine(item) : research ? referenceLines(research) : undefined;
   if (!ref && !research) return res.json(posts);
   res.json(posts.map((x) => db.updatePost(x.id, (y) => {
@@ -736,6 +737,15 @@ app.post("/api/posts/:id/render", (req, res) => {
   if (x.status === "publishing") throw new HttpError(409, "Post is being published");
   if (x.previewOnly) db.updatePost(x.id, (y) => void delete y.previewOnly);
   res.json(enqueueRender(x.id, "render button"));
+});
+// A drawn-story reel gets a new drawing for the same script (optional note: what to change), then renders
+app.post("/api/posts/:id/redraw", (req, res) => {
+  const x = postOr404(p(req, "id"));
+  if (x.status === "publishing" || x.status === "posted") throw new HttpError(409, "This post is already out");
+  if (x.status === "rendering") throw new HttpError(409, "This post is rendering; draw it again when that ends");
+  const next = requestDrawing(x.id, typeof req.body?.note === "string" ? req.body.note : undefined);
+  if (!next) throw new HttpError(400, "Only drawn-story reels can be drawn again");
+  res.json(next);
 });
 // "Preview frames": a few stills of the script as written (no voice, no video) before the full render
 app.post("/api/posts/:id/preview", (req, res) => {

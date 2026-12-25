@@ -54,7 +54,7 @@ export function etsyChatTools(): ChatTool[] {
     {
       name: "etsy_create_posts",
       description:
-        'Make a product reel / carousel / story from an Etsy listing (listingId, or "newest" / "top"), or plan posts from the shop\'s best listings (count, no listingId). Uses the listing photos; caption ends with "Comment LINK"; set automation:true (after the user agrees) to DM the listing link to commenters.',
+        'Make a product reel / carousel / story from an Etsy listing (listingId, or "newest" / "top"), or plan posts from the shop\'s best listings (count, no listingId). Uses the listing photos; a reel ends on a share ask, a carousel on "Comment LINK"; set automation:true (after the user agrees) to DM the listing link to commenters.',
       input_schema: {
         type: "object",
         properties: {
@@ -81,7 +81,7 @@ export function etsyChatTools(): ChatTool[] {
           postIds: r.posts.map((p) => p.id),
           links: [...r.posts.map(pLink), { label: "Etsy shop", to: "/etsy" }],
           text: `${label}${a.render === false ? " (drafts)" : " — renders queued"}:\n${r.posts.map((p) => `- ${p.id} [${p.type}] ${p.title}`).join("\n")}${
-            r.automations.length ? `\nComment ${r.automations[0].keyword} → DM automation added.` : "\nWant commenters to get the listing link by DM? Ask again and say “with DM link” (creates a Comment LINK automation)."
+            r.automations.length ? `\nComment ${r.automations[0].keyword} → DM automation added.` : "\nWant commenters to get the listing link by DM? Ask again and say “with DM link” (carousels only: creates a Comment LINK automation)."
           }`,
         };
       },
