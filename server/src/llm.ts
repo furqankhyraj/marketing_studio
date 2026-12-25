@@ -123,8 +123,7 @@ export function extractJson(text: string): any {
   return JSON.parse(body.slice(start));
 }
 
-export async function askJson<T = any>(system: string, user: string, maxTokens = 8000, timeoutMs?: number): Promise<T> {
-  const model = getSettings().anthropicModel;
+export async function askJson<T = any>(system: string, user: string, maxTokens = 8000, timeoutMs?: number, model = getSettings().anthropicModel): Promise<T> {
   if (llmMode() === "subscription") {
     const text = await runClaudeCli(system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.", user, model, timeoutMs);
     return extractJson(text) as T;
@@ -155,8 +154,7 @@ export async function askJson<T = any>(system: string, user: string, maxTokens =
  * Like askJson, with one picture (a JPEG/PNG on this machine) for Claude to look at. Subscription: the CLI may only
  * use its Read tool, to open that file. API: the picture goes in the message.
  */
-export async function askJsonWithImage<T = any>(system: string, user: string, imagePath: string, maxTokens = 4000, timeoutMs = 240_000): Promise<T> {
-  const model = getSettings().anthropicModel;
+export async function askJsonWithImage<T = any>(system: string, user: string, imagePath: string, maxTokens = 4000, timeoutMs = 240_000, model = getSettings().anthropicModel): Promise<T> {
   const sys = system + "\n\nRespond with a single valid JSON value only. No prose, no markdown fences.";
   if (llmMode() === "subscription") {
     const text = await runClaudeCli(sys, `First open the picture ${imagePath} with the Read tool and look at it.\n\n${user}`, model, timeoutMs, "Read");

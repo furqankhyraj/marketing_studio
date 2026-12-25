@@ -254,10 +254,11 @@ Rules:
 - Whatever appears later exists from the start with opacity 0, scale 0 or draw 0, and is moved in. Things grow from their base (set origin) and come one after another ("at").
 - Light tells the feeling: put another sky or a light wash as a layer with opacity and fade it as the story turns.
 - 3 to 6 layers have idle movement so nothing is ever a still picture. The camera moves gently: 2 or 3 changes in the reel, zoom 1 in the last scene. It shows an area 1080 / zoom wide and 1920 / zoom high around (x, y): at zoom 1.3 that is only 830 px wide, so anything drawn outside it is cut off. Zoom past 1.1 only onto one object; when a scene needs two things far apart, stay at zoom 1.
-- Fill the picture: two buildings that face each other are each 380 to 460 px wide and whole inside x 30 to 1050; what changes between them is 200 px or more wide and high, with lines 12 px or thicker. Distant hills, sky and empty ground are the setting, never most of the picture.
+- Fill the picture: two buildings that face each other are each 320 to 370 px wide, whole inside x 30 to 1050, with 320 px or more of open space between them; what changes between them fills that space and hangs or stands clearly in it. A thread or rope is a slack curve 8 to 12 px thick with its own shadow line, never a fat band. The lower third is scenery with depth (a valley with a river, far trees, a path), not one flat colour. Distant hills, sky and empty ground are the setting, never most of the picture.
 - Text colours: ink on panel must be easy to read (contrast 7 or more) and both belong to the scene's palette. Choose a look the last reels did not use.
 - No people, faces, hands or human silhouettes. No writing or letters. Nothing that stands for a prophet, imam, angel or God. A mosque or shrine only when the story names one.
 - Nothing already used: usedWorlds lists earlier reels. Another place, other objects, another palette.
+- What made earlier drawings pass, and what made them fail: a landscape is one "land" layer built of 8 or more overlapping shapes that get darker and larger towards the viewer, not two or three bare rectangles; rock is a few flat facets in three tones (light top facet, middle, dark side), with a lit grass rim on top; a river starts 10 px wide far away, winds, and is 350 px wide at the bottom edge; far trees are 60 px high and near ones 180 px, each of three stacked triangles whose right half is darker. Draw that same land twice, in evening colours and in morning colours, and fade the second one in together with the sky: the whole world then changes its light, not only the sky. Two mirrored objects are the same shapes with a transform, in other colours.
 Keep the whole JSON under 45,000 characters.`;
 
 const LOOK_SYSTEM = `You are the art director. The picture shows the end of every scene of a drawn reel in order, numbered, each under its place for the text (dashed frame) and for the captions (dotted frame). Judge it like a viewer who stops or scrolls:
@@ -322,6 +323,16 @@ export async function worldSheet(w: DrawnWorld, story: Pick<Scene, "subtext" | "
 /** Scenes in which nothing moves: they would play as a still picture. */
 export const stillScenes = (w: DrawnWorld, scenes: number) => Array.from({ length: scenes }, (_, i) => i + 1).filter((n) => !w.moves.some((m) => m.scene === n));
 
+/** Drawing needs the strongest model (the default one stayed at 5/10 on six tries, 25 Dec 2026); the usual one takes over when it can't be used. */
+const DRAW_MODEL = "claude-opus-5-6";
+async function withDrawModel<T>(call: (model?: string) => Promise<T>): Promise<T> {
+  try {
+    return await call(DRAW_MODEL);
+  } catch (e: any) {
+    console.warn(`[drawn] ${DRAW_MODEL}: ${String(e?.message ?? e).slice(0, 200)}; trying the usual model`);
+    return call();
+  }
+}
 const GOOD = 7;
 const LOOKS = 4;
 const DRAW_MS = 900_000;
@@ -344,13 +355,14 @@ export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, sc
   const brand = getBrand(post.brandId);
   const story = scenes.map((s, i) => ({ scene: i + 1, onScreen: [s.headline, s.subtext].filter(Boolean).join(" / "), voice: s.voiceoverText, see: s.mediaQuery, textHeight: textHeight(s), seconds: s.durationSec }));
   const ask = { title: post.title, ...idea, scenes: story, brandColors: brand?.brain?.colors, usedWorlds: usedWorlds(post.brandId, post.id), ...(note ? { ownerNote: note } : {}) };
-  let raw = readDraft(post.id) ?? (await askJson<any>(DRAW_SYSTEM, JSON.stringify(ask), 32000, DRAW_MS));
+  let raw = readDraft(post.id) ?? (await withDrawModel((m) => askJson<any>(DRAW_SYSTEM, JSON.stringify(ask), 32000, DRAW_MS, m)));
   let best: { world: DrawnWorld; score: number } | undefined;
+  let bestRaw: any;
   let problems: string[] = [];
   for (let look = 1; look <= LOOKS; look++) {
     const world = normalizeWorld(raw, scenes.length);
     if (!world) {
-      raw = await askJson<any>(DRAW_SYSTEM, JSON.stringify({ ...ask, problem: "The last answer had no usable layers. Follow the JSON format." }), 32000, DRAW_MS);
+      raw = await withDrawModel((m) => askJson<any>(DRAW_SYSTEM, JSON.stringify({ ...ask, problem: "The last answer had no usable layers. Follow the JSON format." }), 32000, DRAW_MS, m));
       continue;
     }
     const file = path.join(os.tmpdir(), `drawn-${post.id}-${look}.jpg`);
@@ -358,14 +370,18 @@ export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, sc
     try {
       await worldSheet(world, scenes, file);
       const still = stillScenes(world, scenes.length);
-      r = await askJsonWithImage<any>(LOOK_SYSTEM, JSON.stringify({ scenes: story, ...(still.length ? { nothingMovesInScenes: still } : {}), ...(note ? { ownerNote: note } : {}), drawing: raw }), file, 24000, DRAW_MS);
+      const look = JSON.stringify({ scenes: story, ...(still.length ? { nothingMovesInScenes: still } : {}), ...(note ? { ownerNote: note } : {}), drawing: raw });
+      r = await withDrawModel((m) => askJsonWithImage<any>(LOOK_SYSTEM, look, file, 24000, DRAW_MS, m));
     } finally {
       fs.rm(file, { force: true }, () => undefined);
     }
     const score = Math.max(0, Math.min(10, Number(r?.score) || 0)) - (stillScenes(world, scenes.length).length ? 2 : 0);
     problems = (Array.isArray(r?.problems) ? r.problems : []).map(String);
     console.log(`[drawn] ${post.id} look ${look}: ${score}/10${problems.length ? ` (${problems.join("; ").slice(0, 300)})` : ""}`);
-    if (!best || score >= best.score) best = { world, score };
+    if (!best || score >= best.score) {
+      best = { world, score };
+      bestRaw = raw;
+    }
     if (score >= 9) {
       saveDraft(post.id, raw);
       break;
@@ -373,6 +389,7 @@ export async function drawWorld(post: Pick<Post, "id" | "brandId" | "title">, sc
     raw = patchWorld(raw, r?.patch);
     saveDraft(post.id, raw);
   }
+  if (bestRaw && best && best.score >= GOOD) saveDraft(post.id, bestRaw); // the drawing in use is the one a later note corrects
   if (!best || best.score < GOOD) throw new Error(`the drawing is not good enough yet (${best?.score ?? 0}/10): ${problems.join("; ").slice(0, 300)}`);
   return best;
 }
