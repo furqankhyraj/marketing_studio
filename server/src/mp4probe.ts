@@ -186,11 +186,12 @@ export function igReelProblems(i: Mp4Info): string[] {
   return p;
 }
 
+export const FB_REEL_MAX_SEC = 90;
 /** Facebook Page reel limits (empty = fine). */
 export function fbReelProblems(i: Mp4Info): string[] {
   const p: string[] = [];
   if (!i.videoCodec || ![...H264, ...HEVC, "vp09", "av01"].includes(i.videoCodec)) p.push(`video codec ${i.videoCodec ?? "none"}`);
-  if (i.durationSec < 3 || i.durationSec > 90) p.push(`${Math.round(i.durationSec)} s (Facebook reels: 3–90 s)`);
+  if (i.durationSec < 3 || i.durationSec > FB_REEL_MAX_SEC) p.push(`${Math.round(i.durationSec)} s (Facebook reels: 3–90 s)`);
   if (i.fps && (i.fps < 24 || i.fps > 60.5)) p.push(`${i.fps} fps (Facebook reels: 24–60)`);
   if (i.width && i.height) {
     if (Math.min(i.width, i.height) < 540 || Math.max(i.width, i.height) < 960) p.push(`${i.width}×${i.height} (Facebook reels: at least 540×960)`);

@@ -13,6 +13,8 @@
 //    (Authorization: OAuth, offset, file_size) → POST /{page-id}/video_reels upload_phase=finish video_state=PUBLISHED
 //    description. 30 API-published reels per 24 h; 3–90 s, 24–60 fps, ≥ 540×960
 //    (https://developers.facebook.com/docs/video-api/guides/reels-publishing).
+//  - Longer than 90 s: posted as a normal Page video, POST /{page-id}/videos with source (form data) + description
+//    (https://developers.facebook.com/docs/graph-api/reference/page/videos).
 // Stories are not copied.
 import fs from "node:fs";
 import path from "node:path";
@@ -22,7 +24,7 @@ import { DATA_DIR, IG_API_VERSION, localPathForUrl, nowIso, publicUrlFor } from 
 import { guardAccount } from "./core/account-guard.ts";
 import * as db from "./db.ts";
 import { appSecretProof, normalizeMode } from "./igauth.ts";
-import { fbReelProblems, probeMp4 } from "./mp4probe.ts";
+import { FB_REEL_MAX_SEC, fbReelProblems, probeMp4, type Mp4Info } from "./mp4probe.ts";
 import { fullCaption } from "./posts.ts";
 import { seal, unseal } from "./vault.ts";
 
@@ -200,6 +202,22 @@ async function postReel(pageId: string, token: string, file: string, caption: st
   return videoId;
 }
 
+/** A video longer than a Facebook reel may be: a normal video on the Page. */
+async function postLongVideo(pageId: string, token: string, file: string, caption: string): Promise<string> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ description: caption, published: "true", ...proof(token), access_token: token })) form.set(k, v);
+  form.set("source", await fs.openAsBlob(file, { type: "video/mp4" }), "video.mp4");
+  const r = await fb(`https://graph-video.facebook.com/${IG_API_VERSION}/${pageId}/videos`, { method: "POST", body: form });
+  if (!r.id) throw new FbError("Facebook didn't return a video id");
+  return String(r.id);
+}
+
+const tooLongForReel = (i: Mp4Info) => i.durationSec > FB_REEL_MAX_SEC;
+/** Every Facebook limit that applies to this file: the reel ones, minus the length when it goes up as a normal video. */
+const pageVideoProblems = (i: Mp4Info) => fbReelProblems(tooLongForReel(i) ? { ...i, durationSec: FB_REEL_MAX_SEC } : i);
+const postVideo = (i: Mp4Info, pageId: string, token: string, file: string, caption: string) =>
+  (tooLongForReel(i) ? postLongVideo : postReel)(pageId, token, file, caption);
+
 /**
  * Copy a just-published Instagram post to the brand's Facebook Page, if that's switched on. Never throws; records
  * fbPostId or fbError on the post and logs a post event either way.
@@ -233,13 +251,14 @@ export async function crossPostToPage(postId: string, direct = false): Promise<{
     if (isVideo) {
       const file = p.mediaUrls[0] ? localPathForUrl(p.mediaUrls[0].split("?")[0]) : undefined;
       if (!file || !fs.existsSync(file)) return done({ ok: false, error: "the video file isn't on the server any more" });
-      const problems = fbReelProblems(probeMp4(file));
+      const info = probeMp4(file);
+      const problems = pageVideoProblems(info);
       if (problems.length) return done({ ok: false, skipped: `outside Facebook's reel limits: ${problems.join("; ")}` });
       const since = Date.now() - 86400_000;
       const today = db.listPosts({ brandId: b.id }).filter((x) => x.type === "reel" && x.fbPostedAt && Date.parse(x.fbPostedAt) > since).length;
       if (today >= FB_REELS_PER_DAY) return done({ ok: false, skipped: `Facebook's limit of ${FB_REELS_PER_DAY} API reels per 24 hours is reached` });
       const token = await pageToken(b.id, s.pageId);
-      return done({ ok: true, id: await postReel(s.pageId, token, file, caption) });
+      return done({ ok: true, id: await postVideo(info, s.pageId, token, file, caption) });
     }
     if (!pub) return done({ ok: false, error: "publicBaseUrl isn't set, so Facebook can't fetch the image" });
     const urls = p.mediaUrls.map((u) => publicUrlFor(u, pub));
@@ -322,9 +341,10 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
   if (post && localFiles.length && localFiles.length === post.mediaUrls.length) {
     const caption = o.caption ?? fullCaption(post);
     if (post.type === "reel") {
-      const problems = fbReelProblems(probeMp4(localFiles[0]));
+      const info = probeMp4(localFiles[0]);
+      const problems = pageVideoProblems(info);
       if (problems.length) throw Object.assign(new Error(`Outside Facebook's reel limits: ${problems.join("; ")}`), { status: 400 });
-      return record({ fbPostId: await postReel(s.pageId, token, localFiles[0], caption), kind: "reel", source: "studio files" });
+      return record({ fbPostId: await postVideo(info, s.pageId, token, localFiles[0], caption), kind: "reel", source: "studio files" });
     }
     if (post.type === "story") throw Object.assign(new Error("Stories aren't copied to the Page"), { status: 400 });
     if (localFiles.length === 1) return record({ fbPostId: String((await uploadPhotoBytes(s.pageId, token, fs.readFileSync(localFiles[0]), { caption, published: true })).post_id), kind: "image", source: "studio files" });
@@ -365,9 +385,9 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
     const short = Math.min(info.width ?? 0, info.height ?? 0);
     if (ref?.width && ref.height ? (info.width ?? 0) < ref.width || (info.height ?? 0) < ref.height : short < 720)
       throw Object.assign(new Error(`Instagram only returned a ${info.width}×${info.height} copy${ref?.width ? ` (the original was ${ref.width}×${ref.height})` : ""}; not uploading a lower-quality version`), { status: 409 });
-    const problems = fbReelProblems(info);
+    const problems = pageVideoProblems(info);
     if (problems.length) throw Object.assign(new Error(`Outside Facebook's reel limits: ${problems.join("; ")}`), { status: 400 });
-    return record({ fbPostId: await postReel(s.pageId, token, tmp, caption), kind: "reel", source: "instagram", note: `${info.width}×${info.height}, ${Math.round(info.durationSec)} s` });
+    return record({ fbPostId: await postVideo(info, s.pageId, token, tmp, caption), kind: "reel", source: "instagram", note: `${info.width}×${info.height}, ${Math.round(info.durationSec)} s` });
   } finally {
     fs.rmSync(tmp, { force: true });
   }

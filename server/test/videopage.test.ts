@@ -59,7 +59,8 @@ before(() => {
       } catch {
         body = Object.fromEntries(new URLSearchParams(body));
       }
-    } else if (body) body = "<binary>";
+    } else if (body instanceof FormData) body = Object.fromEntries(body);
+    else if (body) body = "<binary>";
     calls.push({ url, method, body, headers: init.headers ?? {} });
     const u = new URL(url);
     if (u.host === "rupload.facebook.com") return json({ success: true });
@@ -74,6 +75,7 @@ before(() => {
     if (p === "/me/accounts") return json({ data: pageVisible ? [{ id: "100000000000003", name: "Azkaar", access_token: "PAGE_TOKEN_test", tasks: ["CREATE_CONTENT"] }] : [] });
     if (method === "POST" && p === "/100000000000003/photos") return json(body.published === "false" ? { id: `ph${++n}` } : { id: `ph${++n}`, post_id: `100000000000003_${n}` });
     if (method === "POST" && p === "/100000000000003/feed") return json({ id: `100000000000003_feed${++n}` });
+    if (method === "POST" && u.host === "graph-video.facebook.com" && p === "/100000000000003/videos") return json({ id: "longvid9" });
     if (method === "POST" && p === "/100000000000003/video_reels")
       return body.upload_phase === "start" ? json({ video_id: "vid77", upload_url: "https://rupload.facebook.com/video-upload/v23.0/vid77" }) : json({ success: true });
     return json({ error: { message: `unhandled stub ${method} ${url}` } }, 500);
@@ -228,6 +230,22 @@ test("reel → Facebook Page reel (start, upload the bytes, finish PUBLISHED), e
   assert.equal(up.headers.Authorization, "OAuth PAGE_TOKEN_test");
   assert.equal(db.getPost(p.id)!.fbPostId, "vid77");
   assert.equal(fs.existsSync(path.join(DATA, "renders", p.id, "reel.mp4")), false, "cleanup ran afterwards");
+});
+
+test("a reel over 90 s goes to the Page as a normal video with the same caption", async () => {
+  calls = [];
+  const bytes = mp4({ sec: 103 });
+  const v = asset("f1", "long.mp4", bytes);
+  const p = await createVideoPost("f1", { mediaAssetId: v.id, caption: "Long caption" });
+  approve(p.id);
+  await ig.publishPost(p.id);
+  assert.equal(calls.some((x) => x.url.includes("/video_reels")), false);
+  const up = calls.find((x) => x.url.endsWith("/100000000000003/videos"))!;
+  assert.equal(up.body.description, "Long caption");
+  assert.equal(up.body.published, "true");
+  assert.equal(up.body.source.size, bytes.length);
+  assert.equal(db.getPost(p.id)!.fbPostId, "longvid9");
+  assert.equal(db.getPost(p.id)!.fbError, undefined);
 });
 
 test("a Facebook failure is recorded and leaves the Instagram post alone; Instagram Login brands get a clear reason", async () => {
