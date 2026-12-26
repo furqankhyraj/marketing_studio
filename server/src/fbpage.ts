@@ -321,12 +321,12 @@ async function uploadPhotoBytes(pageId: string, token: string, buf: Buffer, o: {
 export interface RepostResult {
   fbPostId: string;
   kind: "image" | "carousel" | "reel";
-  source: "studio files" | "instagram";
+  source: "studio files" | "instagram" | "library";
   note?: string;
 }
 
 /** Copy one already-published Instagram post to the brand's Facebook Page. Never changes the Instagram post. */
-export async function repostToPage(brandId: string, o: { postId?: string; igMediaId?: string; caption?: string; force?: boolean }): Promise<RepostResult> {
+export async function repostToPage(brandId: string, o: { postId?: string; igMediaId?: string; caption?: string; force?: boolean; mediaAssetId?: string }): Promise<RepostResult> {
   const b = db.getBrand(brandId);
   if (!b) throw Object.assign(new Error("Brand not found"), { status: 404 });
   const s = facebookPageOf(b);
@@ -357,6 +357,18 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
     db.logEvent({ postId: post?.id, brandId, action: "facebook_reposted", detail: { igMediaId, ...r } });
     return r;
   };
+
+  // 0. The original video uploaded to the library again (Studio clears a reel's files once it's on Instagram, and
+  //    Instagram only gives back a smaller copy)
+  if (o.mediaAssetId) {
+    const a = db.getAsset(o.mediaAssetId);
+    if (!a || a.brandId !== brandId || a.kind !== "video") throw Object.assign(new Error("mediaAssetId must be a video in this brand's library"), { status: 400 });
+    if (post?.type !== "reel") throw Object.assign(new Error("mediaAssetId only works with a posted Studio reel"), { status: 400 });
+    const info = probeMp4(a.path);
+    const problems = pageVideoProblems(info);
+    if (problems.length) throw Object.assign(new Error(`Outside Facebook's limits: ${problems.join("; ")}`), { status: 400 });
+    return record({ fbPostId: await postVideo(info, s.pageId, token, a.path, o.caption ?? fullCaption(post)), kind: "reel", source: "library" });
+  }
 
   // 1. Studio still has the files: same path as the automatic copy
   const localFiles = (post?.mediaUrls ?? []).map((u) => localPathForUrl(u)).filter((f): f is string => !!f && fs.existsSync(f));

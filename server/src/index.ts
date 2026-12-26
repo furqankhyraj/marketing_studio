@@ -1076,6 +1076,7 @@ app.post("/api/brands/:id/facebook-repost", async (req, res) => {
     igMediaId: optStr(req.body?.igMediaId),
     caption: typeof req.body?.caption === "string" ? req.body.caption : undefined,
     force: req.body?.force === true,
+    mediaAssetId: optStr(req.body?.mediaAssetId),
   });
   res.json(r);
 });

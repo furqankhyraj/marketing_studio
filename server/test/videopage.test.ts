@@ -258,6 +258,19 @@ test("a reel over 90 s goes to the Page as a normal video with the same caption"
   assert.equal(up[3].body.published, "true");
   assert.equal(db.getPost(p.id)!.fbPostId, "longvid9");
   assert.equal(db.getPost(p.id)!.fbError, undefined);
+
+  // the copy failed and Studio already cleared the file: the original from the library goes up instead
+  db.updatePost(p.id, (x) => void delete x.fbPostId);
+  calls = [];
+  const again = asset("f1", "long-again.mp4", bytes);
+  const r = await F.repostToPage("f1", { postId: p.id, mediaAssetId: again.id });
+  assert.deepEqual([r.fbPostId, r.source], ["longvid9", "library"]);
+  assert.equal(calls.find((x) => x.body?.upload_phase === "finish")!.body.description, "Long caption");
+  assert.equal(calls.some((x) => /media_publish/.test(x.url)), false, "Instagram isn't touched");
+  assert.equal(db.getPost(p.id)!.fbPostId, "longvid9");
+  brand("other", "facebook_login", false);
+  const foreign = asset("other", "x.mp4", bytes);
+  await assert.rejects(F.repostToPage("f1", { postId: p.id, mediaAssetId: foreign.id, force: true }), /this brand's library/);
 });
 
 test("a Facebook failure is recorded and leaves the Instagram post alone; Instagram Login brands get a clear reason", async () => {
