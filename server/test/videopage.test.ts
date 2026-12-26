@@ -45,6 +45,7 @@ function mp4(o: { w?: number; h?: number; fps?: number; sec?: number; vcodec?: s
 type Call = { url: string; method: string; body: any; headers: Record<string, string> };
 let calls: Call[] = [];
 let pageVisible = true;
+let longSize = 0;
 let n = 0;
 const realFetch = globalThis.fetch;
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
@@ -59,8 +60,10 @@ before(() => {
       } catch {
         body = Object.fromEntries(new URLSearchParams(body));
       }
-    } else if (body instanceof FormData) body = Object.fromEntries(body);
-    else if (body) body = "<binary>";
+    } else if (body instanceof FormData) {
+      body = Object.fromEntries(body);
+      if (body.video_file_chunk) body.video_file_chunk = Buffer.from(await body.video_file_chunk.arrayBuffer()); // now: cleanup deletes the file later
+    } else if (body) body = "<binary>";
     calls.push({ url, method, body, headers: init.headers ?? {} });
     const u = new URL(url);
     if (u.host === "rupload.facebook.com") return json({ success: true });
@@ -75,7 +78,15 @@ before(() => {
     if (p === "/me/accounts") return json({ data: pageVisible ? [{ id: "100000000000003", name: "Azkaar", access_token: "PAGE_TOKEN_test", tasks: ["CREATE_CONTENT"] }] : [] });
     if (method === "POST" && p === "/100000000000003/photos") return json(body.published === "false" ? { id: `ph${++n}` } : { id: `ph${++n}`, post_id: `100000000000003_${n}` });
     if (method === "POST" && p === "/100000000000003/feed") return json({ id: `100000000000003_feed${++n}` });
-    if (method === "POST" && u.host === "graph-video.facebook.com" && p === "/100000000000003/videos") return json({ id: "longvid9" });
+    if (method === "POST" && u.host === "graph-video.facebook.com" && p === "/100000000000003/videos") {
+      // Facebook names the next part; two parts here
+      if (body.upload_phase === "start") {
+        longSize = Number(body.file_size);
+        return json({ upload_session_id: "sess1", video_id: "longvid9", start_offset: "0", end_offset: String(Math.ceil(longSize / 2)) });
+      }
+      if (body.upload_phase === "transfer") return json({ start_offset: String(Number(body.start_offset) + body.video_file_chunk.length), end_offset: String(longSize) });
+      return json({ success: true });
+    }
     if (method === "POST" && p === "/100000000000003/video_reels")
       return body.upload_phase === "start" ? json({ video_id: "vid77", upload_url: "https://rupload.facebook.com/video-upload/v23.0/vid77" }) : json({ success: true });
     return json({ error: { message: `unhandled stub ${method} ${url}` } }, 500);
@@ -240,10 +251,11 @@ test("a reel over 90 s goes to the Page as a normal video with the same caption"
   approve(p.id);
   await ig.publishPost(p.id);
   assert.equal(calls.some((x) => x.url.includes("/video_reels")), false);
-  const up = calls.find((x) => x.url.endsWith("/100000000000003/videos"))!;
-  assert.equal(up.body.description, "Long caption");
-  assert.equal(up.body.published, "true");
-  assert.equal(up.body.source.size, bytes.length);
+  const up = calls.filter((x) => x.url.endsWith("/100000000000003/videos"));
+  assert.deepEqual(up.map((x) => x.body.upload_phase), ["start", "transfer", "transfer", "finish"]);
+  assert.ok(Buffer.concat(up.slice(1, 3).map((x) => x.body.video_file_chunk)).equals(bytes), "the parts add up to the exact file");
+  assert.equal(up[3].body.description, "Long caption");
+  assert.equal(up[3].body.published, "true");
   assert.equal(db.getPost(p.id)!.fbPostId, "longvid9");
   assert.equal(db.getPost(p.id)!.fbError, undefined);
 });

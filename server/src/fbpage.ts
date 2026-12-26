@@ -13,7 +13,7 @@
 //    (Authorization: OAuth, offset, file_size) → POST /{page-id}/video_reels upload_phase=finish video_state=PUBLISHED
 //    description. 30 API-published reels per 24 h; 3–90 s, 24–60 fps, ≥ 540×960
 //    (https://developers.facebook.com/docs/video-api/guides/reels-publishing).
-//  - Longer than 90 s: posted as a normal Page video, POST /{page-id}/videos with source (form data) + description
+//  - Longer than 90 s: posted as a normal Page video, POST /{page-id}/videos in parts (upload_phase start, transfer, finish)
 //    (https://developers.facebook.com/docs/graph-api/reference/page/videos).
 // Stories are not copied.
 import fs from "node:fs";
@@ -202,14 +202,36 @@ async function postReel(pageId: string, token: string, file: string, caption: st
   return videoId;
 }
 
-/** A video longer than a Facebook reel may be: a normal video on the Page. */
+/**
+ * A video longer than a Facebook reel may be: a normal video on the Page. Sent in the parts Facebook asks for
+ * (start → transfer… → finish), because one big request is refused (HTTP 413 on a 109 MB file, 26 Dec 2026).
+ */
 async function postLongVideo(pageId: string, token: string, file: string, caption: string): Promise<string> {
-  const form = new FormData();
-  for (const [k, v] of Object.entries({ description: caption, published: "true", ...proof(token), access_token: token })) form.set(k, v);
-  form.set("source", await fs.openAsBlob(file, { type: "video/mp4" }), "video.mp4");
-  const r = await fb(`https://graph-video.facebook.com/${IG_API_VERSION}/${pageId}/videos`, { method: "POST", body: form });
-  if (!r.id) throw new FbError("Facebook didn't return a video id");
-  return String(r.id);
+  const url = `https://graph-video.facebook.com/${IG_API_VERSION}/${pageId}/videos`;
+  const send = (fields: Record<string, string>, chunk?: Blob) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ ...fields, ...proof(token), access_token: token })) form.set(k, v);
+    if (chunk) form.set("video_file_chunk", chunk, "chunk.mp4");
+    return fb(url, { method: "POST", body: form });
+  };
+  const source = await fs.openAsBlob(file, { type: "video/mp4" });
+  const start = await send({ upload_phase: "start", file_size: String(source.size) });
+  const session = String(start.upload_session_id ?? "");
+  const videoId = String(start.video_id ?? "");
+  if (!session || !videoId) throw new FbError("Facebook didn't start the video upload");
+  let from = Number(start.start_offset);
+  let to = Number(start.end_offset);
+  while (from < to) {
+    const r = await send({ upload_phase: "transfer", upload_session_id: session, start_offset: String(from) }, source.slice(from, to));
+    const next = Number(r.start_offset);
+    if (!(next > from)) throw new FbError(`Facebook's video upload stopped at ${from} of ${source.size} bytes`);
+    from = next;
+    to = Number(r.end_offset);
+  }
+  if (from !== source.size) throw new FbError(`Facebook's video upload ended at ${from} of ${source.size} bytes`);
+  const end = await send({ upload_phase: "finish", upload_session_id: session, description: caption, published: "true" });
+  if (end.success === false) throw new FbError("Facebook didn't accept the finished video upload");
+  return videoId;
 }
 
 const tooLongForReel = (i: Mp4Info) => i.durationSec > FB_REEL_MAX_SEC;
