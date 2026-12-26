@@ -150,3 +150,23 @@ test("quality emails are written while the mailbox can't be read, and only go ou
   }
   assert.ok(O.get("kiln").sentAt, JSON.stringify(O.get("kiln")));
 });
+
+test("quality emails: 5 a day over the holidays, the full number from 4 January, each day filled to its own number", async () => {
+  O.saveOutreach({ quality: true, auto: true, autoLimit: 100 });
+  assert.deepEqual(["2026-12-28", "2027-01-03", "2027-01-04"].map((d) => A.dayGoal(d)), [5, 5, 25]);
+  mock.timers.setTime(Date.parse("2026-12-31T14:00:00Z")); // Thursday morning in Ohio
+  for (let i = 0; i < 40; i++) O.put({ id: `h${i}`, state: "new", at: "", score: 1, country: "US", region: "OH", trade: "Online store", city: "", phone: "", company: "", found: "", offer: "AI video ads", jobs: "", signals: { at: "", pages: 1, platform: "Shopify" }, name: `H${i}`, website: `https://h${i}.example`, email: `info@h${i}.example`, subject: "s", body: "b", readyAt: new Date().toISOString(), quality: FOUND } as any);
+  await M.mailTick();
+  await A.autoSend();
+  const count = () => {
+    const days: Record<string, number> = {};
+    for (const l of O.all().filter((x) => /^h\d+$/.test(x.id))) { const at = l.sendAt ?? l.triedAt; if (at) days[O.dayOf(at)] = (days[O.dayOf(at)] ?? 0) + 1; }
+    return days;
+  };
+  const first = count();
+  assert.ok(Object.values(first).length >= 1 && Object.entries(first).every(([d, n]) => d < "2027-01-04" && n === 5), JSON.stringify(first));
+  mock.timers.setTime(Date.parse("2027-01-03T12:00:00Z")); // the Sunday before
+  await M.mailTick();
+  await A.autoSend();
+  assert.equal(count()["2027-01-04"], 25, JSON.stringify(count()));
+});

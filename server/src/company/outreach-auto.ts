@@ -52,8 +52,11 @@ const cut = (t: string) => {
  *  booked and follow-ups to earlier bulk emails wait, unsent, until it is switched off. */
 const quality = () => !!outreachSettings().quality;
 const outOfTurn = (l: Lead) => quality() && !l.quality;
+/** The first quality emails go out 5 a day over the holidays, and the full number from Monday 4 January (owner, 26 Dec 2026). */
+const FULL_FROM = "2027-01-04";
+const HOLIDAY_A_DAY = 5;
 /** First emails for one sending day: the goal, or the quality number while that is on. */
-const dayGoal = () => (quality() ? Math.min(lim("outreach.qualityPerDay"), lim("outreach.sendGoal") || Infinity) : lim("outreach.sendGoal"));
+export const dayGoal = (day = today()) => (quality() ? Math.min(lim("outreach.qualityPerDay"), lim("outreach.sendGoal") || Infinity, day < FULL_FROM ? HOLIDAY_A_DAY : Infinity) : lim("outreach.sendGoal"));
 writer.prepare = (l) => prepare(l, true) as Promise<Exclude<Awaited<ReturnType<typeof prepare>>, { warm: unknown }>>; // mine: never warmed up, so never { warm } // the owner's "Draft email" gets the same website read, fact check and wording check
 /** Once: the Finder also looks for agencies, web firms, accountants, HR firms and online stores (master, 8 Dec 2026). */
 function addFinderTrades() {
@@ -244,14 +247,14 @@ function booked(): { taken: number[]; perDay: Map<string, number> } {
 function freeSlot(l: Lead, now: number, b = booked(), before = now + horizonMs(), dayOk: (day: string) => boolean = () => true): number | undefined {
   const cap = outreachSettings().autoLimit;
   const gap = spread(cap);
-  const limit = Math.min(cap, dayGoal() || cap); // a day is full at the goal or the send limit, whichever is lower
+  const limitOn = (day: string) => Math.min(cap, dayGoal(day) || cap); // a day is full at the goal or the send limit, whichever is lower
   const zones = zonesOf(l);
   const end = Math.min(before, now + horizonMs());
   const STEP_MS = stepMs();
   let t = now;
   while (t < end) {
     const next = (Math.floor(t / QUARTER) + 1) * QUARTER; // the day and office hours only change on a quarter hour: checked once per quarter
-    if ((b.perDay.get(dayAt(t)) ?? 0) >= limit || !officeHours(t, zones) || !dayOk(dayAt(t))) {
+    if ((b.perDay.get(dayAt(t)) ?? 0) >= limitOn(dayAt(t)) || !officeHours(t, zones) || !dayOk(dayAt(t))) {
       t = next;
       continue;
     }
