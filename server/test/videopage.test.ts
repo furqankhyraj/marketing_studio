@@ -316,3 +316,29 @@ test("media cleanup never deletes images the weekday series uses, even when a po
 });
 
 void ({} as Post);
+
+test("a finished library video goes to the Page as a normal video with title and thumbnail, once", async () => {
+  brand("libv");
+  const v = asset("libv", "long.mp4", mp4({ w: 1920, h: 1080, sec: 386 }));
+  const t = asset("libv", "thumb.jpg", Buffer.from("jpeg"), "image");
+  const post = () => F.postLibraryVideo("libv", { mediaAssetId: v.id, title: " Six signs ", description: "Text", thumbnailAssetId: t.id });
+  const both = await Promise.allSettled([post(), post()]);
+  assert.deepEqual(both.map((x) => x.status), ["fulfilled", "rejected"], "a second request during the upload is refused");
+  const up = calls.filter((x) => x.body?.upload_phase);
+  assert.deepEqual(up.map((x) => x.body.upload_phase), ["start", "transfer", "transfer", "finish"]);
+  assert.equal(up[3].body.title, "Six signs");
+  assert.equal(up[3].body.description, "Text");
+  assert.equal(up[3].body.published, "true");
+  assert.equal(up[3].body.thumb.size, 4);
+  assert.ok(!calls.some((x) => /video_reels/.test(x.url)), "not a reel");
+  assert.equal(db.getBrand("libv")!.facebookVideos![v.id], "longvid9");
+  await assert.rejects(post(), /Already on the Facebook Page/);
+  assert.equal(calls.filter((x) => x.body?.upload_phase === "start").length, 1);
+});
+
+test("a library video of another brand is refused", async () => {
+  brand("liba");
+  const v = asset("someoneelse", "x.mp4", mp4());
+  await assert.rejects(F.postLibraryVideo("liba", { mediaAssetId: v.id, title: "T" }), /this brand's library/);
+  assert.equal(calls.length, 0);
+});

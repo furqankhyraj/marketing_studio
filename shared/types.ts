@@ -1374,6 +1374,7 @@ export interface Brand {
   shopify?: ShopifySettings;    // Shopify store connection (shopify.ts)
   facebookPage?: FacebookPageSettings; // also post to the linked Facebook Page (fbpage.ts)
   facebookReposts?: Record<string, string>; // Instagram media id → Facebook post id, for posts copied after the fact
+  facebookVideos?: Record<string, string>; // library video asset id → Facebook video id, for finished videos posted straight to the Page
 }
 
 /** GET /api/brands/:id/pinterest */

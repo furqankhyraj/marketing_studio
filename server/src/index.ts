@@ -1080,6 +1080,19 @@ app.post("/api/brands/:id/facebook-repost", async (req, res) => {
   });
   res.json(r);
 });
+// a finished library video (any shape or length) straight to the brand's Facebook Page as a normal video
+app.post("/api/brands/:id/facebook-video", async (req, res) => {
+  const b = brandOr404(p(req, "id"));
+  const fbp = await import("./fbpage.ts");
+  res.status(201).json(
+    await fbp.postLibraryVideo(b.id, {
+      mediaAssetId: optStr(req.body?.mediaAssetId),
+      title: optStr(req.body?.title),
+      description: typeof req.body?.description === "string" ? req.body.description : undefined,
+      thumbnailAssetId: optStr(req.body?.thumbnailAssetId),
+    }),
+  );
+});
 app.delete("/api/brands/:id/instagram", (req, res) => res.json(ig.disconnect(brandOr404(p(req, "id")).id)));
 app.get("/api/brands/:id/instagram/insights", async (req, res) => {
   const b = brandOr404(p(req, "id"));

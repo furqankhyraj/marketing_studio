@@ -206,12 +206,13 @@ async function postReel(pageId: string, token: string, file: string, caption: st
  * A video longer than a Facebook reel may be: a normal video on the Page. Sent in the parts Facebook asks for
  * (start → transfer… → finish), because one big request is refused (HTTP 413 on a 109 MB file, 26 Dec 2026).
  */
-async function postLongVideo(pageId: string, token: string, file: string, caption: string): Promise<string> {
+async function postLongVideo(pageId: string, token: string, file: string, caption: string, extra: { title?: string; thumb?: string } = {}): Promise<string> {
   const url = `https://graph-video.facebook.com/${IG_API_VERSION}/${pageId}/videos`;
-  const send = (fields: Record<string, string>, chunk?: Blob) => {
+  const send = (fields: Record<string, string>, chunk?: Blob, thumb?: Blob) => {
     const form = new FormData();
     for (const [k, v] of Object.entries({ ...fields, ...proof(token), access_token: token })) form.set(k, v);
     if (chunk) form.set("video_file_chunk", chunk, "chunk.mp4");
+    if (thumb) form.set("thumb", thumb, "thumb.jpg");
     return fb(url, { method: "POST", body: form });
   };
   const source = await fs.openAsBlob(file, { type: "video/mp4" });
@@ -229,9 +230,54 @@ async function postLongVideo(pageId: string, token: string, file: string, captio
     to = Number(r.end_offset);
   }
   if (from !== source.size) throw new FbError(`Facebook's video upload ended at ${from} of ${source.size} bytes`);
-  const end = await send({ upload_phase: "finish", upload_session_id: session, description: caption, published: "true" });
+  const thumb = extra.thumb ? await fs.openAsBlob(extra.thumb, { type: "image/jpeg" }) : undefined;
+  const end = await send({ upload_phase: "finish", upload_session_id: session, description: caption, ...(extra.title ? { title: extra.title } : {}), published: "true" }, undefined, thumb);
   if (end.success === false) throw new FbError("Facebook didn't accept the finished video upload");
   return videoId;
+}
+
+/** Videos being uploaded right now, so a second request can't post the same one twice. */
+const videosInFlight = new Set<string>();
+
+/**
+ * Post a finished video from the brand's library to its Facebook Page as a normal public video (not a reel, any shape),
+ * with a title and an optional thumbnail. For long videos made outside Studio, which have no Studio post. The Page post
+ * is remembered on the brand, so the same library video isn't posted again.
+ */
+export async function postLibraryVideo(brandId: string, o: { mediaAssetId?: string; title?: string; description?: string; thumbnailAssetId?: string }): Promise<{ fbPostId: string }> {
+  const err = (status: number, m: string) => Object.assign(new Error(m), { status });
+  const b = db.getBrand(brandId);
+  if (!b) throw err(404, "Brand not found");
+  const s = facebookPageOf(b);
+  if (!s.enabled || !s.pageId) throw err(400, "Turn on the Facebook Page for this brand first");
+  const own = (id: string | undefined, kind: "video" | "image") => {
+    const a = id ? db.getAsset(id) : undefined;
+    return a && a.brandId === brandId && a.kind === kind && fs.existsSync(a.path) ? a : undefined;
+  };
+  const video = own(o.mediaAssetId, "video");
+  if (!video) throw err(400, "mediaAssetId must be a video in this brand's library");
+  const thumb = own(o.thumbnailAssetId, "image");
+  if (o.thumbnailAssetId && !thumb) throw err(400, "thumbnailAssetId must be an image in this brand's library");
+  if (thumb && thumb.mime !== "image/jpeg") throw err(400, "The thumbnail must be a JPEG");
+  const title = o.title?.trim();
+  if (!title) throw err(400, "title is required");
+  const before = b.facebookVideos?.[video.id];
+  if (before) throw err(409, `Already on the Facebook Page (${before})`);
+  if (videosInFlight.has(video.id)) throw err(409, "This video is being uploaded to Facebook right now");
+  videosInFlight.add(video.id);
+  try {
+    guardAccount(brandId, "facebook", s.pageId);
+    const token = await pageToken(brandId, s.pageId);
+    const fbPostId = await postLongVideo(s.pageId, token, video.path, o.description ?? "", { title, thumb: thumb?.path });
+    db.updateBrand(brandId, (x) => void (x.facebookVideos = { ...(x.facebookVideos ?? {}), [video.id]: fbPostId }));
+    db.logEvent({ brandId, action: "facebook_video_posted", detail: { mediaAssetId: video.id, fbPostId, title } });
+    return { fbPostId };
+  } catch (e: any) {
+    db.logEvent({ brandId, action: "facebook_video_failed", detail: { mediaAssetId: video.id, error: String(e?.message ?? e) } });
+    throw e?.status ? e : err(502, String(e?.message ?? e));
+  } finally {
+    videosInFlight.delete(video.id);
+  }
 }
 
 const tooLongForReel = (i: Mp4Info) => i.durationSec > FB_REEL_MAX_SEC;
