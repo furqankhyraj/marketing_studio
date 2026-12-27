@@ -142,6 +142,8 @@ test("quality emails are written while the mailbox can't be read, and only go ou
   }
   assert.ok(O.get("kiln").readyAt, JSON.stringify(O.get("kiln")));
   assert.equal(O.get("kiln").sentAt, undefined);
+  const waiting = O.qualityEmails(O.all()).find((x: any) => x.id === "kiln")!.body; // the tab shows it as it will go out
+  assert.ok(waiting.includes(M.mailSettings().signature) && waiting.includes(O.get("kiln").body!), waiting);
   for (let i = 0; i < 8 && !O.get("kiln").sentAt; i++) {
     mock.timers.tick(6 * 60_000);
     await M.mailTick();
@@ -149,6 +151,7 @@ test("quality emails are written while the mailbox can't be read, and only go ou
     await A.autoNext();
   }
   assert.ok(O.get("kiln").sentAt, JSON.stringify(O.get("kiln")));
+  assert.equal(O.get("kiln").sentText, waiting);
 });
 
 test("quality emails: 5 a day over the holidays, the full number from 4 January, each day filled to its own number", async () => {

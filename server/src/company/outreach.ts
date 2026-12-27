@@ -383,7 +383,7 @@ function leadsNow(q: any): OutreachView {
 export const qualityEmails = (every: Lead[]): QualityEmail[] =>
   every.flatMap((l) => {
     const first = l.earlier?.[0] ?? l.first ?? (l.sentText && l.sentAt ? { sentAt: l.sentAt, sentText: l.sentText } : undefined); // the first email, also once a follow-up went out
-    const body = first?.sentText ?? l.body;
+    const body = first?.sentText ?? (l.body && shown(l)); // a waiting one as it will go out, signature and all (owner, 28 Dec 2026: "kuch emails may signature nhi h")
     if (!l.quality || !body || (l.skip && !first)) return [];
     return [{ id: l.id, name: l.name, country: l.country, website: l.website, product: l.quality.product, productUrl: l.quality.url, subject: (l.subject ?? "").replace(/^Re:\s*/, ""), body, at: l.readyAt ?? first?.sentAt ?? l.quality.at, sendAt: first ? undefined : l.sendAt, sentAt: first?.sentAt, reply: l.reply?.text }];
   }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200);
