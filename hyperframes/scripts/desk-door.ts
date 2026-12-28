@@ -1,5 +1,5 @@
 // Two sample reels of the "etheron" look (scripts approved 28 Dec 2026): Saqqa "Yeh clip boring kyun hai?" on the laptop
-// (desk-editor) and Azkaar "Darwaze se pehle" (doorway).
+// (desk-editor) and Azkaar "Band darwaza" (doorway).
 // Frame check (no MP4): npx tsx scripts/desk-door.ts saqqa|azkaar [t1,t2,...]  ->  out/<id>/shots
 // MEDIA_DIR = a folder holding local copies of the files named below, used instead of the links.
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,6 @@ import { buildFromTemplate, configureEnvironment, prepareProject } from "../src/
 const FILES = "https://studio.douzetech.com/files/uploads";
 const TAILOR = `${FILES}/q8a7qlRi9G/HAW_uS5ysE.mp4`, SCISSORS = `${FILES}/q8a7qlRi9G/DVq3sFrBE9.mp4`, CLOTH = `${FILES}/q8a7qlRi9G/LVVeWrWjJS.jpg`, CUTOUT = `${FILES}/q8a7qlRi9G/IoE6S2Kh-f.webm`;
 const DOOR = `${FILES}/DYXh0jWCzZ/oEBOWucSoA.jpg`, MORNING = `${FILES}/DYXh0jWCzZ/TigsJYrQaP.jpg`;
-const thing = (n: string) => `${FILES}/DYXh0jWCzZ/${n}.png`;
 const sfx = (n: string) => `${FILES}/q8a7qlRi9G/${n}.mp3`;
 const vid = (src: string) => ({ kind: "video", src }) as Scene["media"];
 const P = (title: string, extra: Partial<NonNullable<Scene["panel"]>> = {}) => ({ kind: "page", title, ...extra }) as Scene["panel"];
@@ -35,15 +34,15 @@ const SAQQA_CTA: TemplateCta = { text: "Us dost ko *bhejo*|jo reels banata hai",
 /** Words spread evenly over the scene, standing in for the voice until it is recorded. */
 const say = (t: string, dur: number) => { const w = t.split(/\s+/); return w.map((x, i) => ({ text: x, at: 0.2 + (i * (dur - 0.7)) / w.length })); };
 const az = (id: string, durationSec: number, headline: string, voiceoverText: string, extra: Partial<Scene>): Scene => ({ id, durationSec, headline, voiceoverText, spoken: say(voiceoverText, durationSec), ...extra });
+// al-Kafi 2, Kitab al-Dua, ch. 1 no. 3 (Imam al-Sadiq to Muyassir), sahih: https://thaqalayn.com/chapter/2/2/1
 export const AZKAAR: Scene[] = [
-  az("a1", 4, "چابی، فون… *اور یہ؟*", "گھر سے نکلتے وقت چابی یاد رہتی ہے، فون یاد رہتا ہے۔ اور یہ؟", { panel: P("door:leave", { items: [`چابی|${thing("keys")}`, `فون|${thing("phone")}`, `بٹوہ|${thing("wallet")}`] }) }),
-  az("a2", 6, "امام زین العابدینؑ کا دروازہ", "ابو حمزہ ثمالی نے امام زین العابدین علیہ السلام کو گھر سے نکلتے دیکھا۔ آپ نے تین جملے پڑھے۔", { media: { kind: "image", src: DOOR } as Scene["media"], panel: P("door:closed", { items: [MORNING] }) }),
-  az("a3", 5, "بِسْمِ اللّٰهِ", "بسم اللہ۔ فرشتے کہتے ہیں: تمہارے لیے یہی کافی ہے۔", { panel: P("door:light") }),
-  az("a4", 5, "آمَنْتُ بِاللّٰهِ", "آمنت باللہ۔ فرشتے کہتے ہیں: تمہیں ہدایت مل گئی۔", { panel: P("door:path") }),
-  az("a5", 5, "تَوَكَّلْتُ عَلَى اللّٰهِ", "توکلت علی اللہ۔ فرشتے کہتے ہیں: تم محفوظ ہو گئے۔", { panel: P("door:open") }),
-  az("a6", 3, "الکافی، ج 2", "اور شیطان راستے سے ہٹ جاتا ہے۔", { panel: P("door:shadow"), bullets: ["الکافی، ج 2"] }),
+  az("a1", 4.5, "لگتا ہے *دروازہ بند* ہے؟", "دعا مانگ مانگ کر تھک گئے؟ لگتا ہے دروازہ بند ہے؟", { media: { kind: "image", src: DOOR } as Scene["media"], panel: P("door:knock", { items: [MORNING] }) }),
+  az("a2", 7, "امام جعفر صادقؑ نے فرمایا", "امام جعفر صادق علیہ السلام نے میسر سے فرمایا: دعا مانگو، یہ نہ کہو کہ جو ہونا تھا، ہو چکا۔", { panel: P("door:closed") }),
+  az("a3", 5, "جو *مانگے بغیر* نہیں ملتا", "اللہ کے ہاں ایک مقام ہے، جو مانگے بغیر نہیں ملتا۔", { panel: P("door:light") }),
+  az("a4", 4, "فَسَلْ تُعْطَ", "مانگو، تمہیں دیا جائے گا۔", { panel: P("door:path") }),
+  az("a5", 7.5, "لَيْسَ مِنْ بَابٍ يُقْرَعُ|إِلَّا يُوشِكُ أَنْ يُفْتَحَ لِصَاحِبِهِ", "کوئی دروازہ ایسا نہیں جس پر دستک دی جائے، اور قریب نہ ہو کہ وہ کھل جائے۔", { panel: P("door:open"), bullets: ["الکافی، ج 2"] }),
 ];
-const AZKAAR_CTA: TemplateCta = { text: "جو روز گھر سے نکلتا ہے،|اسے بھیجیں", share: true, benefit: "جو عمل کرے گا،|ثواب *آپ کو بھی* ملے گا", reference: "الکافی، ج 1", voiceoverText: "جو روز گھر سے نکلتا ہے، اسے بھیجیں۔ یہی صدقۂ جاریہ ہے۔" };
+const AZKAAR_CTA: TemplateCta = { text: "جو دعا مانگ کر|تھک گیا ہے، اسے بھیجیں", share: true, benefit: "جو عمل کرے گا،|ثواب *آپ کو بھی* ملے گا", reference: "الکافی، ج 1", voiceoverText: "جو دعا مانگ کر تھک گیا ہے، اسے بھیجیں۔" };
 
 const REELS: Record<string, { template: string; scenes: Scene[]; cta: TemplateCta; brand: BrandStyleRef }> = {
   saqqa: { template: "desk-editor", scenes: SAQQA, cta: SAQQA_CTA, brand: { name: "Saqqa Academy", handle: "@saqqa.academy", logoUrl: "https://saqqaacademy.com/icon.svg", colors: { primary: "#1565C0", secondary: "#0B1F4D", accent: "#22C3D6", background: "#071433", text: "#FFFFFF" } } as BrandStyleRef },
