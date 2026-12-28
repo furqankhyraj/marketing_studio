@@ -155,10 +155,11 @@ tl.fromTo("#m${s.idx} .g1,#m${s.idx} .g3",{opacity:0,y:20},{opacity:1,y:0,durati
         sec(s, `m${s.idx}`, 0, d, `<div class="grid"></div>${head(s)}<div class="card">${vid(`${k}a`, clip, s.start, d, 1)}</div><div class="lanes">${lanes.map(lane).join("")}<u class="ph2"></u></div>`, "ui");
         const heard = (url: string | undefined, id: string, len: number, volume: number) => {
           if (!url || !/^https?:\/\//i.test(url)) return "";
-          ctx.assets.push({ name: `${id}.mp3`, src: url });
-          return `<audio id="${id}" src="./assets/${id}.mp3" data-start="${s.start}" data-duration="${round(len)}" data-volume="${volume}" data-track-index="${10 + ctx.assets.length}"></audio>`;
+          const [src, t] = url.split("#t="); // "#t=2.6" starts the sound 2.6 s in
+          ctx.assets.push({ name: `${id}.mp3`, src });
+          return `<audio id="${id}" src="./assets/${id}.mp3" data-start="${s.start}" data-duration="${round(len)}" data-media-start="${Number(t) || 0}" data-volume="${volume}" data-track-index="${10 + ctx.assets.length}"></audio>`;
         };
-        secs.push(goneP.map((x, n) => heard(x.url, `${k}g${n}`, at0 + n * slot + 0.15, 0.3)).join("") + heard(keepP.url, `${k}k`, d - 0.1, 1));
+        secs.push(goneP.map((x, n) => heard(x.url, `${k}g${n}`, at0 + n * slot + 0.15, 0.2)).join("") + heard(keepP.url, `${k}k`, d - 0.1, 1));
         let i = 0;
         const drop = rng(5);
         lanes.forEach((l, x) => {
