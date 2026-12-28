@@ -14,6 +14,7 @@ const FILES = "https://studio.douzetech.com/files/uploads";
 const TAILOR = `${FILES}/q8a7qlRi9G/HAW_uS5ysE.mp4`, SCISSORS = `${FILES}/q8a7qlRi9G/DVq3sFrBE9.mp4`, CLOTH = `${FILES}/q8a7qlRi9G/LVVeWrWjJS.jpg`, CUTOUT = `${FILES}/q8a7qlRi9G/IoE6S2Kh-f.webm`;
 const DOOR = `${FILES}/DYXh0jWCzZ/oEBOWucSoA.jpg`, MORNING = `${FILES}/DYXh0jWCzZ/TigsJYrQaP.jpg`;
 const thing = (n: string) => `${FILES}/DYXh0jWCzZ/${n}.png`;
+const sfx = (n: string) => `${FILES}/q8a7qlRi9G/${n}.mp3`;
 const vid = (src: string) => ({ kind: "video", src }) as Scene["media"];
 const P = (title: string, extra: Partial<NonNullable<Scene["panel"]>> = {}) => ({ kind: "page", title, ...extra }) as Scene["panel"];
 
@@ -24,7 +25,7 @@ export const SAQQA: Scene[] = [
     captionText: "Pehli cheez: cut tab lagao jab *haath hil raha* ho. Jhatka mehsoos nahi hoga.", voiceoverText: "پہلی چیز: cut تب لگاؤ جب ہاتھ ہل رہا ہو۔ جھٹکا محسوس نہیں ہوگا۔" },
   { id: "s3", durationSec: 7, headline: "2. Text *peeche*", media: vid(TAILOR), panel: P("desk:behind", { items: [CUTOUT], mark: "DARZI" }),
     captionText: "Doosri: clip ki *copy* banao, upar wali ka background hatao, aur text dono ke *beech mein* rakh do.", voiceoverText: "دوسری: clip کی copy بناؤ، اوپر والی کا background ہٹاؤ، اور text دونوں کے بیچ میں رکھ دو۔" },
-  { id: "s4", durationSec: 5, headline: "3. Awaaz *wahi* jo dikhe", media: vid(SCISSORS), panel: P("desk:sound", { items: ["Whoosh", "Boom", "Ding", "Riser"], mark: "Kainchi" }),
+  { id: "s4", durationSec: 5, headline: "3. Awaaz *wahi* jo dikhe", media: vid(SCISSORS), panel: P("desk:sound", { items: [`Whoosh|${sfx("VaE_rfLFFs")}`, `Boom|${sfx("BCvhyIMkbE")}`, `Ding|${sfx("XAjTWseUBt")}`, `Riser|${sfx("3t6Q-uzebv")}`], mark: `Kainchi|${sfx("POEbml-0lv")}` }),
     captionText: "Teesri: awaaz sirf us cheez ki do jo *screen par* hil rahi hai.", voiceoverText: "تیسری: آواز صرف اُس چیز کی دو جو screen پر ہل رہی ہے۔" },
   { id: "s5", durationSec: 4, headline: "Wohi *clip*", media: vid(TAILOR), panel: P("desk:compare", { items: [CUTOUT, CLOTH], mark: "DARZI" }), bullets: ["Pehle", "Baad"],
     captionText: "Wohi clip. Sirf *teen tabdeeliyan.*", voiceoverText: "وہی clip۔ صرف تین تبدیلیاں۔" },

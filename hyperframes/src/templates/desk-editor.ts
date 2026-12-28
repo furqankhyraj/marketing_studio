@@ -64,7 +64,7 @@ export const deskEditor: TemplateDef = {
   id: "desk-editor",
   name: "Desk editor (laptop in a dark room)",
   description:
-    "Teaches video-editing tips by doing them on one real clip: a laptop in a dark room, an editor drawn in code, big words, a cut-out person in front of a word. scene.panel.title = \"desk:<shot>\", shots: hook (media = the clip, panel.items[0] = the typed command), cut (media = clip, panel.items[0] = second angle URL, bullets = [label of the wrong cut, label of the right cut]), behind (media = clip, panel.items[0] = the same clip with its background removed (webm with alpha), panel.mark = the word behind the person), sound (media = clip, panel.items = sounds that go, panel.mark = the one that stays), compare (media = clip, panel.items = [cut-out URL, picture of the cloth or paper that spills out], panel.mark = the word, bullets = [before, after]). headline = big words (*accent*), captionText = running caption. Never the same clip in two reels.",
+    "Teaches video-editing tips by doing them on one real clip: a laptop in a dark room, an editor drawn in code, big words, a cut-out person in front of a word. scene.panel.title = \"desk:<shot>\", shots: hook (media = the clip, panel.items[0] = the typed command), cut (media = clip, panel.items[0] = second angle URL, bullets = [label of the wrong cut, label of the right cut]), behind (media = clip, panel.items[0] = the same clip with its background removed (webm with alpha), panel.mark = the word behind the person), sound (media = clip, panel.items = sounds that go, panel.mark = the one that stays, each \"label|mp3 URL\" to be heard too), compare (media = clip, panel.items = [cut-out URL, picture of the cloth or paper that spills out], panel.mark = the word, bullets = [before, after]). headline = big words (*accent*), captionText = running caption. Never the same clip in two reels.",
   tags: ["tutorial", "editing", "creator", "tips", "motion", "laptop"],
   defaultSceneSec: 5,
   ctaSec: 3.2,
@@ -145,12 +145,20 @@ tl.fromTo("#m${s.idx} .g1,#m${s.idx} .g3",{opacity:0,y:20},{opacity:1,y:0,durati
         sec(s, `f${s.idx}`, t1, d, `<div class="wall"></div><div class="tall t0">${vid(`${k}p`, clip, s.start + t1, d - t1, 0.1, "cover", 0.5)}</div><div class="word" id="${k}w" style="font-size:${Math.min(560, Math.round(2050 / Math.max(3, word.length)))}px">${[...word].map((c) => `<span>${esc(c)}</span>`).join("")}</div><div class="tall">${vid(`${k}q`, cut, s.start + t1, d - t1, 0.1, "cover", 0.5)}</div><div class="shade low"></div>`, "fs");
         js.push(`tl.fromTo("#${k}w span",{y:420,opacity:0},{y:0,opacity:1,duration:.3,stagger:.06,ease:"power3.out"},${at(s, t1 + 0.1)});tl.fromTo("#${k}w",{color:"${accent}"},{color:"#FFFFFF",duration:.17},${at(s, t1 + 0.75)});tl.fromTo("#f${s.idx}",{scale:1.12},{scale:1,duration:.27,ease:"power2.out"},${at(s, t1)});`);
       } else if (kind === "sound") {
-        const gone = (s.panel?.items ?? []).slice(0, 4).map(plain);
-        const keep = plain(s.panel?.mark ?? "");
+        // "label|sound URL": the reel does what it says, so the useless sounds are heard until their lane falls
+        const parts = (x: string) => { const [l, url] = x.split("|"); return { l: plain(l).trim(), url: url?.trim() }; };
+        const goneP = (s.panel?.items ?? []).slice(0, 4).map(parts), keepP = parts(s.panel?.mark ?? "");
+        const gone = goneP.map((x) => x.l), keep = keepP.l;
         const at0 = 1.1, slot = Math.max(0.3, (d - 2.6) / Math.max(1, gone.length));
         const lanes = [...gone.slice(0, 2), keep, ...gone.slice(2)];
         const lane = (l: string, i: number) => `<div class="lane ${l === keep ? "keep" : ""}" id="${k}l${i}" style="top:${i * 74}px"><span>${esc(l)}</span>${wave(11 + i * 7, 640, 60, l === keep ? "hits" : "hum")}</div>`;
         sec(s, `m${s.idx}`, 0, d, `<div class="grid"></div>${head(s)}<div class="card">${vid(`${k}a`, clip, s.start, d, 1)}</div><div class="lanes">${lanes.map(lane).join("")}<u class="ph2"></u></div>`, "ui");
+        const heard = (url: string | undefined, id: string, len: number, volume: number) => {
+          if (!url || !/^https?:\/\//i.test(url)) return "";
+          ctx.assets.push({ name: `${id}.mp3`, src: url });
+          return `<audio id="${id}" src="./assets/${id}.mp3" data-start="${s.start}" data-duration="${round(len)}" data-volume="${volume}" data-track-index="${10 + ctx.assets.length}"></audio>`;
+        };
+        secs.push(goneP.map((x, n) => heard(x.url, `${k}g${n}`, at0 + n * slot + 0.15, 0.3)).join("") + heard(keepP.url, `${k}k`, d - 0.1, 1));
         let i = 0;
         const drop = rng(5);
         lanes.forEach((l, x) => {
