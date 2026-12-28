@@ -11,8 +11,8 @@ import type { BrandStyleRef, Scene, TemplateCta } from "../../shared/types.ts";
 import { buildFromTemplate, configureEnvironment, prepareProject } from "../src/index.ts";
 
 const FILES = "https://studio.douzetech.com/files/uploads";
-const TAILOR = `${FILES}/q8a7qlRi9G/HAW_uS5ysE.mp4`, SCISSORS = `${FILES}/q8a7qlRi9G/DVq3sFrBE9.mp4`, CLOTH = `${FILES}/q8a7qlRi9G/cloth.jpg`, CUTOUT = `${FILES}/q8a7qlRi9G/tailor-cutout.webm`;
-const DOOR = `${FILES}/DYXh0jWCzZ/door.jpg`, MORNING = `${FILES}/DYXh0jWCzZ/morning.jpg`;
+const TAILOR = `${FILES}/q8a7qlRi9G/HAW_uS5ysE.mp4`, SCISSORS = `${FILES}/q8a7qlRi9G/DVq3sFrBE9.mp4`, CLOTH = `${FILES}/q8a7qlRi9G/LVVeWrWjJS.jpg`, CUTOUT = `${FILES}/q8a7qlRi9G/IoE6S2Kh-f.webm`;
+const DOOR = `${FILES}/DYXh0jWCzZ/oEBOWucSoA.jpg`, MORNING = `${FILES}/DYXh0jWCzZ/TigsJYrQaP.jpg`;
 const thing = (n: string) => `${FILES}/DYXh0jWCzZ/${n}.png`;
 const vid = (src: string) => ({ kind: "video", src }) as Scene["media"];
 const P = (title: string, extra: Partial<NonNullable<Scene["panel"]>> = {}) => ({ kind: "page", title, ...extra }) as Scene["panel"];
