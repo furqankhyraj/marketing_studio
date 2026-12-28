@@ -46,7 +46,7 @@ const AZKAAR_CTA: TemplateCta = { text: "جو دعا مانگ کر|تھک گیا
 
 const REELS: Record<string, { template: string; scenes: Scene[]; cta: TemplateCta; brand: BrandStyleRef }> = {
   saqqa: { template: "desk-editor", scenes: SAQQA, cta: SAQQA_CTA, brand: { name: "Saqqa Academy", handle: "@saqqa.academy", logoUrl: "https://saqqaacademy.com/icon.svg", colors: { primary: "#1565C0", secondary: "#0B1F4D", accent: "#22C3D6", background: "#071433", text: "#FFFFFF" } } as BrandStyleRef },
-  azkaar: { template: "doorway", scenes: AZKAAR, cta: AZKAAR_CTA, brand: { name: "azkaar.org", logoUrl: "https://www.azkaar.org/apple-icon.png", scriptFonts: { arabic: `${FILES}/DYXh0jWCzZ/fonts/_b5wDgCqsp.ttf` }, colors: { primary: "#7C2418", secondary: "#AD7F3C", accent: "#4F6B3A", background: "#FFFBF2", text: "#2B1D15" } } as BrandStyleRef },
+  azkaar: { template: "doorway", scenes: AZKAAR, cta: AZKAAR_CTA, brand: { name: "Azkaar", handle: "@azkaar_org", website: "azkaar.org", logoUrl: "https://www.azkaar.org/apple-icon.png", scriptFonts: { arabic: `${FILES}/DYXh0jWCzZ/fonts/_b5wDgCqsp.ttf` }, colors: { primary: "#7C2418", secondary: "#AD7F3C", accent: "#4F6B3A", background: "#FFFBF2", text: "#2B1D15" } } as BrandStyleRef },
 };
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

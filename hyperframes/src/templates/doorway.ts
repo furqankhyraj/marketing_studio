@@ -40,6 +40,8 @@ export const doorway: TemplateDef = {
       face = `@font-face{font-family:"Brand Arabic";src:url(./assets/arabic.${ext});font-display:block;size-adjust:${Math.max(150, Number(sf.arabicScale) || 0)}%}`;
       arabicFamily = `"Brand Arabic",${arabicFamily}`;
     }
+    // the corner chip and the end card show the website, not the social handle
+    if (ctx.brand.website) { ctx.name = ctx.brand.website; ctx.handle = ""; }
     const { primary, secondary, accent, background, text: ink } = ctx.pal;
     const shot = (s: TimedScene) => (s.panel?.title ?? "").split(":")[1] ?? "";
     const js: string[] = [];
@@ -60,7 +62,8 @@ export const doorway: TemplateDef = {
     }
 
     // ------------------------------------------------ the door and its light
-    js.push(`tl.set("#door",{opacity:0},0);tl.to("#door",{opacity:1,duration:.5},${round(Math.max(0, from - 0.1))});tl.set("#ray,#way,#out,#dark",{opacity:0},0);tl.set("#ray",{scaleX:.05},0);`);
+    // a reel that opens on the door shows it from the very first frame (that frame is also the cover)
+    js.push(`${from > 0 ? `tl.set("#door",{opacity:0},0);tl.to("#door",{opacity:1,duration:.5},${round(from - 0.1)});` : ""}tl.set("#ray,#way,#out,#dark",{opacity:0},0);tl.set("#ray",{scaleX:.05},0);`);
     let was = 0;
     const rings: string[] = [];
     ctx.scenes.forEach((s) => {
