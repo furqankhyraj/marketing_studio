@@ -18,8 +18,10 @@ import { splitThree } from "./split-three.ts";
 import { drawnStory } from "./drawn-story.ts";
 import { zikrFilm } from "./zikr-film.ts";
 import { oneTake } from "./one-take.ts";
+import { deskEditor } from "./desk-editor.ts";
+import { doorway } from "./doorway.ts";
 
-export const TEMPLATES: TemplateDef[] = [kineticType, productShowcase, coursePromo, testimonialQuote, listicleTips, beforeAfter, seriesLaunch, highlighter, reciteWorld, stickStory, chatSkit, newsHowto, sliderCompare, oneFrame, povSkit, splitThree, zikrFilm, drawnStory, oneTake];
+export const TEMPLATES: TemplateDef[] = [kineticType, productShowcase, coursePromo, testimonialQuote, listicleTips, beforeAfter, seriesLaunch, highlighter, reciteWorld, stickStory, chatSkit, newsHowto, sliderCompare, oneFrame, povSkit, splitThree, zikrFilm, drawnStory, oneTake, deskEditor, doorway];
 
 export function getTemplate(id: string): TemplateDef | undefined {
   return TEMPLATES.find((t) => t.id === id);
