@@ -29,7 +29,7 @@ import { nextHook, nextStyle } from "./outreach.ts";
 import { ebookPitch, industryOf, match, noSignals, notes, NOTES_HEAD, usedToday } from "./outreach-match.ts";
 import { metaAdsOf, wantsAds } from "./lead-ads.ts";
 import { adsFirst, adStores } from "./ad-stores.ts";
-import { findGap, findingNotes, qualityFits } from "./store-finding.ts";
+import { findGap, findingNotes, qualityFits, storeCountry } from "./store-finding.ts";
 import { checkQuality, qualityBody, writeQuality } from "./outreach-quality.ts";
 import { angles, offerOf, offerOn } from "./catalog.ts";
 import { dailyLimit, events, httpErr, paused, say, spentOn, today, WaitError } from "./store.ts";
@@ -266,7 +266,8 @@ const QUARTER = 15 * 60_000;
 const DAY_MS = 7 * 3600_000;
 export const spread = (limit: number, STEP_MS = stepMs()) => Math.min(5 * 60_000, Math.max(STEP_MS, Math.floor(DAY_MS / Math.max(1, limit) / STEP_MS) * STEP_MS));
 /** A ready email may get a send time: not skipped, and in the UK only once the register confirmed the company. */
-const bookable = (l: Lead) => !l.skip && !outOfTurn(l) && !(l.country === "UK" && !l.ukCheck?.ok);
+const placed = (l: Lead) => !l.quality || l.quality.country === l.country; // the store itself is in the country this lead is listed under
+const bookable = (l: Lead) => !l.skip && !outOfTurn(l) && placed(l) && !(l.country === "UK" && !l.ukCheck?.ok);
 /** Gives ready emails a send time, and takes back the ones that missed theirs or got old. */
 function schedule(now: number) {
   for (const l of readyLeads()) {
@@ -381,12 +382,24 @@ function nextToWrite(now: number): { l: Lead; day: string } | undefined {
 const fixDue = (l: Lead, now: number) => !!l.fix && now - Date.parse(l.fix.at) >= 5 * 60_000;
 /** Sends the ready email whose time has come. Needs no Claude. */
 async function sendDue(now: number) {
-  const l = readyLeads().filter((x) => x.sendAt && !outOfTurn(x) && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
+  const l = readyLeads().filter((x) => x.sendAt && !outOfTurn(x) && placed(x) && Date.parse(x.sendAt) <= now && officeHours(now, zonesOf(x))).sort((a, b) => a.sendAt!.localeCompare(b.sendAt!))[0];
   if (!l) return;
   const domain = mailDomain(l.email);
   if (blocked(l) || barred(l.email) || l.want || l.skip || (await wroteBefore(l.email)) || (domain && (await wroteBefore(`@${domain}`)))) return void change(l.id, { ...NOT_READY, skip: l.skip ?? offerOff(l) ?? "There is email with this business in your mailbox already, or they asked not to be emailed" });
   if (domain && (await mailDns.takes(domain)) === "no") return void change(l.id, { ...NOT_READY, skip: NO_MAIL });
   await release({ ...l, readyAt: undefined, sendAt: undefined }, undefined, now);
+}
+const placeTries = new Map<string, number>();
+/** Quality emails written before the store's own country was checked: one store a round. In another country, a waiting email is dropped and a sent one gets no follow-up. */
+async function checkPlace() {
+  const l = all().find((x) => x.quality && !x.quality.country && !x.skip && (x.readyAt || x.state === "sent"));
+  if (!l) return;
+  const n = (placeTries.get(l.id) ?? 0) + 1;
+  placeTries.set(l.id, n);
+  const country = await storeCountry(l.website).catch(() => (n < 3 ? undefined : "?"));
+  const now = get(l.id);
+  if (!country || !now.quality) return;
+  change(l.id, { quality: { ...now.quality, country }, ...(country !== now.country && now.readyAt && now.state === "new" ? { ...NOT_READY, skip: ELSEWHERE } : {}) });
 }
 let sendBusy = false;
 /** Sends the ready email whose time has come, on its own: never waits for an email being written (every 10 seconds). */
@@ -395,6 +408,7 @@ export async function autoSend(now = Date.now()) {
   if (sendBusy || !s.auto || off() || problem() || workerMode()) return;
   sendBusy = true;
   try {
+    await checkPlace();
     schedule(now);
     if (myTurn(now) && !all("approved").length && !all("sending").length) await sendDue(now);
   } finally {
@@ -718,8 +732,11 @@ export async function prepare(l: Lead, mine = false, note?: string, fix?: Lead["
 async function prepareQuality(l: Lead, site: Site, text: string, fix?: Lead["fix"]): ReturnType<typeof prepare> {
   if (!offerOn("ai_video")) return { skip: NO_GAP };
   at("looking for a real gap on their store");
+  const country = await storeCountry(l.website).catch(() => "?");
+  if (country !== l.country) return { skip: ELSEWHERE };
   const gap = await findGap(l.website);
   if (!gap) return { skip: NO_FINDING };
+  gap.country = country;
   at(fix ? "writing the email again" : "writing the email");
   const p = await writeQuality(l, gap, fix && { why: fix.why, body: fix.fact });
   at("checking the facts");
@@ -774,6 +791,7 @@ async function rewrite(id: string, note: string, by: string) {
 /** Why their website couldn't be read, in plain words: the technical text stays out of the owner's way. */
 const unread = (e: string) => `Their website couldn't be read: ${/robots|refused|\b40[13]\b|forbidden|blocked/i.test(e) ? "the site blocked Studio" : /instagram|facebook|linktr\.ee|social/i.test(e) ? "the site is only a social media page" : "the site didn't load"}`;
 export const NO_GAP = "Nothing on their website points to something one of your services could help with, so no email was written";
+export const ELSEWHERE = "Their store isn't in the country it was listed under, or that couldn't be confirmed, so no email goes to it";
 export const NO_FINDING = "No real gap could be proven on their store, so no quality email was written";
 export const BIG_BRAND = "This looks like a large brand with its own video team";
 export const NO_MAIL = "Their mail server doesn't exist, so the email would bounce";
@@ -783,7 +801,7 @@ export const NOT_AGENCY = "Their website doesn't show they are an agency that wo
 const AGENCY_WORDS = [/\bagenc(?:y|ies)\b/i, /\bmarketing\b/i, /\badvertising\b/i, /\bbranding\b/i, /\bcampaigns?\b/i, /\bcase stud(?:y|ies)\b/i, /\b(?:our|for|your) clients\b/i, /\b(?:ppc|seo|social media management|paid (?:social|media|ads)|media buying)\b/i, /\b(?:video|content) production\b/i];
 /** At least three different signs on their own website that they do marketing work for clients. */
 export const agencyProof = (text: string) => AGENCY_WORDS.filter((re) => re.test(text)).length >= 3;
-const FREE_SKIPS = [NO_GAP, NO_FINDING, NOT_AGENCY, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
+const FREE_SKIPS = [NO_GAP, NO_FINDING, ELSEWHERE, NOT_AGENCY, NO_MAIL, NO_DNS, MAILBOX, "Their website couldn't be read", "Its email address has no domain"];
 const GONE = ["ENOTFOUND", "ENODATA"]; // a clear "no"; anything else (a timeout, a failing server) is "unsure"
 type Takes = "yes" | "no" | "unsure";
 async function hostUp(host: string): Promise<Takes> {
@@ -908,7 +926,7 @@ async function followUp(l: Lead, now: number) {
  *  opt-out ends the thread (the lead leaves "sent"), and so does an address that may not be emailed. */
 const touchDays = (touch: 2 | 3) => lim(touch === 2 ? "outreach.followUp1Days" : "outreach.followUp2Days"); // 3 and 7 by default
 export function touchDue(l: Lead, now: number): boolean {
-  if (!rules.followUps || l.state !== "sent" || !l.pitch || l.consentAsk || l.reply || l.bouncedAt || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
+  if (!rules.followUps || l.state !== "sent" || !l.pitch || l.consentAsk || l.reply || l.bouncedAt || !placed(l) || !l.email || barred(l.email) || !l.sentText || !l.sentAt || (l.tries ?? 0) >= 3 || blocked(l)) return false;
   const touch = ((l.touch ?? 1) + 1) as 2 | 3;
   if (touch > 3) return false;
   const first = Date.parse(l.earlier?.[0]?.sentAt ?? l.sentAt);

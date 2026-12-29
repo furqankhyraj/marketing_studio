@@ -41,7 +41,8 @@ const ABOUT = "Hang it near a window, fill it with sugar water and watch the bir
 const product = (title: string, media: string[], x: object = {}) => JSON.stringify({ title, available: true, description: `<p>${ABOUT}</p>`, media: media.map((media_type) => ({ media_type })), ...x });
 const PHOTOS = ["image", "image", "image", "image"];
 /** A made-up Shopify store whose best sellers are these products, in this order. */
-function store(host: string, name: string, products: Record<string, string>, pages: Record<string, string> = {}) {
+function store(host: string, name: string, products: Record<string, string>, pages: Record<string, string> = {}, country = "US") {
+  sites[`${host}/meta.json`] = JSON.stringify({ name, country });
   sites[host] = `<html><body><script src="https://cdn.shopify.com/x.js"></script><h1>${name}</h1><p>${"Handmade pots from a made-up workshop. ".repeat(12)}</p><a href="/collections/best-sellers">Best sellers</a></body></html>`;
   sites[`${host}/collections/best-sellers`] = Object.keys(products).map((h) => `<a href="/products/${h}?variant=1">x</a>`).join("");
   for (const [h, body] of Object.entries(products)) {
@@ -68,7 +69,7 @@ test("no gap when it can't be proven: a video in the page itself, no media list,
   await none("f.example", product("Pot", [...PHOTOS, "external_video"]));
 });
 
-const FOUND = { at: "", product: "Hummingbird Feeder", url: "", photos: 4, about: ABOUT, from: "best sellers" as const, other: "Tide Clock" };
+const FOUND = { country: "US", at: "", product: "Hummingbird Feeder", url: "", photos: 4, about: ABOUT, from: "best sellers" as const, other: "Tide Clock" };
 const GOOD = { seen: "Your Tide Clock page has a video, but the Hummingbird Feeder page only has photos.", idea: "A short video could open on a bird landing at the feeder by a window, with the sugar water going in just before.", ask: "Want me to make a sample one for the feeder and send it over?", subject: "hummingbird feeder video" };
 test("the writer's parts: what code refuses", () => {
   const bad = (x: object) => Q.partsProblem({ ...GOOD, ...x }, FOUND);
@@ -152,6 +153,26 @@ test("quality emails are written while the mailbox can't be read, and only go ou
   }
   assert.ok(O.get("kiln").sentAt, JSON.stringify(O.get("kiln")));
   assert.equal(O.get("kiln").sentText, waiting);
+});
+
+test("the store's own country counts, not the one its ads run in: a waiting email is dropped, a sent one gets no follow-up", async () => {
+  assert.equal(await F.storeCountry(store("gb.example", "G", {}, {}, "GB")), "UK");
+  assert.deepEqual([await F.storeCountry("https://nometa.com.au"), await F.storeCountry("https://nometa.example").catch(() => "?")], ["AU", "?"]);
+  O.saveOutreach({ quality: true, auto: true });
+  const { country: _, ...old } = FOUND;
+  const lead = (id: string, country: string, x: object) => O.put({ id, state: "new", at: "", score: 1, country: "US", region: "OH", trade: "Online store", city: "", phone: "", company: "", found: "", offer: "AI video ads", jobs: "", signals: { at: "", pages: 1, platform: "Shopify" }, name: id, website: store(`${id}.example`, id, {}, {}, country), email: `info@${id}.example`, subject: "s", body: "b", quality: old, ...x } as any);
+  lead("roma", "IT", { readyAt: new Date().toISOString() });
+  lead("ohio", "US", { readyAt: new Date().toISOString() });
+  const long = new Date(Date.now() - 4 * 86400_000).toISOString();
+  const sent = { state: "sent", sentAt: long, triedAt: long, sentText: "t", pitch: { service: "ai_video" } };
+  lead("milano", "IT", sent);
+  lead("dayton", "US", sent);
+  await M.mailTick();
+  for (let i = 0; i < 6; i++) await A.autoSend();
+  assert.deepEqual([O.get("roma").skip, O.get("roma").readyAt], [A.ELSEWHERE, undefined]);
+  assert.deepEqual([O.get("ohio").skip, O.get("ohio").quality!.country], [undefined, "US"]);
+  assert.deepEqual(["milano", "dayton"].map((id) => A.touchDue(O.get(id), Date.now())), [false, true]);
+  for (const id of ["roma", "ohio", "milano", "dayton"]) O.change(id, { state: "sent", readyAt: undefined, sendAt: undefined, skip: "Test data" });
 });
 
 test("quality emails: 5 a day over the holidays, the full number from 4 January, each day filled to its own number", async () => {

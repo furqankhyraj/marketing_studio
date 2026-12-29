@@ -12,6 +12,24 @@ import { domainOf } from "./lead-site.ts";
 export const QUALITY_COUNTRIES = ["US", "UK", "CA", "AU", "NZ", "IE"];
 export const qualityFits = (l: Pick<Lead, "trade" | "country" | "signals">) => /^online store$/i.test(l.trade) && l.signals?.platform === "Shopify" && QUALITY_COUNTRIES.includes(l.country);
 
+const CCTLD: Record<string, RegExp> = { UK: /\.uk$/, CA: /\.ca$/, AU: /\.au$/, NZ: /\.nz$/, IE: /\.ie$/ };
+/** Where the store itself is, from Shopify's public shop data ("UK" for GB). A store found through its ads only carries the country the ads
+ *  run in: on 28 Dec 2026 shops in Italy, India and Slovenia were written to as US ones. Without that data, its own country domain counts;
+ *  otherwise "?", which fits no lead. Throws when it couldn't be read this time. */
+export async function storeCountry(website: string): Promise<string> {
+  const { origin, hostname } = new URL(website.replace(/^http:/i, "https:"));
+  const own = Object.keys(CCTLD).find((c) => CCTLD[c].test(hostname)) ?? "?";
+  const r = await politeGet(`${origin}/meta.json`, { patient: true, maxWaitMs: 30_000 }).catch((e) => {
+    if (own !== "?") return undefined;
+    throw e;
+  });
+  try {
+    const c = JSON.parse(r!.body).country;
+    if (typeof c === "string" && /^[A-Z]{2}$/.test(c)) return c === "GB" ? "UK" : c;
+  } catch {}
+  return own;
+}
+
 /** Products read per store, the store's own first ones. */
 const LOOK_AT = 6;
 const MIN_PHOTOS = 3;

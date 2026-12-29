@@ -846,6 +846,12 @@ onNewMail((m: Mail) => {
   const daemon = /^(mailer-daemon|postmaster)@/.test(m.from); // a bounce quotes our own headers, and "X-AntiAbuse: … abuse report" is in every one we send (8 Dec 2026)
   const own = m.text.split("\n").filter((line) => !/^[\s>]*X-[\w-]+:/i.test(line)).join("\n");
   const about = sent.find((x) => x.email && m.text.toLowerCase().includes(x.email));
+  const refs = [m.inReplyTo, ...m.references];
+  const forwarded = daemon && !about ? sent.find((x) => refs.includes(x.messageId)) : undefined; // their server passes email on to another address, and that one refused it
+  if (forwarded) {
+    change(forwarded.id, { bouncedAt: nowIso(), warning: "The email came back from the address theirs forwards to: they may not have seen it" });
+    return void say(undefined, WHO, `The email to ${forwarded.name} came back from the address theirs forwards to`, "info", leadLink(forwarded.id));
+  }
   if (!daemon && /feedback-report|abuse report|spam complaint|complaint about (?:an? )?(?:e-?mail|message)/i.test(`${m.subject}\n${m.files.join()}\n${m.state === "info" || /^(?:fbl|feedback|abuse|complaint)/.test(m.from) ? own : ""}`)) spamAlert("complaint", about ? `Someone at ${about.name} reported your email as spam` : "Someone reported one of your emails as spam", mailLink(m.id));
   if (daemon) {
     const l = about;

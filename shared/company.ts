@@ -272,7 +272,7 @@ export interface Lead {
   fix?: LeadFix;                // its email failed a check: Studio writes it again on its own, from another angle (owner, 15 Dec 2026: no approvals)
 }
 /** A gap found on an online store by code: a product the store puts first, with photos and no video. */
-export interface StoreFinding { at: string; product: string; url: string; photos: number; about: string; from: "best sellers" | "home page"; other?: string } // other: a product of theirs that has a video
+export interface StoreFinding { at: string; product: string; url: string; photos: number; about: string; from: "best sellers" | "home page"; other?: string; country?: string } // other: a product of theirs that has a video
 /** One quality email as the tab shows it: the whole text, the product it is about, and where it is now. */
 export interface QualityEmail { id: string; name: string; country: string; website: string; product: string; productUrl: string; subject: string; body: string; at: string; sendAt?: string; sentAt?: string; reply?: string }
 /** A first email that failed the fact check or the wording check, waiting to be written again by Studio itself. */
