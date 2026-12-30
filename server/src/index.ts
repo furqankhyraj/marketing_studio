@@ -1086,6 +1086,8 @@ app.post("/api/brands/:id/facebook-repost", async (req, res) => {
   });
   res.json(r);
 });
+// change the cover of a reel that is already on the Facebook Page (assetId: an image in the library; without it, the post's own cover)
+app.post("/api/posts/:id/facebook-cover", async (req, res) => res.json(await (await import("./fbpage.ts")).setFacebookCover(p(req, "id"), optStr(req.body?.assetId))));
 // a finished library video (any shape or length) straight to the brand's Facebook Page as a normal video
 app.post("/api/brands/:id/facebook-video", async (req, res) => {
   const b = brandOr404(p(req, "id"));

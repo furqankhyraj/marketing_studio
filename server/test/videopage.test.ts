@@ -46,6 +46,7 @@ type Call = { url: string; method: string; body: any; headers: Record<string, st
 let calls: Call[] = [];
 let pageVisible = true;
 let longSize = 0;
+let coverFails = false;
 let n = 0;
 const realFetch = globalThis.fetch;
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
@@ -87,6 +88,7 @@ before(() => {
       if (body.upload_phase === "transfer") return json({ start_offset: String(Number(body.start_offset) + body.video_file_chunk.length), end_offset: String(longSize) });
       return json({ success: true });
     }
+    if (method === "POST" && p === "/vid77/thumbnails") return coverFails ? json({ error: { message: "video not ready", code: 100 } }, 400) : json({ success: true });
     if (method === "POST" && p === "/100000000000003/video_reels")
       return body.upload_phase === "start" ? json({ video_id: "vid77", upload_url: "https://rupload.facebook.com/video-upload/v23.0/vid77" }) : json({ success: true });
     return json({ error: { message: `unhandled stub ${method} ${url}` } }, 500);
@@ -368,4 +370,40 @@ test("a library video of another brand is refused", async () => {
   const v = asset("someoneelse", "x.mp4", mp4());
   await assert.rejects(F.postLibraryVideo("liba", { mediaAssetId: v.id, title: "T" }), /this brand's library/);
   assert.equal(calls.length, 0);
+});
+
+test("Page reel: gets the post's cover; a refused cover doesn't touch the published reel; the cover can be changed later", async () => {
+  brand("cov");
+  const pic = await sharp({ create: { width: 540, height: 960, channels: 3, background: "#884400" } }).png().toBuffer();
+  const covers = () => calls.filter((x) => x.url.endsWith("/vid77/thumbnails"));
+  const publish = async () => {
+    calls = [];
+    const p = await createVideoPost("cov", { mediaAssetId: asset("cov", "c.mp4", mp4()).id, coverAssetId: asset("cov", "c.png", pic, "image").id, caption: "C" } as any);
+    approve(p.id);
+    await ig.publishPost(p.id);
+    return db.getPost(p.id)!;
+  };
+  const ok = await publish();
+  assert.equal(covers().length, 1);
+  assert.equal(covers()[0].body.is_preferred, "true");
+  assert.equal(covers()[0].body.source.type, "image/jpeg");
+  assert.equal(covers()[0].body.access_token, "PAGE_TOKEN_test");
+  assert.ok(db.listPostEvents(ok.id).some((e) => e.action === "facebook_cover_set"));
+
+  coverFails = true;
+  try {
+    const bad = await publish();
+    assert.equal(bad.status, "posted");
+    assert.equal(bad.fbPostId, "vid77");
+    assert.equal(bad.fbError, undefined);
+    assert.ok(db.listPostEvents(bad.id).some((e) => e.action === "facebook_cover_failed"));
+    await assert.rejects(F.setFacebookCover(bad.id, asset("cov", "d.png", pic, "image").id), /video not ready/);
+  } finally {
+    coverFails = false;
+  }
+
+  calls = [];
+  await F.setFacebookCover(ok.id, asset("cov", "e.png", pic, "image").id);
+  assert.equal(covers().length, 1);
+  await assert.rejects(F.setFacebookCover(ok.id, asset("someoneelse", "f.png", pic, "image").id), /this brand's library/);
 });

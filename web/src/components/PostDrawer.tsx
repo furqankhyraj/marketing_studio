@@ -395,6 +395,20 @@ export function PostDrawer({ post, onClose, onChanged, onDeleted }: { post: Post
               </a>
             )}
             {current.fbPostId && <div>Also on the Facebook Page <span className="text-zinc-400">({current.fbPostId})</span></div>}
+            {current.fbPostId && current.type === "reel" && (
+              <label className={cx("inline-flex cursor-pointer items-center gap-1 font-medium text-violet-600 dark:text-violet-300", busy === "fbcover" && "pointer-events-none opacity-60")}>
+                <Images className="size-3" />{busy === "fbcover" ? "Changing the Facebook cover…" : "Change the Facebook cover"}
+                <input type="file" accept="image/*" className="sr-only" onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void run("fbcover", async () => {
+                    const [a] = await api.uploadAssets(current.brandId, [file]);
+                    await request("POST", `/api/posts/${current.id}/facebook-cover`, { assetId: a.id });
+                    toast("success", "Facebook cover changed", "Facebook can take a few minutes to show it.");
+                  });
+                }} />
+              </label>
+            )}
             {current.status === "posted" && !current.fbPostId && (
               <Button size="sm" variant="secondary" loading={busy === "fb"} onClick={() => confirm("Post this to the Facebook Page now? It goes public; the Instagram post isn't changed.") && run("fb", async () => {
                 const r = await request<{ fbPostId: string }>("POST", `/api/brands/${current.brandId}/facebook-repost`, { postId: current.id });

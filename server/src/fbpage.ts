@@ -15,10 +15,14 @@
 //    (https://developers.facebook.com/docs/video-api/guides/reels-publishing).
 //  - Longer than 90 s: posted as a normal Page video, POST /{page-id}/videos in parts (upload_phase start, transfer, finish)
 //    (https://developers.facebook.com/docs/graph-api/reference/page/videos).
+//  - A video's cover: POST /{video-id}/thumbnails with source (image, up to 10 MB) and is_preferred=true, Page token
+//    (https://developers.facebook.com/docs/graph-api/reference/video/thumbnails, checked 2026-12-30). The reel upload
+//    itself takes no cover, and without one Facebook shows the reel's first frame.
 // Stories are not copied.
 import fs from "node:fs";
 import path from "node:path";
 import { nanoid } from "nanoid";
+import sharp from "sharp";
 import type { Brand, Post } from "../../shared/types.ts";
 import { DATA_DIR, IG_API_VERSION, localPathForUrl, nowIso, publicUrlFor } from "./config.ts";
 import { guardAccount } from "./core/account-guard.ts";
@@ -236,6 +240,74 @@ async function postLongVideo(pageId: string, token: string, file: string, captio
   return videoId;
 }
 
+const COVER_RETRY_MS = 2 * 60_000;
+
+/** The post's own cover (what Instagram shows), else the still from its render, as a JPEG. Undefined when there is no file. */
+async function coverJpeg(p: Pick<Post, "coverUrl" | "thumbnailUrl">): Promise<Buffer | undefined> {
+  const file = [p.coverUrl, p.thumbnailUrl].map((u) => (u ? localPathForUrl(u.split("?")[0]) : undefined)).find((f) => f && fs.existsSync(f));
+  return file ? toCoverJpeg(file) : undefined;
+}
+const toCoverJpeg = (file: string) =>
+  sharp(file).rotate().flatten({ background: "#ffffff" }).resize({ width: 1080, withoutEnlargement: true }).toColourspace("srgb").jpeg({ quality: 90 }).toBuffer();
+
+async function sendCover(videoId: string, token: string, jpeg: Buffer): Promise<void> {
+  const form = new FormData();
+  form.set("source", new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" }), "cover.jpg");
+  form.set("is_preferred", "true");
+  for (const [k, v] of Object.entries({ ...proof(token), access_token: token })) form.set(k, v);
+  const r = await fb(`${G}/${videoId}/thumbnails`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+  if (r.success === false) throw new FbError("Facebook didn't accept the cover");
+}
+
+/** Give a reel that just went out its cover. Never throws: a reel without its cover is still published. One later retry. */
+async function coverAfterPublish(p: Post, videoId: string, token: string): Promise<void> {
+  const log = (action: string, detail: Record<string, unknown>) => db.logEvent({ postId: p.id, brandId: p.brandId, action, detail: { fbPostId: videoId, ...detail }, actor: "system" });
+  let jpeg: Buffer | undefined;
+  const attempt = async (last: boolean) => {
+    try {
+      jpeg ??= await coverJpeg(p);
+      if (!jpeg) return true;
+      await sendCover(videoId, token, jpeg);
+      log("facebook_cover_set", {});
+      return true;
+    } catch (e: any) {
+      const error = String(e?.message ?? e);
+      console.warn(`[facebook] cover of ${p.id}: ${error}`);
+      log("facebook_cover_failed", { error, retrying: !last });
+      return false;
+    }
+  };
+  // the file is read now (cleanup may delete it), so a retry only needs the bytes
+  if (!(await attempt(false)) && jpeg) setTimeout(() => void attempt(true), COVER_RETRY_MS).unref();
+}
+
+/** Change the cover of a reel already on the Facebook Page: an image from the brand's library, or the post's own cover. */
+export async function setFacebookCover(postId: string, assetId?: string): Promise<{ fbPostId: string }> {
+  const err = (status: number, m: string) => Object.assign(new Error(m), { status });
+  const p = db.getPost(postId);
+  if (!p) throw err(404, "Post not found");
+  if (p.type !== "reel") throw err(400, "Only reels have a cover");
+  if (!p.fbPostId) throw err(400, "This reel isn't on the Facebook Page");
+  const s = facebookPageOf(db.getBrand(p.brandId)!);
+  if (!s.pageId) throw err(400, "Set the Facebook Page id first");
+  let jpeg: Buffer | undefined;
+  if (assetId) {
+    const a = db.getAsset(assetId);
+    if (!a || a.brandId !== p.brandId || a.kind !== "image" || !fs.existsSync(a.path)) throw err(400, "assetId must be an image in this brand's library");
+    jpeg = await toCoverJpeg(a.path);
+  } else jpeg = await coverJpeg(p);
+  if (!jpeg) throw err(400, "This post's cover file isn't on the server any more; choose an image");
+  guardAccount(p.brandId, "facebook", s.pageId, p.id);
+  try {
+    await sendCover(p.fbPostId, await pageToken(p.brandId, s.pageId), jpeg);
+  } catch (e: any) {
+    db.logEvent({ postId, brandId: p.brandId, action: "facebook_cover_failed", detail: { fbPostId: p.fbPostId, assetId, error: String(e?.message ?? e) } });
+    throw err(502, String(e?.message ?? e));
+  }
+  db.logEvent({ postId, brandId: p.brandId, action: "facebook_cover_set", detail: { fbPostId: p.fbPostId, assetId } });
+  return { fbPostId: p.fbPostId };
+}
+
 /** Videos being uploaded right now, so a second request can't post the same one twice. */
 const videosInFlight = new Set<string>();
 
@@ -331,7 +403,9 @@ export async function crossPostToPage(postId: string, direct = false): Promise<{
       const today = db.listPosts({ brandId: b.id }).filter((x) => x.type === "reel" && x.fbPostedAt && Date.parse(x.fbPostedAt) > since).length;
       if (today >= FB_REELS_PER_DAY) return done({ ok: false, skipped: `Facebook's limit of ${FB_REELS_PER_DAY} API reels per 24 hours is reached` });
       const token = await pageToken(b.id, s.pageId);
-      return done({ ok: true, id: await postVideo(info, s.pageId, token, file, caption, p.aiLabel) });
+      const r = done({ ok: true, id: await postVideo(info, s.pageId, token, file, caption, p.aiLabel) });
+      await coverAfterPublish(p, r.id!, token);
+      return r;
     }
     if (p.aiLabel) return done({ ok: false, skipped: NO_AI_LABEL });
     if (!pub) return done({ ok: false, error: "publicBaseUrl isn't set, so Facebook can't fetch the image" });
@@ -399,7 +473,7 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
   const c = db.getIgCreds(brandId);
   if (!c || normalizeMode(b.igAuthMode) !== "facebook_login") throw Object.assign(new Error("Needs the brand connected with Unified login"), { status: 400 });
   const token = await pageToken(brandId, s.pageId);
-  const record = (r: RepostResult) => {
+  const record = async (r: RepostResult) => {
     db.updateBrand(brandId, (x) => void (x.facebookReposts = { ...(x.facebookReposts ?? {}), [igMediaId]: r.fbPostId }));
     if (post)
       db.updatePost(post.id, (x) => {
@@ -408,6 +482,7 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
         delete x.fbError;
       });
     db.logEvent({ postId: post?.id, brandId, action: "facebook_reposted", detail: { igMediaId, ...r } });
+    if (post && r.kind === "reel") await coverAfterPublish(post, r.fbPostId, token);
     return r;
   };
 
