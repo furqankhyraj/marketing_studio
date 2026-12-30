@@ -15,10 +15,12 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Express, Request } from "express";
 import type { AudioReview, Brand, Post } from "../../shared/types.ts";
-import { DATA_DIR, HOSTED, SERVER_URL } from "./config.ts";
+import { DATA_DIR, HOSTED, SERVER_URL, localPathForUrl } from "./config.ts";
+import { rawPathFor } from "./audio.ts";
+import { isVideoAsIsSpec } from "./videopost.ts";
 import * as db from "./db.ts";
 import { cloudConfig } from "./cloud-config.ts";
-import { backupCanRender, claimRemote, enqueueRender, isBackup, markBackup, queueState, remoteComplete, remoteFail, remoteProgress, remoteTouch } from "./render.ts";
+import { WORKER_JOB, backupCanRender, claimRemote, enqueueRender, isBackup, markBackup, queueCopy, queueState, remoteComplete, remoteFail, remoteProgress, remoteTouch } from "./render.ts";
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
 import { startJob } from "./core/jobs.ts";
@@ -255,7 +257,8 @@ export function registerWorkerRoutes(app: Express) {
     const mediaUrls = ours(b.mediaUrls);
     const previewUrls = ours(b.previewUrls);
     if (!mediaUrls.length && !previewUrls.length) throw httpErr(400, "mediaUrls is required");
-    for (const u of [...mediaUrls, ...previewUrls]) {
+    const [uhdUrl] = ours([b.uhdUrl]); // the 4K file for YouTube, when the reel goes there
+    for (const u of [...mediaUrls, ...previewUrls, ...(uhdUrl ? [uhdUrl] : [])]) {
       const rel = decodeURIComponent(u.slice((SERVER_URL + "/files/").length).split(/[?#]/)[0]); // ignore cache-busting ?v=…, as the upload does
       if (!fs.existsSync(safeJoin(DATA_DIR, rel))) throw httpErr(400, `Missing uploaded file: ${rel}`);
     }
@@ -266,6 +269,7 @@ export function registerWorkerRoutes(app: Express) {
       revision: Number(b.revision) || 0,
       spec: b.spec && typeof b.spec === "object" ? b.spec : undefined,
       mediaUrls,
+      ...(uhdUrl ? { uhdUrl } : {}),
       ...(previewUrls.length ? { previewUrls } : {}),
       thumbnailUrl: typeof b.thumbnailUrl === "string" && b.thumbnailUrl.startsWith(SERVER_URL + "/files/") ? b.thumbnailUrl : undefined,
       coverUrl: coverUrlOf(String(req.params.id), b.coverUrl),
@@ -441,6 +445,9 @@ async function runJobLogged(cfg: { url: string; token: string }, job: { post: Po
   try {
     // 1. bring the media the post refers to onto this machine, and point the post at the local copies
     const raw = JSON.stringify({ post: job.post, brand: job.brand });
+    const asIs = isVideoAsIsSpec(job.post.spec); // the owner's own 4K file: only its 1080p copy is made here
+    const ownFile = asIs && job.post.uhdUrl ? localPathForUrl(job.post.uhdUrl.split("?")[0].split(base + "/files/").join(SERVER_URL + "/files/")) : undefined;
+    const hadOwn = !!ownFile && fs.existsSync(ownFile);
     for (const rel of fileRefs(raw, base)) await mirror(cfg, base, rel);
     const local = JSON.parse(raw.split(base + "/files/").join(SERVER_URL + "/files/")) as { post: Post; brand?: Brand };
     if (local.brand) db.saveBrand(local.brand);
@@ -448,11 +455,13 @@ async function runJobLogged(cfg: { url: string; token: string }, job: { post: Po
     // the copy on this machine is only a render job: it must never be scheduled or published from here
     delete post.scheduledAt;
     delete post.approvedPending;
-    post.status = "draft";
+    post.status = asIs ? "rendering" : "draft";
     post.mediaUrls = [];
+    if (!asIs) delete post.uhdUrl;
     db.savePost(post);
     db.setJobGeminiKey(job.geminiApiKey);
-    enqueueRender(id);
+    if (asIs) queueCopy(id);
+    else enqueueRender(id, WORKER_JOB);
 
     // 2. render with the normal local pipeline, reporting progress
     let last = -1;
@@ -496,12 +505,19 @@ async function runJobLogged(cfg: { url: string; token: string }, job: { post: Po
 
     // 4. upload what the finished post points at, then hand the post back with the server's addresses. An older
     //    hosted Studio ignores coverUrl (the uploaded cover file just sits in the post's render folder).
-    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, thumbnailUrl: done.thumbnailUrl, ...(coverUrl ? { coverUrl } : {}), ...(done.audioReview ? { audioReview: done.audioReview } : {}) });
+    const result = JSON.stringify({ spec: done.spec, mediaUrls: done.mediaUrls, ...(done.uhdUrl && !asIs ? { uhdUrl: done.uhdUrl } : {}), thumbnailUrl: done.thumbnailUrl, ...(coverUrl ? { coverUrl } : {}), ...(done.audioReview ? { audioReview: done.audioReview } : {}) });
     for (const rel of fileRefs(result, SERVER_URL)) if (decodeURIComponent(rel).startsWith(`renders/${id}/`)) await upload(cfg, id, rel);
     const back = JSON.parse(result.split(SERVER_URL + "/files/").join(base + "/files/"));
     console.log(`[render-worker] job ${id}: files uploaded after ${took()}, handing the result back`);
     const r = await call<{ ok: boolean; requeued?: boolean }>(cfg, "POST", `${jobPath}/complete`, { worker: WORKER_ID, revision: job.post.revision, ...back, lines: takeLines() });
     console.log(`[render-worker] job ${id} ${r.requeued ? "was edited meanwhile: it will render again" : "delivered"} (${took()})`);
+    // 4K files are big and Studio has them now: this job's own copies don't stay on the render PC
+    if (done.uhdUrl && !asIs) {
+      const uhd = localPathForUrl(done.uhdUrl.split("?")[0]);
+      const video = localPathForUrl(done.mediaUrls[0].split("?")[0]);
+      for (const f of [uhd, video && rawPathFor(video)]) if (f) fs.rmSync(f, { force: true });
+    }
+    if (ownFile && !hadOwn) fs.rmSync(ownFile, { force: true });
   } catch (e: any) {
     console.warn(`[render-worker] job ${id} failed after ${took()} at ${percent}%: ${e?.message ?? e}`);
     await call(cfg, "POST", `${jobPath}/fail`, { worker: WORKER_ID, error: String(e?.message ?? e), lines: takeLines() }).catch(() => undefined);

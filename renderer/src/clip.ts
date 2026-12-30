@@ -17,7 +17,7 @@ const CONCURRENCY = Math.max(1, Math.min(2, Math.floor(os.cpus().length / 2)));
 const VIDEO_CACHE_BYTES = 256 * 1024 * 1024;
 
 export async function renderClipReel(
-  spec: ClipReelSpec & { videoSrc: string },
+  spec: ClipReelSpec & { videoSrc: string; renderScale?: number },
   outDir: string,
   onProgress?: (p: number) => void,
 ): Promise<{ videoPath: string; thumbnailPath: string }> {
@@ -33,6 +33,7 @@ export async function renderClipReel(
   const inputProps = { spec: prepared };
   const videoPath = path.join(out, "reel.mp4");
   const thumbnailPath = path.join(out, "thumb.jpg");
+  const scale = Math.max(1, Math.min(2, Number(spec.renderScale) || 1)); // 2 = drawn in 4K, as in renderReel
   await withBrowser(async (browser) => {
     const composition = await selectComposition({ serveUrl, id: "ClipReel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: TIMEOUT });
     let last = -1;
@@ -47,9 +48,9 @@ export async function renderClipReel(
       outputLocation: videoPath,
       overwrite: true,
       concurrency: CONCURRENCY,
-      offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
+      // 4K: bigger frames need a bigger cache, and encoding alongside (else every frame is first written to disk)
+      ...(scale > 1 ? { scale, jpegQuality: 92, offthreadVideoCacheSizeInBytes: 1024 * 1024 * 1024 } : { offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES, disallowParallelEncoding: true }),
       offthreadVideoThreads: 1,
-      disallowParallelEncoding: true,
       puppeteerInstance: browser,
       timeoutInMilliseconds: VIDEO_TIMEOUT,
       onProgress: ({ progress }) => {

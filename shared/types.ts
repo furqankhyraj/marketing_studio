@@ -318,7 +318,7 @@ export interface ReelSpec {
   progressBar?: boolean;        // thin accent bar across the top that fills as the reel plays
   punchZooms?: boolean;         // quick zoom punch on every cut
   endCardOff?: boolean;         // no end card (a long video's chapters, except the last)
-  renderScale?: number;         // long video chapters only: 2 = laid out at 1920x1080, drawn at 3840x2160 (4K); absent = 1
+  renderScale?: number;         // 2 = laid out at 1920x1080 / 1080x1920, drawn at twice the pixels (4K); absent = 1. Saved on long video chapters only; for reels the render sets it from post.uhd
 }
 
 // Second render engine: HyperFrames (HTML + GSAP compositions → MP4, Apache-2.0).
@@ -921,6 +921,8 @@ export interface Post {
   aiLabel?: boolean;            // off unless set: declare realistic AI-made scenes with each platform's own AI label (never in the caption)
   twinOf?: ID;                  // this is the trial-reel copy of that post (trial-twin.ts)
   trialTwinId?: ID;             // the trial-reel copy made of this post
+  uhd?: boolean;                // set when a render is queued: this reel goes to YouTube, so it is drawn in 4K (2160x3840) with a 1080p copy for the other apps
+  uhdUrl?: string;              // the 4K file, sent to YouTube only (Instagram takes at most 1920 px wide). mediaUrls[0] is its 1080p copy
   collaborators?: string[];     // up to 3 IG usernames (reels, feed images, carousels; not stories)
   seo?: PostSeo;                // search words for this post (caption keyword line, YouTube title)
   audioName?: string;           // reels: rename the original audio (once). undefined = "<Brand> original audio", "" = don't send

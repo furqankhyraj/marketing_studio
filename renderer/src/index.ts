@@ -241,7 +241,7 @@ export async function renderReel(
   // decode fewer clips at once.
   const videos = (prepared.scenes ?? []).filter((s: any) => s.media?.kind === "video").length;
   const timeout = videos ? VIDEO_RENDER_TIMEOUT : DELAY_RENDER_TIMEOUT;
-  // Long video chapters (renderScale 2): the same layout drawn at twice the pixels, so text, SVG and big pictures are
+  // Long video chapters and reels for YouTube (renderScale 2): the same layout drawn at twice the pixels, so text, SVG and big pictures are
   // really 4K and nothing is enlarged afterwards. Four times the pixels per browser tab, so fewer tabs at once.
   const scale = Math.max(1, Math.min(2, Number(spec.renderScale) || 1));
   const big = scale > 1;

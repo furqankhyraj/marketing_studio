@@ -232,6 +232,7 @@ export async function cleanupAfterPublish(postId: string): Promise<AfterPublishR
 
       if (!out.keptRenders)
         db.updatePost(post.id, (x) => {
+          delete x.uhdUrl;
           x.mediaUrls = []; // the files are gone; Instagram has the post (igPermalink)
           if (out.thumbnailUrl) x.thumbnailUrl = out.thumbnailUrl;
           else delete x.thumbnailUrl;

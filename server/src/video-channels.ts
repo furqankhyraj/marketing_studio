@@ -24,6 +24,7 @@ import { probeMp4 } from "./mp4probe.ts";
 import { fullCaption, tiktokCaption } from "./posts.ts";
 import { DEFAULT_THUMB_OFFSET_MS } from "./igparams.ts";
 import { seal, unseal } from "./vault.ts";
+import { youtubeFile } from "./uhd.ts";
 import { isLongSpec, longDescription } from "./longvideo.ts";
 import { shortsTitle } from "./hashtags.ts";
 import { shortProblems, ytLongUrl, ytAuthUrl, ytChannel, ytDescription, ytExchangeCode, ytRefresh, ytTags, ytTitle, ytUpload, ytWatchUrl, type OAuthApp, type TokenSet } from "./youtube.ts";
@@ -183,6 +184,15 @@ export function platformsForApproval(post: Post, asked?: unknown): Post["platfor
   return { instagram: igReady(b) || (!youtube && !tiktok && !facebookDirect(b)), youtube, tiktok };
 }
 
+/** Does this video go to YouTube (as approved, or by the brand's switches before that)? Then it is rendered in 4K. */
+export function goesToYouTube(post: Post): boolean {
+  try {
+    return targetsOf({ ...post, platforms: post.platforms ?? platformsForApproval(post) }).youtube;
+  } catch {
+    return false;
+  }
+}
+
 /** Where this post would go right now. A frozen choice still needs the channel to be connected and switched on. */
 export function targetsOf(post: Post): { instagram: boolean; youtube: boolean; tiktok: boolean; igMissing: boolean; facebook: boolean } {
   const b = db.getBrand(post.brandId);
@@ -206,7 +216,7 @@ export function describeTargets(post: Post, platforms = post.platforms): string 
   const page = facebookPageOf(b);
   if (facebookDirect(b)) out.push("Facebook Page");
   else if (platforms?.instagram !== false) out.push(igReady(b) ? (page.enabled && page.pageId ? "Instagram, Facebook Page" : "Instagram") : "Instagram (not connected)");
-  if (platforms?.youtube) out.push(`${isLong(post) ? "YouTube" : "YouTube Shorts"} (${youtubeOf(b).privacy})`);
+  if (platforms?.youtube) out.push(`${isLong(post) ? "YouTube" : "YouTube Shorts"} (${youtubeOf(b).privacy}${post.uhdUrl ? ", 4K" : ""})`);
   if (platforms?.tiktok) {
     const t = tiktokOf(b);
     out.push(t.mode === "direct" ? (tiktokChoiceFor(post, t) ? `TikTok (posted directly, ${tiktokChoiceFor(post, t)!.privacyLevel})` : "TikTok (draft in the TikTok inbox: no privacy chosen)") : "TikTok (draft in the TikTok inbox)");
@@ -355,7 +365,7 @@ export async function publishToChannels(postId: string): Promise<Partial<Record<
     }
     if (!t[p] || done(prev)) continue;
     try {
-      const file = post.mediaUrls[0] ? localPathForUrl(post.mediaUrls[0].split("?")[0]) : undefined;
+      const file = p === "youtube" ? youtubeFile(post) : post.mediaUrls[0] ? localPathForUrl(post.mediaUrls[0].split("?")[0]) : undefined;
       if (!file || !fs.existsSync(file)) {
         out[p] = record(post, p, { status: "failed", error: "the video file isn't on the server any more" });
         continue;
@@ -387,7 +397,7 @@ export async function scheduleOnYouTube(postId: string): Promise<Post> {
   if (!targetsOf(post).youtube) throw httpErr(409, "This post doesn't go to YouTube");
   const prev = post.channels?.youtube;
   if (done(prev)) throw httpErr(409, prev?.status === "scheduled" ? "Already uploaded to YouTube" : "Already on YouTube");
-  const file = post.mediaUrls[0] ? localPathForUrl(post.mediaUrls[0].split("?")[0]) : undefined;
+  const file = youtubeFile(post);
   if (!file || !fs.existsSync(file)) throw httpErr(409, "The rendered video isn't on the server");
   try {
     record(post, "youtube", await toYouTube(post, b, file, new Date(post.scheduledAt).toISOString()));

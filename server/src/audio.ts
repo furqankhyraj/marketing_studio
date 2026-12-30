@@ -622,6 +622,7 @@ export async function remixPost(postId: string): Promise<boolean> {
   const videoPath = localPathForUrl(url);
   if (!videoPath || !fs.existsSync(rawPathFor(videoPath))) return false;
   await masterFromPost(post, rawPathFor(videoPath), videoPath);
+  if (post.uhdUrl) await (await import("./uhd.ts")).splitUhd(FFMPEG, videoPath); // the kept render is 4K: both files get the new mix
   // new music, new mix: listen again (the old verdict was for the old mix)
   const { reviewAudio } = await import("./audio-review.ts");
   await reviewAudio(postId, videoPath);

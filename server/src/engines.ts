@@ -39,7 +39,7 @@ export interface HyperframesModule {
     templateId: string,
     input: { brand: BrandStyleRef; scenes: Scene[]; cta?: TemplateCta; durationSec?: number; series?: SeriesRef; world?: DrawnWorld },
   ): HtmlReelSpec;
-  renderHtmlReel(spec: HtmlReelSpec, outDir: string, onProgress?: (p: number) => void): Promise<{ videoPath: string; thumbnailPath: string }>;
+  renderHtmlReel(spec: HtmlReelSpec, outDir: string, onProgress?: (p: number) => void, o?: { uhd?: boolean }): Promise<{ videoPath: string; thumbnailPath: string }>;
   validateHtml?(html: string): { ok: boolean; errors: string[] };
 }
 export interface StockItem {

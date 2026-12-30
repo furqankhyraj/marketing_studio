@@ -311,14 +311,15 @@ export function renderHtmlReel(
   spec: HtmlReelSpec,
   outDir: string,
   onProgress?: (p: number) => void,
+  o: { uhd?: boolean } = {},
 ): Promise<{ videoPath: string; thumbnailPath: string }> {
   // One render at a time inside this process (each render already uses several Chrome workers).
-  const run = queue.then(() => doRender(spec, outDir, onProgress));
+  const run = queue.then(() => doRender(spec, outDir, onProgress, o));
   queue = run.catch(() => undefined);
   return run;
 }
 
-async function doRender(spec: HtmlReelSpec, outDir: string, onProgress?: (p: number) => void) {
+async function doRender(spec: HtmlReelSpec, outDir: string, onProgress?: (p: number) => void, o: { uhd?: boolean } = {}) {
   configureEnvironment();
   const report = (p: number) => {
     try {
@@ -351,6 +352,8 @@ async function doRender(spec: HtmlReelSpec, outDir: string, onProgress?: (p: num
       fps,
       quality: "standard",
       format: "mp4",
+      // the same 1080x1920 page drawn at twice the pixels (2160x3840), so text and drawings are really 4K
+      ...(o.uhd ? { outputResolution: "portrait-4k" } : {}),
       entryFile: "index.html",
       logger: quietLogger(),
       ...(Number(process.env.HF_WORKERS) > 0 ? { workers: Number(process.env.HF_WORKERS) } : {}),

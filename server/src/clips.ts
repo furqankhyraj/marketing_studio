@@ -757,9 +757,9 @@ function reframeGraph(layout: ClipReelSpec["layout"], W: number, H: number, hide
 }
 
 /** Cut [start,end) with an accurate seek, reframe to WxH, and write the clip audio separately (48 kHz wav). */
-export async function cutAndReframe(src: string, spec: ClipReelSpec, outDir: string, onProgress?: (p: number) => void): Promise<{ video: string; audio?: string }> {
-  const W = spec.width || 1080;
-  const H = spec.height || 1920;
+export async function cutAndReframe(src: string, spec: ClipReelSpec, outDir: string, onProgress?: (p: number) => void, scale = 1): Promise<{ video: string; audio?: string }> {
+  const W = (spec.width || 1080) * scale;
+  const H = (spec.height || 1920) * scale;
   const video = path.join(outDir, "cut.mp4");
   const audio = path.join(outDir, "clip-audio.wav");
   const dur = Math.max(1, (spec.endMs - spec.startMs) / 1000);
@@ -778,10 +778,10 @@ export async function cutAndReframe(src: string, spec: ClipReelSpec, outDir: str
   return { video, audio: info.hasAudio && fs.existsSync(audio) ? audio : undefined };
 }
 
-type ClipRenderer = { renderClipReel?: (spec: ClipReelSpec & { videoSrc: string }, outDir: string, onProgress?: (p: number) => void) => Promise<{ videoPath: string; thumbnailPath: string }> };
+type ClipRenderer = { renderClipReel?: (spec: ClipReelSpec & { videoSrc: string; renderScale?: number }, outDir: string, onProgress?: (p: number) => void) => Promise<{ videoPath: string; thumbnailPath: string }> };
 
 /** Render one clip post into outDir. Called by render.ts for posts whose spec.engine is "clip". */
-export async function renderClipPost(postId: string, outDir: string, onProgress: (p: number) => void): Promise<{ videoPath: string; thumbnailPath?: string }> {
+export async function renderClipPost(postId: string, outDir: string, onProgress: (p: number) => void, scale = 1): Promise<{ videoPath: string; thumbnailPath?: string }> {
   const post = db.getPost(postId);
   if (!post || !isClipSpec(post.spec)) throw new Error("not a clip post");
   let spec = post.spec;
@@ -793,7 +793,7 @@ export async function renderClipPost(postId: string, outDir: string, onProgress:
   const t = loadTranscript({ assetId: spec.source.assetId, path: src, name: spec.source.name ?? "" });
   if (t && spec.captionStyle) spec = { ...spec, captions: captionsFor(t, spec.startMs, spec.endMs) };
   const t0 = Date.now();
-  const cut = await cutAndReframe(src, spec, outDir, (p) => onProgress(p * 0.15));
+  const cut = await cutAndReframe(src, spec, outDir, (p) => onProgress(p * 0.15), scale);
   const tCut = Date.now();
   // optional low background music (off by default for lessons)
   if (!spec.musicOff && !spec.music?.src) {
@@ -807,7 +807,7 @@ export async function renderClipPost(postId: string, outDir: string, onProgress:
   const r = (await loadRenderer()) as unknown as ClipRenderer;
   if (!r.renderClipReel) throw new Error("renderer has no renderClipReel (update renderer/)");
   const { music: _m, voiceover: _v, ...visual } = spec;
-  const res = await r.renderClipReel({ ...visual, videoSrc: fileUrlFor(cut.video) }, outDir, (p) => onProgress(0.15 + p * 0.8));
+  const res = await r.renderClipReel({ ...visual, videoSrc: fileUrlFor(cut.video), ...(scale > 1 ? { renderScale: scale } : {}) }, outDir, (p) => onProgress(0.15 + p * 0.8));
   const tRender = Date.now();
   await masterRender(postId, res.videoPath); // clip audio levelled + (optional) music, -14 LUFS
   fs.rmSync(cut.video, { force: true });

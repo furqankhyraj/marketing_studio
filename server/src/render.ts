@@ -3,7 +3,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import type { AudioReview, Post, ReelSpec, CarouselSpec, HtmlReelSpec } from "../../shared/types.ts";
-import { RENDERS_DIR, DATA_DIR, HOSTED, fileUrlFor } from "./config.ts";
+import { RENDERS_DIR, DATA_DIR, HOSTED, fileUrlFor, localPathForUrl } from "./config.ts";
 import { getPost, updatePost, listPosts, getSettings, secrets, getBrand, outsideUser } from "./db.ts";
 import { narrationFor, brandLanguage } from "./language.ts";
 import { loadRenderer, loadHyperframes, loadVoice, tryLoad, type VoiceModule } from "./engines.ts";
@@ -18,6 +18,8 @@ import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
 import { startJob } from "./core/jobs.ts";
+import { goesToYouTube } from "./video-channels.ts";
+import { make1080Copy, splitUhd, UHD_SCALE } from "./uhd.ts";
 import { freeBytes, noRoom } from "./core/disk.ts";
 import { workerMode } from "./cloud-config.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
@@ -29,6 +31,7 @@ let running: string | undefined;
 const rerun = new Set<string>();
 
 /** Put a post in the render queue. `via` names the feature that asked (shown on Company → Renders). */
+export const WORKER_JOB = "render worker job";
 export function enqueueRender(postId: string, via?: string): Post | undefined {
   const waiting = getPost(postId);
   if (waiting?.drawing) {
@@ -39,6 +42,11 @@ export function enqueueRender(postId: string, via?: string): Post | undefined {
     x.status = "rendering";
     x.renderProgress = 0;
     x.error = undefined;
+    // a render PC has no channel logins: there the hosted Studio's answer comes with the job
+    if (via !== WORKER_JOB) {
+      if (x.type === "reel" && !x.chapterOf && goesToYouTube(x)) x.uhd = true;
+      else delete x.uhd;
+    }
   });
   if (!p) return undefined;
   if (isPhotoSpec(p.spec)) {
@@ -60,6 +68,12 @@ export function enqueueRender(postId: string, via?: string): Post | undefined {
   else if (!queue.includes(postId)) queue.push(postId);
   outsideUser(() => setImmediate(pump));
   return p;
+}
+/** The owner's own 4K file (videopost.ts) waits here for its 1080p copy: this server may have no ffmpeg, the render PC does. */
+export function queueCopy(postId: string) {
+  runQueued(postId, "1080p copy of a 4K video");
+  if (!queue.includes(postId)) queue.push(postId);
+  outsideUser(() => setImmediate(pump));
 }
 
 /** Jobs the render PCs hold right now (hosted), or the one this server renders. */
@@ -162,7 +176,7 @@ export function remoteProgress(id: string, worker: string, p: number): boolean {
   progress(id, Math.min(0.99, p));
   return true;
 }
-export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string; audioReview?: AudioReview; previewUrls?: string[] }): { ok: boolean; requeued?: boolean } {
+export function remoteComplete(id: string, worker: string, r: { revision: number; spec?: unknown; mediaUrls: string[]; thumbnailUrl?: string; coverUrl?: string; audioReview?: AudioReview; previewUrls?: string[]; uhdUrl?: string }): { ok: boolean; requeued?: boolean } {
   workerSeenAt = Date.now();
   if (!holds(id, worker)) return { ok: false };
   console.log(`[render] ${id}: result received after ${took(leases.get(id)!.since)}`);
@@ -184,7 +198,8 @@ export function remoteComplete(id: string, worker: string, r: { revision: number
     if (r.audioReview && r.audioReview.revision === x.revision) x.audioReview = r.audioReview;
     else if (x.audioReview && x.audioReview.revision !== x.revision) delete x.audioReview;
   });
-  finish(id, r.mediaUrls, r.thumbnailUrl);
+  if (isVideoAsIsSpec(cur.spec)) finish(id, r.mediaUrls, cur.thumbnailUrl, cur.uhdUrl); // only its 1080p copy was made there
+  else finish(id, r.mediaUrls, r.thumbnailUrl, r.uhdUrl);
   const after = getPost(id);
   runDone(id, `Result received: ${r.mediaUrls.length} file${r.mediaUrls.length === 1 ? "" : "s"}${r.coverUrl ? " + cover" : ""}${after?.status === "approved" ? ", approved" : ""}${after?.error ? `. Held: ${after.error}` : ""}`);
   // the branded cover the render PC made with this render (newer workers only; older ones send none)
@@ -394,6 +409,15 @@ async function renderOne(id: string) {
   const outDir = path.join(RENDERS_DIR, post.id, `r${post.revision}`);
   fs.mkdirSync(outDir, { recursive: true });
   let spec = post.spec as any;
+  if (isVideoAsIsSpec(spec)) {
+    // the owner's own 4K video: YouTube gets it untouched, the other apps this 1080p copy
+    const own = localPathForUrl((post.uhdUrl ?? "").split("?")[0]);
+    if (!own || !fs.existsSync(own)) throw new Error("the 4K video is missing from the media library");
+    const copy = path.join(outDir, "reel.mp4");
+    await make1080Copy(FFMPEG, own, copy);
+    finish(id, [fileUrlFor(copy)], post.thumbnailUrl, post.uhdUrl);
+    return;
+  }
   // Arabic brands: stamp the language on the post so the renderer uses Naskh (not the Urdu Lateef) for Arabic script.
   if (spec && typeof spec === "object" && !spec.language && brandLanguage(getBrand(post.brandId)) === "ar") {
     spec.language = "ar";
@@ -436,9 +460,10 @@ async function renderOne(id: string) {
 
   if (spec?.engine === "clip") {
     // clip cut from a long video (clips agent): ffmpeg cut/reframe → Remotion ClipReel → mastering
-    const res = await (await import("./clips.ts")).renderClipPost(id, outDir, (p) => progress(id, p));
+    if (post.uhd) roomFor4K(((spec.endMs ?? 0) - (spec.startMs ?? 0)) / 1000, outDir, "this 4K clip");
+    const res = await (await import("./clips.ts")).renderClipPost(id, outDir, (p) => progress(id, p), post.uhd ? UHD_SCALE : 1);
     await reviewAudio(id, res.videoPath);
-    finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
+    await finishReel(id, res, !!post.uhd);
     return;
   }
 
@@ -446,10 +471,11 @@ async function renderOne(id: string) {
     const h = await loadHyperframes();
     await attachAutoMusic(id);
     const html = await prepareHtmlVoice(id, (getPost(id)?.spec ?? spec) as HtmlReelSpec, outDir, h);
-    const res = await h.renderHtmlReel(html, outDir, (p) => progress(id, p * 0.97));
+    if (post.uhd) roomFor4K(html.durationSec, outDir, "this 4K reel");
+    const res = await h.renderHtmlReel(html, outDir, (p) => progress(id, p * 0.97), post.uhd ? { uhd: true } : undefined);
     await masterRender(id, res.videoPath); // mux voice + music, loudness-normalize
     await reviewAudio(id, res.videoPath); // listen to it before anyone can approve it
-    finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
+    await finishReel(id, res, !!post.uhd);
     return;
   }
 
@@ -480,17 +506,25 @@ async function renderOne(id: string) {
     });
   }
   // voice + music are mixed after the render (ducking + loudness normalization), not by Remotion
-  // 4K is for long video chapters only: a reel or story that carries the field renders at its normal size
-  const scale = post.chapterOf && reel.renderScale && reel.renderScale > 1 ? reel.renderScale : undefined;
-  if (scale) {
-    // about 4 MB per second of 4K, twice (the render and its mastered copy)
-    const why = noRoom(8 * 1024 ** 2 * reel.scenes.reduce((n, s) => n + s.durationSec, 0), 2 * 1024 ** 3, freeBytes(outDir), "this 4K chapter");
-    if (why) throw new Error(why);
-  }
+  // 4K: long video chapters by their own renderScale, reels when they go to YouTube (post.uhd)
+  const scale = post.chapterOf ? (reel.renderScale && reel.renderScale > 1 ? reel.renderScale : undefined) : post.uhd ? UHD_SCALE : undefined;
+  if (scale) roomFor4K(reel.scenes.reduce((n, s) => n + s.durationSec, 0), outDir, post.chapterOf ? "this 4K chapter" : "this 4K reel");
   const res = await r.renderReel({ ...rendererSpec(reel), renderScale: scale }, outDir, (p) => progress(id, p));
   await masterRender(id, res.videoPath);
   await reviewAudio(id, res.videoPath);
-  finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);
+  await finishReel(id, res, !!post.uhd && !post.chapterOf);
+}
+
+/** About 4 MB per second of 4K, twice (the render and its mastered copy), with 2 GB left over. */
+function roomFor4K(seconds: number, dir: string, what: string) {
+  const why = noRoom(8 * 1024 ** 2 * Math.max(0, seconds), 2 * 1024 ** 3, freeBytes(dir), what);
+  if (why) throw new Error(why);
+}
+
+/** A rendered reel is done. Drawn in 4K: that file is kept for YouTube and the post gets a 1080p copy. */
+async function finishReel(id: string, res: { videoPath: string; thumbnailPath?: string }, uhd: boolean) {
+  const big = uhd ? await splitUhd(FFMPEG, res.videoPath) : undefined;
+  finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined, big ? fileUrlFor(big) : undefined);
 }
 
 /** Preview stills are done: back to where the post was (a reel it already had stays ready), nothing to approve yet. */
@@ -507,12 +541,14 @@ export function finishPreview(id: string, urls: string[]) {
 
 /** A new render writes the same file name: a fresh ?v= so browsers (files are cached for an hour) show the new video. */
 const fresh = (u: string | undefined, v: number) => (u && /^https?:\/\//.test(u) ? `${u.split("?")[0]}?v=${v}` : u);
-function finish(id: string, mediaUrls: string[], thumb?: string) {
+function finish(id: string, mediaUrls: string[], thumb?: string, uhd?: string) {
   const v = Date.now();
   updatePost(id, (x) => {
     delete x.previewOnly;
     x.mediaUrls = mediaUrls.map((u) => fresh(u, v)!);
     x.thumbnailUrl = fresh(thumb, v);
+    if (uhd) x.uhdUrl = fresh(uhd, v);
+    else delete x.uhdUrl;
     x.renderProgress = 1;
     x.error = undefined;
     // a reel that fails the audio check goes back with the reason, even if it was approved while rendering
