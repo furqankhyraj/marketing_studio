@@ -3,6 +3,7 @@
 // in parts of 8 MB; each part goes straight on to YouTube, so nothing is stored on this server.
 //  - The video always arrives PRIVATE; the link can't publish, change or read anything else.
 //  - One link = one file of the size given. It ends after 24 hours, when the file is in, or when it is removed.
+//  - The same key can set that video's thumbnail once the file is in.
 //  - The key is sent in a header (never in the address, which gets logged) and only its hash is kept.
 import crypto from "node:crypto";
 import express, { type Express, type Request } from "express";
@@ -11,10 +12,11 @@ import * as db from "./db.ts";
 import { guardAccount } from "./core/account-guard.ts";
 import { seal, unseal } from "./vault.ts";
 import { accessToken, youtubeOf } from "./video-channels.ts";
-import { YouTubeError, ytDescription, ytLongUrl, ytSendPart, ytStartUpload, ytTags, ytTitle } from "./youtube.ts";
+import { YouTubeError, ytDescription, ytLongUrl, ytSendPart, ytSetThumbnail, ytStartUpload, ytTags, ytTitle } from "./youtube.ts";
 
 export const PART_BYTES = 8 * 1024 * 1024; // YouTube wants multiples of 256 KB
 const MAX_BYTES = 20 * 1024 ** 3;
+const THUMB_BYTES = 2 * 1024 * 1024; // YouTube's limit
 const LIFE_MS = 24 * 3600_000;
 
 db.db.exec(`CREATE TABLE IF NOT EXISTS youtube_links (id TEXT PRIMARY KEY, key_hash TEXT NOT NULL, brand_id TEXT NOT NULL, session TEXT NOT NULL, size INTEGER NOT NULL, received INTEGER NOT NULL DEFAULT 0, video_id TEXT, expires_at INTEGER NOT NULL);`);
@@ -132,6 +134,25 @@ export function registerYouTubeLinkRoutes(app: Express) {
         return send(r, part, from);
       });
       res.json(view(out));
+    },
+  );
+  app.put(
+    "/api/youtube-link/:id/thumbnail",
+    (req, _res, next) => (linkFor(req), next()),
+    express.raw({ type: () => true, limit: THUMB_BYTES }),
+    async (req, res) => {
+      const r = linkFor(req);
+      if (!r.video_id) throw httpErr(409, "Send the whole video first");
+      const img = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const mime = img.subarray(0, 3).toString("hex") === "ffd8ff" ? "image/jpeg" : img.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" ? "image/png" : undefined;
+      if (!mime) throw httpErr(400, "The thumbnail must be a JPEG or PNG");
+      try {
+        await ytSetThumbnail(await accessToken(r.brand_id, "youtube"), r.video_id, img, mime);
+      } catch (e: any) {
+        throw httpErr(502, e instanceof YouTubeError ? e.message : "The thumbnail didn't reach YouTube");
+      }
+      db.logEvent({ brandId: r.brand_id, action: "youtube_link_thumbnail", detail: { id: r.id, videoId: r.video_id }, actor: "system" });
+      res.json({ ok: true });
     },
   );
 }

@@ -227,6 +227,16 @@ export async function ytSendPart(accessToken: string, session: string, part: Buf
   throw new YouTubeError(res.status === 404 ? "The YouTube upload session expired. Make a new link" : `YouTube upload failed (HTTP ${res.status}): ${t.slice(0, 300)}`, res.status);
 }
 
+/** The video's own thumbnail (thumbnails.set: JPEG or PNG up to 2 MB; the youtube.upload scope is enough).
+ *  https://developers.google.com/youtube/v3/docs/thumbnails/set */
+export async function ytSetThumbnail(accessToken: string, videoId: string, image: Buffer, mime: "image/jpeg" | "image/png"): Promise<void> {
+  await call(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?${new URLSearchParams({ videoId, uploadType: "media" })}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": mime },
+    body: new Uint8Array(image),
+  });
+}
+
 /** Resumable upload of one local MP4. Returns the new video id. */
 export async function ytUpload(accessToken: string, file: string, meta: YtUploadMeta, o: { notifySubscribers?: boolean } = {}): Promise<string> {
   const size = fs.statSync(file).size;

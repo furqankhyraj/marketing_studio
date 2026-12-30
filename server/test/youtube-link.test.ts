@@ -22,6 +22,7 @@ let got = Buffer.alloc(0);
 let started: any;
 let auths: string[] = [];
 let dropNext = false; // YouTube takes the part, the answer is lost
+let thumb: any;
 let base = "";
 const app = express();
 app.use(express.json());
@@ -34,6 +35,7 @@ before(async () => {
     const u = String(input);
     if (u.startsWith(base)) return realFetch(input, init);
     auths.push(init.headers.Authorization);
+    if (u.includes("/thumbnails/set")) { thumb = { url: u, type: init.headers["Content-Type"], bytes: init.body.length }; return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }); }
     if (init.method === "POST") {
       started = JSON.parse(init.body);
       got = Buffer.alloc(0);
@@ -77,12 +79,20 @@ test("the file arrives whole and private through the upload script, also when an
   const used = await put(l, l.key, bytes.subarray(0, PART_BYTES), 0, bytes.length); // a finished link sends nothing more
   assert.equal(((await used.json()) as any).done, true);
   assert.equal(got.length, bytes.length);
+  // the thumbnail goes on that video, with the same key only, and must be a picture
+  const pic = (key: string, b: Buffer) => realFetch(`${at(l.id)}/thumbnail`, { method: "PUT", headers: { "X-Upload-Key": key }, body: new Uint8Array(b) });
+  assert.equal((await pic("nope", Buffer.from("ffd8ffe0", "hex"))).status, 404);
+  assert.equal((await pic(l.key, Buffer.from("hello"))).status, 400);
+  assert.equal(thumb, undefined);
+  assert.equal((await pic(l.key, Buffer.from("ffd8ffe0", "hex"))).status, 200);
+  assert.ok(thumb.url.includes("videoId=VID1") && thumb.type === "image/jpeg" && thumb.bytes === 4);
 });
 
 test("a wrong key, size, order or part, and an old link, are refused before anything reaches YouTube", async () => {
   const size = PART_BYTES + 10;
   const l = await createLink("b1", { size, title: "T" });
   const part = Buffer.alloc(PART_BYTES);
+  assert.equal((await realFetch(`${at(l.id)}/thumbnail`, { method: "PUT", headers: { "X-Upload-Key": l.key }, body: "x" })).status, 409); // no video yet
   assert.equal((await put(l, "nope", part, 0, size)).status, 404);
   assert.equal((await realFetch(at(l.id))).status, 404);
   assert.equal((await put(l, l.key, part, 0, size + 1)).status, 400);
