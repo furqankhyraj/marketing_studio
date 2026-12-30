@@ -240,6 +240,7 @@ async function toYouTube(post: Post, b: Brand, file: string, publishAt?: string)
     categoryId: s.categoryId,
     privacy: s.privacy,
     madeForKids: s.madeForKids,
+    ...(post.aiLabel ? { syntheticMedia: true } : {}),
     publishAt,
   });
   const url = long ? ytLongUrl(id) : ytWatchUrl(id);
@@ -279,6 +280,7 @@ async function toTikTok(post: Post, b: Brand, file: string): Promise<Omit<Channe
       disableStitch: !ch.allowStitch || c.stitchDisabled,
       yourBrand: ch.yourBrand,
       brandedContent: ch.brandedContent,
+      ...(post.aiLabel ? { isAigc: true } : {}),
       // the reel's chosen cover frame (same as Instagram's thumb_offset), never past the end of the video
       coverMs: Math.min(post.coverThumbOffsetMs ?? DEFAULT_THUMB_OFFSET_MS, Math.max(0, info.durationSec * 1000 - 100)),
     },

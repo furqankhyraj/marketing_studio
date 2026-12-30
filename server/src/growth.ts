@@ -331,7 +331,11 @@ export function updateGrowth(postId: string, body: any): Post {
     if (p.type === "story" && b.collaborators.length) throw httpErr(400, "Instagram does not support collaborators on stories");
     if (b.collaborators.filter((u: any) => String(u ?? "").trim()).length > 3) throw httpErr(400, "Instagram allows at most 3 collaborators");
   }
+  if (b.aiLabel !== undefined && b.aiLabel !== null && typeof b.aiLabel !== "boolean") throw httpErr(400, "aiLabel must be true or false");
+  if (b.aiLabel === true && p.type === "story") throw httpErr(400, "The AI label isn't available for stories");
   return updatePost(p.id, (x: Post) => {
+    if (b.aiLabel === true) x.aiLabel = true;
+    else if (b.aiLabel !== undefined) delete x.aiLabel;
     if (b.trial === null) delete x.trial;
     else if (b.trial !== undefined) {
       const t: TrialReelOptions = { enabled: !!b.trial.enabled, graduation: b.trial.graduation === "SS_PERFORMANCE" ? "SS_PERFORMANCE" : "MANUAL" };

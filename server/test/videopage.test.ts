@@ -243,6 +243,33 @@ test("reel → Facebook Page reel (start, upload the bytes, finish PUBLISHED), e
   assert.equal(fs.existsSync(path.join(DATA, "renders", p.id, "reel.mp4")), false, "cleanup ran afterwards");
 });
 
+test("AI label: sent to Instagram and the Page reel only when the post declares it; a long one isn't sent to the Page unlabelled", async () => {
+  const send = async (sec: number, aiLabel: boolean) => {
+    calls = [];
+    const v = asset("f1", "ai.mp4", mp4({ sec }));
+    const p = await createVideoPost("f1", { mediaAssetId: v.id, caption: "Caption" });
+    if (aiLabel) db.updatePost(p.id, (x) => void (x.aiLabel = true));
+    approve(p.id);
+    await ig.publishPost(p.id);
+    return {
+      ig: calls.find((x) => /\/media$/.test(new URL(x.url).pathname))!.body,
+      page: calls.filter((x) => x.url.endsWith("/100000000000003/video_reels")),
+      post: db.getPost(p.id)!,
+    };
+  };
+  const on = await send(20, true);
+  assert.equal(String(on.ig.is_ai_generated), "true");
+  assert.equal(on.page[1].body.is_ai_generated, "true");
+  assert.equal(on.page[1].body.description, "Caption", "the caption doesn't change");
+  const off = await send(20, false);
+  assert.equal(off.ig.is_ai_generated, undefined);
+  assert.equal(off.page[1].body.is_ai_generated, undefined);
+  const long = await send(103, true);
+  assert.equal(long.post.status, "posted");
+  assert.ok(!calls.some((x) => x.url.endsWith("/100000000000003/videos")));
+  assert.match(long.post.fbError!, /AI label/);
+});
+
 test("a reel over 90 s goes to the Page as a normal video with the same caption", async () => {
   calls = [];
   const bytes = mp4({ sec: 103 });

@@ -176,6 +176,7 @@ export function registerGrowthTools(server: McpServer) {
         collaborators: z.array(z.string()).max(3).optional().describe("Up to 3 IG usernames, with or without @."),
         audioName: z.string().max(100).optional(),
         altText: z.array(z.string().max(1000)).optional(),
+        aiLabel: z.boolean().optional().describe("Declare realistic AI-made scenes with each platform's own AI label (off by default)."),
       },
     },
     safe(async ({ postId, ...body }) => {
@@ -183,6 +184,7 @@ export function registerGrowthTools(server: McpServer) {
       const bits = [
         p.trial?.enabled ? `trial reel (${p.trial.graduation})` : "",
         p.collaborators?.length ? `collaborators: ${p.collaborators.map((u) => "@" + u).join(", ")}` : "",
+        p.aiLabel ? "labelled as made with AI" : "",
         p.audioName !== undefined ? `audio name: ${p.audioName || "(not renamed)"}` : "",
         p.altText?.length ? `${p.altText.length} alt text(s)` : "",
       ].filter(Boolean);

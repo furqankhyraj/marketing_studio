@@ -262,6 +262,14 @@ test("reel extras: cover_url only with publicBaseUrl, else thumb_offset; trial +
   assert.equal(disabled.collaborators, undefined);
 });
 
+test("AI label: on the reel, single image and carousel parent; never on slides; kept when optional params are dropped", () => {
+  assert.equal(igp.reelContainerExtras({ type: "reel", aiLabel: true }).is_ai_generated, true);
+  assert.equal(igp.reelContainerExtras({ type: "reel" }).is_ai_generated, undefined);
+  assert.equal(igp.singleImageExtras({ aiLabel: true }).is_ai_generated, true);
+  assert.deepEqual(igp.carouselParentExtras({ aiLabel: true }), { is_ai_generated: true });
+  assert.equal(igp.stripOptional({ is_ai_generated: true, audio_name: "x" }).body.is_ai_generated, true);
+});
+
 test("heuristic alt text describes each slide", () => {
   const alt = heuristicAltText(
     { type: "carousel", mediaUrls: ["a", "b"], spec: { width: 1080, height: 1350, style: "x", brand: { name: "B", colors: brand.brain!.colors }, slides: [{ headline: "Hello" }, { headline: "World", body: "More" }] } },

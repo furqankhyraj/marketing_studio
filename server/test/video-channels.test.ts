@@ -278,6 +278,17 @@ test("TikTok caption leads with the search keyword when the first line doesn't s
   assert.equal(tiktokCaption({ ...p, caption: "Subah ki tasbih: say it 33 times." } as Post).split("\n")[0], "Subah ki tasbih: say it 33 times.", "keyword already up front: unchanged");
 });
 
+test("AI label: YouTube and TikTok Direct Post get their own flag only when the post declares it", async () => {
+  brand("ailabel", { yt: true, tt: true });
+  vc.setChannelSettings("ailabel", "tiktok", { mode: "direct", privacyLevel: "SELF_ONLY" });
+  for (const aiLabel of [true, undefined]) {
+    calls = [];
+    await ig.publishPost(reel("ailabel", { platforms: { instagram: false, youtube: true, tiktok: true }, aiLabel }).id);
+    assert.equal(calls.find((c) => c.url.includes("/upload/youtube/v3/videos?"))!.body.status.containsSyntheticMedia, aiLabel);
+    assert.equal(calls.find((c) => c.url.endsWith("/v2/post/publish/video/init/"))!.body.post_info.is_aigc, aiLabel);
+  }
+});
+
 test("Direct Post with a privacy level TikTok doesn't allow fails with the reason; nothing connected → error", async () => {
   brand("priv", { tt: true });
   vc.setChannelSettings("priv", "tiktok", { mode: "direct", privacyLevel: "PUBLIC_TO_EVERYONE" });

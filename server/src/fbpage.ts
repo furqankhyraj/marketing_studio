@@ -184,7 +184,7 @@ async function postPhotos(pageId: string, token: string, urls: string[], caption
   return String(r.id);
 }
 
-async function postReel(pageId: string, token: string, file: string, caption: string): Promise<string> {
+async function postReel(pageId: string, token: string, file: string, caption: string, aiLabel = false): Promise<string> {
   const start = await fb(`${G}/${pageId}/video_reels`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: qs({ upload_phase: "start", ...proof(token), access_token: token }) });
   const videoId = String(start.video_id ?? "");
   if (!videoId) throw new FbError("Facebook didn't return a video id");
@@ -197,7 +197,7 @@ async function postReel(pageId: string, token: string, file: string, caption: st
   await fb(`${G}/${pageId}/video_reels`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: qs({ video_id: videoId, upload_phase: "finish", video_state: "PUBLISHED", description: caption, ...proof(token), access_token: token }),
+    body: qs({ video_id: videoId, upload_phase: "finish", video_state: "PUBLISHED", description: caption, ...(aiLabel ? { is_ai_generated: "true" } : {}), ...proof(token), access_token: token }),
   });
   return videoId;
 }
@@ -283,8 +283,13 @@ export async function postLibraryVideo(brandId: string, o: { mediaAssetId?: stri
 const tooLongForReel = (i: Mp4Info) => i.durationSec > FB_REEL_MAX_SEC;
 /** Every Facebook limit that applies to this file: the reel ones, minus the length when it goes up as a normal video. */
 const pageVideoProblems = (i: Mp4Info) => fbReelProblems(tooLongForReel(i) ? { ...i, durationSec: FB_REEL_MAX_SEC } : i);
-const postVideo = (i: Mp4Info, pageId: string, token: string, file: string, caption: string) =>
-  (tooLongForReel(i) ? postLongVideo : postReel)(pageId, token, file, caption);
+/** Facebook's API takes the AI label (is_ai_generated) on Page reels only. A post declared as AI-made isn't sent there unlabelled. */
+const NO_AI_LABEL = "Facebook only takes the AI label on reels up to 90 seconds, so this wasn't sent to the Page without it. Post it there by hand and turn the label on";
+const postVideo = async (i: Mp4Info, pageId: string, token: string, file: string, caption: string, aiLabel?: boolean) => {
+  if (!tooLongForReel(i)) return postReel(pageId, token, file, caption, aiLabel);
+  if (aiLabel) throw new FbError(NO_AI_LABEL);
+  return postLongVideo(pageId, token, file, caption);
+};
 
 /**
  * Copy a just-published Instagram post to the brand's Facebook Page, if that's switched on. Never throws; records
@@ -326,8 +331,9 @@ export async function crossPostToPage(postId: string, direct = false): Promise<{
       const today = db.listPosts({ brandId: b.id }).filter((x) => x.type === "reel" && x.fbPostedAt && Date.parse(x.fbPostedAt) > since).length;
       if (today >= FB_REELS_PER_DAY) return done({ ok: false, skipped: `Facebook's limit of ${FB_REELS_PER_DAY} API reels per 24 hours is reached` });
       const token = await pageToken(b.id, s.pageId);
-      return done({ ok: true, id: await postVideo(info, s.pageId, token, file, caption) });
+      return done({ ok: true, id: await postVideo(info, s.pageId, token, file, caption, p.aiLabel) });
     }
+    if (p.aiLabel) return done({ ok: false, skipped: NO_AI_LABEL });
     if (!pub) return done({ ok: false, error: "publicBaseUrl isn't set, so Facebook can't fetch the image" });
     const urls = p.mediaUrls.map((u) => publicUrlFor(u, pub));
     const token = await pageToken(b.id, s.pageId);
@@ -380,6 +386,7 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
   const post = o.postId ? db.getPost(o.postId) : db.listPosts({ brandId }).find((p) => p.igMediaId && p.igMediaId === o.igMediaId);
   if (o.postId && (!post || post.brandId !== brandId)) throw Object.assign(new Error("Post not found"), { status: 404 });
   if (post && post.status !== "posted") throw Object.assign(new Error("Only posts already on Instagram can be reposted"), { status: 400 });
+  if (post?.aiLabel && post.type !== "reel") throw Object.assign(new Error(NO_AI_LABEL), { status: 400 });
   const igMediaId = post?.igMediaId ?? o.igMediaId;
   if (!igMediaId) throw Object.assign(new Error("Give a posted Studio post id or an Instagram media id"), { status: 400 });
   const done = b.facebookReposts?.[igMediaId] ?? post?.fbPostId;
@@ -413,7 +420,7 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
     const info = probeMp4(a.path);
     const problems = pageVideoProblems(info);
     if (problems.length) throw Object.assign(new Error(`Outside Facebook's limits: ${problems.join("; ")}`), { status: 400 });
-    return record({ fbPostId: await postVideo(info, s.pageId, token, a.path, o.caption ?? fullCaption(post)), kind: "reel", source: "library" });
+    return record({ fbPostId: await postVideo(info, s.pageId, token, a.path, o.caption ?? fullCaption(post), post.aiLabel), kind: "reel", source: "library" });
   }
 
   // 1. Studio still has the files: same path as the automatic copy
@@ -424,7 +431,7 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
       const info = probeMp4(localFiles[0]);
       const problems = pageVideoProblems(info);
       if (problems.length) throw Object.assign(new Error(`Outside Facebook's reel limits: ${problems.join("; ")}`), { status: 400 });
-      return record({ fbPostId: await postVideo(info, s.pageId, token, localFiles[0], caption), kind: "reel", source: "studio files" });
+      return record({ fbPostId: await postVideo(info, s.pageId, token, localFiles[0], caption, post.aiLabel), kind: "reel", source: "studio files" });
     }
     if (post.type === "story") throw Object.assign(new Error("Stories aren't copied to the Page"), { status: 400 });
     if (localFiles.length === 1) return record({ fbPostId: String((await uploadPhotoBytes(s.pageId, token, fs.readFileSync(localFiles[0]), { caption, published: true })).post_id), kind: "image", source: "studio files" });
@@ -467,7 +474,7 @@ export async function repostToPage(brandId: string, o: { postId?: string; igMedi
       throw Object.assign(new Error(`Instagram only returned a ${info.width}×${info.height} copy${ref?.width ? ` (the original was ${ref.width}×${ref.height})` : ""}; not uploading a lower-quality version`), { status: 409 });
     const problems = pageVideoProblems(info);
     if (problems.length) throw Object.assign(new Error(`Outside Facebook's reel limits: ${problems.join("; ")}`), { status: 400 });
-    return record({ fbPostId: await postVideo(info, s.pageId, token, tmp, caption), kind: "reel", source: "instagram", note: `${info.width}×${info.height}, ${Math.round(info.durationSec)} s` });
+    return record({ fbPostId: await postVideo(info, s.pageId, token, tmp, caption, post?.aiLabel), kind: "reel", source: "instagram", note: `${info.width}×${info.height}, ${Math.round(info.durationSec)} s` });
   } finally {
     fs.rmSync(tmp, { force: true });
   }

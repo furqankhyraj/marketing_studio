@@ -917,6 +917,7 @@ export interface Post {
   coverRevision?: number;       // post.revision the cover was rendered for
   coverThumbOffsetMs?: number;  // fallback cover frame (thumb_offset) when no public cover URL; default 1000
   trial?: TrialReelOptions;     // reels only: publish as a trial reel (trial_params)
+  aiLabel?: boolean;            // off unless set: declare realistic AI-made scenes with each platform's own AI label (never in the caption)
   twinOf?: ID;                  // this is the trial-reel copy of that post (trial-twin.ts)
   trialTwinId?: ID;             // the trial-reel copy made of this post
   collaborators?: string[];     // up to 3 IG usernames (reels, feed images, carousels; not stories)

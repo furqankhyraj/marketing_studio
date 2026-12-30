@@ -36,7 +36,7 @@ async function call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: un
 
 export const growthApi = {
   info: (id: string) => call<GrowthInfo>("GET", `/api/posts/${id}/growth`),
-  update: (id: string, b: { trial?: { enabled: boolean; graduation: TrialGraduation } | null; collaborators?: string[]; audioName?: string | null; altText?: string[] }) =>
+  update: (id: string, b: { trial?: { enabled: boolean; graduation: TrialGraduation } | null; collaborators?: string[]; audioName?: string | null; altText?: string[]; aiLabel?: boolean }) =>
     call<Post>("PATCH", `/api/posts/${id}/growth`, b),
   hooks: (id: string, count = 3) => call<{ variants: HookVariant[]; post: Post }>("POST", `/api/posts/${id}/hooks`, { count }),
   applyHook: (id: string, b: { index?: number; text?: string }) => call<Post>("POST", `/api/posts/${id}/hooks/apply`, b),
@@ -96,6 +96,7 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
   const [trial, setTrial] = useState(post.trial ?? { enabled: false, graduation: "MANUAL" as TrialGraduation });
   const [collabs, setCollabs] = useState<string[]>(post.collaborators ?? []);
   const [audioName, setAudioName] = useState<string>(post.audioName ?? "");
+  const [aiLabel, setAiLabel] = useState(!!post.aiLabel);
   const [alt, setAlt] = useState<string[]>(post.altText ?? []);
   const [preview, setPreview] = useState<GrowthInfo["preview"] | null>(null);
   const [suggestions, setSuggestions] = useState<RewriteSuggestion[] | null>(null);
@@ -109,6 +110,7 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
     setCollabs(post.collaborators ?? []);
     setAudioName(post.audioName ?? "");
     setAlt(post.altText ?? []);
+    setAiLabel(!!post.aiLabel);
     setPreview(null);
     let live = true;
     growthApi.suggestions(post.id).then((s) => live && setSuggestions(s), () => live && setSuggestions([]));
@@ -118,8 +120,8 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
   }, [post.id, post.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const optsDirty =
-    JSON.stringify([trial.enabled ? trial : null, collabs, audioName, alt]) !==
-    JSON.stringify([post.trial?.enabled ? post.trial : null, post.collaborators ?? [], post.audioName ?? "", post.altText ?? []]);
+    JSON.stringify([trial.enabled ? trial : null, collabs, audioName, alt, aiLabel]) !==
+    JSON.stringify([post.trial?.enabled ? post.trial : null, post.collaborators ?? [], post.audioName ?? "", post.altText ?? [], !!post.aiLabel]);
 
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
@@ -135,7 +137,7 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
     run("save", async () => {
       const p = await growthApi.update(post.id, {
         ...(isReel ? { trial: trial.enabled ? trial : null, audioName: audioName.trim() ? audioName.trim() : null } : {}),
-        ...(post.type !== "story" ? { collaborators: collabs } : {}),
+        ...(post.type !== "story" ? { collaborators: collabs, aiLabel } : {}),
         ...(isCarousel ? { altText: alt } : {}),
       });
       onChanged(p);
@@ -271,6 +273,16 @@ export function GrowthPanel({ post, onChanged, dirty }: { post: Post; onChanged:
         {/* Options */}
         {post.type !== "story" && (
           <Card className="space-y-3 p-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium">Label as made with AI</div>
+                <div className="text-xs text-zinc-500">
+                  For realistic AI scenes or people. Uses each platform's own label; your caption stays the same. Works on Instagram, YouTube and Facebook reels up to 90 seconds.
+                  TikTok drafts can't carry it: turn it on in the TikTok app when you post the draft.
+                </div>
+              </div>
+              <Toggle checked={aiLabel} disabled={locked} onChange={setAiLabel} label="Label as made with AI" />
+            </div>
             {isReel && (
               <div className="flex items-start justify-between gap-3">
                 <div>

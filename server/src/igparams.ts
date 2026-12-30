@@ -4,7 +4,8 @@
 // Sources (checked 2026-11-11):
 //  - IG User Media reference: https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media
 //      alt_text (images / carousel images only, ≤1000 chars), cover_url (Reels, public JPEG URL; wins over thumb_offset),
-//      thumb_offset (ms), collaborators (≤3 usernames; feed image, Reels, carousels; not stories),
+//      is_ai_generated (self-disclosure of AI use, shown as Instagram's AI info label; on a carousel only the parent,
+//      Meta changelog 22 Jun 2026), thumb_offset (ms), collaborators (≤3 usernames; feed image, Reels, carousels; not stories),
 //      audio_name (Reels, rename once), trial_params {graduation_strategy: MANUAL|SS_PERFORMANCE} (media_type=REELS).
 //  - Content publishing guide (shows trial_params on graph.instagram.com, alt_text for image posts):
 //      https://developers.facebook.com/docs/instagram-platform/content-publishing
@@ -67,10 +68,14 @@ const off = (o: IgParamOptions, p: OptionalIgParam) => {
   return !!d?.has(p);
 };
 
+/** Instagram's AI label, when the owner declared it. Not an "optional" param: if Instagram refuses it the publish fails,
+ * so a post declared as AI-made never goes out unlabelled. */
+const aiLabel = (post: Pick<Post, "aiLabel">): Record<string, unknown> => (post.aiLabel ? { is_ai_generated: true } : {});
+
 /** Extra params for a REELS container (not stories). */
-export function reelContainerExtras(post: Pick<Post, "type" | "trial" | "collaborators" | "audioName" | "coverUrl" | "coverThumbOffsetMs">, o: IgParamOptions = {}): Record<string, unknown> {
+export function reelContainerExtras(post: Pick<Post, "type" | "trial" | "collaborators" | "audioName" | "coverUrl" | "coverThumbOffsetMs" | "aiLabel">, o: IgParamOptions = {}): Record<string, unknown> {
   if (post.type !== "reel") return {};
-  const x: Record<string, unknown> = {};
+  const x: Record<string, unknown> = aiLabel(post);
   if (post.coverUrl && o.publicBaseUrl && !off(o, "cover_url")) x.cover_url = toPublic(post.coverUrl, o.publicBaseUrl);
   else if (!off(o, "thumb_offset")) x.thumb_offset = Math.max(0, Math.round(post.coverThumbOffsetMs ?? DEFAULT_THUMB_OFFSET_MS));
   const trial = !!post.trial?.enabled && !off(o, "trial_params");
@@ -95,9 +100,9 @@ function altFor(post: Pick<Post, "altText">, index: number, o: IgParamOptions): 
 }
 
 /** Single image post container extras (alt_text + collaborators). */
-export function singleImageExtras(post: Pick<Post, "altText" | "collaborators">, o: IgParamOptions = {}): Record<string, unknown> {
+export function singleImageExtras(post: Pick<Post, "altText" | "collaborators" | "aiLabel">, o: IgParamOptions = {}): Record<string, unknown> {
   const collab = cleanCollaborators(post.collaborators);
-  return { ...altFor(post, 0, o), ...(collab.length && !off(o, "collaborators") ? { collaborators: collab } : {}) };
+  return { ...aiLabel(post), ...altFor(post, 0, o), ...(collab.length && !off(o, "collaborators") ? { collaborators: collab } : {}) };
 }
 
 /** Carousel item (child) container extras: alt_text only (collaborators go on the parent). */
@@ -106,9 +111,9 @@ export function carouselItemExtras(post: Pick<Post, "altText">, index: number, o
 }
 
 /** CAROUSEL parent container extras. */
-export function carouselParentExtras(post: Pick<Post, "collaborators">, o: IgParamOptions = {}): Record<string, unknown> {
+export function carouselParentExtras(post: Pick<Post, "collaborators" | "aiLabel">, o: IgParamOptions = {}): Record<string, unknown> {
   const collab = cleanCollaborators(post.collaborators);
-  return collab.length && !off(o, "collaborators") ? { collaborators: collab } : {};
+  return { ...aiLabel(post), ...(collab.length && !off(o, "collaborators") ? { collaborators: collab } : {}) };
 }
 
 /** Remove the optional growth params from a container body (used for the retry-without-extras fallback). trial_params
