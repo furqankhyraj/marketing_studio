@@ -66,6 +66,7 @@ test("createLongVideo makes a draft video and one 16:9 chapter reel per chapter,
     const s = c.spec as ReelSpec;
     assert.equal(c.chapterOf, video.id);
     assert.deepEqual([s.width, s.height], [1920, 1080]);
+    assert.equal(s.renderScale, 2, "drawn at 3840x2160");
     assert.equal(s.musicOff, true);
     assert.equal(s.hookPunch, false);
     assert.deepEqual(c.platforms, { instagram: false, youtube: false, tiktok: false });
@@ -148,4 +149,19 @@ test("mergeLongVideo joins chapters, records their start times and lays a ducked
   assert.deepEqual(spec.chapters.map((c) => Math.round(c.startSec!)), [0, 1, 3]);
   assert.deepEqual(spec.chapters.map((c) => Math.round(c.durationSec!)), [1, 2, 3]);
   assert.ok(seen.length && seen.every((p) => p < 1));
+
+  // a chapter of another size (one still at 1080p among 4K ones) is refused, not joined into a broken file
+  const odd = path.join(DATA, "renders", chapters[1].id, "r1", "reel.mp4");
+  assert.equal(spawnSync(FFMPEG!, ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=640x360:r=30:d=1", "-pix_fmt", "yuv420p", "-y", odd]).status, 0);
+  await assert.rejects(L.mergeLongVideo(db.getPost(video.id)!, path.join(DATA, "renders", video.id, "r2"), () => {}), /chapter 2 .* is 640x360 but the chapters before it are 320x180/);
+});
+
+test("big files are refused while there is still room to spare; small ones are never checked", async () => {
+  const D = await import("../src/core/disk.ts");
+  const GB = 1024 ** 3;
+  assert.equal(D.noRoom(3 * GB, 10 * GB, 40 * GB, "x"), undefined);
+  assert.match(D.noRoom(3 * GB, 10 * GB, 12 * GB, "this file") ?? "", /needs 3\.0 GB with 10\.0 GB left over, and 12\.0 GB is free/);
+  assert.equal(D.noRoom(3 * GB, 10 * GB, undefined, "x"), undefined, "free space unknown: not blocked");
+  D.checkIncoming(100 * 1024 * 1024, DATA, Number.MAX_SAFE_INTEGER);
+  assert.throws(() => D.checkIncoming(GB, DATA, 1e18), (e: any) => e.status === 507);
 });

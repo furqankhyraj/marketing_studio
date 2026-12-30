@@ -24,6 +24,7 @@ import { assertHostedConfig, bearerOf, installAuth, installDashboard, migrateBas
 import { ownershipGuard, registerAccountRoutes } from "./accounts.ts";
 import { registerUserSettingsRoutes, saveOwnerSecret } from "./core/user-settings.ts";
 import { registerLimitRoutes } from "./core/limits.ts";
+import { checkIncoming, MAX_VIDEO_BYTES } from "./core/disk.ts";
 import { registerCatalogRoutes } from "./company/catalog.ts";
 import { buildInfo, registerWorkerRoutes, renderWorkerState, startRenderWorker, workerCaps, workersSeen } from "./remote-render.ts";
 import * as db from "./db.ts";
@@ -278,7 +279,7 @@ const upload = multer({
     },
     filename: (_req, f, cb) => cb(null, `${nanoid(10)}${path.extname(f.originalname).toLowerCase().slice(0, 8)}`),
   }),
-  limits: { fileSize: 500 * 1024 * 1024, files: 10 },
+  limits: { fileSize: MAX_VIDEO_BYTES, files: 10 },
   fileFilter: (_req, f, cb) => {
     if (kindOf(f.mimetype, f.originalname)) cb(null, true);
     else cb(new HttpError(400, `Unsupported file type: ${f.originalname} (${f.mimetype})`));
@@ -315,6 +316,7 @@ app.post(
   "/api/brands/:id/assets",
   (req, _res, next) => {
     brandOr404(p(req, "id"));
+    checkIncoming(Number(req.headers["content-length"] ?? 0), UPLOADS_DIR);
     next();
   },
   upload.array("files", 10),
@@ -453,7 +455,8 @@ app.post("/api/brands/:id/assets/from-path", (req, res) => {
   const abs = path.resolve(src);
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw bad(`File not found: ${src}`);
   if (!kindOf("", abs)) throw bad(`Unsupported file type: ${path.basename(abs)}`);
-  if (fs.statSync(abs).size > 500 * 1024 * 1024) throw bad("File too large (max 500MB)");
+  if (fs.statSync(abs).size > MAX_VIDEO_BYTES) throw bad("File too large (max 4 GB)");
+  checkIncoming(fs.statSync(abs).size, UPLOADS_DIR);
   const dir = path.join(UPLOADS_DIR, b.id);
   fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, `${nanoid(10)}${path.extname(abs).toLowerCase()}`);
@@ -632,6 +635,9 @@ app.patch("/api/posts/:id", (req, res) => {
     } catch (e: any) {
       throw bad(e.message);
     }
+    // an edit that sends a chapter's spec without its size keeps it: one 1080p chapter can't join 4K ones
+    const scale = (cur.spec as any)?.renderScale;
+    if (cur.chapterOf && scale && spec.renderScale === undefined) spec.renderScale = scale;
   }
   const sched = body.scheduledAt === null ? null : validIso(body.scheduledAt);
   ytScheduledGuard(cur, { spec: body.spec !== undefined, sched });

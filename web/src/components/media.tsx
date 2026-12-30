@@ -126,7 +126,7 @@ export function validateFiles(files: File[], max = 10): [File[], string[]] {
     const isAud = f.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(f.name);
     if (!isImg && !isVid && !isAud) errs.push(`${f.name}: unsupported file type`);
     else if (isImg && f.size > 40 * MB) errs.push(`${f.name}: images must be 40MB or less`);
-    else if (isVid && f.size > 500 * MB) errs.push(`${f.name}: videos must be 500MB or less`);
+    else if (isVid && f.size > 4096 * MB) errs.push(`${f.name}: videos must be 4GB or less`);
     else ok.push(f);
   }
   if (ok.length > max) {
@@ -174,7 +174,7 @@ export function Dropzone({ onFiles, compact, disabled, children }: { onFiles: (f
         <UploadCloud className="size-5" />
       </div>
       <div className="text-sm font-semibold">{over ? "Drop to add" : "Drag & drop photos or videos"}</div>
-      <div className="text-xs text-zinc-500 dark:text-zinc-400">or click to browse · up to 10 files · images ≤ 40MB · mp4/mov/webm ≤ 500MB</div>
+      <div className="text-xs text-zinc-500 dark:text-zinc-400">or click to browse · up to 10 files · images ≤ 40MB · mp4/mov/webm ≤ 4GB</div>
       {children}
     </div>
   );

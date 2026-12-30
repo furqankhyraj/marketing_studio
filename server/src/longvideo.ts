@@ -18,9 +18,12 @@ import { FFMPEG, masterAudio, probeMedia } from "./audio.ts";
 import { newPost, normalizeSpec } from "./posts.ts";
 import { workerMode } from "./cloud-config.ts";
 import { startJob } from "./core/jobs.ts";
+import { freeBytes, noRoom } from "./core/disk.ts";
 
 export const LONG_WIDTH = 1920;
 export const LONG_HEIGHT = 1080;
+/** Chapters keep the 1920x1080 layout and are drawn at twice the pixels: a 3840x2160 (4K) file with sharp text and drawings. */
+export const LONG_SCALE = 2;
 export const MAX_CHAPTERS = 40;
 export const YT_MIN_CHAPTERS = 3; // YouTube shows chapters only with at least 3, each 10 s or longer, the first at 0:00
 export const YT_MIN_CHAPTER_SEC = 10;
@@ -70,6 +73,7 @@ function chapterSpec(brand: Brand, c: ChapterInput, style: string, captionStyle:
   const spec = normalizeSpec("reel", {
     width: LONG_WIDTH,
     height: LONG_HEIGHT,
+    renderScale: LONG_SCALE,
     fps: 30,
     style: c.style || style,
     ...(captionStyle ? { captionStyle } : {}),
@@ -245,11 +249,20 @@ export async function mergeLongVideo(post: Post, outDir: string, progress: (p: n
   fs.mkdirSync(outDir, { recursive: true });
   const starts: { startSec: number; durationSec: number }[] = [];
   let t = 0;
-  for (const f of files) {
-    const d = (await probeMedia(f)).durationSec;
+  let size = "";
+  for (const [i, f] of files.entries()) {
+    const info = await probeMedia(f);
+    const d = info.durationSec;
+    // the picture is copied, not re-encoded: chapters of different sizes would join into a broken file
+    const wh = info.width && info.height ? `${info.width}x${info.height}` : "";
+    if (size && wh && wh !== size) throw new Error(`chapter ${i + 1} ("${spec.chapters[i].title}") is ${wh} but the chapters before it are ${size}: all chapters need the same renderScale. Fix it, then render the video again`);
+    size ||= wh;
     starts.push({ startSec: Math.round(t * 100) / 100, durationSec: Math.round(d * 100) / 100 });
     t += d;
   }
+  // the joined file and its mastered copy exist side by side for a while
+  const why = noRoom(2 * files.reduce((n, f) => n + fs.statSync(f).size, 0), 2 * 1024 ** 3, freeBytes(outDir), "joining this long video");
+  if (why) throw new Error(why);
   progress(0.92);
   const list = path.join(outDir, "chapters.txt");
   fs.writeFileSync(list, concatList(files));

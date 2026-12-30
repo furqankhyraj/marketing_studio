@@ -18,6 +18,7 @@ import { renderImageOutputs } from "./imagepost.ts";
 import { isPhotoSpec, runPhotoJob } from "./photopost.ts";
 import { isVideoAsIsSpec, runVideoJob } from "./videopost.ts";
 import { startJob } from "./core/jobs.ts";
+import { freeBytes, noRoom } from "./core/disk.ts";
 import { workerMode } from "./cloud-config.ts";
 import { asBrandOwner } from "./core/user-settings.ts";
 import { isLongSpec, mergeLongVideo, startLongVideo } from "./longvideo.ts";
@@ -479,7 +480,14 @@ async function renderOne(id: string) {
     });
   }
   // voice + music are mixed after the render (ducking + loudness normalization), not by Remotion
-  const res = await r.renderReel(rendererSpec(reel), outDir, (p) => progress(id, p));
+  // 4K is for long video chapters only: a reel or story that carries the field renders at its normal size
+  const scale = post.chapterOf && reel.renderScale && reel.renderScale > 1 ? reel.renderScale : undefined;
+  if (scale) {
+    // about 4 MB per second of 4K, twice (the render and its mastered copy)
+    const why = noRoom(8 * 1024 ** 2 * reel.scenes.reduce((n, s) => n + s.durationSec, 0), 2 * 1024 ** 3, freeBytes(outDir), "this 4K chapter");
+    if (why) throw new Error(why);
+  }
+  const res = await r.renderReel({ ...rendererSpec(reel), renderScale: scale }, outDir, (p) => progress(id, p));
   await masterRender(id, res.videoPath);
   await reviewAudio(id, res.videoPath);
   finish(id, [fileUrlFor(res.videoPath)], res.thumbnailPath ? fileUrlFor(res.thumbnailPath) : undefined);

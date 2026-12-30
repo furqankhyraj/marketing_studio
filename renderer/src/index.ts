@@ -28,6 +28,8 @@ const VIDEO_RENDER_TIMEOUT = 300_000;
 // Remotion sizes its video frame cache from the machine's memory, not the container's limit: on the 3 GB render
 // worker the decoder was killed by the kernel (SIGKILL) and every reel with video clips timed out.
 const VIDEO_CACHE_BYTES = 256 * 1024 * 1024;
+// a decoded 4K frame is ~33 MB: the 4K chapters (render PC only) need room for more than a handful
+const VIDEO_CACHE_BYTES_4K = 1024 * 1024 * 1024;
 
 // ---------------------------------------------------------------- metadata
 
@@ -239,7 +241,11 @@ export async function renderReel(
   // decode fewer clips at once.
   const videos = (prepared.scenes ?? []).filter((s: any) => s.media?.kind === "video").length;
   const timeout = videos ? VIDEO_RENDER_TIMEOUT : DELAY_RENDER_TIMEOUT;
-  const concurrency = videos > 2 ? Math.min(CONCURRENCY, 2) : CONCURRENCY;
+  // Long video chapters (renderScale 2): the same layout drawn at twice the pixels, so text, SVG and big pictures are
+  // really 4K and nothing is enlarged afterwards. Four times the pixels per browser tab, so fewer tabs at once.
+  const scale = Math.max(1, Math.min(2, Number(spec.renderScale) || 1));
+  const big = scale > 1;
+  const concurrency = videos > 2 || big ? Math.min(CONCURRENCY, 2) : CONCURRENCY;
 
   await withBrowser(async (browser) => {
     const composition = await selectComposition({ serveUrl, id: "Reel", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: timeout });
@@ -255,10 +261,12 @@ export async function renderReel(
       outputLocation: videoPath,
       overwrite: true,
       concurrency,
-      offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
+      ...(big ? { scale, jpegQuality: 92 } : {}),
+      offthreadVideoCacheSizeInBytes: big ? VIDEO_CACHE_BYTES_4K : VIDEO_CACHE_BYTES,
       // with video clips, also: one decoder thread, and encode after the frames instead of alongside them, so
-      // ffmpeg's memory doesn't come on top of Chrome's and the decoder's
-      ...(videos ? { offthreadVideoThreads: 1, disallowParallelEncoding: true } : {}),
+      // ffmpeg's memory doesn't come on top of Chrome's and the decoder's (not for 4K: it would first write every
+      // frame to disk, gigabytes per chapter)
+      ...(videos && !big ? { offthreadVideoThreads: 1, disallowParallelEncoding: true } : {}),
       puppeteerInstance: browser,
       timeoutInMilliseconds: timeout,
       onProgress: ({ progress }) => {

@@ -214,7 +214,7 @@ function Inner({ brandId }: { brandId: string }) {
 export default function LongVideosPage() {
   return (
     <div>
-      <PageHeader icon={<Film className="size-5" />} title="Long videos" subtitle="16:9 YouTube videos made of chapters. Chapters render one by one on the render worker, then join into one video with one music bed." />
+      <PageHeader icon={<Film className="size-5" />} title="Long videos" subtitle="16:9 YouTube videos made of chapters. New ones render in 4K (3840x2160). Chapters render one by one on the render worker, then join into one video with one music bed." />
       <NeedBrand>{(id) => <Inner key={id} brandId={id} />}</NeedBrand>
     </div>
   );

@@ -51,11 +51,12 @@ function run(bin: string | undefined, args: string[]): Promise<{ stdout: string;
   });
 }
 
-export async function probeMedia(file: string): Promise<{ durationSec: number; hasAudio: boolean; hasVideo: boolean }> {
-  const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", file]);
+export async function probeMedia(file: string): Promise<{ durationSec: number; hasAudio: boolean; hasVideo: boolean; width?: number; height?: number }> {
+  const { stdout } = await run(FFPROBE, ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", file]);
   const j = JSON.parse(stdout || "{}");
   const types = (j.streams ?? []).map((s: any) => s.codec_type);
-  return { durationSec: Number(j.format?.duration) || 0, hasAudio: types.includes("audio"), hasVideo: types.includes("video") };
+  const v = (j.streams ?? []).find((s: any) => s.codec_type === "video");
+  return { durationSec: Number(j.format?.duration) || 0, hasAudio: types.includes("audio"), hasVideo: types.includes("video"), width: v?.width, height: v?.height };
 }
 
 export interface Loudness {

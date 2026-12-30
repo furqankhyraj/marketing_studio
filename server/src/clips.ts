@@ -52,12 +52,13 @@ import {
   whisperFile,
   type ChunkResult,
 } from "./clips-transcribe.ts";
+import { checkIncoming, MAX_VIDEO_BYTES } from "./core/disk.ts";
 import { ownVoiceForPrompt, OWN_VOICE_RULE } from "./voice-profile.ts";
 import { LLM_SYSTEM, llmChunks, overlaps, pickHeuristic, rangeText, sentences, snapRange } from "./clips-pick.ts";
 
 export const CLIPS_DIR = path.join(DATA_DIR, "clips");
 const WORK_DIR = path.join(CLIPS_DIR, "work");
-export const MAX_UPLOAD_BYTES = 4 * 1024 ** 3; // 4 GB
+export const MAX_UPLOAD_BYTES = MAX_VIDEO_BYTES; // 4 GB
 /** Render seconds per second of clip, before we have measured it (Remotion on this CPU). */
 const PRIOR_RENDER_FACTOR = Number(process.env.CLIPS_RENDER_FACTOR) || 6;
 const VIDEO_EXT = [".mp4", ".mov", ".webm", ".mkv", ".m4v"];
@@ -1034,6 +1035,7 @@ async function streamUpload(req: Request, brandId: string): Promise<Asset> {
   if (!VIDEO_EXT.includes(ext)) throw httpErr(400, `Unsupported video type: ${name} (mp4, mov, webm, mkv, m4v)`);
   const len = Number(req.headers["content-length"] || 0);
   if (len > MAX_UPLOAD_BYTES) throw httpErr(413, "File too large (max 4 GB)");
+  checkIncoming(len, UPLOADS_DIR);
   const dir = path.join(UPLOADS_DIR, brandId);
   fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, `${nanoid(10)}${ext}`);

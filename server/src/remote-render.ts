@@ -22,6 +22,7 @@ import { backupCanRender, claimRemote, enqueueRender, isBackup, markBackup, queu
 import { getStyles, loadVoice, tryLoad } from "./engines.ts";
 import { isReelSpec } from "./posts.ts";
 import { startJob } from "./core/jobs.ts";
+import { checkIncoming, MAX_VIDEO_BYTES } from "./core/disk.ts";
 import { runLines } from "./render-runs.ts";
 import { format } from "node:util";
 import { asBrandOwner } from "./core/user-settings.ts";
@@ -35,7 +36,7 @@ function audioReviewOf(v: unknown): AudioReview | undefined {
   const json = JSON.stringify(r);
   return json.length <= 200_000 ? (JSON.parse(json) as AudioReview) : undefined;
 }
-const MAX_FILE = 1024 * 1024 * 1024; // 1 GB per file
+const MAX_FILE = MAX_VIDEO_BYTES; // per file: a 10-minute 4K video is 1-3 GB
 
 /** A path sent by a client, resolved inside `root`; throws when it tries to leave it. */
 function safeJoin(root: string, rel: string): string {
@@ -58,6 +59,7 @@ async function receiveFile(req: Request, abs: string) {
   const tmp = `${abs}.uploading`;
   const have = part === 0 ? 0 : fs.existsSync(tmp) ? fs.statSync(tmp).size : -1;
   if (have < 0) throw httpErr(409, "Earlier parts are missing: start again from part 0");
+  if (part === 0) checkIncoming(Number(req.headers["content-length"] ?? 0) * parts, path.dirname(abs)); // the first part tells about how big it gets
   let size = have;
   req.on("data", (c: Buffer) => {
     size += c.length;

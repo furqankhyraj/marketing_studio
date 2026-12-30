@@ -318,6 +318,7 @@ export interface ReelSpec {
   progressBar?: boolean;        // thin accent bar across the top that fills as the reel plays
   punchZooms?: boolean;         // quick zoom punch on every cut
   endCardOff?: boolean;         // no end card (a long video's chapters, except the last)
+  renderScale?: number;         // long video chapters only: 2 = laid out at 1920x1080, drawn at 3840x2160 (4K); absent = 1
 }
 
 // Second render engine: HyperFrames (HTML + GSAP compositions → MP4, Apache-2.0).
@@ -335,7 +336,7 @@ export interface LongVideoChapter {
 }
 export interface LongVideoSpec {
   engine: "long";
-  width: number;                // 1920
+  width: number;                // 1920 (the layout; the chapters' renderScale makes the file 4K)
   height: number;               // 1080
   chapters: LongVideoChapter[];
   stage?: "chapters" | "merge"; // while rendering: chapters first, then the merge
