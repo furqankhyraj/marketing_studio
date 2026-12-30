@@ -1119,6 +1119,7 @@ registerVoiceProfileRoutes(app); // the owner's voice from their own reels, appr
 (await import("./shopify.ts")).registerShopifyRoutes(app); // Shopify store connection: products, stock, policies → knowledge base
 (await import("./web/routes.ts")).registerWebRoutes(app); // Studio's own news search and page reader
 vc.registerVideoChannelRoutes(app); // YouTube Shorts + TikTok: connect, settings
+(await import("./youtube-link.ts")).registerYouTubeLinkRoutes(app); // one-time upload link: a big finished video goes to YouTube (private) in small parts
 registerLongVideoRoutes(app); // long YouTube videos made of 16:9 chapters (longvideo.ts)
 (await import("./linkedin.ts")).registerLinkedInRoutes(app); // LinkedIn posts: daily draft, approval, publishing
 (await import("./engage.ts")).registerEngageRoutes(app); // thank-you replies, questions queue, quiz posts

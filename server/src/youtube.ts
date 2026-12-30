@@ -171,9 +171,8 @@ export interface YtUploadMeta {
   publishAt?: string;
 }
 
-/** Resumable upload of one local MP4. Returns the new video id. */
-export async function ytUpload(accessToken: string, file: string, meta: YtUploadMeta, o: { notifySubscribers?: boolean } = {}): Promise<string> {
-  const size = fs.statSync(file).size;
+/** Opens a resumable upload for a video of `size` bytes. Returns the session address the bytes go to. */
+export async function ytStartUpload(accessToken: string, size: number, meta: YtUploadMeta, o: { notifySubscribers?: boolean } = {}): Promise<string> {
   const body = {
     snippet: { title: meta.title, description: meta.description, ...(meta.tags.length ? { tags: meta.tags } : {}), ...(meta.categoryId ? { categoryId: meta.categoryId } : {}) },
     // status.publishAt "can only be set if the privacy status of the video is private" (Video resource docs)
@@ -202,6 +201,36 @@ export async function ytUpload(accessToken: string, file: string, meta: YtUpload
     }
     throw new YouTubeError(`YouTube didn't start the upload (HTTP ${start.status}): ${msg}`, start.status);
   }
+  return session;
+}
+
+/** One part of an open upload. `received` = bytes YouTube has so far; `id` once the last part is in. */
+export async function ytSendPart(accessToken: string, session: string, part: Buffer, from: number, size: number): Promise<{ received: number; id?: string }> {
+  // an empty part asks how far the upload got (Content-Range: bytes */size)
+  const range = part.length ? `bytes ${from}-${from + part.length - 1}/${size}` : `bytes */${size}`;
+  let res: Response;
+  try {
+    res = await fetch(session, { method: "PUT", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "video/mp4", "Content-Range": range }, body: new Uint8Array(part) });
+  } catch (e: any) {
+    throw new YouTubeError(`YouTube request failed: ${e?.cause?.code ?? e?.message ?? "network error"}`);
+  }
+  if (res.status === 200 || res.status === 201) {
+    const j: any = await res.json().catch(() => ({}));
+    if (!j?.id) throw new YouTubeError("YouTube finished the upload but returned no video id");
+    return { received: size, id: String(j.id) };
+  }
+  if (res.status === 308) {
+    const r = res.headers.get("range");
+    return { received: r ? Number(r.split("-")[1]) + 1 : 0 };
+  }
+  const t = await res.text().catch(() => "");
+  throw new YouTubeError(res.status === 404 ? "The YouTube upload session expired. Make a new link" : `YouTube upload failed (HTTP ${res.status}): ${t.slice(0, 300)}`, res.status);
+}
+
+/** Resumable upload of one local MP4. Returns the new video id. */
+export async function ytUpload(accessToken: string, file: string, meta: YtUploadMeta, o: { notifySubscribers?: boolean } = {}): Promise<string> {
+  const size = fs.statSync(file).size;
+  const session = await ytStartUpload(accessToken, size, meta, o);
   // streamed from disk: a long video can be hundreds of MB, more than a small server should hold in memory
   const blob = await fs.openAsBlob(file, { type: "video/mp4" });
   let from = 0;
