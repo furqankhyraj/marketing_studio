@@ -2,6 +2,7 @@
 // internal functions directly instead of going over HTTP. Also holds the post-edit helpers shared by the
 // Claude agent and the rule-based (no-key) router.
 import { audioBlock } from "./audio-review-core.ts";
+import { repeatBlock } from "./longvideo.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -497,6 +498,8 @@ export function approvePost(postId: string, scheduledAt?: string): Post {
   if (x.status === "failed") throw new ChatError(409, `This post failed to render${x.error ? `: ${x.error}` : ""}. Fix it and render again before approving`);
   const audio = x.status === "rendering" || x.status === "changes_requested" ? undefined : audioBlock(x, true);
   if (audio) throw new ChatError(409, audio);
+  const repeat = repeatBlock(x);
+  if (repeat) throw new ChatError(409, repeat);
   const b = brandOrThrow(x.brandId);
   const t = scheduledAt ? Date.parse(scheduledAt) : NaN;
   const sched = !isNaN(t) ? new Date(t).toISOString() : x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b);

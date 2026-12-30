@@ -8,7 +8,7 @@ import { NeedBrand } from "../components/media";
 import { PostDrawer } from "../components/PostDrawer";
 import { Badge, Button, Card, ChipInput, EmptyState, Field, Input, PageHeader, Progress, Select, StatusBadge, Textarea } from "../components/ui";
 import { mediaUrl } from "../lib/format";
-import { LONG_SCRIPT_RULE, LONG_SCRIPT_SELF_CHECK, checkLongScript } from "../../../shared/long-script.ts";
+import { LONG_SCRIPT_RULE, LONG_SCRIPT_SELF_CHECK, checkLongScript, type RepeatNote } from "../../../shared/long-script.ts";
 import { narrationMinutes, parseLongScript } from "../lib/longScript";
 
 interface Row {
@@ -19,6 +19,7 @@ interface Row {
 interface View {
   video: Post;
   chapters: Post[];
+  held?: string; // too close to one of the channel's last videos: it can't be approved
 }
 
 const EXAMPLE = `# Hook
@@ -30,11 +31,33 @@ const fmtMin = (m: number) => (m < 1 ? `${Math.round(m * 60)} s` : `${m.toFixed(
 const chapterTime = (s?: number) => (typeof s === "number" ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
 
 /** Trap, hook, loop: what the pasted script is missing, while it can still be changed. Advice, never a block. */
-function ScriptCheck({ chapters }: { chapters: ReturnType<typeof parseLongScript> }) {
+function ScriptCheck({ brandId, chapters }: { brandId: string; chapters: ReturnType<typeof parseLongScript> }) {
+  const [repeats, setRepeats] = useState<RepeatNote[]>([]);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      if (narrationMinutes(chapters) < 1) return setRepeats([]);
+      request<{ repeats: RepeatNote[] }>("POST", "/api/long-videos/compare", { brandId, chapters })
+        .then((r) => live && setRepeats(r.repeats))
+        .catch(() => live && setRepeats([])); // checked again when the video is approved
+    }, 800);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [brandId, chapters]);
   const notes = useMemo(() => checkLongScript(chapters), [chapters]);
   if (narrationMinutes(chapters) < 1) return null;
   return (
     <div className="space-y-2 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+      {!!repeats.length && (
+        <div className="rounded-lg bg-rose-50 p-2 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+          <p className="font-medium">Too close to an earlier video. It can't be approved like this.</p>
+          <ul className="list-disc pl-5">
+            {repeats.map((r) => <li key={r.code + r.title}>{r.message}</li>)}
+          </ul>
+        </div>
+      )}
       <p className="font-medium">{notes.length ? `Script check: ${notes.length} ${notes.length === 1 ? "place" : "places"} where viewers may leave` : "Script check: the hook, re-hooks and ending are in place"}</p>
       {!!notes.length && (
         <ul className="list-disc space-y-1 pl-5">
@@ -114,7 +137,7 @@ function NewVideo({ brandId, onCreated }: { brandId: string; onCreated: (v: View
       >
         <Textarea rows={12} dir="auto" value={script} onChange={(e) => setScript(e.target.value)} placeholder={EXAMPLE} />
       </Field>
-      <ScriptCheck chapters={chapters} />
+      <ScriptCheck brandId={brandId} chapters={chapters} />
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" icon={<Eye className="size-4" />} loading={busy === "preview"} disabled={!title.trim() || !chapters.length || !!busy} onClick={() => void create(true)}>
           Make and preview frames
@@ -175,6 +198,7 @@ function Detail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
       </div>
       {v.video.status === "rendering" && <Progress value={v.video.renderProgress ?? 0} />}
       {v.video.error && <p className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">{v.video.error}</p>}
+      {v.held && <p className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">{v.held}.</p>}
       {video && (
         <div className="space-y-2">
           <video className="aspect-video w-full rounded-xl bg-black" src={mediaUrl(video)} controls preload="metadata" />

@@ -165,3 +165,19 @@ test("big files are refused while there is still room to spare; small ones are n
   D.checkIncoming(100 * 1024 * 1024, DATA, Number.MAX_SAFE_INTEGER);
   assert.throws(() => D.checkIncoming(GB, DATA, 1e18), (e: any) => e.status === 507);
 });
+
+test("a long video that repeats one of the channel's approved ones is held; a new one, a draft and another brand are not compared", () => {
+  const b = brand();
+  const say = (k: string) => [{ headline: k, voiceoverText: Array.from({ length: 60 }, (_, i) => `${k}${i}`).join(" ") }];
+  const make = (br: Brand, title: string, keys: string[]) => L.createLongVideo(br, { title, chapters: keys.map((k) => ({ title: `${title} ${k}`, scenes: say(k) })) }).video;
+  const first = make(b, "First", ["a", "b", "c"]);
+  const copy = make(b, "Copy", ["a", "b", "c"]);
+  assert.equal(L.repeatBlock(copy), undefined, "a draft is not one of the channel's videos");
+  db.updatePost(first.id, (x: Post) => void (x.status = "approved"));
+  assert.match(L.repeatBlock(copy)!, /First/);
+  assert.equal(L.repeatBlock(db.getPost(first.id)!), undefined, "never compared with itself");
+  assert.equal(L.repeatBlock(make(b, "New", ["d", "e", "f"])), undefined);
+  assert.equal(L.repeatBlock(make(brand(), "Copy", ["a", "b", "c"])), undefined, "another channel");
+  for (const k of ["g", "h", "i", "j", "k"]) db.updatePost(make(b, k, [`${k}x`, `${k}y`]).id, (x: Post) => void (x.status = "posted"));
+  assert.equal(L.repeatBlock(copy), undefined, "only the last 5 count");
+});

@@ -42,7 +42,7 @@ import { normSeo } from "./hashtags.ts";
 import { enqueueRender, resumeRenderQueue, queueState, configureVoice } from "./render.ts";
 import { requestInfo } from "./render-runs.ts";
 import { registerRenderRoutes } from "./render-routes.ts";
-import { advanceLongVideos, deleteChapters, isLongSpec, registerLongVideoRoutes } from "./longvideo.ts";
+import { advanceLongVideos, deleteChapters, isLongSpec, registerLongVideoRoutes, repeatBlock } from "./longvideo.ts";
 import { requestChange } from "./change.ts";
 import { nextSlotForBrand } from "./schedule.ts";
 import { getStyles, loadHyperframes, loadVoice } from "./engines.ts";
@@ -817,6 +817,8 @@ app.post("/api/posts/:id/approve", (req, res) => {
     pictures = undefined;
   }
   if (pictures) throw new HttpError(409, pictures);
+  const repeat = repeatBlock(x); // a long video too close to the channel's last ones: no way around it
+  if (repeat) throw new HttpError(409, repeat);
   const b = brandOr404(x.brandId);
   const sched = validIso(req.body?.scheduledAt) ?? (x.scheduledAt && Date.parse(x.scheduledAt) > Date.now() ? x.scheduledAt : nextSlotForBrand(b));
   // where it goes is part of the approval: the platforms named here, else the brand's switches right now

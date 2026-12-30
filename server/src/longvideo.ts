@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { Brand, LongVideoChapter, LongVideoSpec, Post, ReelSpec, Scene } from "../../shared/types.ts";
-import { checkLongScript, type LongScriptNote } from "../../shared/long-script.ts";
+import { COMPARE_WITH, checkLongScript, repeatsOf, type LongScriptNote, type RepeatNote } from "../../shared/long-script.ts";
 import { localPathForUrl } from "./config.ts";
 import * as db from "./db.ts";
 import { FFMPEG, masterAudio, probeMedia } from "./audio.ts";
@@ -135,6 +135,31 @@ export function longVideoView(id: string): { video: Post; chapters: Post[] } {
   if (!video || !isLongSpec(video.spec)) throw httpErr(404, "Long video not found");
   const chapters = video.spec.chapters.map((c) => db.getPost(c.postId)).filter((p): p is Post => !!p);
   return { video, chapters };
+}
+
+// ------------------------------------------------------------------ not the same video again
+
+const chapterScripts = (spec: LongVideoSpec): ChapterInput[] =>
+  spec.chapters.map((c) => ({ title: c.title, scenes: (db.getPost(c.postId)?.spec as ReelSpec | undefined)?.scenes ?? [] }));
+
+/** Where a script repeats the brand's latest approved or posted long videos (`except`: the video itself). */
+export function repeatsFor(brandId: string, chapters: ChapterInput[], except?: string): RepeatNote[] {
+  const past = db
+    .listPosts({ brandId, type: "video" })
+    .filter((p) => p.id !== except && ["approved", "publishing", "posted"].includes(p.status) && isLongSpec(p.spec))
+    .slice(-COMPARE_WITH);
+  return repeatsOf(chapters, past.map((p) => ({ title: p.title, chapters: chapterScripts(p.spec as LongVideoSpec) })));
+}
+
+/**
+ * Why a long video can't be approved: it repeats one of the channel's last videos, or undefined when it may. YouTube
+ * takes monetisation off a whole channel whose videos feel interchangeable, so there is no "approve anyway" (owner,
+ * 30 Dec 2026: a strict rule, no way around it). Videos that are already approved are not touched.
+ */
+export function repeatBlock(p: Post): string | undefined {
+  if (!isLongSpec(p.spec)) return undefined;
+  const notes = repeatsFor(p.brandId, chapterScripts(p.spec), p.id);
+  return notes.length ? `Too close to an earlier video on this channel: ${notes.map((n) => n.message).join(" ")} Rewrite those parts, then render it again` : undefined;
 }
 
 // ------------------------------------------------------------------ rendering
@@ -323,7 +348,16 @@ export function registerLongVideoRoutes(app: import("express").Express) {
     }
     res.status(201).json({ ...longVideoView(made.video.id), scriptNotes: made.scriptNotes }); // advice only: nothing is refused
   });
-  app.get("/api/long-videos/:id", (req, res) => res.json(longVideoView(String(req.params.id))));
+  // a script being written, against the channel's last videos (plain text comparison, nothing is saved)
+  app.post("/api/long-videos/compare", (req, res) => {
+    const b = brandOr404(String(req.body?.brandId ?? ""));
+    res.json({ repeats: repeatsFor(b.id, cleanChapters(req.body?.chapters)) });
+  });
+  app.get("/api/long-videos/:id", (req, res) => {
+    const v = longVideoView(String(req.params.id));
+    const open = !["approved", "publishing", "posted"].includes(v.video.status);
+    res.json({ ...v, ...(open ? { held: repeatBlock(v.video) } : {}) });
+  });
   startJob({ name: "long-videos", label: "Long videos: queue the merge when every chapter is rendered", everyMs: 10_000, logTag: "long", skipsOnRenderPc: true }, advanceLongVideos);
 }
 

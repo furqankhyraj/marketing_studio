@@ -43,6 +43,8 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 - **Re-hook:** every 15-20 s in the first minute only. After that each chapter answers its own small question and its last line opens the next one; never over 2 minutes without a question, a turn or a tease.
 - **Answer late:** the big question is answered in the last chapter, with a real part of the answer in every chapter before it.
 - **End on the payoff**, then one share or follow line and the next video within 5-20 s. No recap.
+- **Not a template:** the opening, story, scenes and ending clearly differ from the channel's last 5 videos (YouTube takes monetisation off channels whose videos feel interchangeable). A script that repeats one of them can't be approved.
+- **The owner's own point**, example or lesson is in every script: ask for it, never invent it. Never only a reading, a recitation or a slideshow. AI label on real-looking AI scenes; no AI persona as an expert on health, law, money or politics.
 - Faith content: never bend or hold back a narration for suspense. The full rule and the script check are in shared/long-script.ts.
 
 ## Before you create

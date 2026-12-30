@@ -1,7 +1,7 @@
 // The long-video script check (shared/long-script.ts). Run: cd server && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkLongScript, pullsOn } from "../../shared/long-script.ts";
+import { checkLongScript, pullsOn, repeatsOf } from "../../shared/long-script.ts";
 
 const words = (n: number) => Array(n).fill("word").join(" ");
 const ch = (title: string, ...lines: string[]) => ({ title, scenes: lines.map((voiceoverText) => ({ voiceoverText })) });
@@ -35,4 +35,25 @@ test("after the first minute 2 minutes without a re-hook is the limit, and under
   assert.ok(codes([head, end(280)]).includes("long-gap"));
   assert.deepEqual(checkLongScript([ch("Hook", words(50))]), []);
   assert.deepEqual(checkLongScript([]), []);
+});
+
+const num = (from: number, n: number) => Array.from({ length: n }, (_, i) => `w${from + i}`).join(" ");
+const past = [{ title: "Old", chapters: [ch("Birth", num(0, 60)), ch("Journey", num(60, 60)), ch("Return", num(120, 60), "Share this with a friend.")] }];
+const repeats = (c: ReturnType<typeof ch>[]) => repeatsOf(c, past).map((r) => r.code);
+
+test("repeatsOf: a new story passes, also with the same closing line", () => {
+  assert.deepEqual(repeats([ch("Sea", num(500, 60)), ch("Fire", num(600, 60)), ch("Rain", num(700, 60), "Share this with a friend.")]), []);
+  assert.deepEqual(repeats([ch("Hook", "short")]), []);
+});
+
+test("repeatsOf: names the opening, the narration, the chapters or the ending that repeats", () => {
+  assert.deepEqual(repeats(past[0].chapters), ["same-opening", "same-text", "same-chapters", "same-ending"]);
+  assert.deepEqual(repeats([ch("Sea", num(0, 30), num(500, 200)), ch("Fire", num(800, 60))]), ["same-opening"]);
+  assert.deepEqual(repeats([ch("Birth", num(500, 60)), ch("Journey", num(600, 60)), ch("Return", num(700, 60))]), ["same-chapters"]);
+  assert.deepEqual(repeats([ch("Sea", num(500, 400)), ch("Fire", num(120, 60))]), ["same-ending"]);
+});
+
+test("repeatsOf reads Urdu with and without vowel marks as the same words", () => {
+  const ur = "ایک رات تنگ گلیاں مشعلیں اور قدموں کی آواز سپاہیوں نے ایک گھر کو چاروں طرف سے گھیر لیا اندر ایک چراغ جل رہا تھا دشمنوں کو یقین تھا آج سب ختم دروازہ ٹوٹا مگر جسے وہ ڈھونڈ رہے تھے وہ وہاں نہیں تھا";
+  assert.ok(repeatsOf([ch("a", ur)], [{ title: "o", chapters: [ch("b", ur.replace("ایک", "اِیک"))] }]).some((r) => r.code === "same-text"));
 });
