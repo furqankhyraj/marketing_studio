@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { Brand, LongVideoChapter, LongVideoSpec, Post, ReelSpec, Scene } from "../../shared/types.ts";
+import { checkLongScript, type LongScriptNote } from "../../shared/long-script.ts";
 import { localPathForUrl } from "./config.ts";
 import * as db from "./db.ts";
 import { FFMPEG, masterAudio, probeMedia } from "./audio.ts";
@@ -99,7 +100,7 @@ function cleanChapters(v: unknown): ChapterInput[] {
 }
 
 /** Create a long video and its chapter posts (all drafts; nothing renders until asked). */
-export function createLongVideo(brand: Brand, body: any): { video: Post; chapters: Post[] } {
+export function createLongVideo(brand: Brand, body: any): { video: Post; chapters: Post[]; scriptNotes: LongScriptNote[] } {
   const title = String(body?.title ?? "").trim();
   if (!title) throw httpErr(400, "title is required");
   const chapters = cleanChapters(body?.chapters);
@@ -125,7 +126,7 @@ export function createLongVideo(brand: Brand, body: any): { video: Post; chapter
     })!;
   });
   const saved = db.updatePost(video.id, (x: Post) => void ((x.spec as LongVideoSpec).chapters = made.map((p, i) => ({ postId: p.id, title: chapters[i].title }))))!;
-  return { video: saved, chapters: made };
+  return { video: saved, chapters: made, scriptNotes: checkLongScript(chapters) };
 }
 
 /** The parent with its chapter posts, in order. */
@@ -320,7 +321,7 @@ export function registerLongVideoRoutes(app: import("express").Express) {
       if (req.body?.preview === true) db.updatePost(made.video.id, (x: Post) => void (x.previewOnly = true));
       enqueueRender(made.video.id, "long video");
     }
-    res.status(201).json(longVideoView(made.video.id));
+    res.status(201).json({ ...longVideoView(made.video.id), scriptNotes: made.scriptNotes }); // advice only: nothing is refused
   });
   app.get("/api/long-videos/:id", (req, res) => res.json(longVideoView(String(req.params.id))));
   startJob({ name: "long-videos", label: "Long videos: queue the merge when every chapter is rendered", everyMs: 10_000, logTag: "long", skipsOnRenderPc: true }, advanceLongVideos);

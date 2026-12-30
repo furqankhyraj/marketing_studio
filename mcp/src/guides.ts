@@ -38,6 +38,13 @@ export const REELSPEC_GUIDE = `# Writing great reels for Social MCP Studio
 - **Comment keyword CTA.** "Comment GUIDE and I'll DM you…" plus a matching automation: comments drive reach.
 - **Sound.** Whooshes on cuts, matching sounds on the opener, a pop on the end card are added automatically (soundEffects: false turns them off).
 
+## Long videos (16:9 YouTube, made of chapters)
+- **Tease** in the first line: the one big question and what staying to the end gives. No greeting. Only promise what the video gives.
+- **Re-hook:** every 15-20 s in the first minute only. After that each chapter answers its own small question and its last line opens the next one; never over 2 minutes without a question, a turn or a tease.
+- **Answer late:** the big question is answered in the last chapter, with a real part of the answer in every chapter before it.
+- **End on the payoff**, then one share or follow line and the next video within 5-20 s. No recap.
+- Faith content: never bend or hold back a narration for suspense. The full rule and the script check are in shared/long-script.ts.
+
 ## Before you create
 1. list_hook_formulas → write 3 hooks in different shapes → score_hook each → keep the best (7+). Never open with a greeting.
 2. lint_copy the caption and narration; rewrite anything flagged.

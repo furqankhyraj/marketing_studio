@@ -8,6 +8,7 @@ import { NeedBrand } from "../components/media";
 import { PostDrawer } from "../components/PostDrawer";
 import { Badge, Button, Card, ChipInput, EmptyState, Field, Input, PageHeader, Progress, Select, StatusBadge, Textarea } from "../components/ui";
 import { mediaUrl } from "../lib/format";
+import { LONG_SCRIPT_RULE, LONG_SCRIPT_SELF_CHECK, checkLongScript } from "../../../shared/long-script.ts";
 import { narrationMinutes, parseLongScript } from "../lib/longScript";
 
 interface Row {
@@ -27,6 +28,30 @@ const EXAMPLE = `# Hook
 
 const fmtMin = (m: number) => (m < 1 ? `${Math.round(m * 60)} s` : `${m.toFixed(1)} min`);
 const chapterTime = (s?: number) => (typeof s === "number" ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
+
+/** Trap, hook, loop: what the pasted script is missing, while it can still be changed. Advice, never a block. */
+function ScriptCheck({ chapters }: { chapters: ReturnType<typeof parseLongScript> }) {
+  const notes = useMemo(() => checkLongScript(chapters), [chapters]);
+  if (narrationMinutes(chapters) < 1) return null;
+  return (
+    <div className="space-y-2 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+      <p className="font-medium">{notes.length ? `Script check: ${notes.length} ${notes.length === 1 ? "place" : "places"} where viewers may leave` : "Script check: the hook, re-hooks and ending are in place"}</p>
+      {!!notes.length && (
+        <ul className="list-disc space-y-1 pl-5">
+          {notes.map((n, i) => <li key={i}>{n.message}</li>)}
+        </ul>
+      )}
+      <p className="text-zinc-500">The check reads words, not meaning, so decide these yourself:</p>
+      <ul className="list-disc space-y-1 pl-5 text-zinc-500">
+        {LONG_SCRIPT_SELF_CHECK.map((q) => <li key={q}>{q}</li>)}
+      </ul>
+      <details className="text-zinc-500">
+        <summary className="cursor-pointer">The rule</summary>
+        <p className="mt-1 whitespace-pre-line">{LONG_SCRIPT_RULE}</p>
+      </details>
+    </div>
+  );
+}
 
 function NewVideo({ brandId, onCreated }: { brandId: string; onCreated: (v: View) => void }) {
   const { toast, fail } = useToast();
@@ -89,6 +114,7 @@ function NewVideo({ brandId, onCreated }: { brandId: string; onCreated: (v: View
       >
         <Textarea rows={12} dir="auto" value={script} onChange={(e) => setScript(e.target.value)} placeholder={EXAMPLE} />
       </Field>
+      <ScriptCheck chapters={chapters} />
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" icon={<Eye className="size-4" />} loading={busy === "preview"} disabled={!title.trim() || !chapters.length || !!busy} onClick={() => void create(true)}>
           Make and preview frames
